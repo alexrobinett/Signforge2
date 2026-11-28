@@ -20,9 +20,9 @@ All three run as the user `kiosk` (UID 1000), and none waits for the network: th
 
 ## The boot screen
 
-The image boots behind a splash: the SignForge mark on black, a sixth of the screen's height, drawn by Plymouth from the boot image's first second until cage takes the display. The kernel arguments `quiet splash` keep kernel and service text off the screen, and the kiosk's own messages go to the journal.
+The image boots behind a splash: the SignForge logo on black, an eighth of the screen's height, drawn by Plymouth from the boot image's first second until cage takes the display. The kernel arguments `quiet splash` keep kernel and service text off the screen, and the kiosk's own messages go to the journal.
 
-To change the logo, replace `rootfs/usr/share/plymouth/themes/signforge/logo.png` (square, 512 px, transparent outside the mark); `signforge.script` there sets its size and the background. The build runs `dracut` after the copy, so the boot image holds the new file.
+To change the logo, edit `rootfs/usr/share/plymouth/themes/signforge/logo.svg` and render it beside itself, `rsvg-convert -h 320 logo.svg -o logo.png`; Plymouth draws the PNG. The SVG holds no text, since the renderer has no fonts: its letters are paths. `signforge.script` there sets the size and the background. The build runs `dracut` after the copy, so the boot image holds the new file.
 
 Three things stay as they are:
 
@@ -118,7 +118,7 @@ device/bootc/
     usr/lib/bootc/kargs.d/10-signforge.toml                      consoleblank=0 quiet splash
     usr/lib/dracut/dracut.conf.d/50-signforge.conf               GPU drivers the boot image leaves out
     usr/lib/systemd/system/plymouth-quit.service.d/              the splash stays up until cage draws
-    usr/share/plymouth/themes/signforge/                         the boot splash: logo.png and its script
+    usr/share/plymouth/themes/signforge/                         the boot splash: the logo and its script
     etc/plymouth/plymouthd.conf                                  the splash's theme
     usr/share/polkit-1/rules.d/50-signforge-supervisor.rules     the supervisor may restart the kiosk, nothing else
 ```

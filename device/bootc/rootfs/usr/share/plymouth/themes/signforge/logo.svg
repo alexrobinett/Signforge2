@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 653 160" width="653" height="160">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#818cf8"/>
+      <stop offset="1" stop-color="#5b4ee8"/>
+    </linearGradient>
+  </defs>
+  <rect width="160" height="160" rx="36" fill="url(#tile)"/>
+  <g fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="28" y="36" width="104" height="68" rx="8"/>
+    <path d="M80 104V124M56 126H104"/>
+  </g>
+  <path fill="#fbbf24" d="M80 44C82.5 61.5 88.5 67.5 106 70C88.5 72.5 82.5 78.5 80 96C77.5 78.5 71.5 72.5 54 70C71.5 67.5 77.5 61.5 80 44Z"/>
+  <g transform="translate(190 15)" fill="none" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#fff">
+      <path d="M36 38C32 32 26 30 19 30C9 30 3 36 3 47C3 57 11 61 19 64C29 67 37 72 37 83C37 94 29 100 19 100C11 100 4 97 1 91"/>
+      <path d="M57 50V100"/>
+      <ellipse cx="98" cy="75" rx="22" ry="25"/>
+      <path d="M120 50V106C120 119 111 124 98 124C88 124 81 120 78 115"/>
+      <path d="M139 50V100M139 73C139 58 147 50 158 50C169 50 175 58 175 70V100"/>
+    </g>
+    <circle cx="57" cy="33" r="7" fill="#fff" stroke="none"/>
+    <g stroke="#a5b4fc">
+      <path d="M229 30H197V100M197 63H223"/>
+      <ellipse cx="265" cy="75" rx="22" ry="25"/>
+      <path d="M306 50V100M306 73C306 58 314 50 325 50C330 50 333 51 335 52"/>
+      <ellipse cx="372" cy="75" rx="22" ry="25"/>
+      <path d="M394 50V106C394 119 385 124 372 124C362 124 355 120 352 115"/>
+      <path d="M413 75H457A22 25 0 1 0 450.6 92.7"/>
+    </g>
+  </g>
+</svg>
