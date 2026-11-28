@@ -130,8 +130,9 @@ then `systemctl daemon-reload`. The window is local time, so set the zone too: `
 
 ## Health check and rollback
 
-greenboot runs `50-signforge-kiosk.sh` on each boot. It judges a deployment once, on its first boots after an update. It fails when:
+greenboot runs `50-signforge-kiosk.sh` on each boot. It judges a deployment once, on its first boots after an update. The supervisor is not part of it: playback never depends on it. It fails when:
 - the network is not up within 60 s (`nm-online`, over Ethernet or Wi-Fi);
+- `signforge-player-web.service` does not serve the player (`http://127.0.0.1:8090/index.html`) within 60 s;
 - `signforge-kiosk.service` is not active within 120 s;
 - the kiosk restarts or stops in the 15 s after that. Chromium exiting takes cage with it, and a crash loop reads as active between restarts.
 

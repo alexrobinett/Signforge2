@@ -1,5 +1,6 @@
 #!/bin/bash
-# Greenboot's required check: on a new deployment, the network is up and the kiosk runs without crashing.
+# Greenboot's required check: on a new deployment, the network is up, player-web serves the player, and the kiosk runs
+# without crashing. Not the supervisor: playback never depends on it.
 #
 # Greenboot reboots on a failed check on any boot, not only the first after an update, and after
 # GREENBOOT_MAX_BOOT_ATTEMPTS grub boots the other deployment (seen in a VM: a screen switched on with its network down
@@ -21,12 +22,22 @@ if grep -qxF "$digest" "$proven" 2>/dev/null; then
 fi
 
 if [ "$(jq -r '.status.rollback | type' <<<"$status")" != null ]; then
+  # The player plays offline, but a deployment that cannot reach the network could never be updated off.
   if ! nm-online --quiet --timeout=60; then
     echo "50-signforge-kiosk: no network within 60 s" >&2
     exit 1
   fi
 
-  # The healthcheck unit is not ordered after the kiosk, so wait for it.
+  # The healthcheck unit is not ordered after these, so wait for them.
+  for _ in $(seq 60); do
+    curl -fs -o /dev/null http://127.0.0.1:8090/index.html && break
+    sleep 1
+  done
+  if ! curl -fsS -o /dev/null http://127.0.0.1:8090/index.html; then
+    echo "50-signforge-kiosk: signforge-player-web.service does not serve the player within 60 s" >&2
+    exit 1
+  fi
+
   for _ in $(seq 120); do
     systemctl is-active --quiet "$unit" && break
     sleep 1
