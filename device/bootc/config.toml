@@ -13,5 +13,10 @@ autopart --noswap --type=plain --fstype=xfs
 rootpw --lock
 sshkey --username=root "@SSH_PUBKEY@"
 reboot --eject
+# The installer does not apply `timezone` to a container install (seen: no /etc/localtime after one), and the update
+# window is local time.
+%post --erroronfail
+ln -sf ../usr/share/zoneinfo/@TIMEZONE@ /etc/localtime
+%end
 @WIFI_PROFILE@
 """
