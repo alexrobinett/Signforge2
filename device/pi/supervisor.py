@@ -17,6 +17,7 @@ Two methods, because panels differ:
   CEC     TVs and commercial displays. Ignored by most monitors.
   signal  turning the HDMI output off. A monitor goes to standby on no signal, and so do many TVs.
 Both run every time; whichever the panel honours does the work.
+SF_SIGNAL=off leaves the signal alone (see USE_SIGNAL): CEC alone powers the panel.
 
 Listens on 127.0.0.1 only, and acts only on requests that carry the device's secret token
 (~/signforge/supervisor.token, created on first run). The player collects it from GET /token, which
@@ -77,6 +78,9 @@ PORT = 8091
 # The mode the output is held at: a Pi 4 at 1080p 60 Hz; the N100 rig sets its own (device/n100, SF_MODE). None for
 # SF_MODE=preferred: the panel's own mode, whatever it is, stands.
 MODE = None if (_mode := os.environ.get("SF_MODE", "1920x1080@60")) == "preferred" else _mode
+# SF_SIGNAL=off leaves the video signal alone, so only CEC powers the panel: on the signage OS image, Chromium 158
+# crashes when cage's one output is turned off, and the kiosk's restart turns it on again (device/bootc/README.md).
+USE_SIGNAL = os.environ.get("SF_SIGNAL") != "off"
 CEC_DEV = "/dev/cec0"  # HDMI 0, the port next to the power socket
 PLAYER_ORIGINS = set(os.environ.get("SF_PLAYER_ORIGINS", "http://127.0.0.1:8090").split())
 TOKEN_FILE = os.path.expanduser("~/signforge/supervisor.token")
@@ -195,6 +199,8 @@ def wayland():
 
 
 def signal(on):
+    if not USE_SIGNAL:
+        return "not used"
     found = wayland()
     if not found:
         return "no compositor"

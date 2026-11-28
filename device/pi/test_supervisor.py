@@ -140,6 +140,13 @@ class ModeWatch(unittest.TestCase):
         with mock.patch.object(supervisor, "MODE", None):
             self.assertEqual(self.signal_on(), ("wlr-randr", "--output", "HDMI-A-1", "--on", "--preferred"))
 
+    def test_with_the_signal_not_used_the_output_is_left_alone(self):
+        calls = []
+        with mock.patch.object(supervisor, "USE_SIGNAL", False), mock.patch.object(supervisor, "run", lambda *cmd, **kw: calls.append(cmd) or (0, "")):
+            self.assertEqual(supervisor.signal(False), "not used")
+            self.assertEqual(supervisor.signal(True), "not used")
+        self.assertEqual(calls, [])
+
     def test_with_no_mode_held_a_check_reports_the_panel_s_mode_and_never_sets_one(self):
         panel = Panel("3840x2160@60")
         with mock.patch.object(supervisor, "MODE", None):

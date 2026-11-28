@@ -13,7 +13,7 @@ The first target is the MeLE PCG02 Pro stick (Celeron N5105, 8 GB, 128 GB eMMC).
 | Unit | What it is |
 | --- | --- |
 | `signforge-player-web` | `player_web.py`: serves `~/signforge/www`, the player build in use, on 127.0.0.1:8090, every reply `no-store` |
-| `signforge-supervisor` | `supervisor.py`: the device supervisor on 127.0.0.1:8091 (device/pi/README.md): the credential, the watchdog that restarts the kiosk when the player stops beating (polkit lets it restart that unit and nothing else), display power over CEC and the video signal, the output's mode, and player updates (`updater.py`) |
+| `signforge-supervisor` | `supervisor.py`: the device supervisor on 127.0.0.1:8091 (device/pi/README.md): the credential, the watchdog that restarts the kiosk when the player stops beating (polkit lets it restart that unit and nothing else), display power (over CEC only, see [Display power](#display-power)), the output's mode, and player updates (`updater.py`) |
 | `signforge-kiosk` | cage and Chromium on tty1, opening `KIOSK_URL`: the player on 127.0.0.1:8090 |
 
 All three run as the user `kiosk` (UID 1000), and none waits for the network: the player plays the content it has until the network comes back. Their logs: `journalctl -u signforge-supervisor` and so on.
@@ -69,6 +69,12 @@ systemctl restart signforge-kiosk
 
 A Pi holds its output at 1920x1080 60 Hz. A mini PC meets panels of any size, so this image sets `SF_MODE=preferred` in `/etc/signage/config.env`: the signal comes on at the panel's preferred mode, and the supervisor reads and reports the mode once a minute (`"output"` in `GET /display`, the screen's heartbeat) but never sets one. To hold a mode instead, set `SF_MODE=3840x2160@60` (4K60, say) and `systemctl restart signforge-supervisor`: the supervisor then sets it whenever the panel brings its own back, as on a Pi. cage still starts at the panel's preferred mode, so the mode held is set at the supervisor's first check, within a minute.
 
+## Display power
+
+Outside a screen's display hours the player stops drawing and asks the supervisor to power the panel down. On a Pi the supervisor does it two ways, over CEC and by turning the video signal off. This image sets `SF_SIGNAL=off` in `/etc/signage/config.env`, so it uses CEC alone: the panel goes to standby when it has CEC and the machine has a CEC device (`/dev/cec0`), and otherwise stays on, showing black.
+
+The reason was seen in a VM with this image (cage 0.3.1, Chromium 158): turning cage's one output off (`wlr-randr --off`) crashes Chromium (SIGTRAP in `WaylandToplevelWindow::SetWindowGeometry`), twice out of two. The kiosk restarts, cage brings the output back on, and the player asks for it off again. cage 0.3.1 has no output power management (`wlopm` is refused), so there is no other way to drop the signal yet. Remove the line to use the signal again once that is fixed.
+
 ## Player updates and OS updates
 
 The two arrive separately.
@@ -85,7 +91,7 @@ device/bootc/
   config.toml            the installer's kickstart (build-iso.sh fills in the SSH key, time zone and Wi-Fi)
   build-iso.sh           builds the USB installer
   rootfs/
-    etc/signage/config.env                                       KIOSK_URL, SF_MODE and CHROMIUM_EXTRA_FLAGS
+    etc/signage/config.env                                       KIOSK_URL, SF_MODE, SF_SIGNAL and CHROMIUM_EXTRA_FLAGS
     etc/pam.d/signforge-kiosk                                    the kiosk's session: a logind seat, no login stack
     etc/greenboot/check/required.d/50-signforge-kiosk.sh         the health check
     etc/ssh/sshd_config.d/10-signforge.conf                      keys only
