@@ -1,0 +1,9 @@
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+# A sixth of the screen's height, so the mark is the same size on a 1080p panel and a 4K one.
+size = Math.Int(Window.GetHeight() / 6);
+logo = Image("logo.png").Scale(size, size);
+sprite = Sprite(logo);
+sprite.SetX(Window.GetX() + (Window.GetWidth() - size) / 2);
+sprite.SetY(Window.GetY() + (Window.GetHeight() - size) / 2);

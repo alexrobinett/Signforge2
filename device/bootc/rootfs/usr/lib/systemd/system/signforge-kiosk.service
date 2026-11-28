@@ -1,7 +1,8 @@
 [Unit]
 Description=SignForge kiosk (cage + Chromium)
 # Not after the network: as on a Pi, the player is served on this machine and plays offline-first.
-After=systemd-logind.service getty@tty1.service signforge-player-web.service signforge-supervisor.service
+# After the splash lets go of the display, which cage cannot take while Plymouth holds it.
+After=systemd-logind.service getty@tty1.service plymouth-quit.service signforge-player-web.service signforge-supervisor.service
 Wants=signforge-player-web.service signforge-supervisor.service
 Conflicts=getty@tty1.service
 # Always restart, never give up.
@@ -15,6 +16,9 @@ TTYReset=yes
 TTYVHangup=yes
 TTYVTDisallocate=yes
 StandardInput=tty-fail
+# Not the terminal: cage's messages would show as text between the splash and the first frame.
+StandardOutput=journal
+StandardError=journal
 UtmpIdentifier=tty1
 UtmpMode=user
 Environment=XDG_SESSION_TYPE=wayland

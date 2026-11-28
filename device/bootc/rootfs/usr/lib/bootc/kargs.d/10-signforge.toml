@@ -1,2 +1,2 @@
-# A sign's console never blanks.
-kargs = ["consoleblank=0"]
+# A sign's console never blanks, and it boots behind the splash, not kernel text.
+kargs = ["consoleblank=0", "quiet", "splash"]

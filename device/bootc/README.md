@@ -18,6 +18,20 @@ The first target is the MeLE PCG02 Pro stick (Celeron N5105, 8 GB, 128 GB eMMC).
 
 All three run as the user `kiosk` (UID 1000), and none waits for the network: the player plays the content it has until the network comes back. Their logs: `journalctl -u signforge-supervisor` and so on.
 
+## The boot screen
+
+The image boots behind a splash: the SignForge mark on black, a sixth of the screen's height, drawn by Plymouth from the boot image's first second until cage takes the display. The kernel arguments `quiet splash` keep kernel and service text off the screen, and the kiosk's own messages go to the journal.
+
+To change the logo, replace `rootfs/usr/share/plymouth/themes/signforge/logo.png` (square, 512 px, transparent outside the mark); `signforge.script` there sets its size and the background. The build runs `dracut` after the copy, so the boot image holds the new file.
+
+Three things stay as they are:
+
+- **The firmware's logo**, before the OS starts, belongs to the machine's maker and cannot be set from the image.
+- **GRUB** shows its menu for a second and a line of text, "Booting 'Fedora Linux 44'". bootc owns that file, and the menu is how a person picks the previous deployment by hand.
+- **Between the logo and the player's first frame** the screen is black for a second or two, while Chromium starts.
+
+The boot image leaves out the `nouveau`, `amdgpu` and `radeon` drivers (`usr/lib/dracut/dracut.conf.d/50-signforge.conf`): the splash would otherwise bring them and 150 MB of their firmware into it. A machine with one of those GPUs loads its driver from the root filesystem, later in the boot; none has been tried.
+
 ## The layout
 
 The programs and the player build are in the image, under `/usr`, and change only with it:
@@ -101,7 +115,11 @@ device/bootc/
     usr/lib/systemd/system/bootc-fetch-apply-updates.timer.d/    the update window
     usr/lib/sysusers.d/signforge-kiosk.conf                      the kiosk user, UID 1000
     usr/lib/tmpfiles.d/signforge-kiosk.conf                      its home, /var/home/kiosk, and ~/signforge
-    usr/lib/bootc/kargs.d/10-signforge.toml                      consoleblank=0
+    usr/lib/bootc/kargs.d/10-signforge.toml                      consoleblank=0 quiet splash
+    usr/lib/dracut/dracut.conf.d/50-signforge.conf               GPU drivers the boot image leaves out
+    usr/lib/systemd/system/plymouth-quit.service.d/              the splash stays up until cage draws
+    usr/share/plymouth/themes/signforge/                         the boot splash: logo.png and its script
+    etc/plymouth/plymouthd.conf                                  the splash's theme
     usr/share/polkit-1/rules.d/50-signforge-supervisor.rules     the supervisor may restart the kiosk, nothing else
 ```
 
