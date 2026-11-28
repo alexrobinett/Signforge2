@@ -73,7 +73,7 @@ A Pi holds its output at 1920x1080 60 Hz. A mini PC meets panels of any size, so
 
 Outside a screen's display hours the player stops drawing and asks the supervisor to power the panel down. On a Pi the supervisor does it two ways, over CEC and by turning the video signal off. This image sets `SF_SIGNAL=off` in `/etc/signage/config.env`, so it uses CEC alone: the panel goes to standby when it has CEC and the machine has a CEC device (`/dev/cec0`), and otherwise stays on, showing black.
 
-The reason was seen in a VM with this image (cage 0.3.1, Chromium 158): turning cage's one output off (`wlr-randr --off`) crashes Chromium (SIGTRAP in `WaylandToplevelWindow::SetWindowGeometry`), twice out of two. The kiosk restarts, cage brings the output back on, and the player asks for it off again. cage 0.3.1 has no output power management (`wlopm` is refused), so there is no other way to drop the signal yet. Remove the line to use the signal again once that is fixed.
+The reason was seen in a VM with this image (cage 0.3.1, Chromium 158): turning cage's one output off (`wlr-randr --off`) crashes Chromium (SIGTRAP in `WaylandToplevelWindow::SetWindowGeometry`), twice out of two. The kiosk restarts, cage brings the output back on, and the player asks for it off again. cage 0.3.1 has no output power management (`wlopm` is refused), so there is no other way to drop the signal yet. Remove the line to use the signal again once that is fixed (#651).
 
 ## Player updates and OS updates
 
