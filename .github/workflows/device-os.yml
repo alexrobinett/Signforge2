@@ -7,6 +7,13 @@ on:
     branches: [master]
     paths:
       - "device/bootc/**"
+      # What the image copies from the Pi kit. Not packages/player: a screen takes player updates from their own
+      # signed channel, not from a new OS image.
+      - "device/pi/supervisor.py"
+      - "device/pi/updater.py"
+      - "device/pi/player_web.py"
+      - "device/pi/player-release.pub"
+      - "device/pi/player-release.floor"
       - ".github/workflows/device-os.yml"
   workflow_dispatch:
     inputs:
@@ -33,14 +40,23 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Build
+      # As player-release.yml's build job.
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0, version from package.json's packageManager
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+      - run: pnpm install --frozen-lockfile
+      - name: Build the player
+        run: pnpm build:player
+      - name: Build the image
         env:
           KIOSK_URL: ${{ vars.SIGNFORGE_KIOSK_URL }}
         run: |
           image="ghcr.io/${OWNER,,}/signforge-os"
           args=()
           if [ -n "$KIOSK_URL" ]; then args+=(--build-arg "KIOSK_URL=$KIOSK_URL"); fi
-          podman build "${args[@]}" -t "$image:canary" -t "$image:$GITHUB_SHA" -f device/bootc/Containerfile device/bootc
+          podman build "${args[@]}" -t "$image:canary" -t "$image:$GITHUB_SHA" \
+            --build-context pi=device/pi --build-context player=dist/player -f device/bootc/Containerfile device/bootc
       - name: Push
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

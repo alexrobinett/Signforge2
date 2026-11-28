@@ -2,11 +2,78 @@
 
 An immutable x86_64 OS for a mini PC that is a SignForge screen. It is a Fedora bootc 44 image: it boots into cage and Chromium in kiosk mode, updates A/B in a nightly window, rolls back by itself when a new deployment is unhealthy, and installs unattended from a USB stick.
 
-It is not the Pi kit (`device/pi`). The Pi serves the player on the device and plays offline-first, with the device supervisor beside it. This image opens a remote page, the CMS's browser test screen, and pairs as a browser screen. It has no supervisor, so it has no display-power schedule, no watchdog and no signed player builds yet.
+It runs a SignForge screen as a Raspberry Pi does (`device/pi`), with the Pi's own programs, copied in unchanged: the player is served on the device and plays offline-first, and the device supervisor beside it holds the screen's credential, restarts a hung kiosk, powers the panel and installs signed player builds. What differs from a Pi is the OS around them, and the output's mode (see [The output's mode](#the-outputs-mode)).
 
 Fedora 44 has no `mesa-va-drivers`: its VA drivers are in `mesa-dri-drivers`, and the image adds RPM Fusion's `mesa-va-drivers-freeworld` for the codecs Fedora leaves out, and `intel-media-driver` from RPM Fusion nonfree.
 
 The first target is the MeLE PCG02 Pro stick (Celeron N5105, 8 GB, 128 GB eMMC). Its graphics decode H.264, HEVC and VP9 in hardware and not AV1, so give it no AV1 video. Nothing here has run on one yet: the image has been booted in a VM only (see [Testing in a VM](#testing-in-a-vm)), and 4K60 on the stick is still to be measured.
+
+## What runs
+
+| Unit | What it is |
+| --- | --- |
+| `signforge-player-web` | `player_web.py`: serves `~/signforge/www`, the player build in use, on 127.0.0.1:8090, every reply `no-store` |
+| `signforge-supervisor` | `supervisor.py`: the device supervisor on 127.0.0.1:8091 (device/pi/README.md): the credential, the watchdog that restarts the kiosk when the player stops beating (polkit lets it restart that unit and nothing else), display power over CEC and the video signal, the output's mode, and player updates (`updater.py`) |
+| `signforge-kiosk` | cage and Chromium on tty1, opening `KIOSK_URL`: the player on 127.0.0.1:8090 |
+
+All three run as the user `kiosk` (UID 1000), and none waits for the network: the player plays the content it has until the network comes back. Their logs: `journalctl -u signforge-supervisor` and so on.
+
+## The layout
+
+The programs and the player build are in the image, under `/usr`, and change only with it:
+
+```
+/usr/lib/signforge/          supervisor.py, updater.py, player_web.py, player-release.pub, player-release.floor
+/usr/share/signforge/player/ the player build the image was made with; its content is a link to ~/signforge/content
+```
+
+The screen's state is in the kiosk user's home, `/var/home/kiosk`, which bootc never replaces, on an update or a rollback. `~/signforge` is laid out as on a Pi; tmpfiles (`usr/lib/tmpfiles.d/signforge-kiosk.conf`) makes it at boot:
+
+```
+~/signforge/
+  device.credential      the screen's credential and the API it is bound to (mode 0600), written at pairing
+  supervisor.token       the token the player must send the supervisor, made on its first start
+  www -> players/<n>     the build player-web serves; made only when missing, then switched by the updater
+  players/
+    0 -> /usr/share/signforge/player   the image's build, made at each boot
+    <n>/                 a signed release the updater installed, its content linked to ../../content
+    state.json           the updater's state
+  content/               the content the player is sent
+  player-release.pub, player-release.floor -> /usr/lib/signforge/…, made at each boot
+```
+
+The fixed UID keeps all of it owned by the kiosk user across deployments. Chromium's profile, with the content the player caches, is also under `/var/home/kiosk`.
+
+## The URL and the pairing
+
+`KIOSK_URL`, in `/etc/signage/config.env`, is the player on this machine, with the device API it pairs with and syncs from:
+
+```
+http://127.0.0.1:8090/index.html?content=https://<api-host>/v1/device
+```
+
+Build the image with it (see [Building it](#building-it)). Without it the image opens a placeholder whose API is `https://api.example.com/v1/device`. Put no secret in the URL: a template frame can read its parent's address.
+
+On its first start the screen shows a pairing code. A member of the org types it into the CMS's Screens page, and the screen is paired: the player hands its credential to the supervisor, which keeps it in `~/signforge/device.credential`, so it stays paired across reboots, OS updates and rollbacks. A screen whose credential the server revokes wipes what it was sent and shows a new code.
+
+To change the URL on one device, over SSH as root:
+
+```sh
+vi /etc/signage/config.env      # the KIOSK_URL line at the end
+systemctl restart signforge-kiosk
+```
+
+`/etc` is kept across updates, with local edits merged.
+
+## The output's mode
+
+A Pi holds its output at 1920x1080 60 Hz. A mini PC meets panels of any size, so this image sets `SF_MODE=preferred` in `/etc/signage/config.env`: the signal comes on at the panel's preferred mode, and the supervisor reads and reports the mode once a minute (`"output"` in `GET /display`, the screen's heartbeat) but never sets one. To hold a mode instead, set `SF_MODE=3840x2160@60` (4K60, say) and `systemctl restart signforge-supervisor`: the supervisor then sets it whenever the panel brings its own back, as on a Pi. cage still starts at the panel's preferred mode, so the mode held is set at the supervisor's first check, within a minute.
+
+## Player updates and OS updates
+
+The two arrive separately.
+- **Player updates** come through the supervisor, as on a Pi: about every 15 minutes it asks the API its credential is bound to for its channel's release, checks the build against the release key in the image, installs it into `~/signforge/players/<n>` and switches `www` to it, and goes back if the new player does not beat (device/pi/updater.py). A screen takes no release at or below its floor, the image's `player-release.floor` among them. The image's own build stays as `players/0`, the way back when no release is left.
+- **OS updates** replace `/usr`, the programs and the image's player build included, in the nightly window (below). An update with a newer player build reaches the screen only when it serves `players/0`: one on a release keeps it.
 
 ## Files
 
@@ -18,46 +85,34 @@ device/bootc/
   config.toml            the installer's kickstart (build-iso.sh fills in the SSH key, time zone and Wi-Fi)
   build-iso.sh           builds the USB installer
   rootfs/
-    etc/signage/config.env                                       KIOSK_URL and CHROMIUM_EXTRA_FLAGS
+    etc/signage/config.env                                       KIOSK_URL, SF_MODE and CHROMIUM_EXTRA_FLAGS
     etc/pam.d/signforge-kiosk                                    the kiosk's session: a logind seat, no login stack
     etc/greenboot/check/required.d/50-signforge-kiosk.sh         the health check
     etc/ssh/sshd_config.d/10-signforge.conf                      keys only
     usr/lib/systemd/system/signforge-kiosk.service               cage + Chromium on tty1
+    usr/lib/systemd/system/signforge-player-web.service          the player on 127.0.0.1:8090
+    usr/lib/systemd/system/signforge-supervisor.service          the device supervisor on 127.0.0.1:8091
     usr/lib/systemd/system/bootc-fetch-apply-updates.timer.d/    the update window
     usr/lib/sysusers.d/signforge-kiosk.conf                      the kiosk user, UID 1000
-    usr/lib/tmpfiles.d/signforge-kiosk.conf                      its home, /var/home/kiosk
+    usr/lib/tmpfiles.d/signforge-kiosk.conf                      its home, /var/home/kiosk, and ~/signforge
     usr/lib/bootc/kargs.d/10-signforge.toml                      consoleblank=0
+    usr/share/polkit-1/rules.d/50-signforge-supervisor.rules     the supervisor may restart the kiosk, nothing else
 ```
 
-`.github/workflows/device-os.yml` builds and publishes it (docs/ci.md, "Device OS image").
+The supervisor, the updater, the player server, the release key and the floor are not under `rootfs/`: the build copies them from `device/pi`. The player build comes from `dist/player`. `.github/workflows/device-os.yml` builds and publishes the image (docs/ci.md, "Device OS image").
 
 ## Building it
 
+From the repository root, the player first:
+
 ```sh
-podman build --build-arg KIOSK_URL='https://<cms-host>/test-screen/?kind=browser&content=/v1/device' \
+pnpm install && pnpm build:player
+podman build --build-arg KIOSK_URL='http://127.0.0.1:8090/index.html?content=https://<api-host>/v1/device' \
+  --build-context pi=device/pi --build-context player=dist/player \
   -t signforge-os:dev -f device/bootc/Containerfile device/bootc
 ```
 
-The build ends with `bootc container lint`. On an arm64 Mac, where Docker runs x86_64 under emulation, that step fails with "Function not implemented": build on x86_64 Linux, as CI does. Without `KIOSK_URL` the image opens a placeholder, `https://player.example.com/pair`. CI builds with the repository variable `SIGNFORGE_KIOSK_URL` when it is set.
-
-## The URL and the pairing
-
-Set `KIOSK_URL` to the CMS's browser test screen:
-
-```
-https://<cms-host>/test-screen/?kind=browser&content=/v1/device
-```
-
-It shows a pairing code; claim it in the CMS as any screen. Put no secret in the URL: a template frame can read its parent's address. The player keeps its credential in IndexedDB, in Chromium's profile under `/var/home/kiosk`. bootc never replaces `/var`, on an update or a rollback, so the screen stays paired. The kiosk user has a fixed UID (1000) so the profile keeps its owner across deployments.
-
-To change the URL on one device, over SSH as root:
-
-```sh
-vi /etc/signage/config.env      # the KIOSK_URL line at the end
-systemctl restart signforge-kiosk
-```
-
-`/etc` is kept across updates, with local edits merged.
+The build ends with `bootc container lint`. On an arm64 Mac, where Docker runs x86_64 under emulation, that step fails with "Function not implemented": build on x86_64 Linux, as CI does. CI builds with the repository variable `SIGNFORGE_KIOSK_URL` when it is set.
 
 ## The update window
 
