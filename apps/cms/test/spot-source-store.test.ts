@@ -45,7 +45,9 @@ function base(name: string): { manifest: TemplateManifest; live: LiveSourceDef }
 function picking(template: string, boundTo?: string) {
   const { manifest, live } = base(template);
   const { queryClient } = watchedQueries();
-  let bindings: Record<string, { dataSourceId: string }> = {};
+  let bindings: Record<string, { dataSourceId: string; place?: 'screen' }> = boundTo
+    ? Object.fromEntries(Object.keys(live.fields).map((f) => [f, { dataSourceId: boundTo }]))
+    : {};
   const store = createStore<SpotSourceSlice & { readTables: Record<string, never> }>()((set, get) => ({
     ...createSpotSourceSlice(set as never, get as never, { queryClient } as never),
     readTables: {},
@@ -61,6 +63,7 @@ function picking(template: string, boundTo?: string) {
   return {
     connect: (units: { temperature: '°C' | '°F'; wind: 'mph' | 'km/h' }) => store.getState().connectWeather(target, ATLANTA, units),
     bound: () => [...new Set(Object.values(bindings).map((b) => b.dataSourceId))],
+    places: () => [...new Set(Object.values(bindings).map((b) => b.place ?? 'source'))],
     error: () => Object.values(store.getState().spotSource.pickers)[0]?.error ?? null,
   };
 }
@@ -95,6 +98,24 @@ describe('an Info frame spot picking a place (review of #546)', () => {
   });
 });
 
+describe("whose place a weather spot shows (#241)", () => {
+  it("starts a new spot on each screen's place", async () => {
+    listed.mockReturnValue([]);
+    const p = picking('weather');
+    await p.connect({ temperature: '°F', wind: 'mph' });
+    expect(p.places()).toEqual(['screen']);
+  });
+
+  it('keeps a spot on this place there when its place changes', async () => {
+    const atlanta = (await weatherSource(base('weather').live, ATLANTA, { temperature: '°F', wind: 'mph' })).id;
+    listed.mockReturnValue([atlanta]);
+    const p = picking('weather', 'weather-5419384-f-mph-aaaaaa');
+    await p.connect({ temperature: '°F', wind: 'mph' });
+    expect(p.bound()).toEqual([atlanta]);
+    expect(p.places()).toEqual(['source']);
+  });
+});
+
 describe('a spot whose shared source cannot be made', () => {
   const older = 'weather-4180439-c-kmh-bbbbbb';
 
@@ -112,7 +133,7 @@ describe('a spot whose shared source cannot be made', () => {
     callTool.mockRejectedValue(new Refusal('network', 'Could not reach SignForge'));
     const p = picking('weather', older);
     await p.connect({ temperature: '°C', wind: 'km/h' });
-    expect(p.bound()).toEqual([]);
+    expect(p.bound()).toEqual([older]);
     expect(p.error()).toMatch(/Could not reach SignForge/);
   });
 });

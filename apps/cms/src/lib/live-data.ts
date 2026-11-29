@@ -73,6 +73,28 @@ export function boundSource(live: LiveSourceDef, bindings: Record<string, Bindin
 }
 
 /**
+ * Whose place a weather source's fields show (#241): `screen`, each screen's own (the source is then the fallback), or
+ * `source`, the source's everywhere; undefined while none is bound. The tools hold one source's fields to one answer.
+ */
+export function placeModeOf(live: LiveSourceDef, bindings: Record<string, BindingInput>): 'screen' | 'source' | undefined {
+  const bound = Object.keys(live.fields).flatMap((f) => (bindings[f] ? [bindings[f]] : []));
+  if (!bound.length) return undefined;
+  return bound.some((b) => b.place === 'screen') ? 'screen' : 'source';
+}
+
+/** `bindings` with every bound field of a weather source on `mode`. */
+export function withPlaceMode(live: LiveSourceDef, bindings: Record<string, BindingInput>, mode: 'screen' | 'source'): Record<string, BindingInput> {
+  const out = { ...bindings };
+  for (const f of Object.keys(live.fields)) {
+    const b = out[f];
+    if (!b) continue;
+    const { place: _, ...rest } = b;
+    out[f] = mode === 'screen' ? { ...rest, place: 'screen' } : rest;
+  }
+  return out;
+}
+
+/**
  * Every field of one template source bound to `dataSourceId` at the template's own path; the
  * spot's other bindings stay. A table source's list fields each get a mapping guessed from the
  * table's `columns`.

@@ -7,19 +7,22 @@
  * (#193) has one such block for each, under its label. State and actions: src/state/spot-source.ts.
  */
 import type { LiveData, LiveSourceDef, TemplateManifest } from '@signforge/contract';
-import { useSuspenseQuery } from '@tanstack/react-query';
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { ChevronRightIcon } from 'lucide-react';
 import { useCallback } from 'react';
 import { FieldForm } from '~/components/spots/field-form';
 import { KeepSource, LiveCard, SourceChoice } from '~/components/spots/source-parts';
 import { TableSource } from '~/components/spots/table-source';
 import { Button } from '~/components/ui/button';
+import { choiceVariants } from '~/components/ui/choice';
 import { Input } from '~/components/ui/input';
 import { NativeSelect } from '~/components/ui/select';
 import type { AssetView } from '~/lib/assets';
 import { useNow } from '~/lib/live';
 import {
   boundSource,
+  placeModeOf,
+  withPlaceMode,
   freshness,
   isFresh,
   liveFields,
@@ -32,9 +35,10 @@ import {
   type DataSourceView,
   type PlaceView,
 } from '~/lib/live-data';
-import type { WeatherUnits } from '@signforge/compiler/weather';
+import { madeBySpotEditor, type WeatherUnits } from '@signforge/compiler/weather';
 import { fieldProblems, type SpotDraft, type SpotView } from '~/lib/spots';
 import { cn } from '~/lib/utils';
+import { screensQuery } from '~/queries/screens';
 import { dataSourceQuery, dataSourcesQuery } from '~/queries/spots';
 import { useAppStore } from '~/state/provider';
 import { sourceStateOf, type SourceTarget } from '~/state/spot-source';
@@ -171,6 +175,49 @@ function LiveValues({
         </Button>
       )}
     </LiveCard>
+  );
+}
+
+/**
+ * Whose weather a spot shows (#241): each screen's own place, with this source's place for screens with none, or this
+ * place on every screen. It says how many of the org's screens get which. Screens get a change at the next publish.
+ */
+function PlaceChoice({ target, ids, draft, canManage, onChange }: { target: SourceTarget; ids: string; draft: SpotDraft; canManage: boolean; onChange: Edit }) {
+  const { orgId, live } = target;
+  const mode = placeModeOf(live, draft.bindings) ?? 'source';
+  const screens = (useQuery(screensQuery(orgId)).data?.screens ?? []).filter((s) => s.status !== 'revoked');
+  const placed = screens.filter((s) => s.place).length;
+  const named = live.place ? draft.data[live.place] : undefined;
+  const fallback = typeof named === 'string' && named.trim() ? named : 'this place';
+  const choose = (next: 'screen' | 'source') => onChange((d) => ({ ...d, bindings: withPlaceMode(live, d.bindings, next) }));
+  const option = (value: 'screen' | 'source', title: string, help: string) => (
+    <label className={choiceVariants({ className: 'flex gap-3 rounded-lg p-3 text-sm' })}>
+      <input
+        type="radio"
+        name={`${ids}.whose`}
+        className="mt-0.5 size-4 accent-primary"
+        checked={mode === value}
+        disabled={!canManage}
+        onChange={() => choose(value)}
+      />
+      <span className="flex flex-col gap-0.5">
+        <span className="font-medium">{title}</span>
+        <span className="text-muted-foreground">{help}</span>
+      </span>
+    </label>
+  );
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-2 font-medium">Whose weather</legend>
+      {option('screen', "Each screen's place", `Screens with no place set show ${fallback}'s.`)}
+      {option('source', `${fallback} on every screen`, 'Every screen shows the same forecast.')}
+      {mode === 'screen' && (
+        <p className="text-sm text-muted-foreground">
+          {placed} {placed === 1 ? 'screen shows its' : 'screens show their'} own place's weather · {screens.length - placed} {screens.length - placed === 1 ? 'screen' : 'screens'} use {fallback} (no place
+          set)
+        </p>
+      )}
+    </fieldset>
   );
 }
 
@@ -388,6 +435,9 @@ function LiveSource({
           canManage={canManage}
           onChange={() => changeSource(target, true, typeof place === 'string' ? place : '')}
         />
+      )}
+      {boundId && madeBySpotEditor(boundId) && live.source === 'open-meteo' && !changing && (
+        <PlaceChoice target={target} ids={ids} draft={draft} canManage={canManage} onChange={onChange} />
       )}
       {canManage && (!boundId || changing) && live.source === 'open-meteo' && (
         <PlacePicker target={target} ids={ids} draft={draft} bound={boundId !== undefined} />

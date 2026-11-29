@@ -14,6 +14,7 @@ import { EditorFields } from '~/components/editor';
 import { describeHours, DisplayHoursEditor, WeekBars } from '~/components/screens/display-hours-editor';
 import { hoursProblems } from '~/lib/screen-types';
 import { LabelChips, LabelEditor } from '~/components/screens/labels';
+import { PlaceField } from '~/components/screens/place-field';
 import { ScreenThumb } from '~/components/screens/screen-thumb';
 import { ScreenStatus } from '~/components/screens/status';
 import {
@@ -318,6 +319,7 @@ function ScreenPage() {
           {/* No pixel size: templates fit any resolution (#463). */}
           {screen.orientation === 'portrait' ? 'Portrait' : 'Landscape'} · {inGroups.length ? `group ${inGroups.map((g) => g.name).join(', ')}` : 'No group'} ·{' '}
           {screen.timezone.replaceAll('_', ' ')}
+          {screen.place && ` · in ${screen.place.name}`}
           {plays?.playlist && (
             <>
               {' · '}
@@ -652,7 +654,7 @@ function SettingsDialog({ screen, groups: all }: { screen: ScreenView; groups: G
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
-          <DialogDescription>Time zone and orientation reach the screen with the next publish.</DialogDescription>
+          <DialogDescription>Time zone, orientation and place reach the screen with the next publish.</DialogDescription>
         </DialogHeader>
         <form onSubmit={save} className="grid gap-4">
           <div className="grid gap-1.5">
@@ -682,6 +684,7 @@ function SettingsDialog({ screen, groups: all }: { screen: ScreenView; groups: G
               <option value="portrait">Portrait (9:16)</option>
             </NativeSelect>
           </div>
+          <PlaceField form="settings" id={id} place={draft.place} timezone={draft.timezone} onUseZone={chooseDraftZone} />
           <fieldset className="grid gap-2">
             <legend className="mb-1.5 text-sm font-medium">Groups</legend>
             {groups.length > 0 && (

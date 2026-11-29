@@ -36,6 +36,7 @@ vi.mock('~/server/spots.functions', () => ({
 vi.mock('~/server/assets.functions', () => ({ getAssets: vi.fn() }));
 vi.mock('~/server/playlists.functions', () => ({ getPlaylists: vi.fn(), getPlaylist: vi.fn() }));
 vi.mock('~/server/schedule.functions', () => ({ getSchedule: vi.fn() }));
+vi.mock('~/server/screens.functions', () => ({ getScreens: vi.fn(), getScreenStatus: vi.fn(), getLabelKeys: vi.fn() }));
 const toasts = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), toasts) }));
 

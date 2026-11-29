@@ -1,5 +1,5 @@
 /**
- * Claim the code a screen shows: name it, give its time zone, orientation, labels (#185: typed, or copied from
+ * Claim the code a screen shows: name it, give its time zone, orientation, place (#241), labels (#185: typed, or copied from
  * another screen), groups and display hours. `claim_screen` makes the screen with its labels; it is then added to its groups with `save_group`, the
  * same tools an agent would use (M3-08: no groups in the claim).
  */
@@ -21,6 +21,7 @@ import { labelRowsOf } from '~/state/labels';
 import { useAppStore } from '~/state/provider';
 import { hoursProblems } from '~/lib/screen-types';
 import { DisplayHoursEditor } from './display-hours-editor';
+import { PlaceField } from './place-field';
 import { normaliseCode, PAIRING_CODE_LENGTH, PairingCodeInput } from './pairing-code-input';
 
 function timezones(): string[] {
@@ -54,7 +55,7 @@ export function PairScreenForm({ groups: all, compact = false }: { groups: Group
   const groups = listedGroups(all);
   const browser = useBrowserZone();
   const orgDefaults = screensPage.useLoaderData({ select: (d) => d.settings });
-  const { code, name, timezone: chosenZone, orientation, groupIds, hours: chosenHours, pending, error } = useAppStore((s) => s.screens.pairing);
+  const { code, name, timezone: chosenZone, orientation, groupIds, hours: chosenHours, place, pending, error } = useAppStore((s) => s.screens.pairing);
   const enterPairingCode = useAppStore((s) => s.enterPairingCode);
   const nameNewScreen = useAppStore((s) => s.nameNewScreen);
   const chooseNewScreenZone = useAppStore((s) => s.chooseNewScreenZone);
@@ -143,6 +144,7 @@ export function PairScreenForm({ groups: all, compact = false }: { groups: Group
               </fieldset>
             )}
           </div>
+          <PlaceField form="pairing" id={id} place={place} timezone={timezone} onUseZone={chooseNewScreenZone} />
           {labelled.length > 0 && (
             <div className="flex flex-wrap items-end gap-2">
               <div className="grid gap-1.5 sm:max-w-xs">

@@ -359,6 +359,8 @@ function FeedingNow({
               <div key={s.id} className="contents">
                 <dt className="min-w-0 break-words">
                   {KIND_WORD[s.format]} · {s.name}
+                  {/* A weather source on each screen's place (#241): one source, polled once for each place its screens are at. */}
+                  {s.places > 0 && <span className="text-muted-foreground"> · covers {s.places === 1 ? '1 place' : `${s.places} places`}</span>}
                 </dt>
                 <dd className={cn('m-0 text-meta tabular-nums', state.tone === 'failing' ? 'font-semibold text-destructive' : 'text-muted-foreground')}>
                   {state.word}
