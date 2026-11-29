@@ -1,5 +1,6 @@
 // The live values the spot editor shows read from snapshots as the poller stores them: the
 // normalised feed through canonicalJson, which sorts every object's keys.
+import { madeBySpotEditor } from '@signforge/compiler/weather';
 import { canonicalJson, liveSources, parseTemplateManifest, readPath, type FieldDef, type TemplateManifest } from '@signforge/contract';
 import { parseCalendar, parseNews } from '@signforge/feeds';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -10,7 +11,6 @@ import {
   type DataSourceView,
   freshness,
   guessMapping,
-  madeByEditor,
   rowTitles,
   sameWeather,
   tableRows,
@@ -82,16 +82,16 @@ const ATLANTA = {
   timezone: 'America/New_York',
 };
 
-describe('madeByEditor', () => {
+describe('madeBySpotEditor', () => {
   it('knows the weather sources the editor makes from a place and units, and nothing a person typed', async () => {
     const live = { source: 'open-meteo' as const, fields: { temp: 'current.temperature_2m', high: 'daily.temperature_2m_max.0' } };
     for (const units of [
       { temperature: '°F', wind: 'mph' },
       { temperature: '°C', wind: 'km/h' },
     ] as const)
-      expect(madeByEditor((await weatherSource(live, ATLANTA, units)).id)).toBe(true);
+      expect(madeBySpotEditor((await weatherSource(live, ATLANTA, units)).id)).toBe(true);
     // A feed or calendar added by its address gets the server's id, or one a person or agent chose.
-    for (const id of ['src_8f2k3j4h5g6f7d8s', 'weather', 'news-bbc', 'weather-atlanta', 'weather-4180439-f-mph']) expect(madeByEditor(id), id).toBe(false);
+    for (const id of ['src_8f2k3j4h5g6f7d8s', 'weather', 'news-bbc', 'weather-atlanta', 'weather-4180439-f-mph']) expect(madeBySpotEditor(id), id).toBe(false);
   });
 
   it('omits daily.time, current.time and top-level timezone from Open-Meteo query variables while keeping forecast_days', async () => {
@@ -217,7 +217,7 @@ describe('a table template (issue #84)', () => {
   });
 
   it('is a source a person added, which the editor never deletes', () => {
-    expect(madeByEditor('src_8f2k3j4h5g6f7d8s')).toBe(false);
+    expect(madeBySpotEditor('src_8f2k3j4h5g6f7d8s')).toBe(false);
   });
 });
 

@@ -5,6 +5,7 @@
  * types only). It imports what ./outputs.ts may, and no tool file, for the CMS's DOM typecheck loads it.
  */
 import { fontById, HEX_COLOR } from '@signforge/compiler';
+import { PLACE_SOURCE_PREFIX } from '@signforge/compiler/weather';
 import { BINDING_PATH, ID_PATTERN, imageSizeProblem, SCREEN_BOX, safeUrl, TABLE_ROWS_PATH, VIDEO_SPEC } from '@signforge/contract';
 import { FEED_URL_PROBLEMS, type FeedUrlProblem, feedUrlProblem } from '@signforge/feeds';
 import { RENDITION_TYPES } from '@signforge/media/image-info';
@@ -23,6 +24,7 @@ import {
   orientation,
   pageInput,
   rule,
+  screenPlace,
   selector,
   timezone,
 } from './fields';
@@ -286,6 +288,10 @@ const binding = z.object({
     .regex(BINDING_PATH, 'must be a dot path such as current.temperature_2m')
     .describe(`A dot path into the source's snapshot; numbers index arrays: daily.temperature_2m_max.0, items. With table, ${TABLE_ROWS_PATH}`),
   table: tableMapping.optional(),
+  place: z
+    .literal('screen')
+    .optional()
+    .describe("A weather field: 'screen' shows each screen's own place's forecast in place of this source's place (describe(data_source))"),
 });
 
 export const bindings = z
@@ -501,7 +507,11 @@ export const jsonTableOnly = (f: string, path: string | null | undefined) => pat
 // Strict, as every save is: a field it does not take is refused by name, not dropped (review of #499).
 export const saveDataSourceInput = z.strictObject({
   dataSourceId: id('data source').optional().describe('The source to change; omit to add one'),
-  id: id('data source').optional().describe('A new source: the id spots bind with, such as weather; made for you if absent'),
+  id: id('data source')
+    // A publish's place sources (#241) have these ids: one made first would stand in for a place's forecast.
+    .refine((v) => !v.startsWith(PLACE_SOURCE_PREFIX), `an id starting ${PLACE_SOURCE_PREFIX} is a screen place's forecast's`)
+    .optional()
+    .describe('A new source: the id spots bind with, such as weather; made for you if absent'),
   name: name('data source').optional(),
   format: sourceFormat.optional().describe("A new source's format; fixed once made"),
   feedUrl: feedUrl.optional().describe('Feeds: the URL, https, on the default port, naming a public host. Stored encrypted and never shown again'),
@@ -802,6 +812,7 @@ export const inputs = {
     locale: locale.optional(),
     displayHours: displayHours.optional().describe('Omit for always on'),
     labels: labels.optional().describe('Its first labels, by key, such as { "region": "north" }; as update_screen_labels sets them'),
+    place: screenPlace.optional(),
     idempotencyKey,
   }),
   // ------------------------------------------------------------ playlists
@@ -943,11 +954,12 @@ export const inputs = {
       locale: locale.nullable().optional(),
       orientation: orientation.optional(),
       displayHours: displayHours.nullable().optional(),
+      place: screenPlace.nullable().optional(),
       ifVersion,
     })
     .refine(
-      (v) => v.name !== undefined || v.timezone !== undefined || v.locale !== undefined || v.orientation !== undefined || v.displayHours !== undefined,
-      'give at least one of name, timezone, locale, orientation or displayHours to change',
+      (v) => [v.name, v.timezone, v.locale, v.orientation, v.displayHours, v.place].some((x) => x !== undefined),
+      'give at least one of name, timezone, locale, orientation, displayHours or place to change',
     ),
   screen_command: z.strictObject({
     screenId: id('screen'),

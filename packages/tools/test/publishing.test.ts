@@ -335,7 +335,10 @@ describe('publishOrg', () => {
       r.screens.find((s) => s.screenId === screenId)!.manifest!.schedule.map((e) => e.id);
     // As the publish tool stores it: the batch, and each screen's desired manifest.
     const commit = (r: Awaited<ReturnType<typeof publishOrg>>) =>
-      org.commit([...r.writes, ...r.screens.flatMap((x) => (x.manifest ? org.screens.stage.setDesiredManifest(x.screenId, x.manifest.id, null).writes : []))]);
+      org.commit([
+        ...r.writes,
+        ...r.screens.flatMap((x) => (x.manifest ? org.screens.stage.setDesiredManifest(x.screenId, x.manifest.id, null, []).writes : [])),
+      ]);
     const first = await publishOrg(org, opts);
     await commit(first);
     // Matched case-insensitively, as a selector matches: the hall, not the lobby.
@@ -390,7 +393,7 @@ describe('concurrent publishes (R09)', () => {
   const commitPublish = (org: TestScope, result: Publish) =>
     org.commit([
       ...result.writes,
-      ...result.screens.flatMap((s) => (s.manifest ? org.screens.stage.setDesiredManifest(s.screenId, s.manifest.id, null).writes : [])),
+      ...result.screens.flatMap((s) => (s.manifest ? org.screens.stage.setDesiredManifest(s.screenId, s.manifest.id, null, []).writes : [])),
     ]);
   const titleOn = (result: Publish, screenId: string) =>
     (result.screens.find((s) => s.screenId === screenId)!.manifest!.spots[x('deal')] as Extract<Spot, { kind: 'template' }>).data.title;
@@ -1132,7 +1135,10 @@ describe('the publish tools (M3-18)', () => {
       // Deleted, then uploaded again (as `/admin` does): it is pointed at, and marked stored.
       await sweptManifests(org, [a!], AT - 1);
       expect(await p.call('publish_manifest_to_screen', a)).toMatchObject({ ok: false, error: 'not_found' });
-      await env.BLOBS.put(manifestKey(org.orgId, a!.screenId, a!.manifestId), JSON.stringify({ files: {}, spots: {}, templates: {}, screen: {} }));
+      await env.BLOBS.put(
+        manifestKey(org.orgId, a!.screenId, a!.manifestId),
+        JSON.stringify({ files: {}, spots: {}, templates: {}, dataSources: {}, screen: {} }),
+      );
       expect(await p.call('publish_manifest_to_screen', a)).toMatchObject({ ok: true, output: { changed: true } });
       expect(await org.screens.get(lobby.id)).toMatchObject({ desiredManifestId: a!.manifestId });
       const row = await env.DB.prepare('SELECT deleted_at AS d FROM stored_manifests WHERE org_id = ? AND manifest_id = ?')

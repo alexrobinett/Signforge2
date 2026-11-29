@@ -12,6 +12,7 @@ import { unreachableAfterMs } from './settings';
 import { defineTool, notFound, ToolError } from './tool';
 import { outputs, type CredentialView, type ScreenView } from './outputs';
 import { inputs } from './inputs';
+import type { ScreenPlace } from '@signforge/compiler/weather';
 
 /** How long a display override lasts at most: on a screen without display hours, and over a closed weekend. */
 export const OVERRIDE_LIMIT_MS = 12 * 3_600_000;
@@ -32,6 +33,9 @@ export async function loadManifest(blobs: R2Bucket, key: string): Promise<Screen
   manifests.set(key, m);
   return m;
 }
+
+/** A screen's place, as update_screen and claim_screen stored it from their checked input. */
+export const placeOf = (s: Pick<Screen, 'placeJson'>): ScreenPlace | null => (s.placeJson ? JSON.parse(s.placeJson) : null);
 
 const hoursOf = (s: Pick<Screen, 'displayHoursJson'>) => (s.displayHoursJson ? (JSON.parse(s.displayHoursJson) as DisplayHours) : null);
 
@@ -100,6 +104,7 @@ export async function screenView(
     orientation: s.orientation,
     kind: s.kind,
     displayHours: hours,
+    place: placeOf(s),
     labels: { ...own },
     systemLabels: systemLabels(s),
     status: revoked ? 'revoked' : 'active',
@@ -255,7 +260,7 @@ const getScreen = defineTool({
 const updateScreen = defineTool({
   name: 'update_screen',
   description:
-    'Change a screen: its name, which people see in the CMS and screens do not show, or its time zone, locale, orientation or display hours, which reach it with the next publish. Give only what changes; null clears locale or display hours. Pass the version you read as ifVersion. Returns { screen }.',
+    'Change a screen: its name, which people see in the CMS and screens do not show, or its time zone, locale, orientation, display hours or place (describe(screen)), which reach it with the next publish. Give only what changes; null clears locale, display hours or place. Pass the version you read as ifVersion. Returns { screen }.',
   scope: 'screens:manage',
   minRole: 'editor',
   mutates: true,
@@ -275,6 +280,7 @@ const updateScreen = defineTool({
           locale: input.locale,
           orientation: input.orientation,
           displayHoursJson: input.displayHours === undefined ? undefined : input.displayHours === null ? null : JSON.stringify(input.displayHours),
+          placeJson: input.place === undefined ? undefined : input.place === null ? null : JSON.stringify(input.place),
         },
         input.ifVersion,
       ),

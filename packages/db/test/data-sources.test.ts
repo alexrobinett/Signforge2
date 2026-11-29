@@ -167,3 +167,55 @@ describe('dataSources.stage.deleteUnbound', () => {
     expect(await b.scope.dataSources.get(b.dataSource)).toBeDefined();
   });
 });
+
+describe('dataSources.places', () => {
+  const austin = { id: 'wxp-austin', name: 'Weather, Austin', url: 'https://api.open-meteo.com/v1/forecast?latitude=30.3', refreshS: 300 };
+
+  it('makes a place source once, gives it the sources it stands in for now, and is never listed, got or bound as a source', async () => {
+    const o = await seedOrg(env.DB, 'org-places');
+    const org = o.scope;
+    await org.commit(org.dataSources.places.stage.put([{ ...austin, for: ['weather-b', 'weather-a'] }]).writes);
+    await org.commit(org.dataSources.places.stage.put([{ ...austin, for: ['weather-a'] }]).writes);
+
+    expect(await org.dataSources.places.list()).toMatchObject([
+      { id: 'wxp-austin', format: 'json', placeUrl: austin.url, placeForJson: '["weather-a"]', nextPollAt: 0, urlEncrypted: '' },
+    ]);
+    expect((await org.dataSources.list()).map((d) => d.id)).toEqual([o.dataSource]);
+    expect(await org.dataSources.get('wxp-austin')).toBeUndefined();
+    await expect(org.spots.update(o.templateSpot, { bindingsJson: JSON.stringify({ title: { source: 'wxp-austin', path: 'current.x' } }) })).rejects.toThrow(
+      /data source wxp-austin/,
+    );
+    // The poller saves its polls as any source's.
+    await org.dataSources.savePoll('wxp-austin', { source: { nextPollAt: NOW }, snapshot: { version: 'v1', fetchedAt: NOW, checkedAt: NOW, dataJson: '{}' } });
+    expect(await org.dataSources.snapshots(['wxp-austin'])).toHaveLength(1);
+  });
+
+  it('never turns a source someone made into a place source', async () => {
+    const o = await seedOrg(env.DB, 'org-places-made');
+    const org = o.scope;
+    await org.commit(org.dataSources.places.stage.put([{ ...austin, id: o.dataSource, for: [] }]).writes);
+    expect(await org.dataSources.get(o.dataSource)).toMatchObject({ placeUrl: null, placeForJson: null });
+  });
+
+  it("prunes the place sources no screen's desired or previous manifest reads, with their snapshots, in its own org only", async () => {
+    const o = await seedOrg(env.DB, 'org-places-prune');
+    const other = await seedOrg(env.DB, 'org-places-prune-b');
+    const org = o.scope;
+    const put = (id: string) => org.dataSources.places.stage.put([{ ...austin, id, for: [] }]).writes;
+    const desire = (manifest: string, places: string[]) => org.screens.stage.setDesiredManifest(o.screen, manifest.repeat(64), null, places).writes;
+    await org.commit([...put('wxp-old'), ...put('wxp-before'), ...put('wxp-now'), ...desire('a', ['wxp-old']), ...desire('b', ['wxp-before'])]);
+    await org.commit(desire('c', ['wxp-now']));
+    await other.scope.commit(other.scope.dataSources.places.stage.put([{ ...austin, id: 'wxp-old', for: [] }]).writes);
+    await org.dataSources.savePoll('wxp-old', { source: { nextPollAt: NOW }, snapshot: { version: 'v1', fetchedAt: NOW, checkedAt: NOW, dataJson: '{}' } });
+
+    await org.commit(org.dataSources.places.stage.prune().writes);
+    expect((await org.dataSources.places.list()).map((d) => d.id)).toEqual(['wxp-before', 'wxp-now']);
+    expect(await org.dataSources.snapshots(['wxp-old'])).toEqual([]);
+    // The same manifest made desired again leaves the one before as it was.
+    await org.commit([...desire('c', ['wxp-now']), ...org.dataSources.places.stage.prune().writes]);
+    expect((await org.dataSources.places.list()).map((d) => d.id)).toEqual(['wxp-before', 'wxp-now']);
+    expect((await other.scope.dataSources.places.list()).map((d) => d.id)).toEqual(['wxp-old']);
+    // A source someone made is never pruned.
+    expect(await org.dataSources.get(o.dataSource)).toBeDefined();
+  });
+});

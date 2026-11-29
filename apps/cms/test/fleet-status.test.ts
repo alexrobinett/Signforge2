@@ -12,6 +12,7 @@ const asleep: ScreenView = {
   name: 'Window',
   timezone: 'UTC',
   locale: null,
+  place: null,
   orientation: 'landscape',
   kind: 'device',
   displayHours: { weekly: [{ days: [1, 2, 3, 4, 5], from: '12:00', to: '20:00' }] },

@@ -15,7 +15,8 @@
  * the stage to play until the source's first poll.
  */
 import { type LiveSourceDef, readPath, type TableFeed, type TemplateManifest } from '@signforge/contract';
-import { bindAll, type PlaceView, type TableFormat, weatherSource, weatherToKeep, weatherToReuse, type WeatherUnits } from '~/lib/live-data';
+import { madeBySpotEditor, type WeatherUnits } from '@signforge/compiler/weather';
+import { bindAll, type PlaceView, placeModeOf, type TableFormat, weatherSource, weatherToKeep, weatherToReuse, withPlaceMode } from '~/lib/live-data';
 import type { SpotView } from '~/lib/spots';
 import { callTool, Refusal, toolMessage } from '~/lib/tools';
 import { dataSourceKeys, dataSourceQuery, dataSourcesQuery } from '~/queries/spots';
@@ -180,11 +181,12 @@ export const createSpotSourceSlice: SliceCreator<SpotSourceSlice> = (set, get, {
     // A table's mapping is guessed from its columns: the latest snapshot's, or what was just read.
     const known = readPath(read?.snapshot?.data, 'columns');
     const columns = Array.isArray(known) ? known : (get().readTables[dataSourceId]?.columns ?? []);
-    get().editSpot(t.orgId, t.spot.id, (d) => ({
-      ...d,
-      data: { ...d.data, ...data },
-      bindings: bindAll(t.manifest, t.live, d.bindings, dataSourceId, columns),
-    }));
+    get().editSpot(t.orgId, t.spot.id, (d) => {
+      const bindings = bindAll(t.manifest, t.live, d.bindings, dataSourceId, columns);
+      // A weather spot starts on each screen's place (#241); one bound already keeps its choice when its place changes.
+      const mode = madeBySpotEditor(dataSourceId) ? (placeModeOf(t.live, d.bindings) ?? 'screen') : 'source';
+      return { ...d, data: { ...d.data, ...data }, bindings: withPlaceMode(t.live, bindings, mode) };
+    });
     source(t, (s) => ({ ...initial, units: s.units, fallbackOpen: s.fallbackOpen, focusChange: true }));
   }
 

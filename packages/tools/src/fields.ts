@@ -41,6 +41,14 @@ export const name = (what: string) => z.string().trim().min(1, `the ${what} need
 
 export const timezone = z.string().refine(validTimezone, 'not an IANA time zone').describe('IANA time zone, such as Europe/London');
 
+/**
+ * A screen place (#241): a place from find_places, as its name, latitude, longitude and time zone. Set by hand, never
+ * detected; screens get it at the next publish.
+ */
+export const screenPlace = z
+  .strictObject({ name: z.string().trim().min(1).max(100), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), timezone })
+  .describe('A place from find_places: its name, latitude, longitude and timezone (describe(screen))');
+
 export const locale = z
   .string()
   .refine((v) => {

@@ -264,7 +264,11 @@ test('a template with two sources: a place for the weather and a feed for the ne
   const weatherId: string = spot.bindings.temp.dataSourceId;
   expect(weatherId).toMatch(/^weather-4180439-f-mph-/);
   expect(weatherId).toBe((await tool(page, 'get_spot', { spotId: first })).spot.bindings.temp.dataSourceId);
-  expect(spot.bindings).toEqual({ temp: { dataSourceId: weatherId, path: 'current.temperature_2m' }, items: { dataSourceId: feed.id, path: 'items' } });
+  // A new weather spot shows each screen's place (#241); the news is the feed's everywhere.
+  expect(spot.bindings).toEqual({
+    temp: { dataSourceId: weatherId, path: 'current.temperature_2m', place: 'screen' },
+    items: { dataSourceId: feed.id, path: 'items' },
+  });
 
   // Both polls land: each block shows its own source's values, and the stage plays both.
   await pollFound(spotId, weatherId, ATLANTA);

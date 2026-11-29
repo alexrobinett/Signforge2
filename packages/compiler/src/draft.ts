@@ -36,6 +36,11 @@ export interface DraftBinding {
   dataSourceId: string;
   path: string;
   table?: TableMapping;
+  /**
+   * An Open-Meteo field's place (#241): `screen` shows each screen's own place, which the publish puts in for
+   * `dataSourceId` on a screen with one; absent, the source's place everywhere. A screen never sees it.
+   */
+  place?: 'screen';
 }
 
 type DateDef = Extract<ScalarFieldDef, { type: 'date' | 'datetime' }>;

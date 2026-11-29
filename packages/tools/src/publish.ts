@@ -22,7 +22,7 @@ import { published, rollbackOpen, STORAGE_GRACE_MS, type OrgScope, type Schedule
 import { manifestPhotoSources } from '@signforge/player-core';
 import { z } from 'zod';
 import { clearOfSweep } from './assets';
-import { madeBySpotEditor } from './data-sources';
+import { madeBySpotEditor, placeSourcesOf } from '@signforge/compiler/weather';
 import { sha256Hex } from './dispatch';
 import { parseHeartbeat } from './heartbeat';
 import { defaultConflict } from './playlists';
@@ -78,8 +78,8 @@ const publishManifestToScreen = defineTool({
       write({ row: undefined, writes: org.storage.stage.notDeleted(files, now) });
       write(org.storage.stage.index([{ screenId: screen.id, id: input.manifestId, files }], Date.now()));
       write({ row: undefined, writes: org.storage.stage.manifestsStored([at], since, since) });
-      // The sources it shows photos for, beside it, so the feed poller reads no manifest (#486).
-      write(org.screens.stage.setDesiredManifest(screen.id, input.manifestId, manifestPhotoSources(manifest)));
+      // The sources it shows photos for, beside it, so the feed poller reads no manifest (#486), and the place sources it reads (#241).
+      write(org.screens.stage.setDesiredManifest(screen.id, input.manifestId, manifestPhotoSources(manifest), placeSourcesOf(manifest)));
       // The screen's socket carries it at once; its next sync would anyway.
       notify((screens) => screens.manifest(screen.id, input.manifestId));
     }
@@ -111,11 +111,12 @@ function sourcesIn(json: string | null | undefined): string[] {
  * Stage a publish's record and its screens' switches, and queue telling the screens: the part of
  * a publish and a roll back that is the same. The caller has staged the move of the revision.
  * `photoSources`: what each manifest shows photos for (`manifestPhotoSources`, #486), null if not known.
+ * `placeSources`: the place sources it reads (`placeSourcesOf`, #241), kept while it is a screen's desired or previous manifest.
  */
 async function switchScreens(
   ctx: Pick<ToolContext<unknown>, 'org' | 'actor' | 'write' | 'notify'>,
   revision: number,
-  rows: { screenId: string; manifestId: string; photoSources: string[] | null }[],
+  rows: { screenId: string; manifestId: string; photoSources: string[] | null; placeSources: string[] }[],
   restoresId?: string,
   changes?: PublishView['changes'],
   targetsJson: string | null = null,
@@ -130,7 +131,7 @@ async function switchScreens(
   );
   const switched = rows.map(({ screenId, manifestId }) => ({ screenId, manifestId }));
   write(org.publishes.stage.addScreens(made.id, switched));
-  for (const r of rows) write(org.screens.stage.setDesiredManifest(r.screenId, r.manifestId, r.photoSources));
+  for (const r of rows) write(org.screens.stage.setDesiredManifest(r.screenId, r.manifestId, r.photoSources, r.placeSources));
   if (rows.length) notify((screens) => screens.manifests(switched));
   return { id: made.id, revision, screens: rows.length, previousId: previous?.id ?? null };
 }
@@ -209,6 +210,8 @@ export async function runPublish(
   // read of its guards, not after every removal's or pin's (#396, #523).
   write(removals);
   write(pinGuards);
+  // The place sources its manifests name (#241), made if new.
+  write(org.dataSources.places.stage.put([...result.places.values()]));
   // What the manifests it stores name, for the storage sweep to keep (#235), and held to the commit: a file of an asset
   // deleted while this compiled refuses the batch, and the publish runs again from a fresh read (review of #429).
   const files = [...new Set(changed.flatMap((m) => Object.keys(m.files)))];
@@ -263,13 +266,16 @@ export async function runPublish(
   const made = await switchScreens(
     ctx,
     result.revision + 1,
-    changed.map((m) => ({ screenId: m.screen.id, manifestId: m.id, photoSources: manifestPhotoSources(m) })),
+    changed.map((m) => ({ screenId: m.screen.id, manifestId: m.id, photoSources: manifestPhotoSources(m), placeSources: placeSourcesOf(m) })),
     undefined,
     changes,
     // Whom each group reached, as this publish resolved them (#187), with its row in the same batch.
     recordTargets(result.graph),
     latest ?? null,
   );
+  // After the switches: the place sources no screen's manifest or the one before it reads go, snapshots and all. Undo
+  // sends a screen back to the one before, and a screen that cannot compile keeps its own, so both find theirs polled.
+  write(org.dataSources.places.stage.prune());
   // Stored before the switch commits, so a screen told of a manifest can fetch it. Keyed by
   // content: one stored by a publish that then lost its commit is the same object again.
   await Promise.all(
@@ -446,12 +452,14 @@ const rollBackPublish = defineTool({
       throw new ToolError('conflict', `publish v${target.revision}'s manifests are no longer stored, so it can no longer be rolled back to`, { tooOld: true });
     write({ row: undefined, writes: org.storage.stage.manifestsStored(stored, now, 0) });
     write(org.publishes.stage.advance(revision));
-    // What each shows photos for (#486), read once here so the feed poller need not. One that cannot be read is not
-    // known: the poller reads it then, and finds what a screen would.
+    // What each shows photos for (#486), read once here so the feed poller need not, and the place sources it reads
+    // (#241), kept for it. One that cannot be read is not known: the poller reads it then, and finds what a screen
+    // would; a screen cannot fetch it either, so it needs no place source kept.
     const withSources = await Promise.all(
       rows.map(async (r) => {
         const obj = await blobs.get(manifestKey(org.orgId, r.screenId, r.manifestId));
-        return { ...r, photoSources: obj ? manifestPhotoSources(await obj.json<ScreenManifest>()) : null };
+        const m = obj && (await obj.json<ScreenManifest>());
+        return { ...r, photoSources: m ? manifestPhotoSources(m) : null, placeSources: m ? placeSourcesOf(m) : [] };
       }),
     );
     // Screens go back to what that publish sent, so whom its groups reached is theirs again: the next preview compares with it (review of #620).

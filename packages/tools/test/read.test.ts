@@ -297,7 +297,7 @@ describe('describe', () => {
     expect(await rules('publish')).toContain('fell_back');
     expect(await rules('schedule_entry')).toContain('the highest priority wins');
     expect(await rules('asset')).toContain('H.264');
-    expect(await rules('screen')).toBeNull();
+    expect(await rules('screen')).toContain('never detected');
     for (const [name, text] of [
       ['get_publish', 'fell_back'],
       ['save_schedule_entry', 'highest priority'],

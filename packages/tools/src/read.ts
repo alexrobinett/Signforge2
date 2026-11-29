@@ -78,7 +78,9 @@ function templateSummary(row: Row): Row {
 
 export const READ_TYPES = {
   screen: {
-    about: 'screens: name, state, settings, labels, what they play',
+    about: 'screens: name, state, settings, labels, place, what they play',
+    rules:
+      "A screen's place is where it is: a place from find_places (name, latitude, longitude, timezone), set by a person or an agent with update_screen or at pairing, never detected, at most one per screen and none for groups. It is not a label. Weather spots on \"Each screen's place\" show its forecast and its name there; a screen without one shows the spot's own place, the fallback. Like any setting it reaches the screen at the next publish, and preview_publish names it as that screen's reason; it changes only screens playing such a spot. Its time zone does not change the screen's: set timezone as well if it should.",
     list: { tool: 'list_screens', items: 'screens' },
     get: { tool: 'get_screen', id: 'screenId', item: 'screen', maxIds: 4 },
     summary: ['id', 'name', 'state', 'lastSeenAt', 'timezone', 'orientation', 'labels', 'version'],
@@ -137,6 +139,8 @@ export const READ_TYPES = {
   },
   data_source: {
     about: 'live data sources (feeds, tables, weather); full with ids adds the latest snapshot',
+    rules:
+      "A weather source made from a place (id weather-<place>-<units>-<hash>) can follow each screen's place: a spot binding its fields with place: 'screen' shows, on each screen with a place, that place's forecast, and on a screen without one this source's, as the fallback. The publish polls one forecast per place (rounded to a tenth of a degree), shared by every screen and spot there, and lists none of them: the source's places counts those screens show now, not one kept only for Undo. A source made from a feed URL shows only its own place.",
     list: { tool: 'list_data_sources', items: 'dataSources' },
     get: { tool: 'get_data_source', id: 'dataSourceId', item: 'dataSource', maxIds: 18 },
     summary: ['id', 'name', 'format', 'refreshS', 'lastError', 'version'],
@@ -144,7 +148,7 @@ export const READ_TYPES = {
   spot: {
     about: 'spots: what plays, as drafted; full has their data',
     rules:
-      "A template spot's field can be bound to one of the organization's data sources (bindings): it then shows the source's value at its path, and the field's value in data stays as the fallback a screen shows without fresh data. A template's manifest says which fields are live and their usual paths: live.fields for one source, or each named source's fields under live.sources, each source's fields bound to a data source of its kind. A list field can be filled from a csv or json-table source's rows (path rows, with a table mapping of item properties to columns). Nothing reaches a screen until the spot is published. A new spot's durationMs defaults to its template's default, or 10 s. A template spot's data must pass its template's checks; a field left out takes its default. A spot's kind and template are fixed once made, and a change replaces each of data, assets and bindings whole. sample: true starts a new template spot's texts and lists with its template's sample copy (its defaults; live fields stay empty), in place of data, recorded as sampleFields until each is edited: publish refuses the spot while any is left, unless a person allows it. An idempotencyKey keeps a retry from creating it twice; ifVersion keeps a change made since from being overwritten.",
+      "A template spot's field can be bound to one of the organization's data sources (bindings): it then shows the source's value at its path, and the field's value in data stays as the fallback a screen shows without fresh data. A template's manifest says which fields are live and their usual paths: live.fields for one source, or each named source's fields under live.sources, each source's fields bound to a data source of its kind. A list field can be filled from a csv or json-table source's rows (path rows, with a table mapping of item properties to columns). A weather source's fields bound with place: 'screen' show each screen's own place instead, and its place field shows that place's name (describe(data_source)); every field of one source says the same. Nothing reaches a screen until the spot is published. A new spot's durationMs defaults to its template's default, or 10 s. A template spot's data must pass its template's checks; a field left out takes its default. A spot's kind and template are fixed once made, and a change replaces each of data, assets and bindings whole. sample: true starts a new template spot's texts and lists with its template's sample copy (its defaults; live fields stay empty), in place of data, recorded as sampleFields until each is edited: publish refuses the spot while any is left, unless a person allows it. An idempotencyKey keeps a retry from creating it twice; ifVersion keeps a change made since from being overwritten.",
     list: { tool: 'list_spots', items: 'spots' },
     get: { tool: 'get_spot', id: 'spotId', item: 'spot', maxIds: 30 },
     summary: ['id', 'name', 'kind', 'durationMs', 'templateVersionId', 'url', 'version', 'published', 'draftChanged'],

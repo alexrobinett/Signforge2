@@ -56,6 +56,15 @@ export interface QueuedAlert {
   channels: readonly AlertDelivery['channel'][];
   giveUpAt: number;
 }
+/** A place source as a publish names it (#241): its forecast URL, its poll interval, and the sources it stands in for. */
+export interface PlaceSource {
+  id: string;
+  name: string;
+  url: string;
+  refreshS: number;
+  for: readonly string[];
+}
+
 /** The most labels a screen has, and the most label keys an org's screens use between them. */
 export const LABEL_LIMITS = { perScreen: 32, keys: 100 } as const;
 type PublishRequestRow = typeof s.publishRequests.$inferSelect;
@@ -529,6 +538,21 @@ export function scoped(d1: D1Database, orgId: string) {
   const pr = s.publishRequests;
   const publishRequests = entity(db, orgId, pr, 'prq');
   const dataSources = entity(db, orgId, s.dataSources, 'src', 'content');
+  /** The sources people and agents made: a place source (#241) is the publish's, never shown, bound or edited. */
+  const madeSources = {
+    get: async (id: string) => {
+      const row = await dataSources.get(id);
+      return row?.placeUrl === null ? row : undefined;
+    },
+    getMany: async (ids: readonly string[]) => (await dataSources.getMany(ids)).filter((d) => d.placeUrl === null),
+    list: async () =>
+      db
+        .select()
+        .from(s.dataSources)
+        .where(and(eq(s.dataSources.orgId, orgId), isNull(s.dataSources.placeUrl)))
+        .orderBy(asc(s.dataSources.id))
+        .all(),
+  };
   const connectionRows = entity(db, orgId, s.connections, 'con');
   const authorizations = entity(db, orgId, s.connectionAuthorizations, 'oas');
   const grants = entity(db, orgId, s.agentGrants, 'agt');
@@ -550,7 +574,7 @@ export function scoped(d1: D1Database, orgId: string) {
   const checkBindings = async (json: string | null | undefined) => {
     if (json == null) return;
     const ids = [...new Set(Object.values(JSON.parse(json) as Record<string, { source: string }>).map((b) => b.source))];
-    const found = new Set((await dataSources.getMany(ids)).map((d) => d.id));
+    const found = new Set((await madeSources.getMany(ids)).map((d) => d.id));
     for (const id of ids) if (!found.has(id)) throw new NotInOrgError('data source', id);
   };
   type SpotPatch = { templateVersionId?: string | null; assetMapJson?: string | null; assetId?: string | null; bindingsJson?: string | null };
@@ -842,19 +866,23 @@ export function scoped(d1: D1Database, orgId: string) {
         },
         /**
          * As `setDesiredManifest`, staged, with the sources the manifest shows photos for (`manifestPhotoSources`,
-         * #486), or null when they could not be worked out (the feed poller then reads the manifest). Stages nothing
+         * #486), or null when they could not be worked out (the feed poller then reads the manifest), and the place
+         * sources it reads (#241), which the previous manifest's take over as it becomes the previous. Stages nothing
          * for a screen the org does not have.
          */
-        setDesiredManifest: (screenId: string, manifestId: string, photoSources: readonly string[] | null): Staged => {
+        setDesiredManifest: (screenId: string, manifestId: string, photoSources: readonly string[] | null, placeSources: readonly string[]): Staged => {
           const sc = s.screens;
+          const same = sql`${sc.desiredManifestId} IS ${manifestId}`;
           return staged(
             undefined,
             db
               .update(sc)
               .set({
-                previousManifestId: sql`CASE WHEN ${sc.desiredManifestId} IS ${manifestId} THEN ${sc.previousManifestId} ELSE ${sc.desiredManifestId} END`,
+                previousManifestId: sql`CASE WHEN ${same} THEN ${sc.previousManifestId} ELSE ${sc.desiredManifestId} END`,
+                previousPlaceSourcesJson: sql`CASE WHEN ${same} THEN ${sc.previousPlaceSourcesJson} ELSE ${sc.desiredPlaceSourcesJson} END`,
                 desiredManifestId: manifestId,
                 desiredPhotoSourcesJson: photoSources && JSON.stringify({ manifest: manifestId, sources: photoSources }),
+                desiredPlaceSourcesJson: JSON.stringify(placeSources),
               })
               .where(and(eq(sc.orgId, orgId), eq(sc.id, screenId))),
           );
@@ -2093,6 +2121,78 @@ export function scoped(d1: D1Database, orgId: string) {
 
     dataSources: {
       ...dataSources,
+      ...madeSources,
+      /**
+       * Place sources (#241): the forecasts a publish makes for the places where screens show "Each screen's place"
+       * weather, one per forecast and rounded point, shared by every screen and spot there. Only publishes write them;
+       * the poller polls them as any source.
+       */
+      places: {
+        list: async () =>
+          db
+            .select()
+            .from(s.dataSources)
+            .where(and(eq(s.dataSources.orgId, orgId), isNotNull(s.dataSources.placeUrl)))
+            .orderBy(asc(s.dataSources.id))
+            .all(),
+        stage: {
+          /**
+           * Each of these named by a publish: made if new (polled within a minute), else given the sources it stands in
+           * for now. One statement per four.
+           */
+          put: (rows: readonly PlaceSource[]): Staged => {
+            const ds = s.dataSources;
+            const full = rows.map((r) =>
+              fullRow(ds, {
+                orgId,
+                id: r.id,
+                name: r.name,
+                format: 'json',
+                urlEncrypted: '',
+                placeUrl: r.url,
+                placeForJson: JSON.stringify([...r.for].sort()),
+                refreshS: r.refreshS,
+                photos: false,
+              }),
+            );
+            // Four rows a statement: D1 binds at most 100 values to one.
+            return staged(
+              undefined,
+              ...chunk(full, 4).map((part) =>
+                db
+                  .insert(ds)
+                  .values(part as never)
+                  .onConflictDoUpdate({
+                    target: [ds.orgId, ds.id],
+                    set: { placeForJson: sql`excluded.${sql.identifier(ds.placeForJson.name)}` },
+                    setWhere: isNotNull(ds.placeUrl),
+                  }),
+              ),
+            );
+          },
+          /**
+           * Delete the place sources, with their snapshots, that no screen's desired or previous manifest reads, as
+           * `screens.stage.setDesiredManifest` recorded them: staged after the batch's switches, it sees them.
+           */
+          prune: (): Staged => {
+            const sc = s.screens;
+            const read = (column: typeof sc.desiredPlaceSourcesJson | typeof sc.previousPlaceSourcesJson) =>
+              sql`SELECT j.value FROM ${sc}, json_each(${column}) AS j WHERE ${sc.orgId} = ${orgId}`;
+            return staged(
+              undefined,
+              db
+                .delete(s.dataSources)
+                .where(
+                  and(
+                    eq(s.dataSources.orgId, orgId),
+                    isNotNull(s.dataSources.placeUrl),
+                    sql`${s.dataSources.id} NOT IN (${read(sc.desiredPlaceSourcesJson)} UNION ${read(sc.previousPlaceSourcesJson)})`,
+                  ),
+                ),
+            );
+          },
+        },
+      },
       stage: {
         ...dataSources.stage,
         insert: async (values: NewRow<typeof s.dataSources>) => {

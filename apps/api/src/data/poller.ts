@@ -9,6 +9,9 @@
  * news source's photos are shown counts what screens play as well (their desired manifests, an
  * `sf push`'s too, #481); its fit counts published spots alone, each screen checking its own.
  *
+ * A place source (#241), which a publish makes for the screens at one place, is polled as any JSON source, from the
+ * forecast URL it keeps in plain. No published spot binds it by its id, so only each screen checks its fit.
+ *
  * A provider source (`format: 'provider'`) is read through its connection's adapter instead
  * (../connectors): the provider's fixed hosts only, with the connection's grant, refreshed
  * first when it runs out within REFRESH_MARGIN_MS, or once when the provider refuses the access
@@ -192,8 +195,8 @@ export async function pollDataSources(
     // Deleted since it was claimed.
     if (!loaded) return;
     const { org, source: row, snapshotVersion } = loaded;
-    // The feed URL, or a provider source's resource.
-    const url = await openFeedUrl(env, { orgId, id }, row.urlEncrypted);
+    // The feed URL, or a provider source's resource; a place source's forecast is stored in plain (#241).
+    const url = row.placeUrl ?? (await openFeedUrl(env, { orgId, id }, row.urlEncrypted));
     const host = row.format === 'provider' ? `connection:${row.connectionId}` : url ? new URL(url).hostname : '';
     // At most PER_HOST at a time per host: each waits for the one PER_HOST places ahead of it.
     const queue = hosts.get(host) ?? [];

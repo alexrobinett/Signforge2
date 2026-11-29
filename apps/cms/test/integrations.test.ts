@@ -26,6 +26,7 @@ const source = (over: Partial<ListedSource> = {}): ListedSource => ({
   horizonDays: null,
   rowsPath: null,
   photos: true,
+  places: 0,
   nextPollAt: NOW + 60_000,
   failures: 0,
   lastError: null,

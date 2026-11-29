@@ -2,18 +2,18 @@
  * `preview_publish` (#187): what pressing Publish would do, worked out as the publish works it out (`dryPublish`, the
  * dry run the agent drawer's publish card and the approvals queue use) and written nowhere. It names each screen whose
  * manifest would change and why: a group it would join or leave since the last publish (its record of whom each group
- * reached, `publishes.targets_json`), a draft going live that reaches it, or its brand kit: another kit, or the same
- * one changed, against the kit in the manifest the screen has (#388; kits have no drafts). Smart groups make membership
- * move with labels, so a label edit shows here before it reaches any screen.
+ * reached, `publishes.targets_json`), a draft going live that reaches it, its brand kit: another kit, or the same
+ * one changed, against the kit in the manifest the screen has (#388; kits have no drafts), or its place (#241). Smart
+ * groups make membership move with labels, so a label edit shows here before it reaches any screen.
  */
 import { reaches, targetIdOf, type ScheduleScreen } from '@signforge/compiler/schedule';
 import { published } from '@signforge/db';
 import { canonicalJson } from '@signforge/contract';
 import { sha256Hex } from './dispatch';
 import { outputs } from './outputs';
-import { dryPublish, groupMoves, readTargets, type OrgGraph } from './publishing';
+import { dryPublish, groupMoves, readPlaces, readTargets, type OrgGraph } from './publishing';
 import { manifestKey } from './r2';
-import { loadManifest } from './screens';
+import { loadManifest, placeOf } from './screens';
 import { defineTool } from './tool';
 import { inputs } from './inputs';
 
@@ -37,7 +37,7 @@ function publishedOf(graph: OrgGraph) {
 export const previewPublish = defineTool({
   name: 'preview_publish',
   description:
-    'What publishing every changed draft would do, without publishing: the screens whose content would change and why (a group joined or left since the last publish, a draft going live that reaches it, its brand kit: another kit or the same one changed), and how each group would change. For people: an agent sees the same on its publish card. Returns { screens, unchanged, failed, groups, samples }.',
+    'What publishing every changed draft would do, without publishing: the screens whose content would change and why (a group joined or left since the last publish, a draft going live that reaches it, its brand kit: another kit or the same one changed, its place changed), and how each group would change. For people: an agent sees the same on its publish card. Returns { screens, unchanged, failed, groups, samples }.',
   scope: 'content:read',
   minRole: 'editor',
   mutates: false,
@@ -50,6 +50,7 @@ export const previewPublish = defineTool({
     const [{ result, samples }, last] = await Promise.all([dryPublish(org, { hash: sha256Hex, now: new Date() }), org.publishes.lastTargets()]);
     const { read, graph, drafts } = result;
     const before = last === null ? null : readTargets(last);
+    const placedBefore = last === null ? new Map<string, string | null>() : readPlaces(last);
     const groupName = new Map([...(before ?? []).map((g) => [g.groupId, g.name] as const), ...graph.groups.map((g) => [g.id, g.name] as const)]);
     const was = new Map<string, string[]>();
     for (const g of before ?? []) for (const id of g.screenIds) was.set(id, [...(was.get(id) ?? []), g.groupId]);
@@ -108,6 +109,12 @@ export const previewPublish = defineTool({
         canonicalJson(kitWas) !== canonicalJson(kitNow)
       )
         reasons.push(`brand kit ${kitName(kitNow.id)} changed`);
+      // Its place is news only where its manifest changes: on a screen playing a spot on "Each screen's place" (#241).
+      const screenRow = graph.screens.find((s) => s.id === screenId);
+      if (current !== null && screenRow && (placedBefore.get(screenId) ?? null) !== screenRow.placeJson) {
+        const place = placeOf(screenRow);
+        reasons.push(place ? `place changed to ${place.name}` : 'place cleared');
+      }
       // Nothing above, yet its manifest changes: a brand kit, a template, data or its settings.
       if (!reasons.length) reasons.push('compiled again: a brand kit, template, data source or its settings changed');
       return { screenId, name: names.get(screenId) ?? screenId, reasons };

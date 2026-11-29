@@ -26,6 +26,21 @@ const PROVIDER_FIELDS = 'a provider source takes connectionId and resource, and 
 const locatorOf = (v: { format: string; feedUrl?: string; connectionId?: string; resource?: string }) =>
   (v.format === 'provider' ? !v.feedUrl && v.connectionId && v.resource : !v.connectionId && !v.resource && v.feedUrl) || undefined;
 
+/** How many place sources stand in for each source (#241): the places screens show now; one kept only for Undo is not counted. */
+async function placeCounts(org: OrgScope): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  const [places, screens] = await Promise.all([org.dataSources.places.list(), org.screens.list()]);
+  // Written by the publish, a JSON list of place source ids.
+  const shown = new Set(screens.flatMap((s): string[] => JSON.parse(s.desiredPlaceSourcesJson ?? '[]')));
+  for (const p of places) {
+    if (!shown.has(p.id)) continue;
+    // Written by the publish, a JSON list of source ids.
+    const ids: string[] = JSON.parse(p.placeForJson ?? '[]');
+    for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
+}
+
 const viewOf = (d: DataSourceRow): z.infer<typeof dataSourceOutput> => ({
   id: d.id,
   name: d.name,
@@ -77,7 +92,7 @@ const listDataSources = defineTool({
   example: {},
   handler: async ({ org, input }) => {
     const { rows, next } = page(await org.dataSources.list(), (d) => [d.id], input);
-    const [snapshots, spots] = await Promise.all([org.dataSources.checkedTimes(rows.map((d) => d.id)), org.spots.list()]);
+    const [snapshots, spots, places] = await Promise.all([org.dataSources.checkedTimes(rows.map((d) => d.id)), org.spots.list(), placeCounts(org)]);
     const bound = spots.map((s) => ({
       id: s.id,
       name: s.name,
@@ -88,6 +103,7 @@ const listDataSources = defineTool({
         const snap = snapshots.find((x) => x.dataSourceId === d.id);
         return {
           ...viewOf(d),
+          places: places.get(d.id) ?? 0,
           lastCheckedAt: snap?.checkedAt ?? null,
           spots: bound.filter((s) => s.sources.has(d.id)).map(({ id, name }) => ({ id, name })),
         };
@@ -259,15 +275,6 @@ const saveDataSource = defineTool({
   },
 });
 
-/**
- * Whether the CMS's spot editor made this source from a place and units (`weatherSource` in
- * apps/cms/src/lib/live-data.ts, whose `madeByEditor` this must match: apps/cms/test/registry/
- * editor-sources.test.ts). The editor deletes one when a save stops binding it, but not while a
- * published version still does; a publish deletes it once nothing binds it (./publish.ts). A feed
- * or calendar added by its address is a person's to delete.
- */
-export const madeBySpotEditor = (dataSourceId: string) => /^weather-\d+-[cf]-(?:mph|kmh)-[0-9a-f]{6}$/.test(dataSourceId);
-
 /** Whether a change changes more than a source's name: anything else, a field added later included, reaches screens. */
 export const reachesScreens = (input: Record<string, unknown>) =>
   Object.entries(input).some(([k, v]) => v !== undefined && !['dataSourceId', 'name', 'ifVersion', 'idempotencyKey'].includes(k));
@@ -290,7 +297,7 @@ export async function deleteDataSource({ org, write }: Pick<ToolContext<unknown>
 const findPlaces = defineTool({
   name: 'find_places',
   description:
-    "Look places up by name with Open-Meteo's geocoding, best match first, for a weather data source: its forecast URL (https://api.open-meteo.com/v1/forecast) takes the latitude, longitude and timezone. Each search counts against the caller's rate limit; over it, rate_limited. Returns { places }.",
+    "Look places up by name with Open-Meteo's geocoding, best match first, for a weather data source, whose forecast URL (https://api.open-meteo.com/v1/forecast) takes the latitude, longitude and timezone, or for a screen's place (update_screen, claim_screen): its name, latitude, longitude and timezone. Each search counts against the caller's rate limit; over it, rate_limited. Returns { places }.",
   scope: 'content:read',
   minRole: 'viewer',
   mutates: false,

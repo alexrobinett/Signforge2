@@ -24,7 +24,7 @@ import {
 } from '@signforge/contract';
 import type { CompileInput } from '@signforge/compiler';
 import { z } from 'zod';
-import { displayHours, draftOutput, orientation, selector, version } from './fields';
+import { displayHours, draftOutput, orientation, screenPlace, selector, version } from './fields';
 import { NEEDS_YOU_REASONS, STATE_KINDS } from './screen-state';
 
 /** What a caller's grant allows. Sessions get every scope their role allows; an agent's OAuth grant names its own (Milestone 4). */
@@ -49,6 +49,7 @@ export const screenOutput = z.object({
   orientation,
   kind: z.enum(SCREEN_KINDS).describe('device, or browser: a test screen in a browser tab, which has no panel to power'),
   displayHours: displayHours.nullable().describe('Null means always on'),
+  place: screenPlace.nullable(),
   labels: z.record(z.string(), z.string()).describe('Its key=value labels, values as typed; set them with update_screen_labels'),
   systemLabels: z
     .record(z.string(), z.string())
@@ -577,6 +578,12 @@ const dataSourceResult = z.object({ dataSource: dataSourceOutput });
 const listedSourceOutput = dataSourceOutput.extend({
   lastCheckedAt: z.number().nullable().describe('When a poll last found the feed still saying it: its last good check'),
   spots: z.array(z.object({ id: z.string(), name: z.string() })).describe('The spots that bind it, as drafted or as published'),
+  places: z
+    .number()
+    .int()
+    .describe(
+      "Screens' places a weather source covers for spots on each screen's place, as screens show them now: one kept only for Undo is not counted (describe(data_source))",
+    ),
 });
 
 const snapshotOutput = z
@@ -756,7 +763,7 @@ const spotOutput = z.object({
   data: z.record(z.string(), z.unknown()).nullable().describe('Template spots: field values by field name'),
   assets: z.record(z.string(), z.string()).nullable().describe('Template spots: image fields to asset ids'),
   bindings: z
-    .record(z.string(), z.object({ dataSourceId: z.string(), path: z.string(), table: tableMapping.optional() }))
+    .record(z.string(), z.object({ dataSourceId: z.string(), path: z.string(), table: tableMapping.optional(), place: z.literal('screen').optional() }))
     .nullable()
     .describe('Template spots: fields bound to a data source, as save_spot takes them'),
   assetId: z.string().nullable().describe('Image and video spots'),

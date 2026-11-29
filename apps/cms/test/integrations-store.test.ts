@@ -28,6 +28,7 @@ const feed: ListedSource = {
   name: 'Local news',
   format: 'rss',
   connectionId: null,
+  places: 0,
   refreshS: 300,
   horizonDays: null,
   rowsPath: null,
