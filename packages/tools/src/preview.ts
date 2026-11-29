@@ -37,7 +37,7 @@ function publishedOf(graph: OrgGraph) {
 export const previewPublish = defineTool({
   name: 'preview_publish',
   description:
-    'What publishing every changed draft would do, without publishing: the screens whose content would change and why (a group joined or left since the last publish, a draft going live that reaches it), and how each group would change. For people: an agent sees the same on its publish card. Returns { screens, unchanged, failed, groups, samples }.',
+    'What publishing every changed draft would do, without publishing: the screens whose content would change and why (a group joined or left since the last publish, a draft going live that reaches it, its brand kit: another kit or the same one changed), and how each group would change. For people: an agent sees the same on its publish card. Returns { screens, unchanged, failed, groups, samples }.',
   scope: 'content:read',
   minRole: 'editor',
   mutates: false,

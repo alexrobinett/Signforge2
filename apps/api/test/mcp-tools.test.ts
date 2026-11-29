@@ -8,8 +8,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { agentServices } from '../src/mcp';
 import { callResult, listedTools } from '../src/mcp/tools';
 
-/** Every role with every scope, the org letting editors publish or not. */
-const GRANTS: Grant[] = ROLES.flatMap((role) => [true, false].map((editorsPublish) => ({ role, scopes: [...SCOPES], editorsPublish })));
+/** An agent of every role with every scope, the org letting editors publish or not. */
+const GRANTS: Grant[] = ROLES.flatMap((role) => [true, false].map((editorsPublish) => ({ role, scopes: [...SCOPES], editorsPublish, agent: true })));
 
 /** The services `/mcp` gives an agent, from its own constructor (none is used here: each is built lazily). */
 let AGENT: ToolServices = {};
