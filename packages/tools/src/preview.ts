@@ -63,11 +63,7 @@ export const previewPublish = defineTool({
     const onScreen = new Map(
       await Promise.all(
         changed.map(
-          async (s) =>
-            [
-              s.screenId,
-              s.current === null ? undefined : await loadManifest(blobs, manifestKey(org.orgId, s.screenId, s.current)).catch(() => undefined),
-            ] as const,
+          async (s) => [s.screenId, s.current === null ? undefined : await loadManifest(blobs, manifestKey(org.orgId, s.screenId, s.current))] as const,
         ),
       ),
     );
