@@ -115,7 +115,7 @@ device/bootc/
     usr/lib/systemd/system/signforge-supervisor.service          the device supervisor on 127.0.0.1:8091
     usr/lib/systemd/system/signforge-wifi-setup.service          Wi-Fi setup from a phone, on an unpaired screen with no network
     usr/lib/systemd/system/signforge-wifi-setup-screen.service   its page on the panel
-    etc/NetworkManager/dnsmasq-shared.d/signforge-setup.conf     the setup hotspot's DNS and DHCP
+    etc/NetworkManager/dnsmasq-shared.d/signforge-setup.conf     the setup hotspot's DNS
     usr/lib/systemd/system/bootc-fetch-apply-updates.timer.d/    the update window
     usr/lib/sysusers.d/signforge-kiosk.conf                      the kiosk user, UID 1000
     usr/lib/tmpfiles.d/signforge-kiosk.conf                      its home, /var/home/kiosk, and ~/signforge
@@ -164,6 +164,8 @@ greenboot runs `50-signforge-kiosk.sh` on each boot. It judges a deployment once
 - `signforge-kiosk.service` is not active within 120 s;
 - the kiosk restarts or stops in the 15 s after that. Chromium exiting takes cage with it, and a crash loop reads as active between restarts.
 
+One exception: while [Wi-Fi setup](#setup-from-a-phone) has its hotspot up and waits for a person, there is no network and no kiosk by design. The check then passes without recording the deployment, which is judged at a later boot.
+
 A failure reboots. After 3 more failed boots (`GREENBOOT_MAX_BOOT_ATTEMPTS` in `/etc/greenboot/greenboot.conf`) grub boots the previous deployment, and greenboot makes that the default. In a VM a broken kiosk was back on the previous deployment about two minutes after the update's reboot.
 
 A deployment that passes is written to `/var/lib/signforge/proven-deployments` and is not checked again; nor is one with no other deployment to go back to, as on a new install. greenboot reboots on a failed check on any boot, update or not, so without this a screen switched on while its network is down would reboot every minute and then fall back to an older OS.
@@ -209,7 +211,7 @@ The machine boots it, partitions the disk (GPT, XFS, no swap), installs the imag
 
 The image has NetworkManager's Wi-Fi support and Intel's Wi-Fi firmware beside the Realtek, MediaTek, Atheros and Broadcom firmware of the base image. A wired port needs nothing: NetworkManager runs DHCP on it.
 
-With `WIFI_SSID` and `WIFI_PSK` set, `build-iso.sh` has the installer write a WPA profile to `/etc/NetworkManager/system-connections/signforge-wifi.nmconnection` (root only), and the screen joins that network on its first boot. **That ISO holds the network's password in plain text**, as does the device: treat the stick as the password. The image on GHCR never holds it. Neither value can contain a backslash, a double quote or a newline. The profile has not been tried on a device yet.
+With `WIFI_SSID` and `WIFI_PSK` set, `build-iso.sh` has the installer write a WPA profile to `/etc/NetworkManager/system-connections/signforge-wifi.nmconnection` (root only), and the screen joins that network on its first boot. **That ISO holds the network's password in plain text**, as does the device: treat the stick as the password. The image on GHCR never holds it. Neither value can contain a backslash, a double quote or a newline, and the password is 8 to 63 printable ASCII characters that do not start with a space. The profile has not been tried on a device yet.
 
 ### Setup from a phone
 
@@ -220,16 +222,16 @@ A screen that has never been paired, and has no network 20 s into its boot, sets
 3. The person picks one and types its password. The hotspot closes, and the screen joins that network.
 4. Joined, the player starts and shows its pairing code. Not joined, the hotspot and the QR code come back with the reason.
 
-A cable plugged in at any point ends the setup. It writes the same profile the installer does, `signforge-wifi.nmconnection`.
+A cable plugged in at any point ends the setup. It writes a profile of its own, `signforge-wifi-chosen.nmconnection`, and leaves the installer's alone: a wrong password typed at the screen does not cost it the network it was installed with.
 
 - **A paired screen never shows it**, whatever its network does: it plays what it holds. To move a paired screen to another network, use `nmcli` over SSH.
 - **The list is made when the hotspot starts**: one radio cannot scan while it is a hotspot. For a network that is missing, switch the screen off and on.
 - **Only networks with a WPA password are listed.** Not open ones (theirs is usually a sign-in page, which a screen cannot pass), 802.1X, or hidden ones. A WPA3-only network is joined with SAE, which has not been tried.
 - **A network the screen already has a profile for** (the installer's) is joined without a person when it appears late: every 10 minutes with nobody using it, the hotspot goes down for a minute so the radio can join, and comes back with a new list.
 - **What it does not keep out.** The hotspot is WPA2 with its password on a panel, and the page is plain HTTP. Someone in radio range who reads the panel, or who records the phone joining and breaks the 12-character password offline, can read the site's Wi-Fi password as the phone sends it; a hotspot of the same name and password can ask for it. WPA3 on the hotspot would stop the first two (#655). Set a screen up where that matters with a cable, or with the installer's profile.
-- **What the phone sends** is used in two places: the network must be one the screen scanned, and the password goes into NetworkManager's keyfile, escaped, never onto a command line.
+- **What the phone sends** is used in two places: the network must be one the screen scanned, and the password goes into NetworkManager's keyfile, escaped, never onto a command line. The form carries a token made for that hotspot, so a page in another tab of the phone cannot post a choice.
 
-It has run in a VM with virtual radios (the kernel's `mac80211_hwsim`): a phone stand-in got an address, had its captive-portal check redirected, was refused a network that was not listed and a short password, saw the hotspot come back after a wrong password, and the screen joined with the right one. A deployment still being judged is not rolled back while setup waits for a person: the health check leaves it for a later boot. It has not run on a real radio or with a real phone yet.
+It has run in a VM with virtual radios (the kernel's `mac80211_hwsim`): a phone stand-in got an address, had its captive-portal check redirected, was refused a network that was not listed and a short password, saw the hotspot come back after a wrong password, and the screen joined with the right one. A deployment still being judged is not rolled back while the setup hotspot is up and waiting for a person: the health check leaves it for a later boot. Setup that cannot raise its hotspot is not waiting, and fails the check. It has not run on a real radio or with a real phone yet.
 
 Or over SSH, on a screen that is on a cable: `nmcli device wifi connect '<ssid>' password '<password>'`.
 

@@ -16,8 +16,8 @@ fi
 pubkey=$(<"$pubkey_file")
 # It goes into a TOML string as it is.
 case "$pubkey" in
-  *[\"$'\n']*)
-    echo "build-iso.sh: the SSH public key cannot hold a double quote or a newline" >&2
+  *[\\\"$'\n']*)
+    echo "build-iso.sh: the SSH public key cannot hold a backslash, a double quote or a newline" >&2
     exit 1
     ;;
 esac
@@ -38,9 +38,10 @@ if [ -n "${WIFI_SSID:-}" ]; then
   esac
   case "$WIFI_PSK" in " "*) echo "build-iso.sh: WIFI_PSK cannot start with a space" >&2; exit 1 ;; esac
   # The keyfile is the one Wi-Fi setup writes (device/pi/wifi_setup.py), with its check of the password.
-  if ! keyfile=$(PYTHONPATH="$dir/../pi" python3 -c 'import sys, wifi_setup as w
-ssid, psk = sys.argv[1:]
-sys.exit("build-iso.sh: WIFI_PSK must be 8 to 63 printable ASCII characters") if not w.valid_psk(psk) else print(w.keyfile(ssid, psk), end="")' "$WIFI_SSID" "$WIFI_PSK"); then
+  # In the environment, not the arguments, which other users of this machine can read.
+  if ! keyfile=$(PYTHONPATH="$dir/../pi" WIFI_SSID=$WIFI_SSID WIFI_PSK=$WIFI_PSK python3 -c 'import os, sys, wifi_setup as w
+ssid, psk = os.environ["WIFI_SSID"], os.environ["WIFI_PSK"]
+sys.exit("build-iso.sh: WIFI_PSK must be 8 to 63 printable ASCII characters") if not w.valid_psk(psk) else print(w.keyfile(ssid, psk), end="")'); then
     exit 1
   fi
   wifi_profile="%post --erroronfail

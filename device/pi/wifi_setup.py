@@ -6,7 +6,7 @@ the screen holds no credential). A screen with no Wi-Fi radio, or one that gets 
 or a Wi-Fi profile it already has), needs none of this and the program ends. Otherwise:
 
   1. it scans for networks, then turns the radio into a hotspot, "SignForge-XXXX", with a password made for this boot;
-     every ROUND_S with nobody using it, the hotspot goes down for RETRY_WAIT_S, so that a network the screen already
+     every ROUND_S, once no phone has asked for the page for IDLE_S, the hotspot goes down for RETRY_WAIT_S, so that a network the screen already
      has a profile for (the installer's, with a router slower to start than the screen) is joined, and the list is new;
   2. the screen shows a QR code that joins a phone to the hotspot (SCREEN_UNIT, a kiosk on the page at SCREEN_PORT);
   3. the phone's captive-portal check lands on the page served at AP_ADDR, which lists the networks found;
@@ -29,6 +29,7 @@ there is one: a cable plugged in during setup ends the hotspot within about a se
 it can reach the site's network.
 """
 import hashlib
+import hmac
 import html
 import json
 import os
@@ -44,13 +45,18 @@ from urllib.parse import parse_qs
 AP_ADDR = "10.42.0.1"
 SCREEN_PORT = 8092
 HOTSPOT = "signforge-setup"
-# The same profile the installer writes when it is given a network (device/bootc/build-iso.sh).
-PROFILE = "signforge-wifi"
+# Not the installer's profile, signforge-wifi (device/bootc/build-iso.sh): a wrong password typed here must not cost a
+# screen the network it was installed with.
+PROFILE = "signforge-wifi-chosen"
 PROFILE_FILE = f"/etc/NetworkManager/system-connections/{PROFILE}.nmconnection"
 SCREEN_UNIT = "signforge-wifi-setup-screen.service"
 BOOT_WAIT_S = 20
 ROUND_S = 600
+# A phone that asked for the page this recently is someone using it: the round does not end under them.
+IDLE_S = 120
 RETRY_WAIT_S = 60
+# How much longer than BOOT_WAIT_S a profile that is still connecting gets before the radio is taken from it.
+CONNECTING_WAIT_S = 60
 JOIN_WAIT_S = 45
 # Time for the "joining" page to reach the phone before the hotspot it came over goes down.
 REPLY_GRACE_S = 3
@@ -60,7 +66,11 @@ MAX_BODY = 2048
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 state_lock = threading.Lock()
-state = {"phase": "starting", "ssid": "", "password": "", "networks": [], "error": "", "joining": "", "pending": None}
+# `token` is in the form of the round it was made for, and `pending` is taken only while that round is `open`.
+state = {
+    "phase": "starting", "ssid": "", "password": "", "networks": [], "error": "", "joining": "", "pending": None,
+    "token": "", "open": False, "seen": 0.0,
+}  # fmt: skip
 
 
 def nm(*args, timeout=30):
@@ -102,6 +112,12 @@ def online():
         if len(f) >= 3 and f[2] == "activated" and f[1] != "loopback" and f[0] != HOTSPOT:
             return True
     return False
+
+
+def connecting():
+    """A device is on its way to a network: a profile the screen holds is associating or waiting for its address."""
+    rc, out = nm("-t", "-f", "DEVICE,STATE", "device")
+    return rc == 0 and any(len(f := fields(line)) >= 2 and f[1].startswith("connecting") for line in out.splitlines())
 
 
 def parse_scan(out):
@@ -154,8 +170,9 @@ def join(ssid, psk, key_mgmt):
     with os.fdopen(fd, "w") as f:
         f.write(keyfile(ssid, psk, key_mgmt))
     subprocess.run(("restorecon", PROFILE_FILE), capture_output=True)
-    nm("connection", "load", PROFILE_FILE)
-    rc, out = nm("--wait", str(JOIN_WAIT_S), "connection", "up", PROFILE, timeout=JOIN_WAIT_S + 15)
+    rc, out = nm("connection", "load", PROFILE_FILE)
+    if rc == 0:
+        rc, out = nm("--wait", str(JOIN_WAIT_S), "connection", "up", PROFILE, timeout=JOIN_WAIT_S + 15)
     if rc != 0:
         print(f"could not join: {out.strip()[:200]}", flush=True)
         # A profile that failed is not left to be retried at each boot with a wrong password.
@@ -207,9 +224,9 @@ button{width:100%%;font:inherit;font-weight:600;padding:.8rem;border:0;border-ra
 .err{color:#fca5a5}.dim{color:#a5a5b5;font-size:.9rem}</style><main>%s</main>"""
 
 
-def portal_form(networks, error=""):
+def portal_form(networks, token, error=""):
     if not networks:
-        body = "<h1>No Wi-Fi networks found</h1><p>The screen found no network with a password. Move it closer to the router, then switch it off and on.</p>"
+        body = "<h1>No Wi-Fi networks found</h1><p>The screen found no network with a password. It looks again every few minutes; for a new list now, move it closer to the router and switch it off and on.</p>"
         return PORTAL % (STYLE, body)
     rows = "".join(
         f'<label><input type="radio" name="ssid" value="{html.escape(n["ssid"], quote=True)}" required> {html.escape(n["ssid"])} <span class="dim">{n["signal"]}%</span></label>'
@@ -217,7 +234,8 @@ def portal_form(networks, error=""):
     )
     err = f'<p class="err">{html.escape(error)}</p>' if error else ""
     body = (
-        f'<h1>Connect this screen to Wi-Fi</h1>{err}<form method="post" action="/join">{rows}'
+        f'<h1>Connect this screen to Wi-Fi</h1>{err}<form method="post" action="/join">'
+        f'<input type="hidden" name="token" value="{html.escape(token, quote=True)}">{rows}'
         '<p><label style="border:0">Password<input type="password" name="psk" minlength="8" maxlength="63" required autocomplete="off"></label></p>'
         '<button>Connect</button></form><p class="dim">The list was made when this hotspot started. For a network that is missing, switch the screen off and on.</p>'
     )
@@ -229,12 +247,15 @@ def portal_joining(ssid):
     return PORTAL % (STYLE, body)
 
 
-def choice(body, networks):
-    """A posted form -> (ssid, psk, key_mgmt), or an error to show. The name must be one that was scanned."""
+def choice(body, networks, token):
+    """A posted form -> (ssid, psk, key_mgmt), or an error to show. The name must be one that was scanned, and the
+    form the one this round served: a page in another tab of the phone can post here, and cannot read the token."""
     try:
         form = parse_qs(body, keep_blank_values=True, max_num_fields=4)
     except ValueError:
         return None, "Pick a network from the list."
+    if not token or not hmac.compare_digest(form.get("token", [""])[0].encode(), token.encode()):
+        return None, "This page is out of date. Open it again."
     ssid, psk = form.get("ssid", [""])[0], form.get("psk", [""])[0]
     network = next((n for n in networks if n["ssid"] == ssid), None)
     if not network:
@@ -261,6 +282,7 @@ class Portal(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        set_state(seen=time.monotonic())
         if self.headers.get("Host", "").split(":")[0] != AP_ADDR:
             self.send_response(302)
             self.send_header("location", f"http://{AP_ADDR}/")
@@ -268,10 +290,11 @@ class Portal(BaseHTTPRequestHandler):
             self.end_headers()
             return
         with state_lock:
-            networks = list(state["networks"])
-        self.page(200, portal_form(networks))
+            networks, token = list(state["networks"]), state["token"]
+        self.page(200, portal_form(networks, token))
 
     def do_POST(self):
+        set_state(seen=time.monotonic())
         try:
             length = int(self.headers.get("content-length", ""))
         except ValueError:
@@ -280,12 +303,14 @@ class Portal(BaseHTTPRequestHandler):
             return self.send_error(400)
         body = self.rfile.read(length).decode("utf-8", "replace")
         with state_lock:
-            networks = list(state["networks"])
-            picked, error = choice(body, networks)
+            networks, token = list(state["networks"]), state["token"]
+            picked, error = choice(body, networks, token)
+            if picked and not state["open"]:
+                picked, error = None, "This hotspot is closing. Join it again in a minute."
             if picked and state["pending"] is None:
                 state["pending"] = picked
         if not picked:
-            return self.page(400, portal_form(networks, error))
+            return self.page(400, portal_form(networks, token, error))
         self.page(200, portal_joining(picked[0]))
 
     def log_message(self, *args):
@@ -310,9 +335,9 @@ def screen_page(s):
     if s["phase"] == "joining":
         body = f'<div><h1>Joining {html.escape(s["joining"])}</h1><p>This takes up to a minute.</p></div>'
     elif s["phase"] == "starting":
-        body = f"<div>{err}<h1>Getting Wi-Fi setup ready</h1><p>This takes up to a minute.</p></div>"
+        body = f"<div>{err}<h1>Getting Wi-Fi setup ready</h1><p>This takes a minute or two.</p></div>"
     elif s["phase"] == "failed":
-        body = '<div><h1>Wi-Fi setup could not start</h1><p>This screen could not make its setup hotspot. Connect a network cable, or switch it off and on to try again.</p></div>'
+        body = '<div><h1>Wi-Fi setup could not start</h1><p>This screen could not make its setup hotspot. It tries again every minute. Or connect a network cable.</p></div>'
     else:
         body = (
             f'<div class="qr">{qr_svg(wifi_qr(s["ssid"], s["password"]))}</div><div>{err}<h1>Connect this screen to Wi-Fi</h1><ol>'
@@ -352,6 +377,16 @@ def serve(addr, port, handler):
     return server
 
 
+def portal_up():
+    """The portal on the hotspot's address, or None: the address can lag the hotspot, and a failure here must fail
+    the round, not end the program and leave an unpaired screen with no setup."""
+    try:
+        return serve(AP_ADDR, 80, Portal)
+    except OSError as e:
+        print(f"portal failed: {e!r}", flush=True)
+        return None
+
+
 def wait_online(seconds):
     for _ in range(seconds):
         if online():
@@ -370,20 +405,28 @@ def setup_round(dev, name, password):
     screen is online."""
     set_state(phase="starting")
     networks = scan(dev)
-    if not hotspot_up(dev, name, password):
+    portal = hotspot_up(dev, name, password) and portal_up()
+    if not portal:
+        nm("connection", "delete", HOTSPOT)
         set_state(phase="failed")
         return wait_online(RETRY_WAIT_S)
-    set_state(phase="hotspot", ssid=name, password=password, networks=networks, pending=None, joining="")
+    set_state(
+        phase="hotspot", ssid=name, password=password, networks=networks, pending=None, joining="",
+        token=secrets.token_urlsafe(16), open=True,
+    )  # fmt: skip
     print(f"hotspot {name} up, {len(networks)} networks listed", flush=True)
-    portal = serve(AP_ADDR, 80, Portal)
     deadline = time.monotonic() + ROUND_S
     try:
         while True:
             with state_lock:
-                pending = state["pending"]
-            if pending or online() or time.monotonic() > deadline:
+                pending, seen = state["pending"], state["seen"]
+            now = time.monotonic()
+            if pending or online() or (now > deadline and now - seen > IDLE_S):
                 break
             time.sleep(1)
+        # Closed under the lock a choice is taken under: one accepted a moment ago is joined, none is accepted after.
+        with state_lock:
+            pending, state["open"] = state["pending"], False
         if pending:
             time.sleep(REPLY_GRACE_S)
     finally:
@@ -405,6 +448,13 @@ def setup_round(dev, name, password):
 
 def main():
     if wait_online(BOOT_WAIT_S):
+        return
+    # A profile still associating or waiting for its address is not interrupted by the scan and the hotspot.
+    for _ in range(CONNECTING_WAIT_S):
+        if not connecting():
+            break
+        time.sleep(1)
+    if online():
         return
     # After the wait: a radio can register seconds after NetworkManager starts.
     dev = wifi_device()

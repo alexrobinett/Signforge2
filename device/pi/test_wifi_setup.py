@@ -1,6 +1,7 @@
 """wifi_setup.py's parsing and its handling of what a phone sends. Run: python3 -m unittest discover -s device/pi"""
 import http.client
 import unittest
+from unittest import mock
 
 import wifi_setup as w
 
@@ -54,27 +55,34 @@ class Choice(unittest.TestCase):
 
     def test_a_listed_network_and_a_passphrase(self):
         picked = ("Shop Floor", "correct horse", "wpa-psk")
-        self.assertEqual(w.choice("ssid=Shop+Floor&psk=correct+horse", self.networks), (picked, ""))
+        self.assertEqual(w.choice("token=T0K&ssid=Shop+Floor&psk=correct+horse", self.networks, "T0K"), (picked, ""))
 
     def test_a_network_that_was_not_scanned_is_refused(self):
-        picked, error = w.choice("ssid=Elsewhere&psk=correct+horse", self.networks)
+        picked, error = w.choice("token=T0K&ssid=Elsewhere&psk=correct+horse", self.networks, "T0K")
         self.assertIsNone(picked)
         self.assertTrue(error)
 
     def test_a_form_with_too_many_fields_is_refused(self):
-        picked, error = w.choice("a=1&b=2&c=3&d=4&e=5", self.networks)
+        picked, error = w.choice("a=1&b=2&c=3&d=4&e=5", self.networks, "T0K")
         self.assertIsNone(picked)
         self.assertTrue(error)
 
+    def test_a_form_without_this_rounds_token_is_refused(self):
+        for body in ("ssid=Shop+Floor&psk=correct+horse", "token=other&ssid=Shop+Floor&psk=correct+horse"):
+            picked, error = w.choice(body, self.networks, "T0K")
+            self.assertIsNone(picked)
+            self.assertTrue(error)
+        self.assertIsNone(w.choice("token=&ssid=Shop+Floor&psk=correct+horse", self.networks, "")[0])
+
     def test_a_bad_passphrase_is_refused(self):
-        picked, error = w.choice("ssid=Shop+Floor&psk=short", self.networks)
+        picked, error = w.choice("token=T0K&ssid=Shop+Floor&psk=short", self.networks, "T0K")
         self.assertIsNone(picked)
         self.assertTrue(error)
 
 
 class Pages(unittest.TestCase):
     def test_a_network_name_is_escaped_in_the_form(self):
-        page = w.portal_form([{"ssid": '<script>"x"</script>', "signal": 50, "key_mgmt": "wpa-psk"}])
+        page = w.portal_form([{"ssid": '<script>"x"</script>', "signal": 50, "key_mgmt": "wpa-psk"}], "T0K")
         self.assertNotIn("<script>", page)
 
     def test_a_network_name_cannot_close_the_panel_pages_script(self):
@@ -92,7 +100,7 @@ class PortalRequests(unittest.TestCase):
     """The portal over a real socket on loopback; the Host header is what a phone on the hotspot would send."""
 
     def setUp(self):
-        w.set_state(phase="hotspot", networks=[{"ssid": "Shop Floor", "signal": 80, "key_mgmt": "wpa-psk"}], pending=None)
+        w.set_state(phase="hotspot", networks=[{"ssid": "Shop Floor", "signal": 80, "key_mgmt": "wpa-psk"}], pending=None, token="T0K", open=True)
         self.server = w.serve("127.0.0.1", 0, w.Portal)
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -116,17 +124,103 @@ class PortalRequests(unittest.TestCase):
         self.assertIn("Shop Floor", res.read().decode())
 
     def test_the_first_choice_is_kept(self):
-        self.assertEqual(self.request("POST", "/join", w.AP_ADDR, "ssid=Shop+Floor&psk=correct+horse").status, 200)
-        self.request("POST", "/join", w.AP_ADDR, "ssid=Shop+Floor&psk=another+password").read()
+        self.assertEqual(self.request("POST", "/join", w.AP_ADDR, "token=T0K&ssid=Shop+Floor&psk=correct+horse").status, 200)
+        self.request("POST", "/join", w.AP_ADDR, "token=T0K&ssid=Shop+Floor&psk=another+password").read()
         self.assertEqual(w.state["pending"], ("Shop Floor", "correct horse", "wpa-psk"))
 
     def test_a_post_for_another_host_is_refused(self):
-        self.assertEqual(self.request("POST", "/join", "evil.example", "ssid=Shop+Floor&psk=correct+horse").status, 400)
+        self.assertEqual(self.request("POST", "/join", "evil.example", "token=T0K&ssid=Shop+Floor&psk=correct+horse").status, 400)
+        self.assertIsNone(w.state["pending"])
+
+    def test_the_page_carries_the_token(self):
+        self.assertIn('name="token" value="T0K"', self.request("GET", "/", w.AP_ADDR).read().decode())
+
+    def test_a_choice_is_refused_once_the_round_is_closed(self):
+        w.set_state(open=False)
+        self.assertEqual(self.request("POST", "/join", w.AP_ADDR, "token=T0K&ssid=Shop+Floor&psk=correct+horse").status, 400)
         self.assertIsNone(w.state["pending"])
 
     def test_a_refused_choice_is_not_kept(self):
-        self.assertEqual(self.request("POST", "/join", w.AP_ADDR, "ssid=Elsewhere&psk=correct+horse").status, 400)
+        self.assertEqual(self.request("POST", "/join", w.AP_ADDR, "token=T0K&ssid=Elsewhere&psk=correct+horse").status, 400)
         self.assertIsNone(w.state["pending"])
+
+
+class FakeTime:
+    """wifi_setup's clock: sleep() moves it, and nothing waits."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+class Round(unittest.TestCase):
+    """setup_round with NetworkManager, the portal and the clock faked."""
+
+    def setUp(self):
+        self.time = FakeTime()
+        self.calls = []
+        w.set_state(phase="starting", pending=None, error="", seen=0.0, open=False)
+        for name, fake in (
+            ("time", self.time),
+            ("scan", lambda dev: [{"ssid": "Shop Floor", "signal": 80, "key_mgmt": "wpa-psk"}]),
+            ("hotspot_up", lambda *a: True),
+            ("portal_up", lambda: mock.Mock()),
+            ("nm", lambda *a, **k: (0, "")),
+            ("online", lambda: False),
+            ("join", lambda *a: self.calls.append(a) or True),
+        ):
+            patcher = mock.patch.object(w, name, fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_an_unused_hotspot_goes_down_after_the_round(self):
+        start = self.time.now
+        self.assertFalse(w.setup_round("wlan0", "SignForge-TEST", "ABCDEFGH2345"))
+        self.assertGreater(self.time.now - start, w.ROUND_S)
+        self.assertLess(self.time.now - start, w.ROUND_S + w.RETRY_WAIT_S + 60)
+        self.assertEqual(self.calls, [])
+        self.assertFalse(w.state["open"])
+
+    def test_a_phone_on_the_page_keeps_the_hotspot_up(self):
+        start = self.time.now
+        sleep = self.time.sleep
+
+        def sleep_with_a_phone(seconds):
+            sleep(seconds)
+            if self.time.now - start < w.ROUND_S + 300:
+                w.set_state(seen=self.time.now)
+
+        self.time.sleep = sleep_with_a_phone
+        w.setup_round("wlan0", "SignForge-TEST", "ABCDEFGH2345")
+        self.assertGreater(self.time.now - start, w.ROUND_S + 300 + w.IDLE_S)
+
+    def test_a_choice_is_joined(self):
+        sleep = self.time.sleep
+
+        def sleep_then_choose(seconds):
+            sleep(seconds)
+            with w.state_lock:
+                if w.state["open"]:
+                    w.state["pending"] = ("Shop Floor", "correct horse", "wpa-psk")
+
+        self.time.sleep = sleep_then_choose
+        self.assertTrue(w.setup_round("wlan0", "SignForge-TEST", "ABCDEFGH2345"))
+        self.assertEqual(self.calls, [("Shop Floor", "correct horse", "wpa-psk")])
+
+    def test_a_portal_that_cannot_start_fails_the_round(self):
+        with mock.patch.object(w, "portal_up", lambda: None):
+            self.assertFalse(w.setup_round("wlan0", "SignForge-TEST", "ABCDEFGH2345"))
+        self.assertEqual(w.state["phase"], "failed")
+
+    def test_a_cable_ends_the_round(self):
+        with mock.patch.object(w, "online", lambda: True):
+            self.assertTrue(w.setup_round("wlan0", "SignForge-TEST", "ABCDEFGH2345"))
+        self.assertEqual(self.calls, [])
 
 
 if __name__ == "__main__":

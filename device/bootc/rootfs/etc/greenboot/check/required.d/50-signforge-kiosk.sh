@@ -9,17 +9,26 @@
 set -u
 
 unit=signforge-kiosk.service
-# While this waits for a person at an unpaired screen there is no network and no kiosk, by design: the deployment is
-# judged at a later boot, not rolled back.
-setup=signforge-wifi-setup.service
+# Wi-Fi setup is waiting for a person at an unpaired screen: its hotspot is up, so there is no network and no kiosk by
+# design, and the deployment is judged at a later boot, not rolled back. The hotspot, not the unit alone: setup that
+# cannot raise one (a radio's driver broken by this deployment) is a failure to roll back from.
+waiting_for_a_person() {
+  [ "$(systemctl is-active signforge-wifi-setup.service)" = activating ] || return 1
+  for _ in $(seq 60); do
+    nmcli -t -f NAME connection show --active | grep -qx signforge-setup && return 0
+    sleep 1
+  done
+  return 1
+}
+
 proven=/var/lib/signforge/proven-deployments
 
 if ! status=$(bootc status --format=json); then
   echo "50-signforge-kiosk: bootc status failed" >&2
   exit 1
 fi
-# -e: with no digest, an empty line in the proven list would match every later deployment.
-if ! digest=$(jq -er '.status.booted.image.imageDigest' <<<"$status"); then
+# With no digest, an empty line in the proven list would match every later deployment.
+if ! digest=$(jq -er '.status.booted.image.imageDigest' <<<"$status") || [[ $digest != sha256:* ]]; then
   echo "50-signforge-kiosk: bootc status gives no image digest" >&2
   exit 1
 fi
@@ -31,7 +40,7 @@ fi
 if [ "$(jq -r '.status.rollback | type' <<<"$status")" != null ]; then
   # The player plays offline, but a deployment that cannot reach the network could never be updated off.
   if ! nm-online --quiet --timeout=60; then
-    [ "$(systemctl is-active "$setup")" = activating ] && exit 0
+    waiting_for_a_person && exit 0
     echo "50-signforge-kiosk: no network within 60 s" >&2
     exit 1
   fi
@@ -51,7 +60,7 @@ if [ "$(jq -r '.status.rollback | type' <<<"$status")" != null ]; then
     sleep 1
   done
   if ! systemctl is-active --quiet "$unit"; then
-    [ "$(systemctl is-active "$setup")" = activating ] && exit 0
+    waiting_for_a_person && exit 0
     echo "50-signforge-kiosk: $unit not active within 120 s" >&2
     exit 1
   fi

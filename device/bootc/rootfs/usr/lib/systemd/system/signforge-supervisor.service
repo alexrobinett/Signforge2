@@ -7,7 +7,7 @@ Before=signforge-kiosk.service
 User=kiosk
 # /dev/cec0 is root:video. Here, not in sysusers.d: the group is in /usr/lib/group, where sysusers adds no member (seen).
 SupplementaryGroups=video
-# For SF_MODE.
+# For SF_MODE and SF_SIGNAL.
 EnvironmentFile=/etc/signage/config.env
 ExecStart=/usr/bin/python3 /usr/lib/signforge/supervisor.py
 Restart=always
