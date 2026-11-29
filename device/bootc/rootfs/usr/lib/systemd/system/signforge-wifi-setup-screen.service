@@ -1,0 +1,25 @@
+[Unit]
+Description=SignForge Wi-Fi setup screen (cage + Chromium on wifi_setup.py's page)
+# Started and stopped by signforge-wifi-setup.service, which the kiosk waits for: the two never hold tty1 together. No
+# Conflicts= between them: starting this one would cancel the kiosk's queued start (seen in a VM). The session is the
+# kiosk's.
+After=systemd-logind.service getty@tty1.service plymouth-quit.service
+Conflicts=getty@tty1.service
+
+[Service]
+User=kiosk
+PAMName=signforge-kiosk
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+# Not the terminal: cage's messages would show as text between the splash and the first frame.
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+Environment=XDG_SESSION_TYPE=wayland
+ExecStart=/usr/bin/cage -- /usr/bin/chromium-browser --kiosk --ozone-platform=wayland --no-first-run --noerrdialogs --disable-infobars --password-store=basic --disable-session-crashed-bubble http://127.0.0.1:8092/
+Restart=always
+RestartSec=3

@@ -1,0 +1,10 @@
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+# An eighth of the screen's height, so the logo is the same size on a 1080p panel and a 4K one.
+source = Image("logo.png");
+height = Math.Int(Window.GetHeight() / 8);
+width = Math.Int(height * source.GetWidth() / source.GetHeight());
+sprite = Sprite(source.Scale(width, height));
+sprite.SetX(Window.GetX() + (Window.GetWidth() - width) / 2);
+sprite.SetY(Window.GetY() + (Window.GetHeight() - height) / 2);

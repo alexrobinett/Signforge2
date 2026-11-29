@@ -5,7 +5,7 @@ the screen's credential and restarts a hung kiosk.
 The player decides *when* (it owns the schedule, display hours included, and works offline);
 the supervisor only does *how*, over a local HTTP API:
 
-  POST /display/on    signal on at 1080p60, then wake the TV and select this input over CEC
+  POST /display/on    signal on at MODE (see below), then wake the TV and select this input over CEC
   POST /display/off   put the TV in standby over CEC, then turn the video signal off
   GET  /display       last state, which methods worked, and the output's mode (see below)
   GET  /credential    the screen's API credential and the API it is for, for the player's own origin (see below)
@@ -17,6 +17,7 @@ Two methods, because panels differ:
   CEC     TVs and commercial displays. Ignored by most monitors.
   signal  turning the HDMI output off. A monitor goes to standby on no signal, and so do many TVs.
 Both run every time; whichever the panel honours does the work.
+SF_SIGNAL=off leaves the signal alone (see USE_SIGNAL): CEC alone powers the panel.
 
 Listens on 127.0.0.1 only, and acts only on requests that carry the device's secret token
 (~/signforge/supervisor.token, created on first run). The player collects it from GET /token, which
@@ -64,6 +65,8 @@ MODE is set MODE_TRIES times in a row, then once every MODE_RETRY_S, its own mod
 plugged back in is set at its next check. A check that fails unexpectedly is logged (then once an hour while it goes on) and the
 reading dropped, so none looks current. Not read while the panel is off: the signal is off by design
 then, and setting a mode would turn it on.
+SF_MODE=preferred holds no mode: the signage OS image (device/bootc) meets panels of any size, so the signal comes on
+at the panel's preferred mode, and the check reads and reports the mode but never sets one.
 """
 import hmac, ipaddress, json, os, random, re, secrets, subprocess, threading, time
 from urllib.error import HTTPError
@@ -72,8 +75,12 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 8091
-# The mode the output is held at: a Pi 4 at 1080p 60 Hz; the N100 rig sets its own (device/n100, SF_MODE).
-MODE = os.environ.get("SF_MODE", "1920x1080@60")
+# The mode the output is held at: a Pi 4 at 1080p 60 Hz; the N100 rig sets its own (device/n100, SF_MODE). None for
+# SF_MODE=preferred: the panel's own mode, whatever it is, stands.
+MODE = None if (_mode := os.environ.get("SF_MODE", "1920x1080@60")) == "preferred" else _mode
+# SF_SIGNAL=off leaves the video signal alone, so only CEC powers the panel: on the signage OS image, Chromium 158
+# crashes when cage's one output is turned off, and the kiosk's restart turns it on again (device/bootc/README.md).
+USE_SIGNAL = os.environ.get("SF_SIGNAL") != "off"
 CEC_DEV = "/dev/cec0"  # HDMI 0, the port next to the power socket
 PLAYER_ORIGINS = set(os.environ.get("SF_PLAYER_ORIGINS", "http://127.0.0.1:8090").split())
 TOKEN_FILE = os.path.expanduser("~/signforge/supervisor.token")
@@ -192,11 +199,13 @@ def wayland():
 
 
 def signal(on):
+    if not USE_SIGNAL:
+        return "not used"
     found = wayland()
     if not found:
         return "no compositor"
     out, wenv = found
-    args = ["--on", "--mode", MODE] if on else ["--off"]
+    args = ("--on", *(("--mode", MODE) if MODE else ("--preferred",))) if on else ("--off",)
     rc, msg = run("wlr-randr", "--output", out, *args, env=wenv)
     return "ok" if rc == 0 else msg.strip()[:120]
 
@@ -268,7 +277,8 @@ mode_errors = {"count": 0, "next_log": 0.0}
 
 
 def check_mode(now):
-    """One check of the output's mode, at `now` on the monotonic clock: set back to MODE, unless it is stuck (#558)."""
+    """One check of the output's mode, at `now` on the monotonic clock: set back to MODE, unless it is stuck (#558) or
+    none is held."""
     with lock:
         if not state["on"]:
             return
@@ -281,7 +291,8 @@ def check_mode(now):
         if mode == MODE or mode_watch["stuck_at"] not in (None, mode):
             # Back at MODE, or stuck and now at another mode (a hotplug, an input switch): no wait.
             mode_watch.update(failed=0, next_try=0.0, stuck_at=None)
-        if mode != MODE and now >= mode_watch["next_try"]:
+        # With no mode held (MODE None), the one read stands: reported, never set.
+        if MODE and mode != MODE and now >= mode_watch["next_try"]:
             rc, msg = run("wlr-randr", "--output", out, "--mode", MODE, env=wenv)
             after = read_mode()
             was, mode = mode, after[1] if after else mode

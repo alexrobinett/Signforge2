@@ -3,7 +3,7 @@ the monotonic time passed in: no Pi, no clock.
 
 Run from the repo root: python3 -m unittest discover -s device/pi -p 'test_*.py'
 """
-import contextlib, io, json, os, sys, tempfile, threading, unittest
+import contextlib, importlib.util, io, json, os, sys, tempfile, threading, unittest
 from unittest import mock
 
 # The supervisor makes its token under ~/signforge as it loads: a home of its own for the tests.
@@ -114,6 +114,46 @@ class ModeWatch(unittest.TestCase):
         last = self.stuck(panel)
         self.check(panel, last + 60)
         self.assertEqual(panel.sets, supervisor.MODE_TRIES)
+
+    def test_sf_mode_preferred_holds_no_mode(self):
+        spec = importlib.util.spec_from_file_location("supervisor_preferred", supervisor.__file__)
+        preferred = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(os.environ, {"HOME": HOME, "SF_MODE": "preferred"}):
+            spec.loader.exec_module(preferred)
+        self.assertIsNone(preferred.MODE)
+
+    def signal_on(self):
+        calls = []
+
+        def run(*cmd, timeout=10, env=None):
+            calls.append(cmd)
+            return 0, 'HDMI-A-1 "Panel"\n'
+
+        with mock.patch.object(supervisor, "run", run):
+            self.assertEqual(supervisor.signal(True), "ok")
+        return calls[-1]
+
+    def test_the_signal_comes_on_at_the_mode_held(self):
+        self.assertEqual(self.signal_on(), ("wlr-randr", "--output", "HDMI-A-1", "--on", "--mode", "1920x1080@60"))
+
+    def test_with_no_mode_held_the_signal_comes_on_at_the_panel_s_preferred_mode(self):
+        with mock.patch.object(supervisor, "MODE", None):
+            self.assertEqual(self.signal_on(), ("wlr-randr", "--output", "HDMI-A-1", "--on", "--preferred"))
+
+    def test_with_the_signal_not_used_the_output_is_left_alone(self):
+        calls = []
+        with mock.patch.object(supervisor, "USE_SIGNAL", False), mock.patch.object(supervisor, "run", lambda *cmd, **kw: calls.append(cmd) or (0, "")):
+            self.assertEqual(supervisor.signal(False), "not used")
+            self.assertEqual(supervisor.signal(True), "not used")
+        self.assertEqual(calls, [])
+
+    def test_with_no_mode_held_a_check_reports_the_panel_s_mode_and_never_sets_one(self):
+        panel = Panel("3840x2160@60")
+        with mock.patch.object(supervisor, "MODE", None):
+            for minute in range(supervisor.MODE_TRIES + 1):
+                self.assertEqual(self.check(panel, minute * 60), {"mode": "3840x2160@60", "resets": 0})
+        self.assertEqual(panel.sets, 0)
+        self.assertEqual(self.log.getvalue(), "")
 
     def test_drops_the_reading_goes_on_and_logs_a_lasting_failure_once_an_hour(self):
         supervisor.state["output"] = {"mode": "1920x1080@60", "resets": 0}
