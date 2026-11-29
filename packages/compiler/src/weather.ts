@@ -110,7 +110,7 @@ export function forecastUrl(
 
 /**
  * Screens whose places round to the same point share one forecast: a tenth of a degree, 11 km north to south, about
- * the grid of Open-Meteo's global models (9 to 13 km), so screens across one city get one poll and the same weather.
+ * the grid of Open-Meteo's global models (9 to 13 km), so screens across one city get one poll per forecast setting and the same weather.
  */
 const PLACE_GRID = 10;
 const onGrid = (degrees: number) => Math.round(degrees * PLACE_GRID);

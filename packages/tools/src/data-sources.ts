@@ -26,10 +26,14 @@ const PROVIDER_FIELDS = 'a provider source takes connectionId and resource, and 
 const locatorOf = (v: { format: string; feedUrl?: string; connectionId?: string; resource?: string }) =>
   (v.format === 'provider' ? !v.feedUrl && v.connectionId && v.resource : !v.connectionId && !v.resource && v.feedUrl) || undefined;
 
-/** How many place sources stand in for each source (#241): the screens' places its spots cover, as of the last publish. */
+/** How many place sources stand in for each source (#241): the places screens show now; one kept only for Undo is not counted. */
 async function placeCounts(org: OrgScope): Promise<Map<string, number>> {
   const counts = new Map<string, number>();
-  for (const p of await org.dataSources.places.list()) {
+  const [places, screens] = await Promise.all([org.dataSources.places.list(), org.screens.list()]);
+  // Written by the publish, a JSON list of place source ids.
+  const shown = new Set(screens.flatMap((s): string[] => JSON.parse(s.desiredPlaceSourcesJson ?? '[]')));
+  for (const p of places) {
+    if (!shown.has(p.id)) continue;
     // Written by the publish, a JSON list of source ids.
     const ids: string[] = JSON.parse(p.placeForJson ?? '[]');
     for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1);

@@ -140,7 +140,7 @@ export const READ_TYPES = {
   data_source: {
     about: 'live data sources (feeds, tables, weather); full with ids adds the latest snapshot',
     rules:
-      "A weather source made from a place (id weather-<place>-<units>-<hash>) can follow each screen's place: a spot binding its fields with place: 'screen' shows, on each screen with a place, that place's forecast, and on a screen without one this source's, as the fallback. The publish polls one forecast per place (rounded to a tenth of a degree), shared by every screen and spot there, and lists none of them: the source's places counts them, as of the last publish. A source made from a feed URL shows only its own place.",
+      "A weather source made from a place (id weather-<place>-<units>-<hash>) can follow each screen's place: a spot binding its fields with place: 'screen' shows, on each screen with a place, that place's forecast, and on a screen without one this source's, as the fallback. The publish polls one forecast per place (rounded to a tenth of a degree), shared by every screen and spot there, and lists none of them: the source's places counts those screens show now, not one kept only for Undo. A source made from a feed URL shows only its own place.",
     list: { tool: 'list_data_sources', items: 'dataSources' },
     get: { tool: 'get_data_source', id: 'dataSourceId', item: 'dataSource', maxIds: 18 },
     summary: ['id', 'name', 'format', 'refreshS', 'lastError', 'version'],

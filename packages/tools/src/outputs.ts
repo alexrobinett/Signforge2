@@ -578,7 +578,12 @@ const dataSourceResult = z.object({ dataSource: dataSourceOutput });
 const listedSourceOutput = dataSourceOutput.extend({
   lastCheckedAt: z.number().nullable().describe('When a poll last found the feed still saying it: its last good check'),
   spots: z.array(z.object({ id: z.string(), name: z.string() })).describe('The spots that bind it, as drafted or as published'),
-  places: z.number().int().describe("Screens' places a weather source covers for spots on each screen's place, as of the last publish (describe(data_source))"),
+  places: z
+    .number()
+    .int()
+    .describe(
+      "Screens' places a weather source covers for spots on each screen's place, as screens show them now: one kept only for Undo is not counted (describe(data_source))",
+    ),
 });
 
 const snapshotOutput = z
