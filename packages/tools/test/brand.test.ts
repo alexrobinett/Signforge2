@@ -330,6 +330,29 @@ describe('who may change a kit (#388)', () => {
       });
   });
 
+  it('refuses the agent of an editor whose grant lost content:publish where only owners publish, in those words', async () => {
+    const { call, org, lobby } = await setup('brand-agent-owners-draft');
+    const other = (await call('save_brand_kit', { name: 'Other', colors: COLORS })).brandKit;
+    await editorsPublish(org, false);
+    for (const [name, input] of kitCalls(other.id, lobby.id))
+      expect(await dispatch(registry, name, input, agentOf(org, 'editor', DRAFT)), name).toMatchObject({
+        ok: false,
+        error: 'forbidden',
+        message: 'Only owners publish in this organization',
+      });
+  });
+
+  it("names the kit writes in describe(brand_kit)'s changedBy only to an agent with the right to publish", async () => {
+    const { org } = await setup('brand-agent-describe');
+    const changedBy = async (scopes: Scope[]) => {
+      const r = await dispatch(registry, 'describe', { type: 'brand_kit' }, agentOf(org, 'owner', scopes));
+      return (r as { output: { changedBy: string[] } }).output.changedBy;
+    };
+    expect(await changedBy(DRAFT)).not.toEqual(expect.arrayContaining(['save_brand_kit']));
+    expect(await changedBy(DRAFT)).not.toContain('assign_brand_kit');
+    expect(await changedBy(PUBLISH)).toEqual(expect.arrayContaining(['save_brand_kit', 'assign_brand_kit']));
+  });
+
   it("keeps kits an editor's to change in the CMS, whether or not editors publish", async () => {
     const { org, lobby } = await setup('brand-person-editor');
     for (const on of [true, false]) {
