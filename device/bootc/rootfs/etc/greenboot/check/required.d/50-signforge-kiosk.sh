@@ -14,8 +14,11 @@ unit=signforge-kiosk.service
 # cannot raise one (a radio's driver broken by this deployment) is a failure to roll back from.
 waiting_for_a_person() {
   [ "$(systemctl is-active signforge-wifi-setup.service)" = activating ] || return 1
-  for _ in $(seq 60); do
-    nmcli -t -f NAME connection show --active | grep -qx signforge-setup && return 0
+  # 150 s: after a wrong password the hotspot is down while setup tries the network, scans and raises it again.
+  for _ in $(seq 150); do
+    # Up, not on its way up, and with its page on the panel: the person needs the code to use it.
+    nmcli -t -f NAME,STATE connection show --active | grep -qx signforge-setup:activated &&
+      systemctl is-active --quiet signforge-wifi-setup-screen.service && return 0
     sleep 1
   done
   return 1

@@ -75,7 +75,8 @@ state = {
 
 def nm(*args, timeout=30):
     try:
-        p = subprocess.run(("nmcli", *args), capture_output=True, text=True, timeout=timeout)
+        # errors=replace: a network's name is any bytes, and one that is not UTF-8 must not end the program.
+        p = subprocess.run(("nmcli", *args), capture_output=True, text=True, errors="replace", timeout=timeout)
         return p.returncode, p.stdout + p.stderr
     except (OSError, subprocess.TimeoutExpired) as e:
         return 1, repr(e)
@@ -136,7 +137,11 @@ def parse_scan(out):
 
 
 def scan(dev):
-    rc, out = nm("-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list", "ifname", dev, "--rescan", "yes", timeout=45)
+    listing = ("-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list", "ifname", dev)
+    rc, out = nm(*listing, "--rescan", "yes", timeout=45)
+    if rc != 0:
+        # NetworkManager refuses a scan just after another (one at boot, or a join that failed): the list it has.
+        rc, out = nm(*listing, "--rescan", "no")
     return parse_scan(out) if rc == 0 else []
 
 
@@ -145,7 +150,7 @@ def valid_psk(psk):
     return 8 <= len(psk) <= 63 and all(" " <= c <= "~" for c in psk)
 
 
-def keyfile(ssid, psk, key_mgmt="wpa-psk"):
+def keyfile(ssid, psk, key_mgmt="wpa-psk", profile=PROFILE):
     """The network's NetworkManager keyfile. The name is written as its bytes, which no character in it can break out
     of; the passphrase (valid_psk) with the two things a keyfile value reads specially, a backslash and a leading
     space, escaped."""
@@ -153,7 +158,7 @@ def keyfile(ssid, psk, key_mgmt="wpa-psk"):
     secret = psk.replace("\\", "\\\\")
     if secret.startswith(" "):
         secret = "\\s" + secret[1:]
-    return f"[connection]\nid={PROFILE}\ntype=wifi\n\n[wifi]\nssid={name}\n\n[wifi-security]\nkey-mgmt={key_mgmt}\npsk={secret}\n"
+    return f"[connection]\nid={profile}\ntype=wifi\n\n[wifi]\nssid={name}\n\n[wifi-security]\nkey-mgmt={key_mgmt}\npsk={secret}\n"
 
 
 def remove_profile():
@@ -282,15 +287,15 @@ class Portal(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        set_state(seen=time.monotonic())
         if self.headers.get("Host", "").split(":")[0] != AP_ADDR:
             self.send_response(302)
             self.send_header("location", f"http://{AP_ADDR}/")
             self.send_header("content-length", "0")
             self.end_headers()
             return
+        # Not the redirect above: a phone left on the hotspot repeats its captive-portal check, and that is nobody.
         with state_lock:
-            networks, token = list(state["networks"]), state["token"]
+            networks, token, state["seen"] = list(state["networks"]), state["token"], time.monotonic()
         self.page(200, portal_form(networks, token))
 
     def do_POST(self):
@@ -307,8 +312,9 @@ class Portal(BaseHTTPRequestHandler):
             picked, error = choice(body, networks, token)
             if picked and not state["open"]:
                 picked, error = None, "This hotspot is closing. Join it again in a minute."
-            if picked and state["pending"] is None:
-                state["pending"] = picked
+            if picked:
+                # The first choice of a round is the one joined, and what a second phone is told.
+                picked = state["pending"] = state["pending"] or picked
         if not picked:
             return self.page(400, portal_form(networks, token, error))
         self.page(200, portal_joining(picked[0]))
@@ -404,29 +410,27 @@ def setup_round(dev, name, password):
     """One hotspot, until someone picks a network, a cable brings the screen online, or ROUND_S passes. True when the
     screen is online."""
     set_state(phase="starting")
-    networks = scan(dev)
+    # This round's list and token are in place, with the round closed, before the portal answers anything.
+    set_state(networks=scan(dev), token=secrets.token_urlsafe(16), pending=None, joining="", open=False)
     portal = hotspot_up(dev, name, password) and portal_up()
     if not portal:
         nm("connection", "delete", HOTSPOT)
         set_state(phase="failed")
         return wait_online(RETRY_WAIT_S)
-    set_state(
-        phase="hotspot", ssid=name, password=password, networks=networks, pending=None, joining="",
-        token=secrets.token_urlsafe(16), open=True,
-    )  # fmt: skip
-    print(f"hotspot {name} up, {len(networks)} networks listed", flush=True)
+    set_state(phase="hotspot", ssid=name, password=password, open=True)
+    print(f"hotspot {name} up, {len(state['networks'])} networks listed", flush=True)
     deadline = time.monotonic() + ROUND_S
     try:
         while True:
+            up = online()
+            # Decided and closed under the lock a choice and a page request are recorded under: a choice accepted a
+            # moment ago is joined, a phone that just asked for the page keeps the round, and none is accepted after.
             with state_lock:
-                pending, seen = state["pending"], state["seen"]
-            now = time.monotonic()
-            if pending or online() or (now > deadline and now - seen > IDLE_S):
-                break
+                pending, now = state["pending"], time.monotonic()
+                if pending or up or (now > deadline and now - state["seen"] > IDLE_S):
+                    state["open"] = False
+                    break
             time.sleep(1)
-        # Closed under the lock a choice is taken under: one accepted a moment ago is joined, none is accepted after.
-        with state_lock:
-            pending, state["open"] = state["pending"], False
         if pending:
             time.sleep(REPLY_GRACE_S)
     finally:

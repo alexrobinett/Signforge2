@@ -211,7 +211,7 @@ The machine boots it, partitions the disk (GPT, XFS, no swap), installs the imag
 
 The image has NetworkManager's Wi-Fi support and Intel's Wi-Fi firmware beside the Realtek, MediaTek, Atheros and Broadcom firmware of the base image. A wired port needs nothing: NetworkManager runs DHCP on it.
 
-With `WIFI_SSID` and `WIFI_PSK` set, `build-iso.sh` has the installer write a WPA profile to `/etc/NetworkManager/system-connections/signforge-wifi.nmconnection` (root only), and the screen joins that network on its first boot. **That ISO holds the network's password in plain text**, as does the device: treat the stick as the password. The image on GHCR never holds it. Neither value can contain a backslash, a double quote or a newline, and the password is 8 to 63 printable ASCII characters that do not start with a space. The profile has not been tried on a device yet.
+With `WIFI_SSID` and `WIFI_PSK` set, `build-iso.sh` has the installer write a WPA profile to `/etc/NetworkManager/system-connections/signforge-wifi.nmconnection` (root only), and the screen joins that network on its first boot. **That ISO holds the network's password in plain text**, as does the device: treat the stick as the password. The image on GHCR never holds it. Neither value can contain a backslash, a double quote or a newline, and the password is 8 to 63 printable ASCII characters that do not start with a space. The profile is WPA2's (`wpa-psk`): a network that is WPA3 only is not joined by it, and the screen falls to [setup from a phone](#setup-from-a-phone). The profile has not been tried on a device yet.
 
 ### Setup from a phone
 

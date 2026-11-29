@@ -41,7 +41,7 @@ if [ -n "${WIFI_SSID:-}" ]; then
   # In the environment, not the arguments, which other users of this machine can read.
   if ! keyfile=$(PYTHONPATH="$dir/../pi" WIFI_SSID=$WIFI_SSID WIFI_PSK=$WIFI_PSK python3 -c 'import os, sys, wifi_setup as w
 ssid, psk = os.environ["WIFI_SSID"], os.environ["WIFI_PSK"]
-sys.exit("build-iso.sh: WIFI_PSK must be 8 to 63 printable ASCII characters") if not w.valid_psk(psk) else print(w.keyfile(ssid, psk), end="")'); then
+sys.exit("build-iso.sh: WIFI_PSK must be 8 to 63 printable ASCII characters") if not w.valid_psk(psk) else print(w.keyfile(ssid, psk, profile="signforge-wifi"), end="")'); then
     exit 1
   fi
   wifi_profile="%post --erroronfail

@@ -45,6 +45,10 @@ class Keyfile(unittest.TestCase):
         self.assertEqual(text.count("\nid="), 1)
         self.assertIn("ssid=120;10;91;", text)
 
+    def test_setups_profile_is_not_the_installers(self):
+        self.assertIn("\nid=signforge-wifi-chosen\n", w.keyfile("n", "password1"))
+        self.assertIn("\nid=signforge-wifi\n", w.keyfile("n", "password1", profile="signforge-wifi"))
+
     def test_passphrase_escapes(self):
         self.assertIn("psk=a\\\\b12345\n", w.keyfile("n", "a\\b12345"))
         self.assertIn("psk=\\s leading\n", w.keyfile("n", "  leading"))
@@ -127,6 +131,13 @@ class PortalRequests(unittest.TestCase):
         self.assertEqual(self.request("POST", "/join", w.AP_ADDR, "token=T0K&ssid=Shop+Floor&psk=correct+horse").status, 200)
         self.request("POST", "/join", w.AP_ADDR, "token=T0K&ssid=Shop+Floor&psk=another+password").read()
         self.assertEqual(w.state["pending"], ("Shop Floor", "correct horse", "wpa-psk"))
+
+    def test_only_the_page_counts_as_someone_using_the_hotspot(self):
+        w.set_state(seen=0.0)
+        self.request("GET", "/generate_204", "connectivitycheck.gstatic.com").read()
+        self.assertEqual(w.state["seen"], 0.0)
+        self.request("GET", "/", w.AP_ADDR).read()
+        self.assertGreater(w.state["seen"], 0.0)
 
     def test_a_post_for_another_host_is_refused(self):
         self.assertEqual(self.request("POST", "/join", "evil.example", "token=T0K&ssid=Shop+Floor&psk=correct+horse").status, 400)
