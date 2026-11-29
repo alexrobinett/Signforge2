@@ -136,6 +136,8 @@ class PortalRequests(unittest.TestCase):
         w.set_state(seen=0.0)
         self.request("GET", "/generate_204", "connectivitycheck.gstatic.com").read()
         self.assertEqual(w.state["seen"], 0.0)
+        self.request("POST", "/join", "evil.example", "token=T0K&ssid=Shop+Floor&psk=correct+horse").read()
+        self.assertEqual(w.state["seen"], 0.0)
         self.request("GET", "/", w.AP_ADDR).read()
         self.assertGreater(w.state["seen"], 0.0)
 

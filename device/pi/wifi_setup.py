@@ -299,13 +299,13 @@ class Portal(BaseHTTPRequestHandler):
         self.page(200, portal_form(networks, token))
 
     def do_POST(self):
-        set_state(seen=time.monotonic())
         try:
             length = int(self.headers.get("content-length", ""))
         except ValueError:
             length = -1
         if self.path != "/join" or not 0 <= length <= MAX_BODY or self.headers.get("Host", "").split(":")[0] != AP_ADDR:
             return self.send_error(400)
+        set_state(seen=time.monotonic())
         body = self.rfile.read(length).decode("utf-8", "replace")
         with state_lock:
             networks, token = list(state["networks"]), state["token"]

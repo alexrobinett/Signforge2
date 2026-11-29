@@ -164,7 +164,7 @@ greenboot runs `50-signforge-kiosk.sh` on each boot. It judges a deployment once
 - `signforge-kiosk.service` is not active within 120 s;
 - the kiosk restarts or stops in the 15 s after that. Chromium exiting takes cage with it, and a crash loop reads as active between restarts.
 
-One exception: while [Wi-Fi setup](#setup-from-a-phone) has its hotspot up and waits for a person, there is no network and no kiosk by design. The check then passes without recording the deployment, which is judged at a later boot.
+One exception: while [Wi-Fi setup](#setup-from-a-phone) has its hotspot up, with its page on the panel, and waits for a person, there is no network and no kiosk by design. The check then passes without recording the deployment, which is judged at a later boot. It gives setup 150 s to get there, the time a wrong password keeps the hotspot down; setup that cannot raise its hotspot fails the check.
 
 A failure reboots. After 3 more failed boots (`GREENBOOT_MAX_BOOT_ATTEMPTS` in `/etc/greenboot/greenboot.conf`) grub boots the previous deployment, and greenboot makes that the default. In a VM a broken kiosk was back on the previous deployment about two minutes after the update's reboot.
 
@@ -222,7 +222,7 @@ A screen that has never been paired, and has no network 20 s into its boot, sets
 3. The person picks one and types its password. The hotspot closes, and the screen joins that network.
 4. Joined, the player starts and shows its pairing code. Not joined, the hotspot and the QR code come back with the reason.
 
-A cable plugged in at any point ends the setup. It writes a profile of its own, `signforge-wifi-chosen.nmconnection`, and leaves the installer's alone: a wrong password typed at the screen does not cost it the network it was installed with.
+A cable plugged in at any point ends the setup. Setup writes a profile of its own, `signforge-wifi-chosen.nmconnection`, and leaves the installer's alone: a wrong password typed at the screen does not cost it the network it was installed with.
 
 - **A paired screen never shows it**, whatever its network does: it plays what it holds. To move a paired screen to another network, use `nmcli` over SSH.
 - **The list is made when the hotspot starts**: one radio cannot scan while it is a hotspot. For a network that is missing, switch the screen off and on.
