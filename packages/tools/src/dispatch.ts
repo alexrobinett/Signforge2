@@ -242,7 +242,14 @@ async function dispatchCall<D extends DataScope>(
   const refusedBy = (g: Grant): DispatchResult | undefined => {
     if (permits(g, tool)) return undefined;
     if (permits({ ...g, editorsPublish: true }, tool)) return fail('forbidden', 'Only owners publish in this organization');
-    if (permits({ ...g, agent: false }, tool)) return fail('forbidden', `${tool.name} needs the content:publish scope for an agent: ${tool.agentsPublish}`);
+    if (permits({ ...g, agent: false }, tool))
+      // An editor's grant holds no content:publish while only owners publish, so the setting is what refuses it.
+      return fail(
+        'forbidden',
+        g.role === 'editor' && !g.editorsPublish
+          ? 'Only owners publish in this organization'
+          : `${tool.name} needs the content:publish scope for an agent: ${tool.agentsPublish}`,
+      );
     return fail('forbidden', `${tool.name} needs the ${tool.scope} scope and at least the ${tool.minRole} role`);
   };
   const refused = refusedBy(grant);

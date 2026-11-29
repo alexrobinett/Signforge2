@@ -491,9 +491,9 @@ export function readTools(tools: Tools) {
     listedInput: (grant, services) => describeInput(readTypes(tools, grant, services)),
     output: outputs.describe,
     example: { type: 'spot' },
-    handler: async ({ input: { type }, org, role, scopes, services }) => {
+    handler: async ({ input: { type }, org, role, scopes, services, actor }) => {
       // As read is listed to the caller: a type it may not read with these services is not described either.
-      const grant = await grantOf({ org, role, scopes });
+      const grant = await grantOf({ org, role, scopes, actor });
       if (!readTypes(tools, grant, services).includes(type)) throw new ToolError('forbidden', `reading ${type} is not open to this caller`);
       const def = defOf(type);
       const { summary } = def;
