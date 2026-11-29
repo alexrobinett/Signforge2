@@ -130,7 +130,7 @@ export const READ_TYPES = {
   brand_kit: {
     about: 'brand kits: colors, fonts, logo, where they apply',
     rules:
-      "Leave out onPrimary and onAccent to have them derived for 4.5:1 contrast; pairs below 4.5:1 come back as warnings. The organization's first kit becomes its default. The default kit is the kit of every screen with no choice of its own and none from its groups (assign_brand_kit chooses one). Screens get a kit's change at the next publish; a save's result says which screens it will reach.",
+      "Leave out onPrimary and onAccent to have them derived for 4.5:1 contrast; pairs below 4.5:1 come back as warnings. The organization's first kit becomes its default. The default kit is the kit of every screen with no choice of its own and none from its groups (assign_brand_kit chooses one). Screens get a kit's change at the next publish, by anyone, as kits have no drafts; a save's result says which screens it will reach. So an agent changes or assigns kits only with content:publish; a person needs content:draft.",
     list: { tool: 'list_brand_kits', items: 'brandKits' },
     get: { tool: 'get_brand_kit', id: 'brandKitId', item: 'brandKit', maxIds: 9 },
     summary: ['id', 'name', 'colors', 'displayFont', 'bodyFont', 'isDefault', 'version'],

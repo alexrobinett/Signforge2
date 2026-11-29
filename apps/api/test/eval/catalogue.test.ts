@@ -18,8 +18,8 @@ const hello = (role: Role): Task => ({ id: 'catalogue', prompt: 'Hello', role, s
  */
 const MODEL_FACING: Record<Arm, Record<Role, Size>> = {
   mcp: {
-    owner: { tools: 30, bytes: 53_554, tokens: 12_793 },
-    editor: { tools: 27, bytes: 47_616, tokens: 11_373 },
+    owner: { tools: 30, bytes: 53_729, tokens: 12_833 },
+    editor: { tools: 27, bytes: 47_791, tokens: 11_413 },
     viewer: { tools: 6, bytes: 7456, tokens: 1708 },
   },
   drawer: {
@@ -31,8 +31,8 @@ const MODEL_FACING: Record<Arm, Record<Role, Size>> = {
 
 /** /mcp's tools/list, with PR 1's trims, each tool's title, each type's own read listed as `read` (#345 PR 2), PR 3's screen writes, PR 4's content saves and PR 5's merges. */
 const DISCOVERY: Record<Role, Size> = {
-  owner: { tools: 30, bytes: 56_778, tokens: 13_583 },
-  editor: { tools: 27, bytes: 50_500, tokens: 12_082 },
+  owner: { tools: 30, bytes: 56_953, tokens: 13_623 },
+  editor: { tools: 27, bytes: 50_675, tokens: 12_122 },
   viewer: { tools: 6, bytes: 8084, tokens: 1864 },
 };
 
