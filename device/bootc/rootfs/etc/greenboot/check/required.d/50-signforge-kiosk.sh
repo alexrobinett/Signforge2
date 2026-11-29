@@ -9,13 +9,20 @@
 set -u
 
 unit=signforge-kiosk.service
+# While this waits for a person at an unpaired screen there is no network and no kiosk, by design: the deployment is
+# judged at a later boot, not rolled back.
+setup=signforge-wifi-setup.service
 proven=/var/lib/signforge/proven-deployments
 
 if ! status=$(bootc status --format=json); then
   echo "50-signforge-kiosk: bootc status failed" >&2
   exit 1
 fi
-digest=$(jq -r '.status.booted.image.imageDigest' <<<"$status")
+# -e: with no digest, an empty line in the proven list would match every later deployment.
+if ! digest=$(jq -er '.status.booted.image.imageDigest' <<<"$status"); then
+  echo "50-signforge-kiosk: bootc status gives no image digest" >&2
+  exit 1
+fi
 
 if grep -qxF "$digest" "$proven" 2>/dev/null; then
   exit 0
@@ -24,6 +31,7 @@ fi
 if [ "$(jq -r '.status.rollback | type' <<<"$status")" != null ]; then
   # The player plays offline, but a deployment that cannot reach the network could never be updated off.
   if ! nm-online --quiet --timeout=60; then
+    [ "$(systemctl is-active "$setup")" = activating ] && exit 0
     echo "50-signforge-kiosk: no network within 60 s" >&2
     exit 1
   fi
@@ -43,6 +51,7 @@ if [ "$(jq -r '.status.rollback | type' <<<"$status")" != null ]; then
     sleep 1
   done
   if ! systemctl is-active --quiet "$unit"; then
+    [ "$(systemctl is-active "$setup")" = activating ] && exit 0
     echo "50-signforge-kiosk: $unit not active within 120 s" >&2
     exit 1
   fi

@@ -14,6 +14,13 @@ if [ ! -f "$pubkey_file" ]; then
   exit 1
 fi
 pubkey=$(<"$pubkey_file")
+# It goes into a TOML string as it is.
+case "$pubkey" in
+  *[\"$'\n']*)
+    echo "build-iso.sh: the SSH public key cannot hold a double quote or a newline" >&2
+    exit 1
+    ;;
+esac
 
 wifi_profile=
 if [ -n "${WIFI_SSID:-}" ]; then
@@ -21,25 +28,24 @@ if [ -n "${WIFI_SSID:-}" ]; then
     echo "build-iso.sh: WIFI_SSID is set, so WIFI_PSK must be too" >&2
     exit 1
   fi
-  # Both go into a TOML string and a NetworkManager keyfile as they are, and these three characters would break one.
+  # The profile goes into a TOML string as it is, and these three characters would break it; so would the backslash a
+  # keyfile needs before a password's leading space.
   case "$WIFI_SSID$WIFI_PSK" in
     *[\\\"$'\n']*)
       echo "build-iso.sh: WIFI_SSID and WIFI_PSK cannot hold a backslash, a double quote or a newline" >&2
       exit 1
       ;;
   esac
+  case "$WIFI_PSK" in " "*) echo "build-iso.sh: WIFI_PSK cannot start with a space" >&2; exit 1 ;; esac
+  # The keyfile is the one Wi-Fi setup writes (device/pi/wifi_setup.py), with its check of the password.
+  if ! keyfile=$(PYTHONPATH="$dir/../pi" python3 -c 'import sys, wifi_setup as w
+ssid, psk = sys.argv[1:]
+sys.exit("build-iso.sh: WIFI_PSK must be 8 to 63 printable ASCII characters") if not w.valid_psk(psk) else print(w.keyfile(ssid, psk), end="")' "$WIFI_SSID" "$WIFI_PSK"); then
+    exit 1
+  fi
   wifi_profile="%post --erroronfail
 install -m 600 /dev/stdin /etc/NetworkManager/system-connections/signforge-wifi.nmconnection <<'NM'
-[connection]
-id=signforge-wifi
-type=wifi
-
-[wifi]
-ssid=$WIFI_SSID
-
-[wifi-security]
-key-mgmt=wpa-psk
-psk=$WIFI_PSK
+$keyfile
 NM
 restorecon /etc/NetworkManager/system-connections/signforge-wifi.nmconnection
 %end"

@@ -17,7 +17,7 @@ The first target is the MeLE PCG02 Pro stick (Celeron N5105, 8 GB, 128 GB eMMC).
 | `signforge-kiosk` | cage and Chromium on tty1, opening `KIOSK_URL`: the player on 127.0.0.1:8090 |
 | `signforge-wifi-setup` | `wifi_setup.py`, once at boot, before the supervisor and the kiosk, only on a screen that was never paired: [Wi-Fi setup from a phone](#setup-from-a-phone) |
 
-The first three run as the user `kiosk` (UID 1000), and none waits for the network: the player plays the content it has until the network comes back. Their logs: `journalctl -u signforge-supervisor` and so on.
+The first three run as the user `kiosk` (UID 1000); `signforge-wifi-setup` runs as root, for NetworkManager's profiles and port 80, and is the one root service that reads what another device sends. None of the three waits for the network: the player plays the content it has until the network comes back. Their logs: `journalctl -u signforge-supervisor` and so on.
 
 ## The boot screen
 
@@ -38,7 +38,7 @@ The boot image leaves out the `nouveau`, `amdgpu` and `radeon` drivers (`usr/lib
 The programs and the player build are in the image, under `/usr`, and change only with it:
 
 ```
-/usr/lib/signforge/          supervisor.py, updater.py, player_web.py, player-release.pub, player-release.floor
+/usr/lib/signforge/          supervisor.py, updater.py, player_web.py, wifi_setup.py, player-release.pub, player-release.floor
 /usr/share/signforge/player/ the player build the image was made with; its content is a link to ~/signforge/content
 ```
 
@@ -203,7 +203,7 @@ The image defaults to `ghcr.io/alexrobinett/signforge-os:stable`; `SSH_PUBKEY_FI
 sudo dd if=device/bootc/output/bootiso/install.iso of=/dev/sdX bs=4M status=progress oflag=sync
 ```
 
-The machine boots it, partitions the disk (GPT, XFS, no swap), installs the image, locks root's password, puts the key in root's `authorized_keys`, and reboots into the kiosk. SSH in as root with that key. The install itself needs no network: the image is on the stick.
+The machine boots it, partitions the disk (GPT, XFS, no swap), installs the image, locks root's password, puts the key in root's `authorized_keys`, and reboots into the kiosk. **Pull the stick out when it reboots**: a USB stick is not ejected, and a machine that boots USB first would install again. SSH in as root with that key. The install itself needs no network: the image is on the stick.
 
 ## Wi-Fi
 
@@ -215,7 +215,7 @@ With `WIFI_SSID` and `WIFI_PSK` set, `build-iso.sh` has the installer write a WP
 
 A screen that has never been paired, and has no network 20 s into its boot, sets its Wi-Fi up with a phone and no app (`signforge-wifi-setup.service`, `device/pi/wifi_setup.py`):
 
-1. The screen scans for networks, then turns its radio into a hotspot, `SignForge-XXXX`, and shows a QR code that joins a phone to it. The hotspot's password is made at each boot and is only on the panel.
+1. The screen scans for networks, then turns its radio into a hotspot, `SignForge-XXXX`, and shows a QR code that joins a phone to it. The hotspot's password is made at each boot and shown on the panel.
 2. The phone's "sign in to network" page opens on the screen's setup page (or the person opens `http://10.42.0.1`), which lists the networks the screen found.
 3. The person picks one and types its password. The hotspot closes, and the screen joins that network.
 4. Joined, the player starts and shows its pairing code. Not joined, the hotspot and the QR code come back with the reason.
@@ -224,10 +224,12 @@ A cable plugged in at any point ends the setup. It writes the same profile the i
 
 - **A paired screen never shows it**, whatever its network does: it plays what it holds. To move a paired screen to another network, use `nmcli` over SSH.
 - **The list is made when the hotspot starts**: one radio cannot scan while it is a hotspot. For a network that is missing, switch the screen off and on.
-- **Only networks with a WPA password are listed.** Not open ones (theirs is usually a sign-in page, which a screen cannot pass), 802.1X, or hidden ones.
+- **Only networks with a WPA password are listed.** Not open ones (theirs is usually a sign-in page, which a screen cannot pass), 802.1X, or hidden ones. A WPA3-only network is joined with SAE, which has not been tried.
+- **A network the screen already has a profile for** (the installer's) is joined without a person when it appears late: every 10 minutes with nobody using it, the hotspot goes down for a minute so the radio can join, and comes back with a new list.
+- **What it does not keep out.** The hotspot is WPA2 with its password on a panel, and the page is plain HTTP. Someone in radio range who reads the panel, or who records the phone joining and breaks the 12-character password offline, can read the site's Wi-Fi password as the phone sends it; a hotspot of the same name and password can ask for it. WPA3 on the hotspot would stop the first two (#655). Set a screen up where that matters with a cable, or with the installer's profile.
 - **What the phone sends** is used in two places: the network must be one the screen scanned, and the password goes into NetworkManager's keyfile, escaped, never onto a command line.
 
-It has run in a VM with virtual radios (the kernel's `mac80211_hwsim`): a phone stand-in got an address, had its captive-portal check redirected, was refused a network that was not listed and a short password, saw the hotspot come back after a wrong password, and the screen joined with the right one. It has not run on a real radio or with a real phone yet.
+It has run in a VM with virtual radios (the kernel's `mac80211_hwsim`): a phone stand-in got an address, had its captive-portal check redirected, was refused a network that was not listed and a short password, saw the hotspot come back after a wrong password, and the screen joined with the right one. A deployment still being judged is not rolled back while setup waits for a person: the health check leaves it for a later boot. It has not run on a real radio or with a real phone yet.
 
 Or over SSH, on a screen that is on a cable: `nmcli device wifi connect '<ssid>' password '<password>'`.
 

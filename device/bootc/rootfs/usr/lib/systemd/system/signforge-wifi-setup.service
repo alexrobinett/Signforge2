@@ -12,6 +12,10 @@ Type=oneshot
 ExecStart=/usr/bin/python3 /usr/lib/signforge/wifi_setup.py
 # It waits for a person.
 TimeoutStartSec=infinity
+# Root, for NetworkManager's profiles and port 80, and it reads what a phone sends: nothing else of root's.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
 # After a crash too: no hotspot is left up, and the setup screen lets go of the panel.
 ExecStopPost=-/usr/bin/nmcli connection delete signforge-setup
 ExecStopPost=-/usr/bin/systemctl stop signforge-wifi-setup-screen.service
