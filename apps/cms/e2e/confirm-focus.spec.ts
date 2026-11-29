@@ -11,6 +11,9 @@ const ADDRESS = '192.0.2.241';
 
 /** Keys only from `start`: Enter presses it. */
 async function press(page: Page, start: Locator) {
+  // A form's controls are disabled until its own part of the page hydrates, after `hydrated` (EditorFields), and
+  // focus() on a disabled control does nothing: the wait below would then never see it focused.
+  await expect(start).toBeEnabled();
   await start.focus();
   await expect(start).toBeFocused();
   await page.keyboard.press('Enter');
