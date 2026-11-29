@@ -266,7 +266,10 @@ describe('publish_manifest_to_screen', () => {
     try {
       const file = '7'.repeat(64);
       const manifestId = '3'.repeat(64);
-      await env.BLOBS.put(manifestKey(o.orgId, o.screen, manifestId), JSON.stringify({ files: { [file]: {} }, spots: {}, templates: {}, dataSources: {}, screen: {} }));
+      await env.BLOBS.put(
+        manifestKey(o.orgId, o.screen, manifestId),
+        JSON.stringify({ files: { [file]: {} }, spots: {}, templates: {}, dataSources: {}, screen: {} }),
+      );
       await queueDeletedFiles(env.DB, o.orgId, [file], AT - STORAGE_GRACE_MS);
       const sweep = scoped(env.DB, o.orgId);
       // The seeded org's kept manifests looked for, as the sweep does first: stored nowhere here.
