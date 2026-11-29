@@ -62,7 +62,13 @@ export const previewPublish = defineTool({
     // What each changed screen has now, for its kit: one not stored any more says nothing of kits.
     const onScreen = new Map(
       await Promise.all(
-        changed.map(async (s) => [s.screenId, s.current === null ? undefined : await loadManifest(blobs, manifestKey(org.orgId, s.screenId, s.current)).catch(() => undefined)] as const),
+        changed.map(
+          async (s) =>
+            [
+              s.screenId,
+              s.current === null ? undefined : await loadManifest(blobs, manifestKey(org.orgId, s.screenId, s.current)).catch(() => undefined),
+            ] as const,
+        ),
       ),
     );
     const kitName = (id: string) => graph.brandKits.get(id)?.name ?? id;
