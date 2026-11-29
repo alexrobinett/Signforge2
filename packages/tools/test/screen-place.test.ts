@@ -46,6 +46,8 @@ const live = { source: 'open-meteo' as const, fields: { temp: 'current.temperatu
 /** The spot editor's Atlanta source, by its id's shape. */
 const ATLANTA = 'weather-4180439-f-mph-abc123';
 let versionId: string;
+/** The spot on "Each screen's place", once made. */
+let everywhere: string;
 let screens: Record<'austin' | 'east' | 'denver' | 'none', string>;
 
 /** A weather spot bound to Atlanta, on each screen's place or on this place. */
@@ -136,7 +138,6 @@ describe('save_spot with place screen', () => {
 });
 
 describe("publishing a spot on each screen's place", () => {
-  let everywhere: string;
   let second: string;
   let fixed: string;
 
@@ -202,5 +203,58 @@ describe("publishing a spot on each screen's place", () => {
     await call('update_screen', { screenId: screens.denver, place: DENVER });
     await call('publish', {});
     expect((await scope().dataSources.places.list()).map((p) => p.placeUrl)).toEqual([expect.stringMatching(/latitude=39\.7/)]);
+  });
+});
+
+describe('a place source a screen may go back to', () => {
+  const placeId = async (place: typeof AUSTIN) => (await placeSource(live, { id: ATLANTA, refreshS: 300 }, place))!.id;
+  const placeIds = async () => (await scope().dataSources.places.list()).map((p) => p.id);
+
+  it('outlives an Undo of a publish made after a roll back, which sends the screen back to it', async () => {
+    await call('update_screen', { screenId: screens.austin, place: AUSTIN });
+    const v1 = (await call('publish', {})).publish;
+    await call('update_screen', { screenId: screens.austin, place: DENVER });
+    const v2 = (await call('publish', {})).publish;
+    const v3 = (await call('roll_back_publish', { publishId: v1.id, ifLatest: v2.id })).publish;
+    const v4 = (await call('publish', {})).publish;
+    await call('roll_back_publish', { publishId: v3.id, ifLatest: v4.id });
+    const austin = await placeId(AUSTIN);
+    expect((await shown(screens.austin, everywhere)).source).toBe(austin);
+    expect(await placeIds()).toContain(austin);
+  });
+
+  it('outlives two publishes in a row in which the screen showing it cannot be compiled', async () => {
+    const SEATTLE = { name: 'Seattle', latitude: 47.60621, longitude: -122.33207, timezone: 'America/Los_Angeles' };
+    await call('update_screen', { screenId: screens.east, place: SEATTLE });
+    await call('publish', {});
+    // Two groups choosing different brand kits: the screen cannot be compiled, and keeps what it plays.
+    const o = scope();
+    for (const [i, kit] of ['House', 'Winter'].entries()) {
+      const group = await o.screenGroups.insert({ id: `${ORG}-kit-${i}`, name: kit });
+      await o.screenGroups.setMembers(group.id, [screens.east]);
+      const { brandKit } = await call('save_brand_kit', {
+        name: kit,
+        colors: { primary: '#1d4ed8', accent: i ? '#00aaff' : '#ffcc00', background: '#0b0f17', surface: '#1a2130', text: '#f5f7fa', muted: '#a3acbb' },
+      });
+      await call('assign_brand_kit', { brandKitId: brandKit.id, groupId: group.id });
+    }
+    for (const place of [AUSTIN, DENVER]) {
+      await call('update_screen', { screenId: screens.denver, place });
+      const out = await call('publish', {});
+      expect(out.screens.find((s: { screenId: string }) => s.screenId === screens.east).outcome).toBe('failed');
+    }
+    const seattle = await placeId(SEATTLE);
+    expect((await shown(screens.east, everywhere)).source).toBe(seattle);
+    expect(await placeIds()).toContain(seattle);
+  });
+});
+
+describe('save_data_source on a place source id', () => {
+  it('is refused, whether or not a publish has made that place source yet', async () => {
+    const [made] = await scope().dataSources.places.list();
+    for (const id of ['wxp-f-mph-none-300-n0e0', made!.id]) {
+      const r = await run('save_data_source', { id, name: 'Mine', format: 'json', feedUrl: 'https://example.com/forecast.json', idempotencyKey: key() });
+      expect(r).toMatchObject({ ok: false, error: 'invalid_input' });
+    }
   });
 });
