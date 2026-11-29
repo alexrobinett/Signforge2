@@ -393,6 +393,11 @@ export const screens = sqliteTable(
     kind: text('kind', { enum: SCREEN_KINDS }).notNull().default('device'),
     /** The contract's `DisplayHours`, or null for always on. */
     displayHoursJson: text('display_hours_json'),
+    /**
+     * The screen place (#241): `ScreenPlace` as JSON (a name from `find_places` with its latitude, longitude and time
+     * zone), or null. Set by a person or an agent, never detected; it reaches the screen at the next publish.
+     */
+    placeJson: text('place_json'),
     desiredManifestId: text('desired_manifest_id'),
     /** The desired manifest before the current one. A screen may still be fetching its files, so they stay servable. */
     previousManifestId: text('previous_manifest_id'),
@@ -1183,9 +1188,19 @@ export const dataSources = sqliteTable(
     /**
      * The feed URL, encrypted: a private calendar URL is a secret. For a provider source, the
      * provider's resource (a calendar id, a sheet range), sealed the same way: a sheet's id can
-     * be all it takes to read it.
+     * be all it takes to read it. `''` for a place source, whose URL is `place_url`.
      */
     urlEncrypted: text('url_encrypted').notNull(),
+    /**
+     * A place source's forecast URL (#241), or null for every source a person or an agent made. A publish makes one
+     * for each place where screens show "Each screen's place" weather: a rounded point and a forecast's public
+     * parameters, nothing secret, so a publish needs no sealer. Never listed; `org.dataSources.places` owns them.
+     */
+    placeUrl: text('place_url'),
+    /** A place source's: the sources whose spots it stands in for, as a sorted JSON list of ids, for their count of places. */
+    placeForJson: text('place_for_json'),
+    /** A place source's: the publish revision that last named it. One named by neither the latest publish nor the one before goes. */
+    placeRevision: integer('place_revision'),
     /**
      * A provider source's connection. No foreign key: a column added to a table cannot carry a
      * composite one without rebuilding it. The repository checks it is the org's, and the

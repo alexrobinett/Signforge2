@@ -6,7 +6,7 @@
  */
 import type * as s from './schema';
 
-export { brandStateOf, scoped, LABEL_LIMITS, NotInOrgError, type OrgScope, type NewRow, type RowPatch, type RolloutCount } from './scoped';
+export { brandStateOf, scoped, LABEL_LIMITS, NotInOrgError, type OrgScope, type NewRow, type PlaceSource, type RowPatch, type RolloutCount } from './scoped';
 export { imagesMonth, imagesTransformsUsed, takeImagesTransforms } from './images-usage';
 export { platform, PlayerReleaseRefused, releaseRow, type PlatformScope } from './platform';
 export { newId } from './ids';

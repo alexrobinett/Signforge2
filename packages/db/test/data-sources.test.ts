@@ -167,3 +167,50 @@ describe('dataSources.stage.deleteUnbound', () => {
     expect(await b.scope.dataSources.get(b.dataSource)).toBeDefined();
   });
 });
+
+describe('dataSources.places', () => {
+  const austin = { id: 'wxp-austin', name: 'Weather, Austin', url: 'https://api.open-meteo.com/v1/forecast?latitude=30.3', refreshS: 300 };
+
+  it('makes a place source once, marks it named by each publish, and is never listed, got or bound as a source', async () => {
+    const o = await seedOrg(env.DB, 'org-places');
+    const org = o.scope;
+    await org.commit(org.dataSources.places.stage.put([{ ...austin, for: ['weather-b', 'weather-a'] }], 4).writes);
+    await org.commit(org.dataSources.places.stage.put([{ ...austin, for: ['weather-a'] }], 5).writes);
+
+    expect(await org.dataSources.places.list()).toMatchObject([
+      { id: 'wxp-austin', format: 'json', placeUrl: austin.url, placeForJson: '["weather-a"]', placeRevision: 5, nextPollAt: 0, urlEncrypted: '' },
+    ]);
+    expect((await org.dataSources.list()).map((d) => d.id)).toEqual([o.dataSource]);
+    expect(await org.dataSources.get('wxp-austin')).toBeUndefined();
+    await expect(org.spots.update(o.templateSpot, { bindingsJson: JSON.stringify({ title: { source: 'wxp-austin', path: 'current.x' } }) })).rejects.toThrow(
+      /data source wxp-austin/,
+    );
+    // The poller saves its polls as any source's.
+    await org.dataSources.savePoll('wxp-austin', { source: { nextPollAt: NOW }, snapshot: { version: 'v1', fetchedAt: NOW, checkedAt: NOW, dataJson: '{}' } });
+    expect(await org.dataSources.snapshots(['wxp-austin'])).toHaveLength(1);
+  });
+
+  it('never turns a source someone made into a place source', async () => {
+    const o = await seedOrg(env.DB, 'org-places-made');
+    const org = o.scope;
+    await org.commit(org.dataSources.places.stage.put([{ ...austin, id: o.dataSource, for: [] }], 1).writes);
+    expect(await org.dataSources.get(o.dataSource)).toMatchObject({ placeUrl: null, placeRevision: null });
+  });
+
+  it('prunes the place sources no publish since a revision named, with their snapshots, in its own org only', async () => {
+    const o = await seedOrg(env.DB, 'org-places-prune');
+    const other = await seedOrg(env.DB, 'org-places-prune-b');
+    const org = o.scope;
+    await org.commit(org.dataSources.places.stage.put([{ ...austin, id: 'wxp-old', for: [] }], 3).writes);
+    await org.commit(org.dataSources.places.stage.put([{ ...austin, id: 'wxp-kept', for: [] }], 4).writes);
+    await other.scope.commit(other.scope.dataSources.places.stage.put([{ ...austin, id: 'wxp-old', for: [] }], 1).writes);
+    await org.dataSources.savePoll('wxp-old', { source: { nextPollAt: NOW }, snapshot: { version: 'v1', fetchedAt: NOW, checkedAt: NOW, dataJson: '{}' } });
+
+    await org.commit(org.dataSources.places.stage.prune(4).writes);
+    expect((await org.dataSources.places.list()).map((d) => d.id)).toEqual(['wxp-kept']);
+    expect(await org.dataSources.snapshots(['wxp-old'])).toEqual([]);
+    expect((await other.scope.dataSources.places.list()).map((d) => d.id)).toEqual(['wxp-old']);
+    // A source someone made has no revision, and is never pruned.
+    expect(await org.dataSources.get(o.dataSource)).toBeDefined();
+  });
+});
