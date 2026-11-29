@@ -654,7 +654,7 @@ export async function publishOrg(
   brand: string;
   drafts: DraftReport;
   screens: ScreenPublish[];
-  /** The place sources the manifests it compiled name (#241): what its batch makes or marks named, and keeps. */
+  /** The place sources the manifests it compiled name (#241): what its batch makes if new. */
   places: PlaceSources;
   revision: number;
   read: OrgGraph;

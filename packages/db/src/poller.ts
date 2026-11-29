@@ -17,7 +17,10 @@ import * as s from './schema';
  * claim the same source.
  *
  * It reads every org's sources (no index leads with `next_poll_at`, as tenant indexes lead with
- * the org): 10 per org, so about 10,000 rows a minute at 1,000 orgs, well inside D1's reads.
+ * the org): 10 per org that people make, so about 10,000 rows a minute at 1,000 orgs, well inside
+ * D1's reads. Place sources (#241) are not capped: one per city and forecast setting (units,
+ * variables, refresh) that a screen's desired or previous manifest reads, so at most two per
+ * screen and forecast setting its weather spots use, and in practice about one per city.
  */
 export async function claimDueDataSources(
   d1: D1Database,

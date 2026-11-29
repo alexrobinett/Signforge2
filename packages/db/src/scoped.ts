@@ -866,19 +866,23 @@ export function scoped(d1: D1Database, orgId: string) {
         },
         /**
          * As `setDesiredManifest`, staged, with the sources the manifest shows photos for (`manifestPhotoSources`,
-         * #486), or null when they could not be worked out (the feed poller then reads the manifest). Stages nothing
+         * #486), or null when they could not be worked out (the feed poller then reads the manifest), and the place
+         * sources it reads (#241), which the previous manifest's take over as it becomes the previous. Stages nothing
          * for a screen the org does not have.
          */
-        setDesiredManifest: (screenId: string, manifestId: string, photoSources: readonly string[] | null): Staged => {
+        setDesiredManifest: (screenId: string, manifestId: string, photoSources: readonly string[] | null, placeSources: readonly string[]): Staged => {
           const sc = s.screens;
+          const same = sql`${sc.desiredManifestId} IS ${manifestId}`;
           return staged(
             undefined,
             db
               .update(sc)
               .set({
-                previousManifestId: sql`CASE WHEN ${sc.desiredManifestId} IS ${manifestId} THEN ${sc.previousManifestId} ELSE ${sc.desiredManifestId} END`,
+                previousManifestId: sql`CASE WHEN ${same} THEN ${sc.previousManifestId} ELSE ${sc.desiredManifestId} END`,
+                previousPlaceSourcesJson: sql`CASE WHEN ${same} THEN ${sc.previousPlaceSourcesJson} ELSE ${sc.desiredPlaceSourcesJson} END`,
                 desiredManifestId: manifestId,
                 desiredPhotoSourcesJson: photoSources && JSON.stringify({ manifest: manifestId, sources: photoSources }),
+                desiredPlaceSourcesJson: JSON.stringify(placeSources),
               })
               .where(and(eq(sc.orgId, orgId), eq(sc.id, screenId))),
           );
@@ -2133,10 +2137,10 @@ export function scoped(d1: D1Database, orgId: string) {
             .all(),
         stage: {
           /**
-           * Each of these named by the publish at `revision`: made if new (polled within a minute), else marked named
-           * by it, with the sources it stands in for now. One statement, whatever the count.
+           * Each of these named by a publish: made if new (polled within a minute), else given the sources it stands in
+           * for now. One statement per four.
            */
-          put: (rows: readonly PlaceSource[], revision: number): Staged => {
+          put: (rows: readonly PlaceSource[]): Staged => {
             const ds = s.dataSources;
             const full = rows.map((r) =>
               fullRow(ds, {
@@ -2147,7 +2151,6 @@ export function scoped(d1: D1Database, orgId: string) {
                 urlEncrypted: '',
                 placeUrl: r.url,
                 placeForJson: JSON.stringify([...r.for].sort()),
-                placeRevision: revision,
                 refreshS: r.refreshS,
                 photos: false,
               }),
@@ -2161,21 +2164,33 @@ export function scoped(d1: D1Database, orgId: string) {
                   .values(part as never)
                   .onConflictDoUpdate({
                     target: [ds.orgId, ds.id],
-                    set: {
-                      placeRevision: sql`excluded.${sql.identifier(ds.placeRevision.name)}`,
-                      placeForJson: sql`excluded.${sql.identifier(ds.placeForJson.name)}`,
-                    },
+                    set: { placeForJson: sql`excluded.${sql.identifier(ds.placeForJson.name)}` },
                     setWhere: isNotNull(ds.placeUrl),
                   }),
               ),
             );
           },
-          /** Delete the place sources, with their snapshots, that no publish since `revision` named. */
-          prune: (revision: number): Staged =>
-            staged(
+          /**
+           * Delete the place sources, with their snapshots, that no screen's desired or previous manifest reads, as
+           * `screens.stage.setDesiredManifest` recorded them: staged after the batch's switches, it sees them.
+           */
+          prune: (): Staged => {
+            const sc = s.screens;
+            const read = (column: typeof sc.desiredPlaceSourcesJson | typeof sc.previousPlaceSourcesJson) =>
+              sql`SELECT j.value FROM ${sc}, json_each(${column}) AS j WHERE ${sc.orgId} = ${orgId}`;
+            return staged(
               undefined,
-              db.delete(s.dataSources).where(and(eq(s.dataSources.orgId, orgId), isNotNull(s.dataSources.placeUrl), lt(s.dataSources.placeRevision, revision))),
-            ),
+              db
+                .delete(s.dataSources)
+                .where(
+                  and(
+                    eq(s.dataSources.orgId, orgId),
+                    isNotNull(s.dataSources.placeUrl),
+                    sql`${s.dataSources.id} NOT IN (${read(sc.desiredPlaceSourcesJson)} UNION ${read(sc.previousPlaceSourcesJson)})`,
+                  ),
+                ),
+            );
+          },
         },
       },
       stage: {

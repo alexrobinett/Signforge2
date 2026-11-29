@@ -180,7 +180,8 @@ function LiveValues({
 
 /**
  * Whose weather a spot shows (#241): each screen's own place, with this source's place for screens with none, or this
- * place on every screen. It says how many of the org's screens get which. Screens get a change at the next publish.
+ * place on every screen. It counts the org's screens with a place and without, not those the spot plays on. Screens get a
+ * change at the next publish.
  */
 function PlaceChoice({ target, ids, draft, canManage, onChange }: { target: SourceTarget; ids: string; draft: SpotDraft; canManage: boolean; onChange: Edit }) {
   const { orgId, live } = target;
@@ -213,8 +214,8 @@ function PlaceChoice({ target, ids, draft, canManage, onChange }: { target: Sour
       {option('source', `${fallback} on every screen`, 'Every screen shows the same forecast.')}
       {mode === 'screen' && (
         <p className="text-sm text-muted-foreground">
-          {placed} {placed === 1 ? 'screen shows its' : 'screens show their'} own place's weather · {screens.length - placed}{' '}
-          {screens.length - placed === 1 ? 'screen' : 'screens'} use {fallback} (no place set)
+          {placed} of your screens {placed === 1 ? 'has' : 'have'} a place · {screens.length - placed} {screens.length - placed === 1 ? 'uses' : 'use'}{' '}
+          {fallback} (no place set)
         </p>
       )}
     </fieldset>

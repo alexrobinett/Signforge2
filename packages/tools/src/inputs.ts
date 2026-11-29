@@ -5,6 +5,7 @@
  * types only). It imports what ./outputs.ts may, and no tool file, for the CMS's DOM typecheck loads it.
  */
 import { fontById, HEX_COLOR } from '@signforge/compiler';
+import { PLACE_SOURCE_PREFIX } from '@signforge/compiler/weather';
 import { BINDING_PATH, ID_PATTERN, imageSizeProblem, SCREEN_BOX, safeUrl, TABLE_ROWS_PATH, VIDEO_SPEC } from '@signforge/contract';
 import { FEED_URL_PROBLEMS, type FeedUrlProblem, feedUrlProblem } from '@signforge/feeds';
 import { RENDITION_TYPES } from '@signforge/media/image-info';
@@ -506,7 +507,11 @@ export const jsonTableOnly = (f: string, path: string | null | undefined) => pat
 // Strict, as every save is: a field it does not take is refused by name, not dropped (review of #499).
 export const saveDataSourceInput = z.strictObject({
   dataSourceId: id('data source').optional().describe('The source to change; omit to add one'),
-  id: id('data source').optional().describe('A new source: the id spots bind with, such as weather; made for you if absent'),
+  id: id('data source')
+    // A publish's place sources (#241) have these ids: one made first would stand in for a place's forecast.
+    .refine((v) => !v.startsWith(PLACE_SOURCE_PREFIX), `an id starting ${PLACE_SOURCE_PREFIX} is a screen place's forecast's`)
+    .optional()
+    .describe('A new source: the id spots bind with, such as weather; made for you if absent'),
   name: name('data source').optional(),
   format: sourceFormat.optional().describe("A new source's format; fixed once made"),
   feedUrl: feedUrl.optional().describe('Feeds: the URL, https, on the default port, naming a public host. Stored encrypted and never shown again'),

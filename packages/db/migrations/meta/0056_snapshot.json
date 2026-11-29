@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "98c164ad-8a36-4607-82ff-f94844d52d87",
+  "id": "0f91f27a-e6b7-4342-aa2e-4eed233b8532",
   "prevId": "4db51be0-74a6-421d-9c9b-a10cd711c238",
   "tables": {
     "account": {
@@ -1535,13 +1535,6 @@
         "place_for_json": {
           "name": "place_for_json",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "place_revision": {
-          "name": "place_revision",
-          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -5295,6 +5288,20 @@
         },
         "desired_photo_sources_json": {
           "name": "desired_photo_sources_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "desired_place_sources_json": {
+          "name": "desired_place_sources_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "previous_place_sources_json": {
+          "name": "previous_place_sources_json",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

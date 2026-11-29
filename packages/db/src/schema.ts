@@ -407,6 +407,13 @@ export const screens = sqliteTable(
      * counts only while `manifest` is still `desiredManifestId`: null, or another manifest's, is not known.
      */
     desiredPhotoSourcesJson: text('desired_photo_sources_json'),
+    /**
+     * The place sources (#241) the desired manifest reads, and the previous one, as JSON lists of ids, written with them
+     * (`stage.setDesiredManifest`). A publish deletes the place sources neither names on any screen: Undo goes back to
+     * the previous, and a screen that cannot compile keeps the desired.
+     */
+    desiredPlaceSourcesJson: text('desired_place_sources_json'),
+    previousPlaceSourcesJson: text('previous_place_sources_json'),
     reportedManifestId: text('reported_manifest_id'),
     /**
      * When the screen observed `reported_manifest_id`, on the server's clock: a report replaces it
@@ -1199,8 +1206,6 @@ export const dataSources = sqliteTable(
     placeUrl: text('place_url'),
     /** A place source's: the sources whose spots it stands in for, as a sorted JSON list of ids, for their count of places. */
     placeForJson: text('place_for_json'),
-    /** A place source's: the publish revision that last named it. One named by neither the latest publish nor the one before goes. */
-    placeRevision: integer('place_revision'),
     /**
      * A provider source's connection. No foreign key: a column added to a table cannot carry a
      * composite one without rebuilding it. The repository checks it is the org's, and the

@@ -194,15 +194,21 @@ describe("publishing a spot on each screen's place", () => {
     expect(await shown(screens.austin, everywhere)).toEqual({ source: ATLANTA, place: 'Atlanta' });
   });
 
-  it('drops a place source two publishes after the last one that named it', async () => {
+  it("drops a place source once no screen's manifest, nor the one before it, reads it", async () => {
+    const urls = async () => (await scope().dataSources.places.list()).map((p) => p.placeUrl);
     await call('update_screen', { screenId: screens.denver, place: null });
     await call('update_screen', { screenId: screens.east, place: null });
     await call('publish', {});
-    // The publish before still named Austin: Undo would go back to it.
-    expect(await scope().dataSources.places.list()).toHaveLength(1);
+    // Their manifests before read Austin: Undo would send them back to it. No screen's reads Denver.
+    expect(await urls()).toEqual([expect.stringMatching(/latitude=30\.3/)]);
     await call('update_screen', { screenId: screens.denver, place: DENVER });
     await call('publish', {});
-    expect((await scope().dataSources.places.list()).map((p) => p.placeUrl)).toEqual([expect.stringMatching(/latitude=39\.7/)]);
+    // Austin's screen and East's did not switch: their manifests before still read it.
+    expect(await urls()).toHaveLength(2);
+    await call('update_screen', { screenId: screens.austin, place: DENVER });
+    await call('update_screen', { screenId: screens.east, place: DENVER });
+    await call('publish', {});
+    expect(await urls()).toEqual([expect.stringMatching(/latitude=39\.7/)]);
   });
 });
 

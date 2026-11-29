@@ -44,6 +44,12 @@ const WEATHER_SOURCE_ID = /^weather-\d+-([cf])-(mph|kmh)-([0-9a-f]{6})$/;
  */
 export const madeBySpotEditor = (dataSourceId: string) => WEATHER_SOURCE_ID.test(dataSourceId);
 
+/** What every place source's id starts with, and no other source's may (#241). */
+export const PLACE_SOURCE_PREFIX = 'wxp-';
+
+/** The place sources a screen manifest reads, by id. */
+export const placeSourcesOf = (m: { dataSources: Record<string, unknown> }) => Object.keys(m.dataSources).filter((id) => id.startsWith(PLACE_SOURCE_PREFIX));
+
 /** The units a spot editor's weather source is fetched in, read from its id; undefined for any other source. */
 export function unitsOfSource(dataSourceId: string): WeatherUnits | undefined {
   const m = WEATHER_SOURCE_ID.exec(dataSourceId);
@@ -123,7 +129,7 @@ export async function placeSource(live: LiveSourceDef, base: { id: string; refre
   const point = `${lat < 0 ? 's' : 'n'}${Math.abs(lat)}${lon < 0 ? 'w' : 'e'}${Math.abs(lon)}`;
   const t = units.temperature === '°C' ? 'c' : 'f';
   return {
-    id: `wxp-${t}-${WIND_PARAM[units.wind]}-${variables.key}-${base.refreshS}-${point}`,
+    id: `${PLACE_SOURCE_PREFIX}${t}-${WIND_PARAM[units.wind]}-${variables.key}-${base.refreshS}-${point}`,
     name: `Weather, ${place.name}`.slice(0, 100),
     url: forecastUrl(variables, { latitude: lat / PLACE_GRID, longitude: lon / PLACE_GRID, timezone: 'auto' }, units),
     refreshS: base.refreshS,

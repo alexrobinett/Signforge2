@@ -71,7 +71,7 @@ test("a weather spot starts on each screen's place, says who gets what, and goes
   await form.getByRole('list', { name: 'Places found' }).getByRole('button', { name: 'Atlanta, Georgia, United States' }).click();
   const whose = form.getByRole('group', { name: 'Whose weather' });
   await expect(whose.getByRole('radio', { name: /Each screen's place/ })).toBeChecked();
-  await expect(whose.getByText("1 screen shows its own place's weather · 0 screens use Atlanta (no place set)")).toBeVisible();
+  await expect(whose.getByText('1 of your screens has a place · 0 use Atlanta (no place set)')).toBeVisible();
   await expect(page.getByText(/Saved \d/)).toBeVisible();
   const bound = async () => Object.values((await tool(page, 'get_spot', { spotId })).spot.bindings as Record<string, { place?: string }>);
   expect((await bound()).every((b) => b.place === 'screen')).toBe(true);
