@@ -7,6 +7,7 @@ import { seedOrganization, testScope } from '@signforge/db/testing';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { type AgentLimiter, type Caller, describeTools, dispatch, grantOf, publishOrg, registry, type Scope } from '../src';
+import { racing } from './calls';
 import { memberOf } from './member';
 import { sha256Hex } from '../src/dispatch';
 
@@ -351,6 +352,33 @@ describe('who may change a kit (#388)', () => {
     expect(await changedBy(DRAFT)).not.toEqual(expect.arrayContaining(['save_brand_kit']));
     expect(await changedBy(DRAFT)).not.toContain('assign_brand_kit');
     expect(await changedBy(PUBLISH)).toEqual(expect.arrayContaining(['save_brand_kit', 'assign_brand_kit']));
+  });
+
+  it("holds an editor's agent's right to publish to the commit: one whose editors stop publishing meanwhile writes nothing", async () => {
+    const { call, org, lobby } = await setup('brand-agent-race');
+    const other = (await call('save_brand_kit', { name: 'Other', colors: COLORS })).brandKit;
+    const userId = 'brand-agent-race-editor';
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, ?, ?, 1, 0, 0)').bind(
+        userId,
+        'Editor',
+        `${userId}@signforge.test`,
+      ),
+      env.DB.prepare('INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, ?, 0)').bind(
+        `${userId}-m`,
+        'brand-agent-race',
+        userId,
+        'editor',
+      ),
+    ]);
+    const before = await org.brandKits.assignments.list();
+    const raced = racing({ ...agentOf(org, 'editor', PUBLISH), member: userId }, () => editorsPublish(org, false));
+    expect(await dispatch(registry, 'assign_brand_kit', { brandKitId: other.id, screenId: lobby.id }, raced)).toMatchObject({
+      ok: false,
+      error: 'forbidden',
+      message: 'Only owners publish in this organization',
+    });
+    expect(await org.brandKits.assignments.list()).toEqual(before);
   });
 
   it("keeps kits an editor's to change in the CMS, whether or not editors publish", async () => {
