@@ -6,7 +6,7 @@ One job, `check`, in `.github/workflows/ci.yml`, on pull requests that are ready
 - **A draft pull request** runs nothing: the job is skipped. Marking it ready (`gh pr ready <n>`) starts the run.
 - **A push to `master`** runs every task, the CMS end-to-end run included, of the packages affected since the newest `master` commit whose CI passed. Each green run vouches for the one before it, so what a red or cancelled run did not get through runs again on the next push. When none of the 20 newest green non-PR runs is on a commit HEAD contains, or the Actions API cannot be read (the log says why), it runs everything, and so it does when the root `package.json` or the lockfile's root importer changed since that commit (see [What "affected" means](#what-affected-means)). A red `master` run is fixed first, before more merges.
 - **The nightly run** (07:30 UTC) and **a manual run** (Actions, CI, "Run workflow", or `gh workflow run ci.yml`) run every task, so nothing an affected run leaves out goes untested for long. Tasks whose inputs did not change replay from the Turbo cache; the e2e always runs. The nightly run does nothing when the last nightly run passed on the same commit.
-- **A change to docs and Markdown only** (`docs/**`, `**/*.md`, but not `fonts/README.md`, which the compiler's fonts test checks) starts no run, on a pull request or on `master`. `gh pr checks` then says "no checks reported", which on such a pull request is a pass.
+- **A change to docs and Markdown only** (`docs/**`, `**/*.md`, but not `fonts/README.md`, which the compiler's fonts test checks) starts no run on `master`. On a pull request it runs the install and the repo-wide checks, about a minute, with no package's tasks: `master` requires `check` ([Required status check](#required-status-check)), and a pull request that started no run would wait for it forever.
 
 **Agents** open pull requests as drafts (`gh pr create --draft`), run their local checks (`pnpm lint`, `pnpm typecheck`, the tests of what they touched and the CMS e2e), push their fixes, and only then mark the pull request ready. Every push to a ready pull request runs CI, and a new push cancels the run in progress, so push to a ready pull request only what it needs. Runs are grouped by event and ref, so a push to `master` cancels an older push's run but never the nightly or a manual run.
 
@@ -153,7 +153,7 @@ The week before this workflow (2026-11-15 to 22, from the Actions API): 333 pull
 | Run | Before | After |
 | --- | ---: | ---: |
 | Draft pull request | the affected tasks on every push | job skipped, 0 minutes (45108818670) |
-| Docs-only pull request or push | about a minute on a pull request, every task on `master`: 10 such runs, 43 minutes in the week | no run (#255) |
+| Docs-only pull request or push | about a minute on a pull request, every task on `master`: 10 such runs, 43 minutes in the week | no run (#255); a pull request runs again, about a minute, since `master` requires `check` |
 | Pull request, every task with a cold cache (no e2e) | 21 m 01 s, Turbo 19 m 58 s (#201, 44979171863) | 15 m 07 s, Turbo 14 m 06 s (#254, 45108976002) |
 | `player:test` in that run | 1,168 s, one file at a time | 817 s, two files at a time (`templates.test.ts` 809 s beside the other 22) |
 | Pull request, typical | about 4 min (#195 4 m 24 s, #246 3 m 55 s: 45069709571, 45104405919) | the same: what it affects |
@@ -195,7 +195,7 @@ Required GitHub Actions repository secrets (environments need GitHub Pro on a pr
 
 `master` has a ruleset, named `master` (Settings › Rules): no force push, no deletion, and every change through a pull request, with no approval required and no bypass, the owner's included. The player releases depend on it: their environment trusts `master` only (see [Player releases](#player-releases)).
 
-It requires no check. Nothing waits on `check`: a docs-only pull request, which starts no run, merges as any other. To require `check`, change one thing first. A draft's skipped job counts as passed, but a docs-only pull request starts no run at all, so a required `check` would sit pending on it forever. Either drop the workflow's `paths:` filter (the run then only installs and runs the repo-wide checks, about 50 s, billed as a minute) or add a second workflow with the same job name that runs on exactly those paths and passes.
+It requires `check`, the CI workflow's job, to have passed on the pull request's head; not that the branch is up to date with `master`. So the workflow has no `paths:` filter on pull requests: a required check that never starts sits pending forever. A draft's skipped job counts as passed, and a draft cannot be merged anyway.
 
 ## Player releases
 

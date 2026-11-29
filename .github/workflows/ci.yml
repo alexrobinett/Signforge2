@@ -6,13 +6,14 @@
 # the Pi (docs/template-spec.md).
 name: CI
 
-# A change to nothing but docs and Markdown starts no run: no package reads them, except fonts/README.md,
-# which the compiler's fonts test checks is there. With no required status check (docs/ci.md), nothing
-# waits for the run that never starts.
+# A push to master of nothing but docs and Markdown starts no run: no package reads them, except
+# fonts/README.md, which the compiler's fonts test checks is there. A pull request has no such filter: master's
+# ruleset requires this workflow's `check` (docs/ci.md, "Required status check"), and a pull request that
+# started no run would wait for it forever. A docs-only one installs and runs the repo-wide checks, about a minute.
 on:
   push:
     branches: [master]
-    paths: &code
+    paths:
       - "**"
       - "!docs/**"
       - "!**/*.md"
@@ -20,7 +21,6 @@ on:
   pull_request:
     # ready_for_review: a draft runs nothing, and runs once it is marked ready.
     types: [opened, synchronize, reopened, ready_for_review]
-    paths: *code
   schedule:
     - cron: "30 7 * * *" # nightly, after the evening's merges (UTC)
   workflow_dispatch:
