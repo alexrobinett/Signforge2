@@ -438,6 +438,12 @@ export interface Tool<S extends z.ZodType = z.ZodType, R extends z.ZodType = z.Z
    * asking it for the right to publish. Declared, so a test holds every such tool to saying why (#122, review of #419).
    */
   partialAgents?: string;
+  /**
+   * Why an agent needs the right to publish for this tool, though a person needs only its scope: what it changes has no
+   * draft, so the next publish by anyone carries it to screens (#388). Dispatch refuses an agent without that right with
+   * `forbidden`, holds the right to the commit, and lists the tool to such an agent only with it (`permits`).
+   */
+  agentsPublish?: string;
   /** The services the handler uses. Dispatch refuses a call whose caller lacks one, with `forbidden`, before the handler runs. */
   needs?: readonly N[];
   input: S;

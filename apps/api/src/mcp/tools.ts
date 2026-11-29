@@ -21,7 +21,9 @@ const isObjectSchema = (s: unknown): s is Tool['inputSchema'] => isRecord(s) && 
  * registry. No output schema: a client may check results against one, and the registry's are not
  * written to be checked by other code.
  */
-export function listedTools(grant: Grant, services: ToolServices): Tool[] {
+export function listedTools(listedFor: Grant, services: ToolServices): Tool[] {
+  // Only agents are listed tools here, whoever built the grant.
+  const grant: Grant = { ...listedFor, agent: true };
   // A deployment that connects no provider lists no connection tool, nor `read`'s connection type (#345): nothing could be connected.
   const listing = services.connectors?.providers.length ? services : { ...services, connectors: undefined };
   return describeTools(registry, grant, listing).flatMap((described): Tool[] => {

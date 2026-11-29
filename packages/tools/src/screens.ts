@@ -22,7 +22,7 @@ export const IDENTIFY_SECONDS = 10;
 const MAX_CACHED_MANIFESTS = 64;
 const manifests = new Map<string, ScreenManifest>();
 
-async function loadManifest(blobs: R2Bucket, key: string): Promise<ScreenManifest | undefined> {
+export async function loadManifest(blobs: R2Bucket, key: string): Promise<ScreenManifest | undefined> {
   const hit = manifests.get(key);
   if (hit) return hit;
   const obj = await blobs.get(key);

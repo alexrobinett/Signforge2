@@ -177,7 +177,8 @@ function serverFor(caller: Caller, version: string, record: (call: Called) => vo
         await recorded(
           record,
           // A name that is no tool is the agent's own text: recorded as unknown, never as sent.
-          recordedAs(tool ? name : UNKNOWN_TOOL, tool?.mutates ?? false, tool?.scope ?? null, args),
+          // An agent needs the right to publish for an `agentsPublish` tool (#388): the owner's alert names that.
+          recordedAs(tool ? name : UNKNOWN_TOOL, tool?.mutates ?? false, tool?.agentsPublish ? 'content:publish' : (tool?.scope ?? null), args),
           () => dispatch(registry, name, args, caller),
           (answer) => {
             if (!answer.ok) return { result: answer.error, target: null };
