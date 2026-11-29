@@ -8,8 +8,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { agentServices } from '../src/mcp';
 import { callResult, listedTools } from '../src/mcp/tools';
 
-/** An agent of every role with every scope, the org letting editors publish or not. */
-const GRANTS: Grant[] = ROLES.flatMap((role) => [true, false].map((editorsPublish) => ({ role, scopes: [...SCOPES], editorsPublish, agent: true })));
+/** Every role with every scope, the org letting editors publish or not; built with no agent flag, which the listing sets itself. */
+const GRANTS: Grant[] = ROLES.flatMap((role) => [true, false].map((editorsPublish) => ({ role, scopes: [...SCOPES], editorsPublish })));
 
 /** The services `/mcp` gives an agent, from its own constructor (none is used here: each is built lazily). */
 let AGENT: ToolServices = {};
@@ -41,7 +41,7 @@ describe("/mcp's services", () => {
 describe('tools/list', () => {
   it('lists exactly the tools the grant permits but the people-only ones, each with an object input', () => {
     for (const grant of GRANTS) {
-      const permitted = describeTools(registry, grant).map((t) => t.name);
+      const permitted = describeTools(registry, { ...grant, agent: true }).map((t) => t.name);
       const listed = listedTools(grant, AGENT);
       // Only the people-only ones drop out: a tool needing a service would be listed, so losing one fails here.
       // And each type's own read, listed as `read`, and the connection tools, as this deployment connects no provider (#345).

@@ -432,6 +432,28 @@ describe('the publish preview names kit changes (#388)', () => {
     expect(reasons(await call('preview_publish', {}))).toEqual([['Hall', ['gets brand kit Winter']]]);
   });
 
+  it("names no kit change for a screen turned to portrait, whose logo is the kit's other rendition", async () => {
+    const { call, org, lobby } = await setup('brand-preview-rotate');
+    const logo = await org.assets.insert({
+      kind: 'image',
+      name: 'logo.png',
+      sha256: sha('c'),
+      type: 'image/png',
+      size: 500,
+      width: 400,
+      height: 200,
+      status: 'verified',
+    });
+    await org.assets.renditions.insert({ assetId: logo.id, orientation: 'landscape', sha256: sha('c'), type: 'image/png', size: 500, width: 400, height: 200 });
+    await org.assets.renditions.insert({ assetId: logo.id, orientation: 'portrait', sha256: sha('d'), type: 'image/png', size: 500, width: 400, height: 200 });
+    await call('save_brand_kit', { name: 'House style', colors: COLORS, logoOnDarkAssetId: logo.id });
+    await call('publish', {});
+    await call('update_screen', { screenId: lobby.id, orientation: 'portrait' });
+    const lobbyReasons = reasons(await call('preview_publish', {})).find(([name]) => name === 'Lobby')?.[1];
+    expect(lobbyReasons).toBeDefined();
+    expect(lobbyReasons).not.toContain('brand kit House style changed');
+  });
+
   it('keeps the reasons of a change that is not the kit, and adds no kit reason', async () => {
     const { call, spot } = await setup('brand-preview-other');
     await call('save_brand_kit', { name: 'House style', colors: COLORS });
