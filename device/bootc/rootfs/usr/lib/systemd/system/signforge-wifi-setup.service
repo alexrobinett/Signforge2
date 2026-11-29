@@ -1,0 +1,20 @@
+[Unit]
+Description=SignForge Wi-Fi setup, for a screen with no network that was never paired
+# A paired screen plays what it holds while its network is down, and never shows a setup page over it.
+ConditionPathExists=!/var/home/kiosk/signforge/device.credential
+After=NetworkManager.service
+# The supervisor and the kiosk wait for it: the setup screen has the panel until the screen is online. When this
+# fails they start all the same.
+Before=signforge-supervisor.service signforge-kiosk.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/lib/signforge/wifi_setup.py
+# It waits for a person.
+TimeoutStartSec=infinity
+# After a crash too: no hotspot is left up, and the setup screen lets go of the panel.
+ExecStopPost=-/usr/bin/nmcli connection delete signforge-setup
+ExecStopPost=-/usr/bin/systemctl stop signforge-wifi-setup-screen.service
+
+[Install]
+WantedBy=multi-user.target

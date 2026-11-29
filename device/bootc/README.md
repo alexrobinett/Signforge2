@@ -15,8 +15,9 @@ The first target is the MeLE PCG02 Pro stick (Celeron N5105, 8 GB, 128 GB eMMC).
 | `signforge-player-web` | `player_web.py`: serves `~/signforge/www`, the player build in use, on 127.0.0.1:8090, every reply `no-store` |
 | `signforge-supervisor` | `supervisor.py`: the device supervisor on 127.0.0.1:8091 (device/pi/README.md): the credential, the watchdog that restarts the kiosk when the player stops beating (polkit lets it restart that unit and nothing else), display power (over CEC only, see [Display power](#display-power)), the output's mode, and player updates (`updater.py`) |
 | `signforge-kiosk` | cage and Chromium on tty1, opening `KIOSK_URL`: the player on 127.0.0.1:8090 |
+| `signforge-wifi-setup` | `wifi_setup.py`, once at boot, before the supervisor and the kiosk, only on a screen that was never paired: [Wi-Fi setup from a phone](#setup-from-a-phone) |
 
-All three run as the user `kiosk` (UID 1000), and none waits for the network: the player plays the content it has until the network comes back. Their logs: `journalctl -u signforge-supervisor` and so on.
+The first three run as the user `kiosk` (UID 1000), and none waits for the network: the player plays the content it has until the network comes back. Their logs: `journalctl -u signforge-supervisor` and so on.
 
 ## The boot screen
 
@@ -112,6 +113,9 @@ device/bootc/
     usr/lib/systemd/system/signforge-kiosk.service               cage + Chromium on tty1
     usr/lib/systemd/system/signforge-player-web.service          the player on 127.0.0.1:8090
     usr/lib/systemd/system/signforge-supervisor.service          the device supervisor on 127.0.0.1:8091
+    usr/lib/systemd/system/signforge-wifi-setup.service          Wi-Fi setup from a phone, on an unpaired screen with no network
+    usr/lib/systemd/system/signforge-wifi-setup-screen.service   its page on the panel
+    etc/NetworkManager/dnsmasq-shared.d/signforge-setup.conf     the setup hotspot's DNS and DHCP
     usr/lib/systemd/system/bootc-fetch-apply-updates.timer.d/    the update window
     usr/lib/sysusers.d/signforge-kiosk.conf                      the kiosk user, UID 1000
     usr/lib/tmpfiles.d/signforge-kiosk.conf                      its home, /var/home/kiosk, and ~/signforge
@@ -123,7 +127,7 @@ device/bootc/
     usr/share/polkit-1/rules.d/50-signforge-supervisor.rules     the supervisor may restart the kiosk, nothing else
 ```
 
-The supervisor, the updater, the player server, the release key and the floor are not under `rootfs/`: the build copies them from `device/pi`. The player build comes from `dist/player`. `.github/workflows/device-os.yml` builds and publishes the image (docs/ci.md, "Device OS image").
+The supervisor, the updater, the player server, the Wi-Fi setup, the release key and the floor are not under `rootfs/`: the build copies them from `device/pi`. The player build comes from `dist/player`. `.github/workflows/device-os.yml` builds and publishes the image (docs/ci.md, "Device OS image").
 
 ## Building it
 
@@ -207,7 +211,25 @@ The image has NetworkManager's Wi-Fi support and Intel's Wi-Fi firmware beside t
 
 With `WIFI_SSID` and `WIFI_PSK` set, `build-iso.sh` has the installer write a WPA profile to `/etc/NetworkManager/system-connections/signforge-wifi.nmconnection` (root only), and the screen joins that network on its first boot. **That ISO holds the network's password in plain text**, as does the device: treat the stick as the password. The image on GHCR never holds it. Neither value can contain a backslash, a double quote or a newline. The profile has not been tried on a device yet.
 
-To set Wi-Fi up without putting the password on the stick, install over Ethernet and run `nmcli device wifi connect '<ssid>' password '<password>'` over SSH.
+### Setup from a phone
+
+A screen that has never been paired, and has no network 20 s into its boot, sets its Wi-Fi up with a phone and no app (`signforge-wifi-setup.service`, `device/pi/wifi_setup.py`):
+
+1. The screen scans for networks, then turns its radio into a hotspot, `SignForge-XXXX`, and shows a QR code that joins a phone to it. The hotspot's password is made at each boot and is only on the panel.
+2. The phone's "sign in to network" page opens on the screen's setup page (or the person opens `http://10.42.0.1`), which lists the networks the screen found.
+3. The person picks one and types its password. The hotspot closes, and the screen joins that network.
+4. Joined, the player starts and shows its pairing code. Not joined, the hotspot and the QR code come back with the reason.
+
+A cable plugged in at any point ends the setup. It writes the same profile the installer does, `signforge-wifi.nmconnection`.
+
+- **A paired screen never shows it**, whatever its network does: it plays what it holds. To move a paired screen to another network, use `nmcli` over SSH.
+- **The list is made when the hotspot starts**: one radio cannot scan while it is a hotspot. For a network that is missing, switch the screen off and on.
+- **Only networks with a WPA password are listed.** Not open ones (theirs is usually a sign-in page, which a screen cannot pass), 802.1X, or hidden ones.
+- **What the phone sends** is used in two places: the network must be one the screen scanned, and the password goes into NetworkManager's keyfile, escaped, never onto a command line.
+
+It has run in a VM with virtual radios (the kernel's `mac80211_hwsim`): a phone stand-in got an address, had its captive-portal check redirected, was refused a network that was not listed and a short password, saw the hotspot come back after a wrong password, and the screen joined with the right one. It has not run on a real radio or with a real phone yet.
+
+Or over SSH, on a screen that is on a cable: `nmcli device wifi connect '<ssid>' password '<password>'`.
 
 ## Testing in a VM
 

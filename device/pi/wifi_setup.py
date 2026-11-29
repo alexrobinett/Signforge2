@@ -1,0 +1,385 @@
+#!/usr/bin/env python3
+"""Wi-Fi setup for a screen that has no network and has never been paired.
+
+Run once at boot, as root, before the supervisor and the kiosk (signforge-wifi-setup.service, which starts it only when
+the screen holds no credential). A screen with no Wi-Fi radio, or one that gets a network within BOOT_WAIT_S (a cable,
+or a Wi-Fi profile it already has), needs none of this and the program ends. Otherwise:
+
+  1. it scans for networks, then turns the radio into a hotspot, "SignForge-XXXX", with a password made for this boot;
+  2. the screen shows a QR code that joins a phone to the hotspot (SCREEN_UNIT, a kiosk on the page at SCREEN_PORT);
+  3. the phone's captive-portal check lands on the page served at AP_ADDR, which lists the networks found;
+  4. the person picks one and types its password; the hotspot goes down and the screen joins that network;
+  5. joined, the setup screen stops, the program ends and the player starts. Not joined, the hotspot comes back with the reason on the screen.
+
+One radio cannot scan or join while it is a hotspot, so the list is as old as the round, and the phone is dropped
+before the screen knows whether the password was right.
+
+The boundary: the hotspot's password is only on the panel, so the page is reachable by someone standing at the screen.
+What that person sends is used in two places: the network's name must be one this program scanned, and the password
+goes into a NetworkManager keyfile, escaped (keyfile()), never onto a command line. The page is served on the hotspot's
+address only, and only while the hotspot is up.
+"""
+import html
+import json
+import os
+import re
+import secrets
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
+
+# NetworkManager's address for a shared connection, set on the hotspot's profile so the page's address is known.
+AP_ADDR = "10.42.0.1"
+SCREEN_PORT = 8092
+HOTSPOT = "signforge-setup"
+# The same profile the installer writes when it is given a network (device/bootc/build-iso.sh).
+PROFILE = "signforge-wifi"
+PROFILE_FILE = f"/etc/NetworkManager/system-connections/{PROFILE}.nmconnection"
+SCREEN_UNIT = "signforge-wifi-setup-screen.service"
+BOOT_WAIT_S = 20
+JOIN_WAIT_S = 45
+# Time for the "joining" page to reach the phone before the hotspot it came over goes down.
+REPLY_GRACE_S = 3
+MAX_NETWORKS = 30
+MAX_BODY = 2048
+# No 0/O, 1/I/L: the password is read off a screen when the QR code cannot be scanned.
+ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+state_lock = threading.Lock()
+state = {"phase": "hotspot", "ssid": "", "password": "", "networks": [], "error": "", "joining": "", "pending": None}
+
+
+def nm(*args, timeout=30):
+    try:
+        p = subprocess.run(("nmcli", *args), capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout + p.stderr
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, repr(e)
+
+
+def fields(line):
+    """One line of `nmcli -t`: fields split at ':', where a ':' or '\\' inside a value is written with a backslash."""
+    out, cur, chars = [], "", iter(line)
+    for c in chars:
+        if c == "\\":
+            cur += next(chars, "")
+        elif c == ":":
+            out.append(cur)
+            cur = ""
+        else:
+            cur += c
+    return [*out, cur]
+
+
+def wifi_device():
+    rc, out = nm("-t", "-f", "DEVICE,TYPE", "device")
+    for line in out.splitlines() if rc == 0 else ():
+        dev, kind = fields(line)[:2]
+        if kind == "wifi":
+            return dev
+    return None
+
+
+def online():
+    """Any connection up other than the hotspot and loopback: a cable, or Wi-Fi joined."""
+    rc, out = nm("-t", "-f", "NAME,TYPE,STATE", "connection", "show", "--active")
+    for line in out.splitlines() if rc == 0 else ():
+        name, kind, st = fields(line)[:3]
+        if st == "activated" and kind != "loopback" and name != HOTSPOT:
+            return True
+    return False
+
+
+def parse_scan(out):
+    """`nmcli -t -f SSID,SIGNAL,SECURITY device wifi list` -> [{ssid, signal}], strongest first: networks with a name
+    and a WPA passphrase. Open networks are left out (theirs is usually a sign-in page, which a screen cannot pass),
+    and so is 802.1X."""
+    best = {}
+    for line in out.splitlines():
+        f = fields(line)
+        if len(f) < 3 or not f[0] or "WPA" not in f[2] or "802.1X" in f[2] or not f[1].isdigit():
+            continue
+        best[f[0]] = max(best.get(f[0], 0), int(f[1]))
+    return [{"ssid": s, "signal": n} for s, n in sorted(best.items(), key=lambda kv: -kv[1])][:MAX_NETWORKS]
+
+
+def scan(dev):
+    rc, out = nm("-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list", "ifname", dev, "--rescan", "yes", timeout=45)
+    return parse_scan(out) if rc == 0 else []
+
+
+def valid_psk(psk):
+    """A WPA passphrase: 8 to 63 printable ASCII characters."""
+    return 8 <= len(psk) <= 63 and all(" " <= c <= "~" for c in psk)
+
+
+def keyfile(ssid, psk):
+    """The network's NetworkManager keyfile. The name is written as its bytes, which no character in it can break out
+    of; the passphrase (valid_psk) with the two things a keyfile value reads specially, a backslash and a leading
+    space, escaped."""
+    name = "".join(f"{b};" for b in ssid.encode())
+    secret = psk.replace("\\", "\\\\")
+    if secret.startswith(" "):
+        secret = "\\s" + secret[1:]
+    return f"[connection]\nid={PROFILE}\ntype=wifi\n\n[wifi]\nssid={name}\n\n[wifi-security]\nkey-mgmt=wpa-psk\npsk={secret}\n"
+
+
+def join(ssid, psk):
+    fd = os.open(PROFILE_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(keyfile(ssid, psk))
+    subprocess.run(("restorecon", PROFILE_FILE), capture_output=True)
+    nm("connection", "load", PROFILE_FILE)
+    rc, out = nm("--wait", str(JOIN_WAIT_S), "connection", "up", PROFILE, timeout=JOIN_WAIT_S + 15)
+    if rc != 0:
+        print(f"could not join: {out.strip()[:200]}", flush=True)
+        # A profile that failed is not left to be retried at each boot with a wrong password.
+        nm("connection", "delete", PROFILE)
+    return rc == 0
+
+
+def hotspot_up(dev, ssid, password):
+    nm("connection", "delete", HOTSPOT)
+    rc, out = nm(
+        "connection", "add", "type", "wifi", "ifname", dev, "con-name", HOTSPOT, "autoconnect", "no", "ssid", ssid,
+        "802-11-wireless.mode", "ap", "802-11-wireless.band", "bg", "ipv4.method", "shared",
+        "ipv4.addresses", f"{AP_ADDR}/24", "ipv6.method", "disabled", "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", password,
+    )  # fmt: skip
+    if rc == 0:
+        rc, out = nm("--wait", "30", "connection", "up", HOTSPOT, timeout=45)
+    if rc != 0:
+        print(f"hotspot failed: {out.strip()[:200]}", flush=True)
+    return rc == 0
+
+
+def qr_svg(text):
+    import qrcode  # python3-qrcode; imported here so the tests need only the standard library
+
+    code = qrcode.QRCode(border=3, error_correction=qrcode.constants.ERROR_CORRECT_M)
+    code.add_data(text)
+    code.make()
+    rows = code.get_matrix()
+    cells = "".join(f'<rect x="{x}" y="{y}" width="1" height="1"/>' for y, row in enumerate(rows) for x, on in enumerate(row) if on)
+    n = len(rows)
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {n}" shape-rendering="crispEdges"><rect width="{n}" height="{n}" fill="#fff"/>{cells}</svg>'
+
+
+def wifi_qr(ssid, password):
+    """The text phones read as "join this network". Our own names and passwords hold none of its special characters."""
+    return f"WIFI:T:WPA;S:{ssid};P:{password};;"
+
+
+STYLE = "body{margin:0;background:#0b0b12;color:#fff;font:18px system-ui,sans-serif}"
+
+PORTAL = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SignForge screen setup</title><style>%s
+main{max-width:28rem;margin:0 auto;padding:1.5rem}h1{font-size:1.4rem}label{display:block;padding:.7rem .2rem;border-bottom:1px solid #2a2a3a}
+input[type=password],input[type=text]{width:100%%;box-sizing:border-box;font:inherit;padding:.7rem;margin:.5rem 0 1rem;border-radius:.5rem;border:1px solid #555;background:#161622;color:#fff}
+button{width:100%%;font:inherit;font-weight:600;padding:.8rem;border:0;border-radius:.5rem;background:#818cf8;color:#0b0b12}
+.err{color:#fca5a5}.dim{color:#a5a5b5;font-size:.9rem}</style><main>%s</main>"""
+
+
+def portal_form(networks, error=""):
+    if not networks:
+        body = "<h1>No Wi-Fi networks found</h1><p>The screen found no network with a password. Move it closer to the router, then switch it off and on.</p>"
+        return PORTAL % (STYLE, body)
+    rows = "".join(
+        f'<label><input type="radio" name="ssid" value="{html.escape(n["ssid"], quote=True)}" required> {html.escape(n["ssid"])} <span class="dim">{n["signal"]}%</span></label>'
+        for n in networks
+    )
+    err = f'<p class="err">{html.escape(error)}</p>' if error else ""
+    body = (
+        f'<h1>Connect this screen to Wi-Fi</h1>{err}<form method="post" action="/join">{rows}'
+        '<p><label style="border:0">Password<input type="password" name="psk" minlength="8" maxlength="63" required autocomplete="off"></label></p>'
+        '<button>Connect</button></form><p class="dim">The list was made when this hotspot started. For a network that is missing, switch the screen off and on.</p>'
+    )
+    return PORTAL % (STYLE, body)
+
+
+def portal_joining(ssid):
+    body = f"<h1>Joining {html.escape(ssid)}</h1><p>This hotspot now closes, so your phone will leave it. Watch the screen: it shows a pairing code when it is connected, or this setup again if the password was wrong.</p>"
+    return PORTAL % (STYLE, body)
+
+
+def choice(body, networks):
+    """A posted form -> (ssid, psk), or an error to show. The name must be one that was scanned."""
+    form = parse_qs(body, keep_blank_values=True, max_num_fields=4)
+    ssid, psk = form.get("ssid", [""])[0], form.get("psk", [""])[0]
+    if ssid not in {n["ssid"] for n in networks}:
+        return None, "Pick a network from the list."
+    if not valid_psk(psk):
+        return None, "A Wi-Fi password is 8 to 63 characters."
+    return (ssid, psk), ""
+
+
+class Portal(BaseHTTPRequestHandler):
+    """What a phone on the hotspot reaches. Every name resolves here (the hotspot's DNS), so a request for any other
+    host is the phone's captive-portal check, and the redirect is what makes it open this page."""
+
+    def page(self, code, text):
+        data = text.encode()
+        self.send_response(code)
+        self.send_header("content-type", "text/html; charset=utf-8")
+        self.send_header("content-length", str(len(data)))
+        self.send_header("cache-control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.headers.get("Host", "").split(":")[0] != AP_ADDR:
+            self.send_response(302)
+            self.send_header("location", f"http://{AP_ADDR}/")
+            self.send_header("content-length", "0")
+            self.end_headers()
+            return
+        with state_lock:
+            networks = list(state["networks"])
+        self.page(200, portal_form(networks))
+
+    def do_POST(self):
+        try:
+            length = int(self.headers.get("content-length", ""))
+        except ValueError:
+            length = -1
+        if self.path != "/join" or not 0 <= length <= MAX_BODY:
+            return self.send_error(400)
+        body = self.rfile.read(length).decode("utf-8", "replace")
+        with state_lock:
+            networks = list(state["networks"])
+            picked, error = choice(body, networks)
+            if picked and state["pending"] is None:
+                state["pending"] = picked
+        if not picked:
+            return self.page(400, portal_form(networks, error))
+        self.page(200, portal_joining(picked[0]))
+
+    def log_message(self, *args):
+        pass
+
+
+SCREEN = """<!doctype html><meta charset="utf-8"><title>SignForge setup</title><style>%s
+body{height:100vh;display:flex;align-items:center;justify-content:center;font-size:2.2vh;cursor:none}
+main{display:flex;gap:6vw;align-items:center;max-width:86vw}.qr{width:34vh;height:34vh;border-radius:1.5vh;overflow:hidden;flex:none}
+h1{font-size:4.4vh;margin:0 0 2vh}ol{padding-left:1.2em;line-height:1.7;color:#d5d5e5}b{color:#fff;font-family:ui-monospace,monospace;letter-spacing:.06em}
+.err{color:#fca5a5;margin-bottom:2vh}</style><main>%s</main>
+<script>const v=%s;setInterval(async()=>{try{const s=await(await fetch('/state')).json();if(s.version!==v)location.reload()}catch{}},2000)</script>"""
+
+
+def version(s):
+    return f'{s["phase"]}|{s["ssid"]}|{s["error"]}|{s["joining"]}'
+
+
+def screen_page(s):
+    if s["phase"] == "joining":
+        body = f'<div><h1>Joining {html.escape(s["joining"])}</h1><p>This takes up to a minute.</p></div>'
+    elif s["phase"] == "failed":
+        body = '<div><h1>Wi-Fi setup could not start</h1><p>This screen could not make its setup hotspot. Connect a network cable, or switch it off and on to try again.</p></div>'
+    else:
+        err = f'<div class="err">{html.escape(s["error"])}</div>' if s["error"] else ""
+        body = (
+            f'<div class="qr">{qr_svg(wifi_qr(s["ssid"], s["password"]))}</div><div>{err}<h1>Connect this screen to Wi-Fi</h1><ol>'
+            "<li>Scan the code with a phone's camera to join this screen's hotspot.</li>"
+            f'<li>Or join it by hand: network <b>{html.escape(s["ssid"])}</b>, password <b>{html.escape(s["password"])}</b>.</li>'
+            f"<li>A setup page opens on the phone. If it does not, open <b>http://{AP_ADDR}</b> in its browser.</li>"
+            "<li>Pick this site's Wi-Fi network and type its password.</li></ol>"
+            "<p>Or connect a network cable, and this screen goes on by itself.</p></div>"
+        )
+    return SCREEN % (STYLE, body, json.dumps(version(s)))
+
+
+class Screen(BaseHTTPRequestHandler):
+    """What the panel shows, on 127.0.0.1 only."""
+
+    def do_GET(self):
+        with state_lock:
+            s = dict(state)
+        if self.path == "/state":
+            data, kind = json.dumps({"version": version(s)}).encode(), "application/json"
+        else:
+            data, kind = screen_page(s).encode(), "text/html; charset=utf-8"
+        self.send_response(200)
+        self.send_header("content-type", kind)
+        self.send_header("content-length", str(len(data)))
+        self.send_header("cache-control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+def serve(addr, port, handler):
+    server = ThreadingHTTPServer((addr, port), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def wait_online(seconds):
+    for _ in range(seconds):
+        if online():
+            return True
+        time.sleep(1)
+    return online()
+
+
+def set_state(**changes):
+    with state_lock:
+        state.update(changes)
+
+
+def setup_round(dev):
+    """One hotspot, until someone picks a network or a cable brings the screen online. True when the screen is online."""
+    name = "SignForge-" + "".join(secrets.choice(ALPHABET) for _ in range(4))
+    password = "".join(secrets.choice(ALPHABET) for _ in range(8))
+    networks = scan(dev)
+    if not hotspot_up(dev, name, password):
+        set_state(phase="failed")
+        return wait_online(60)
+    set_state(phase="hotspot", ssid=name, password=password, networks=networks, pending=None, joining="")
+    print(f"hotspot {name} up, {len(networks)} networks listed", flush=True)
+    portal = serve(AP_ADDR, 80, Portal)
+    try:
+        while True:
+            with state_lock:
+                pending = state["pending"]
+            if pending or online():
+                break
+            time.sleep(1)
+        if pending:
+            time.sleep(REPLY_GRACE_S)
+    finally:
+        portal.shutdown()
+        portal.server_close()
+        nm("connection", "delete", HOTSPOT)
+    if not pending:
+        return True
+    ssid, psk = pending
+    set_state(phase="joining", joining=ssid, error="")
+    if join(ssid, psk):
+        print(f"joined {ssid!r}", flush=True)
+        return True
+    set_state(error=f'Could not join "{ssid}". Check the password and try again.')
+    return False
+
+
+def main():
+    dev = wifi_device()
+    if not dev:
+        print("no Wi-Fi radio: nothing to set up", flush=True)
+        return
+    if wait_online(BOOT_WAIT_S):
+        return
+    serve("127.0.0.1", SCREEN_PORT, Screen)
+    subprocess.run(("systemctl", "start", "--no-block", SCREEN_UNIT), capture_output=True)
+    try:
+        while not setup_round(dev):
+            pass
+    finally:
+        # Before this program ends, since the kiosk starts when it does and needs the panel.
+        subprocess.run(("systemctl", "stop", SCREEN_UNIT), capture_output=True)
+
+
+if __name__ == "__main__":
+    main()

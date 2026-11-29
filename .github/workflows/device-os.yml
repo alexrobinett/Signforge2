@@ -12,6 +12,7 @@ on:
       - "device/pi/supervisor.py"
       - "device/pi/updater.py"
       - "device/pi/player_web.py"
+      - "device/pi/wifi_setup.py"
       - "device/pi/player-release.pub"
       - "device/pi/player-release.floor"
       - ".github/workflows/device-os.yml"
