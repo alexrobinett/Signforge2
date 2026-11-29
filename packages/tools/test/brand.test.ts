@@ -6,7 +6,7 @@ import type { OrgScope } from '@signforge/db';
 import { seedOrganization, testScope } from '@signforge/db/testing';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { dispatch, publishOrg, registry } from '../src';
+import { type AgentLimiter, type Caller, describeTools, dispatch, grantOf, publishOrg, registry, type Scope } from '../src';
 import { memberOf } from './member';
 import { sha256Hex } from '../src/dispatch';
 
@@ -269,5 +269,126 @@ describe('brand at publish', () => {
     });
     const kit = (await call('save_brand_kit', { name: 'House', colors: COLORS, logoOnDarkAssetId: logo.id })).brandKit;
     expect(await refusal('delete', { type: 'asset', id: logo.id })).toMatchObject({ ok: false, error: 'conflict', details: { brandKitIds: [kit.id] } });
+  });
+});
+
+// Kits have no drafts: every publish reads them live, so an agent changes one only with the right to publish (#388).
+describe('who may change a kit (#388)', () => {
+  const unlimited: AgentLimiter = { take: async () => ({ ok: true }), audited: async () => {} };
+  const agentOf = (org: OrgScope, role: Caller['role'], scopes: Scope[]): Caller => ({
+    org,
+    role,
+    scopes,
+    actor: { kind: 'agent', id: `grant-${role}`, clientId: 'agent-app' },
+    blobs: env.BLOBS,
+    services: {},
+    agentLimiter: unlimited,
+  });
+  const DRAFT: Scope[] = ['content:read', 'content:draft'];
+  const PUBLISH: Scope[] = [...DRAFT, 'content:publish'];
+  const editorsPublish = async (org: OrgScope, on: boolean) =>
+    expect(await dispatch(registry, 'update_org_settings', { editorsPublish: on }, memberOf(org, 'owner'))).toMatchObject({ ok: true });
+  const kitCalls = (kitId: string, screenId: string) =>
+    [
+      ['save_brand_kit', { name: 'Agent kit', colors: COLORS }],
+      ['save_brand_kit', { brandKitId: kitId, colors: { accent: '#ff0000' } }],
+      ['save_brand_kit', { brandKitId: kitId, makeDefault: true }],
+      ['assign_brand_kit', { brandKitId: kitId, screenId }],
+    ] as const;
+
+  it('refuses an agent without content:publish every kit write, and writes nothing', async () => {
+    const { call, org, lobby } = await setup('brand-agent-draft');
+    await call('save_brand_kit', { name: 'House', colors: COLORS });
+    const other = (await call('save_brand_kit', { name: 'Other', colors: COLORS })).brandKit;
+    const before = { kits: await call('list_brand_kits', {}), assignments: await org.brandKits.assignments.list() };
+    for (const [name, input] of kitCalls(other.id, lobby.id)) {
+      const r = await dispatch(registry, name, input, agentOf(org, 'owner', DRAFT));
+      expect(r, `${name} ${JSON.stringify(input)}`).toMatchObject({ ok: false, error: 'forbidden' });
+      expect((r as { message: string }).message).toMatch(/content:publish/);
+      expect((r as { message: string }).message).toMatch(/next publish/);
+    }
+    expect(await call('list_brand_kits', {})).toEqual(before.kits);
+    expect(await org.brandKits.assignments.list()).toEqual(before.assignments);
+  });
+
+  it('lets an agent with content:publish make the same calls', async () => {
+    const { call, org, lobby } = await setup('brand-agent-publish');
+    const other = (await call('save_brand_kit', { name: 'Other', colors: COLORS })).brandKit;
+    for (const [name, input] of kitCalls(other.id, lobby.id))
+      expect(await dispatch(registry, name, input, agentOf(org, 'editor', PUBLISH)), name).toMatchObject({ ok: true });
+  });
+
+  it('refuses the agent of an editor where only owners publish, in those words', async () => {
+    const { call, org, lobby } = await setup('brand-agent-owners');
+    const other = (await call('save_brand_kit', { name: 'Other', colors: COLORS })).brandKit;
+    await editorsPublish(org, false);
+    for (const [name, input] of kitCalls(other.id, lobby.id))
+      expect(await dispatch(registry, name, input, agentOf(org, 'editor', PUBLISH)), name).toMatchObject({
+        ok: false,
+        error: 'forbidden',
+        message: 'Only owners publish in this organization',
+      });
+  });
+
+  it("keeps kits an editor's to change in the CMS, whether or not editors publish", async () => {
+    const { org, lobby } = await setup('brand-person-editor');
+    for (const on of [true, false]) {
+      await editorsPublish(org, on);
+      const editor = memberOf(org, 'editor');
+      const made = await dispatch(registry, 'save_brand_kit', { name: `Kit ${on}`, colors: COLORS }, editor);
+      expect(made).toMatchObject({ ok: true });
+      const kitId = (made as { output: { brandKit: { id: string } } }).output.brandKit.id;
+      for (const [name, input] of kitCalls(kitId, lobby.id).slice(1)) expect(await dispatch(registry, name, input, editor), name).toMatchObject({ ok: true });
+    }
+  });
+
+  it('lists the kit writes to an agent only with the right to publish', async () => {
+    const { org } = await setup('brand-agent-list');
+    const listed = async (c: Caller) => describeTools(registry, await grantOf(c)).map((t) => t.name);
+    expect(await listed(agentOf(org, 'owner', DRAFT))).not.toContain('save_brand_kit');
+    expect(await listed(agentOf(org, 'owner', DRAFT))).not.toContain('assign_brand_kit');
+    expect(await listed(agentOf(org, 'owner', DRAFT))).toContain('save_spot');
+    expect(await listed(agentOf(org, 'owner', PUBLISH))).toEqual(expect.arrayContaining(['save_brand_kit', 'assign_brand_kit']));
+    expect(await listed(memberOf(org, 'editor'))).toEqual(expect.arrayContaining(['save_brand_kit', 'assign_brand_kit']));
+  });
+});
+
+// The preview names each screen a kit change reaches, against the kit in the manifest that screen has (#388).
+describe('the publish preview names kit changes (#388)', () => {
+  const reasons = (out: { screens: { name: string; reasons: string[] }[] }) => out.screens.map((s) => [s.name, s.reasons]);
+
+  it('names the kit whose contents changed on each screen using it', async () => {
+    const { call } = await setup('brand-preview-colors');
+    const house = (await call('save_brand_kit', { name: 'House style', colors: COLORS })).brandKit;
+    await call('publish', {});
+    expect((await call('preview_publish', {})).screens).toEqual([]);
+    await call('save_brand_kit', { brandKitId: house.id, colors: { accent: '#ff0000' } });
+    expect(reasons(await call('preview_publish', {}))).toEqual([
+      ['Hall', ['brand kit House style changed']],
+      ['Lobby', ['brand kit House style changed']],
+    ]);
+  });
+
+  it('names the kit a screen would now get, after an assignment or a new default', async () => {
+    const { call, lobby } = await setup('brand-preview-assign');
+    await call('save_brand_kit', { name: 'House style', colors: COLORS });
+    const winter = (await call('save_brand_kit', { name: 'Winter', colors: { ...COLORS, primary: '#0000ff' } })).brandKit;
+    await call('publish', {});
+    await call('assign_brand_kit', { brandKitId: winter.id, screenId: lobby.id });
+    expect(reasons(await call('preview_publish', {}))).toEqual([['Lobby', ['gets brand kit Winter']]]);
+    await call('publish', {});
+    await call('save_brand_kit', { brandKitId: winter.id, makeDefault: true });
+    expect(reasons(await call('preview_publish', {}))).toEqual([['Hall', ['gets brand kit Winter']]]);
+  });
+
+  it('keeps the reasons of a change that is not the kit, and adds no kit reason', async () => {
+    const { call, spot } = await setup('brand-preview-other');
+    await call('save_brand_kit', { name: 'House style', colors: COLORS });
+    await call('publish', {});
+    await call('save_spot', { spotId: spot, durationMs: 9000 });
+    expect(reasons(await call('preview_publish', {}))).toEqual([
+      ['Hall', ['spot Hello changed']],
+      ['Lobby', ['spot Hello changed']],
+    ]);
   });
 });
