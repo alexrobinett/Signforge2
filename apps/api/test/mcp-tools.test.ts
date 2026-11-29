@@ -138,6 +138,7 @@ describe('tools/list', () => {
       for (const t of listedTools({ ...grant, scopes }, AGENT)) {
         const tool = registry.get(t.name);
         expect(tool?.scope, t.name).not.toBe('content:publish');
+        expect(tool?.agentsPublish, t.name).toBeUndefined();
         expect(ROLES.indexOf(grant.role), t.name).toBeGreaterThanOrEqual(ROLES.indexOf(tool?.minRole ?? 'owner'));
       }
     }
