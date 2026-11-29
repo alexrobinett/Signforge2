@@ -1,52 +1,67 @@
-# Builds the signage OS image (device/bootc) and pushes it to GHCR as :canary and :<commit SHA>. A manual run with
-# `promote` set tags that commit's image :stable instead: the same bytes, never a rebuild. docs/ci.md, "Device OS image".
-name: Device OS image
+# The device OS release: the x86_64 signage OS image (device/bootc) and the Raspberry Pi 4 image (device/pi/image),
+# built together from one commit, scanned, attested and published as one numbered canary release. A manual run with
+# `promote` set to a release's number makes that release stable: the same bytes, never a rebuild, once its SBOMs pass
+# the security gate against today's vulnerability data. docs/ci.md, "Device OS images".
+name: Device OS images
 
 on:
   push:
     branches: [master]
     paths:
       - "device/bootc/**"
-      # What the image copies from the Pi kit. Not packages/player: a screen takes player updates from their own
-      # signed channel, not from a new OS image.
+      - "device/pi/image/**"
+      - "device/release/**"
+      # What runs on a screen from the Pi kit. Not packages/player: a screen takes player updates from their own
+      # signed channel, not from a new OS image. Nor the measurement tools, which the Pi image carries as they are.
       - "device/pi/supervisor.py"
       - "device/pi/updater.py"
       - "device/pi/player_web.py"
       - "device/pi/wifi_setup.py"
+      - "device/pi/kiosk.sh"
+      - "device/pi/tune.sh"
+      - "device/pi/packages"
+      - "device/pi/*.service"
+      - "device/pi/*.rules"
       - "device/pi/player-release.pub"
       - "device/pi/player-release.floor"
       - ".github/workflows/device-os.yml"
   workflow_dispatch:
     inputs:
       promote:
-        description: Commit SHA of a canary image to tag :stable
+        description: Number of a canary device OS release to make stable
         required: false
         type: string
 
-# One at a time, in order: two pushes that finish out of order would leave :canary on the older commit.
+# One build at a time, so an older run cannot move :canary back; a promotion waits for no build.
 concurrency:
-  group: device-os
+  group: device-os-${{ inputs.promote && 'promote' || 'build' }}
   cancel-in-progress: false
 
 permissions:
   contents: read
-  packages: write
 
 defaults:
   run:
     shell: bash
 
 env:
-  OWNER: ${{ github.repository_owner }}
+  VERSION: ${{ github.run_number }}
+  REPOSITORY_OWNER: ${{ github.repository_owner }}
 
 jobs:
-  canary:
-    # Only master's commits become :canary, which screens apply by themselves.
-    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.promote == '')
+  # One player build for both images.
+  player:
+    if: inputs.promote == ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
-      # No credential left in .git/config: the steps below run third-party install scripts in a job that can push.
+      # A release's screens pair with the API in this URL, and the placeholder's pairs with none. Checked before anything
+      # is built, so a master push without it costs no build. A run on another branch publishes nothing, so it may.
+      - name: Kiosk URL
+        if: github.ref == 'refs/heads/master' && vars.SIGNFORGE_KIOSK_URL == ''
+        run: |
+          echo "::error::set the repository variable SIGNFORGE_KIOSK_URL before master builds a device OS release (docs/ci.md)"
+          exit 1
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -56,41 +71,317 @@ jobs:
         with:
           node-version: 26
       - run: pnpm install --frozen-lockfile
-      - name: Build the player
-        run: pnpm build:player
+      - run: pnpm build:player
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: player
+          path: dist/player
+          if-no-files-found: error
+          retention-days: 1
+
+  # The build jobs hold no write token: they run third-party code (the player's dependencies, dnf in the Containerfile,
+  # pi-gen's apt, bootc-image-builder), so each hands its image on as an artifact, and only `publish` pushes.
+  x86:
+    needs: player
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: player
+          path: dist/player
+      # Room for the image twice, in podman's storage and as the archive, beside the runner's preinstalled toolchains.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Tools
+        run: |
+          ./device/release/tools.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Build the image
         env:
           KIOSK_URL: ${{ vars.SIGNFORGE_KIOSK_URL }}
         run: |
-          image="ghcr.io/${OWNER,,}/signforge-os"
           args=()
           if [ -n "$KIOSK_URL" ]; then args+=(--build-arg "KIOSK_URL=$KIOSK_URL"); fi
-          podman build "${args[@]}" -t "$image:canary" -t "$image:$GITHUB_SHA" \
+          podman build "${args[@]}" -t signforge-os \
             --build-context pi=device/pi --build-context player=dist/player -f device/bootc/Containerfile device/bootc
-      - name: Push
+          mkdir -p "$RUNNER_TEMP/out"
+          # gzip layers, as a registry is sent them, so `publish` copies the archive's blobs as they are.
+          podman push --compression-format gzip signforge-os "oci-archive:$RUNNER_TEMP/out/signforge-os.oci.tar"
+          df -h /
+      - name: SBOM and scan
+        run: ./device/release/scan.sh sbom "oci-archive:$RUNNER_TEMP/out/signforge-os.oci.tar" signforge-os "$RUNNER_TEMP/out" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: x86
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # A released ISO holds no Wi-Fi network and no time zone (phone setup and UTC), and the SSH key it puts in root's
+  # authorized_keys is a public key, so it is a repository variable, not a secret. Without the variable, no ISO.
+  iso:
+    needs: x86
+    if: vars.SIGNFORGE_INSTALLER_SSH_KEY != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: x86
+          path: ${{ runner.temp }}/x86
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Build the ISO
+        env:
+          SSH_KEY: ${{ vars.SIGNFORGE_INSTALLER_SSH_KEY }}
+        run: |
+          image="ghcr.io/${REPOSITORY_OWNER,,}/signforge-os"
+          printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/installer.pub"
+          # A screen follows the image by the name the ISO was built from: this release's bytes, named :stable, even
+          # in a canary's ISO.
+          sudo skopeo copy "oci-archive:$RUNNER_TEMP/x86/signforge-os.oci.tar" "containers-storage:$image:stable"
+          rm "$RUNNER_TEMP/x86/signforge-os.oci.tar"
+          ISO_NO_PULL=1 SSH_PUBKEY_FILE="$RUNNER_TEMP/installer.pub" ./device/bootc/build-iso.sh "$image:stable"
+          mkdir -p "$RUNNER_TEMP/out"
+          sudo mv device/bootc/output/bootiso/install.iso "$RUNNER_TEMP/out/signforge-os-installer-$VERSION.iso"
+          sudo chown -R "$USER" "$RUNNER_TEMP/out"
+          ls -l "$RUNNER_TEMP/out"
+          df -h /
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: iso
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # pi-gen builds natively only, so on arm64.
+  pi:
+    needs: player
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: player
+          path: dist/player
+      # pi-gen's work peaked at 12.4 GB in a local build.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Tools
+        run: |
+          ./device/release/tools.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Build the image
+        env:
+          KIOSK_URL: ${{ vars.SIGNFORGE_KIOSK_URL }}
+          WPA_COUNTRY: ${{ vars.SIGNFORGE_WIFI_COUNTRY }}
+        run: |
+          if [ -z "$KIOSK_URL" ]; then unset KIOSK_URL; fi
+          if [ -z "$WPA_COUNTRY" ]; then unset WPA_COUNTRY; fi
+          img=$(./device/pi/image/build.sh "$VERSION" | tail -n 1)
+          mkdir -p "$RUNNER_TEMP/out"
+          mv "$img" "$RUNNER_TEMP/out/"
+          echo "IMG=$RUNNER_TEMP/out/$(basename "$img")" >> "$GITHUB_ENV"
+          rm -rf device/pi/image/work
+          df -h /
+      # The root partition of the image as written to a card, read only.
+      - name: SBOM and scan
+        run: |
+          raw="$RUNNER_TEMP/signforge-pi.img"
+          xz -dc "$IMG" > "$raw"
+          dev=$(sudo losetup --show -rPf "$raw")
+          mkdir -p "$RUNNER_TEMP/root"
+          sudo mount -o ro "${dev}p2" "$RUNNER_TEMP/root"
+          sudo env "PATH=$PATH" ./device/release/scan.sh sbom "dir:$RUNNER_TEMP/root" signforge-pi "$RUNNER_TEMP/out" | tee -a "$GITHUB_STEP_SUMMARY"
+          sudo chown -R "$USER" "$RUNNER_TEMP/out"
+          sudo umount "$RUNNER_TEMP/root"
+          sudo losetup -d "$dev"
+          rm "$raw"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pi
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # Pushes, attests and publishes what the build jobs made, and runs none of their code: only this repository's
+  # tools.sh, which fetches oras at a pinned hash, and the runner's skopeo and gh. Only master's commits are published,
+  # since screens on :canary apply it by themselves.
+  publish:
+    needs: [x86, pi, iso]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/master' && needs.x86.result == 'success' &&
+      needs.pi.result == 'success' && (needs.iso.result == 'success' || needs.iso.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: "{x86,pi,iso}"
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
+      - name: Tools
+        run: |
+          ./device/release/tools.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Push the image
+        working-directory: ${{ runner.temp }}/release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          image="ghcr.io/${OWNER,,}/signforge-os"
-          printf '%s' "$GITHUB_TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          podman push "$image:$GITHUB_SHA"
-          podman push "$image:canary"
+          image="ghcr.io/${REPOSITORY_OWNER,,}/signforge-os"
+          printf '%s' "$GITHUB_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          skopeo copy --preserve-digests --digestfile signforge-os.digest oci-archive:signforge-os.oci.tar "docker://$image:$GITHUB_SHA"
+          rm signforge-os.oci.tar
+          echo "DIGEST=$(cat signforge-os.digest)" >> "$GITHUB_ENV"
+          echo "IMG=$(echo "$RUNNER_TEMP"/release/signforge-pi-*.img.xz)" >> "$GITHUB_ENV"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/signforge-os
+          subject-digest: ${{ env.DIGEST }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ env.IMG }}
+      # Past the 2 GiB a release asset may be, so the ISO goes to GHCR as an OCI artifact, by its release number.
+      - name: Push the ISO
+        id: iso
+        if: needs.iso.result == 'success'
+        working-directory: ${{ runner.temp }}/release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          iso="signforge-os-installer-$VERSION.iso"
+          printf '%s' "$GITHUB_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          oras push "ghcr.io/${REPOSITORY_OWNER,,}/signforge-os-installer:$VERSION" \
+            --artifact-type application/vnd.signforge.installer.iso "$iso:application/x-iso9660-image"
+          sha256sum "$iso" > signforge-os-installer.sha256
+          echo "path=$RUNNER_TEMP/release/$iso" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: steps.iso.outputs.path != ''
+        with:
+          subject-path: ${{ steps.iso.outputs.path }}
+      - name: Publish the canary release
+        working-directory: ${{ runner.temp }}/release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          owner=${REPOSITORY_OWNER,,}
+          sha256sum signforge-pi-*.img.xz ./*.spdx.json ./*.vulns.json signforge-os.digest > SHA256SUMS
+          {
+            echo "Built from $GITHUB_SHA. Canary: not yet promoted to stable."
+            echo
+            echo "- **Raspberry Pi 4**: \`signforge-pi-$VERSION.img.xz\`, written to a card with Raspberry Pi Imager (device/pi/README.md)."
+            echo "- **x86_64 signage OS**: \`ghcr.io/$owner/signforge-os@$DIGEST\`, tagged \`:$GITHUB_SHA\`; screens on \`:canary\` take it in their next nightly window."
+            if [ -f signforge-os-installer.sha256 ]; then
+              echo "- **x86_64 USB installer** (it erases every disk in the machine it boots): \`oras pull ghcr.io/$owner/signforge-os-installer:$VERSION\`, sha256 \`$(cut -d' ' -f1 signforge-os-installer.sha256)\`. A screen it installs follows \`:stable\`."
+            fi
+            echo
+            echo "Each image's SBOM is \`<image>.spdx.json\` and its vulnerability report \`<image>.vulns.json\`. Scan at build:"
+            echo
+            for report in ./*.vulns.json; do
+              echo "- $(basename "${report%.vulns.json}"): $("$GITHUB_WORKSPACE/device/release/scan.sh" count "$report")"
+            done
+            echo
+            echo "Verify an artifact: \`gh attestation verify <file> --repo $GITHUB_REPOSITORY\`, or \`oci://ghcr.io/$owner/signforge-os@$DIGEST\` for the image."
+          } > notes.md
+          gh release create "device-os-$VERSION" --target "$GITHUB_SHA" --prerelease --title "Device OS $VERSION (canary)" \
+            --notes-file notes.md signforge-pi-*.img.xz ./*.spdx.json ./*.vulns.json signforge-os.digest SHA256SUMS
+      - name: Move :canary
+        run: |
+          image="ghcr.io/${REPOSITORY_OWNER,,}/signforge-os"
+          skopeo copy --all --preserve-digests "docker://$image@$DIGEST" "docker://$image:canary"
 
-  stable:
-    if: github.event_name == 'workflow_dispatch' && inputs.promote != ''
+  # In the protected environment `device-os-stable`, as player-release.yml's publish is in `player-release`: its
+  # reviewer approves the run before it moves :stable, which every stable screen applies by itself.
+  promote:
+    if: inputs.promote != ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
+    environment: device-os-stable
+    permissions:
+      contents: write
+      packages: write
+      attestations: read
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: |
+          ./device/release/tools.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Fetch the release
+        env:
+          PROMOTE: ${{ inputs.promote }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ ! $PROMOTE =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::promote is a release's number, as in device-os-<number>"
+            exit 1
+          fi
+          echo "TAG=device-os-$PROMOTE" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/release" && cd "$RUNNER_TEMP/release"
+          gh release download "device-os-$PROMOTE"
+          sha256sum -c SHA256SUMS
+      # The release's bytes are this workflow's, built from master: a release edited by hand is not promoted.
+      - name: Check provenance
+        working-directory: ${{ runner.temp }}/release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for subject in signforge-pi-*.img.xz "oci://ghcr.io/${REPOSITORY_OWNER,,}/signforge-os@$(cat signforge-os.digest)"; do
+            gh attestation verify "$subject" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/device-os.yml" --source-ref refs/heads/master
+          done
+      # scan.sh holds the policy: a critical with a fix released in one of the distribution's own packages blocks
+      # stable, and everything else is in the release's reports. Against today's data: a canary may have waited days.
+      - name: Security gate
+        working-directory: ${{ runner.temp }}/release
+        run: '"$GITHUB_WORKSPACE/device/release/scan.sh" gate ./*.spdx.json | tee -a "$GITHUB_STEP_SUMMARY"'
       - name: Promote
+        working-directory: ${{ runner.temp }}/release
         env:
           PROMOTE: ${{ inputs.promote }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          # Only a commit's own tag: :canary may have moved on since it was tested.
-          if [[ ! $PROMOTE =~ ^[0-9a-f]{40}$ ]]; then
-            echo "promote must be a full commit SHA" >&2
-            exit 1
-          fi
-          image="ghcr.io/${OWNER,,}/signforge-os"
+          owner=${REPOSITORY_OWNER,,}
           printf '%s' "$GITHUB_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          skopeo copy --all --preserve-digests "docker://$image:$PROMOTE" "docker://$image:stable"
+          skopeo copy --all --preserve-digests "docker://ghcr.io/$owner/signforge-os@$(cat signforge-os.digest)" "docker://ghcr.io/$owner/signforge-os:stable"
+          if grep -q signforge-os-installer <(gh release view "$TAG" --json body --jq .body); then
+            printf '%s' "$GITHUB_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+            oras tag "ghcr.io/$owner/signforge-os-installer:$PROMOTE" stable
+          fi
+          gh release edit "$TAG" --prerelease=false --latest --title "Device OS $PROMOTE"
+          echo "Device OS $PROMOTE is stable." >> "$GITHUB_STEP_SUMMARY"

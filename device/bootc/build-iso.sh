@@ -61,7 +61,9 @@ template=${template//@TIMEZONE@/"$timezone"}
 printf '%s\n' "${template//@WIFI_PROFILE@/"$wifi_profile"}" > "$config"
 
 mkdir -p "$dir/output"
-sudo podman pull "$image"
+# The installed screen follows the image by the name given here, so CI builds a release's ISO from that release's
+# image tagged :stable in root's storage, with ISO_NO_PULL=1 (docs/ci.md, "Device OS images").
+[ "${ISO_NO_PULL:-}" = 1 ] || sudo podman pull "$image"
 sudo podman run --rm --privileged --pull=newer \
   --security-opt label=type:unconfined_t \
   -v "$config":/config.toml:ro \
