@@ -100,7 +100,14 @@ export const previewPublish = defineTool({
       if (result.madeDefault) reasons.push(`default playlist ${result.madeDefault.name}`);
       const [kitWas, kitNow] = [onScreen.get(screenId)?.brand, manifest?.brand];
       if (onScreen.get(screenId) && kitWas?.id !== kitNow?.id) reasons.push(kitNow ? `gets brand kit ${kitName(kitNow.id)}` : 'no longer gets a brand kit');
-      else if (kitWas && kitNow && canonicalJson(kitWas) !== canonicalJson(kitNow)) reasons.push(`brand kit ${kitName(kitNow.id)} changed`);
+      // A kit's logo is a rendition for the screen's orientation, so a turned screen's kit differs with no edit to it.
+      else if (
+        kitWas &&
+        kitNow &&
+        onScreen.get(screenId)?.screen.orientation === manifest?.screen.orientation &&
+        canonicalJson(kitWas) !== canonicalJson(kitNow)
+      )
+        reasons.push(`brand kit ${kitName(kitNow.id)} changed`);
       // Nothing above, yet its manifest changes: a brand kit, a template, data or its settings.
       if (!reasons.length) reasons.push('compiled again: a brand kit, template, data source or its settings changed');
       return { screenId, name: names.get(screenId) ?? screenId, reasons };
