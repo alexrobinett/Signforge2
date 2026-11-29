@@ -421,6 +421,7 @@ describe('permission at the commit (review of #386)', () => {
 });
 
 describe('brand kits, which have no draft (review of #386)', () => {
+  // A person's edits: an agent with only content:draft may not change kits (#388).
   const asked = async () => {
     const version = await editSpot(agent(), o.templateSpot, 12_000);
     return (await ask(agent(), [{ kind: 'spot', id: o.templateSpot, version }])).request.id as string;
@@ -434,20 +435,20 @@ describe('brand kits, which have no draft (review of #386)', () => {
   it('refuses after a kit is edited', async () => {
     const id = await asked();
     const kit = (await scope().brandKits.get(o.brandKit))!;
-    await call(agent(), 'save_brand_kit', { brandKitId: o.brandKit, shape: 'round', ifVersion: kit.rowVersion });
+    await call(person('editor'), 'save_brand_kit', { brandKitId: o.brandKit, shape: 'round', ifVersion: kit.rowVersion });
     await refusedForBrand(id);
   });
 
   it('refuses after the default kit changes', async () => {
     const id = await asked();
     const night = await scope().brandKits.insert({ name: 'Night', colorsJson: (await scope().brandKits.get(o.brandKit))!.colorsJson, shape: 'soft' });
-    await call(agent(), 'save_brand_kit', { brandKitId: night.id, makeDefault: true });
+    await call(person('editor'), 'save_brand_kit', { brandKitId: night.id, makeDefault: true });
     await refusedForBrand(id);
   });
 
   it('refuses after a kit is assigned to a group', async () => {
     const id = await asked();
-    await call(agent(), 'assign_brand_kit', { brandKitId: o.brandKit, groupId: o.group });
+    await call(person('editor'), 'assign_brand_kit', { brandKitId: o.brandKit, groupId: o.group });
     await refusedForBrand(id);
   });
 

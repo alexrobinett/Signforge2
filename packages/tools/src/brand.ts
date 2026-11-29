@@ -174,15 +174,19 @@ const getBrandKit = defineTool({
   }),
 });
 
+/** Why an agent changes kits only with the right to publish (#388); a person needs only content:draft. */
+const KIT_PUBLISHES = 'a brand kit and its choice are not drafts: a change reaches every screen it affects at the next publish, by anyone';
+
 /** The colours a new kit must give; onPrimary and onAccent are derived when left out. */
 const BASE_COLORS = ['primary', 'accent', 'background', 'surface', 'text', 'muted'] as const;
 
 const saveBrandKit = defineTool({
   name: 'save_brand_kit',
   description:
-    "Create a brand kit, or change one. Without brandKitId it creates one: a name, colours as hex (primary, accent, background, surface, text and muted), a shape (default soft), optional display and body fonts from read, and an optional logo (an SVG or PNG image asset); pass an idempotencyKey so a retry cannot create it twice. With brandKitId it changes what you give (null derives onPrimary or onAccent again, takes the template's font, or removes a logo); pass the version you read as ifVersion so a change made since is not overwritten. makeDefault makes it the organization's default. describe(brand_kit) has the rules: derived colours, the default, when screens get it. Returns { brandKit }.",
+    "Create a brand kit, or change one. Without brandKitId it creates one: a name, colours as hex (primary, accent, background, surface, text and muted), a shape (default soft), optional display and body fonts from read, and an optional logo (an SVG or PNG image asset); pass an idempotencyKey so a retry cannot create it twice. With brandKitId it changes what you give (null derives onPrimary or onAccent again, takes the template's font, or removes a logo); pass the version you read as ifVersion so a change made since is not overwritten. makeDefault makes it the organization's default. An agent needs content:publish as well: a kit is not a draft, and the next publish by anyone carries the change to screens. describe(brand_kit) has the rules: derived colours, the default, when screens get it. Returns { brandKit }.",
   scope: 'content:draft',
   minRole: 'editor',
+  agentsPublish: KIT_PUBLISHES,
   mutates: true,
   idempotent: true,
   // Strict, as every save is: a field it does not take is refused by name, not dropped (review of #499).
@@ -273,9 +277,10 @@ const saveBrandKit = defineTool({
 const assignBrandKit = defineTool({
   name: 'assign_brand_kit',
   description:
-    "Choose the brand kit of one screen or one group (give exactly one of screenId and groupId); a null brandKitId removes the choice. A screen uses its own kit, else its groups' kit, else the default; a screen in two groups that chose different kits, with no kit of its own, cannot publish until one is chosen. Takes effect at the next publish. Returns { brandKit } for the kit chosen, or null when the choice was removed.",
+    "Choose the brand kit of one screen or one group (give exactly one of screenId and groupId); a null brandKitId removes the choice. A screen uses its own kit, else its groups' kit, else the default; a screen in two groups that chose different kits, with no kit of its own, cannot publish until one is chosen. Takes effect at the next publish, by anyone: an agent needs content:publish as well. Returns { brandKit } for the kit chosen, or null when the choice was removed.",
   scope: 'content:draft',
   minRole: 'editor',
+  agentsPublish: KIT_PUBLISHES,
   mutates: true,
   input: inputs.assign_brand_kit,
   output: outputs.assign_brand_kit,
