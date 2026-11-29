@@ -79,6 +79,6 @@ test("a weather spot starts on each screen's place, says who gets what, and goes
   await shots(page, 'screen-place-spot');
 
   await whose.getByRole('radio', { name: /Atlanta on every screen/ }).check();
-  await expect(whose.getByText(/screens? use Atlanta/)).toBeHidden();
+  await expect(whose.getByText(/use Atlanta \(no place set\)/)).toBeHidden();
   await expect(async () => expect((await bound()).some((b) => b.place)).toBe(false)).toPass({ timeout: 10_000 });
 });
