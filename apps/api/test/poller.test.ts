@@ -95,6 +95,17 @@ describe('pollDataSources', () => {
     expect(feed.requests).toHaveLength(1);
   });
 
+  it("polls a place source from its forecast URL in plain, as any JSON source (#241)", async () => {
+    const url = 'https://api.open-meteo.com/v1/forecast?latitude=30.3&longitude=-97.7&timezone=auto';
+    const place = { id: 'wxp-f-mph-abc123-300-n303w977', name: 'Weather, Austin', url, refreshS: 300, for: [o.dataSource] };
+    await o.scope.commit(o.scope.dataSources.places.stage.put([place], 1).writes);
+    const feed = feedsAt({ [url]: { body: '{"current":{"temperature_2m":81}}' } });
+    await poll(feed.guards);
+    expect(feed.requests.map((r) => r.url)).toEqual([url]);
+    expect((await o.scope.dataSources.snapshots([place.id]))[0]).toMatchObject({ dataJson: '{"current":{"temperature_2m":81}}' });
+    await o.scope.commit(o.scope.dataSources.places.stage.prune(Number.MAX_SAFE_INTEGER).writes);
+  });
+
   it('asks conditionally, and an unchanged feed only moves checkedAt', async () => {
     const id = await source('json', 'https://same.test/');
     let answer: Answer = { body: '{"t":1}', headers: { etag: '"v1"', 'last-modified': 'Tue, 17 Nov 2026 12:00:00 GMT' } };

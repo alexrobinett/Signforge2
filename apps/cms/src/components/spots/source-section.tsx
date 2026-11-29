@@ -31,8 +31,8 @@ import {
   withUnit,
   type DataSourceView,
   type PlaceView,
-  type WeatherUnits,
 } from '~/lib/live-data';
+import type { WeatherUnits } from '@signforge/compiler/weather';
 import { fieldProblems, type SpotDraft, type SpotView } from '~/lib/spots';
 import { cn } from '~/lib/utils';
 import { dataSourceQuery, dataSourcesQuery } from '~/queries/spots';

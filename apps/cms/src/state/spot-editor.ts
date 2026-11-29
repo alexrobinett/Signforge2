@@ -38,7 +38,7 @@ import { assetsQuery, dataSourceKeys, dataSourceQuery, spotKeys, spotPreviewQuer
 import { problemWords } from '~/lib/field-words';
 import { compilePreview, draftOf, fieldProblems, versionsById, type SpotDraft, type SpotKind, type SpotView } from '~/lib/spots';
 import { newSpotAsked, orgOnScreen } from '~/lib/live';
-import { madeByEditor } from '~/lib/live-data';
+import { madeBySpotEditor } from '@signforge/compiler/weather';
 import type { ToolInput } from '@signforge/tools/inputs';
 import { callTool, Refusal, toolMessage } from '~/lib/tools';
 import type { SliceCreator } from './store';
@@ -229,13 +229,13 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
   /**
    * Deletes each weather source the editor made that the save stopped binding, so one nobody uses
    * no longer counts against the org's ten or gets polled; picking the place again makes it again.
-   * A feed or calendar someone typed stays (`madeByEditor`). `delete` refuses one any
+   * A feed or calendar someone typed stays (`madeBySpotEditor`). `delete` refuses one any
    * other spot's draft or published version still binds; that refusal, or any other, leaves the
    * source, which is all a failed cleanup costs.
    */
   async function dropUnbound(orgId: string, before: SpotView, after: SpotView) {
     const kept = sourcesOf(after);
-    const dropped = [...sourcesOf(before)].filter((id) => !kept.has(id) && madeByEditor(id));
+    const dropped = [...sourcesOf(before)].filter((id) => !kept.has(id) && madeBySpotEditor(id));
     if (!dropped.length) return;
     await Promise.allSettled(dropped.map((dataSourceId) => callTool('delete', { type: 'data_source', id: dataSourceId })));
     await queryClient.invalidateQueries({ queryKey: dataSourceKeys.all(orgId), exact: true });

@@ -11,29 +11,29 @@ const NOON = Date.UTC(2026, 10, 25, 12);
 const hello = (role: Role): Task => ({ id: 'catalogue', prompt: 'Hello', role, script: { mcp: () => [], drawer: () => [] }, check: () => undefined });
 
 /**
- * Measured with the second description pass (publish's guards and held drafts, save_spot's defaults and sample copy, start_upload's file and upload reference in describe), the description pass (publish, save_spot, save_brand_kit, start_upload and start_takeover's rules in describe), #345 PR 6's reference text moved into describe's rules, PR 5's delete, takeover, start_upload and finalize_upload, publish_manifest_to_screen made people-only and the connection tools listed only where a provider can be connected, PR 4's save_spot, save_playlist, save_schedule_entry, save_brand_kit and save_data_source, PR 3's update_screen, screen_command and save_group, PR 2's read and describe, which stand for each type's own read, and PR 1's trims: no `$schema`, id pattern or safe-integer bound in any input, short ifVersion and
+ * Measured with the screen place (#241: update_screen's and claim_screen's place, a binding's place, a source's places), the second description pass (publish's guards and held drafts, save_spot's defaults and sample copy, start_upload's file and upload reference in describe), the description pass (publish, save_spot, save_brand_kit, start_upload and start_takeover's rules in describe), #345 PR 6's reference text moved into describe's rules, PR 5's delete, takeover, start_upload and finalize_upload, publish_manifest_to_screen made people-only and the connection tools listed only where a provider can be connected, PR 4's save_spot, save_playlist, save_schedule_entry, save_brand_kit and save_data_source, PR 3's update_screen, screen_command and save_group, PR 2's read and describe, which stand for each type's own read, and PR 1's trims: no `$schema`, id pattern or safe-integer bound in any input, short ifVersion and
  * idempotencyKey texts, and only the cards a role can press in the drawer. /mcp's is tools/list as the eval's client hands it to Anthropic: name, description and
  * input schema, without the annotations. The drawer's carries TanStack AI's own fields (`type`, `cache_control`) and no
  * `$schema`, so it differs from the audit's count, which was built from chat.ts's lists.
  */
 const MODEL_FACING: Record<Arm, Record<Role, Size>> = {
   mcp: {
-    owner: { tools: 30, bytes: 53_554, tokens: 12_793 },
-    editor: { tools: 27, bytes: 47_616, tokens: 11_373 },
-    viewer: { tools: 6, bytes: 7456, tokens: 1708 },
+    owner: { tools: 30, bytes: 54_386, tokens: 12_986 },
+    editor: { tools: 27, bytes: 48_448, tokens: 11_566 },
+    viewer: { tools: 6, bytes: 7564, tokens: 1732 },
   },
   drawer: {
-    owner: { tools: 18, bytes: 25_797, tokens: 5996 },
-    editor: { tools: 16, bytes: 24_378, tokens: 5694 },
-    viewer: { tools: 10, bytes: 14_503, tokens: 3409 },
+    owner: { tools: 18, bytes: 25_905, tokens: 6020 },
+    editor: { tools: 16, bytes: 24_486, tokens: 5718 },
+    viewer: { tools: 10, bytes: 14_611, tokens: 3433 },
   },
 };
 
 /** /mcp's tools/list, with PR 1's trims, each tool's title, each type's own read listed as `read` (#345 PR 2), PR 3's screen writes, PR 4's content saves and PR 5's merges. */
 const DISCOVERY: Record<Role, Size> = {
-  owner: { tools: 30, bytes: 56_778, tokens: 13_583 },
-  editor: { tools: 27, bytes: 50_500, tokens: 12_082 },
-  viewer: { tools: 6, bytes: 8084, tokens: 1864 },
+  owner: { tools: 30, bytes: 57_610, tokens: 13_776 },
+  editor: { tools: 27, bytes: 51_332, tokens: 12_275 },
+  viewer: { tools: 6, bytes: 8192, tokens: 1888 },
 };
 
 /**

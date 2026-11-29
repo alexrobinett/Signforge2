@@ -18,8 +18,9 @@
 import type { SampleFields } from '@signforge/contract';
 import { brandFont, compileScreen, targetIdOf, type CompileInput, type CompileOptions, type TargetedEntry } from '@signforge/compiler';
 import { resolveGroups } from './memberships';
-import { assetFile, compileProbe, spotFromDraft, type DraftReads, type Probe, type SpotDraft } from '@signforge/compiler/draft';
+import { assetFile, bindingOf, compileProbe, spotFromDraft, type DraftBinding, type DraftReads, type Probe, type SpotDraft } from '@signforge/compiler/draft';
 import {
+  liveSources,
   templateKey,
   type Binding,
   type BrandKit,
@@ -39,6 +40,7 @@ import {
   type BrandAssignment,
   type BrandKitRow,
   type OrgScope,
+  type PlaceSource,
   type PlaylistRow,
   type PublishedPlaylist,
   type ScheduleEntryRow,
@@ -52,6 +54,8 @@ import { kitColors } from './brand';
 import { ended } from './schedule';
 import { z } from 'zod';
 import { ToolError } from './tool';
+import { placeOf } from './screens';
+import { placeSource, type ScreenPlace } from '@signforge/compiler/weather';
 
 type Orientation = Screen['orientation'];
 
@@ -151,12 +155,23 @@ function graphReads(graph: OrgGraph): DraftReads {
   };
 }
 
-/** Bindings as tools take them, from the contract's `Binding`s stored on the row. */
+/** A binding as a spot row stores it (`bindings_json`): the contract's, and whether it shows each screen's place (#241). */
+export type StoredBinding = Binding & Pick<DraftBinding, 'place'>;
+
+/** A draft binding as the row stores it. */
+export const storedBinding = (b: DraftBinding): StoredBinding => ({ ...bindingOf(b), ...(b.place ? { place: b.place } : {}) });
+
+/** Bindings as tools take them, from the row's. */
 function bindingsView(text: string | null): SpotDraft['bindings'] {
-  const stored = json<Record<string, Binding> | null>(text, null);
+  const stored = json<Record<string, StoredBinding> | null>(text, null);
   return (
     stored &&
-    Object.fromEntries(Object.entries(stored).map(([field, b]) => [field, { dataSourceId: b.source, path: b.path, ...(b.table ? { table: b.table } : {}) }]))
+    Object.fromEntries(
+      Object.entries(stored).map(([field, b]) => [
+        field,
+        { dataSourceId: b.source, path: b.path, ...(b.table ? { table: b.table } : {}), ...(b.place ? { place: b.place } : {}) },
+      ]),
+    )
   );
 }
 
@@ -262,17 +277,59 @@ function toEntry(e: ScheduleEntryRow): TargetedEntry {
   };
 }
 
-/** A screen's published graph as `compileScreen` takes it, plus why any published spot could not be included. */
-function screenInput(graph: OrgGraph, screen: Screen): { input: CompileInput; unavailable: Map<string, string[]>; unavailableKits: Map<string, string[]> } {
+/** The place sources a publish names (#241), by id, each with the sources it stands in for. */
+export type PlaceSources = Map<string, PlaceSource>;
+
+/**
+ * A spot draft as it plays at `place` (#241): each weather field bound with place `screen` reads the place source for
+ * that place instead of its own source, which screens without a place keep as the fallback, and its source's place
+ * field shows the place's name. The place sources it names are added to `named`.
+ */
+async function atPlace(draft: SpotDraft, graph: OrgGraph, place: ScreenPlace, named: PlaceSources): Promise<SpotDraft> {
+  const m = draft.templateVersionId ? graph.templateVersions.get(draft.templateVersionId)?.manifest : undefined;
+  if (!m?.live || !draft.bindings) return draft;
+  const bindings = { ...draft.bindings };
+  const data = { ...draft.data };
+  for (const live of Object.values(liveSources(m.live))) {
+    if (live.source !== 'open-meteo') continue;
+    let shown = false;
+    for (const field of Object.keys(live.fields)) {
+      const b = bindings[field];
+      const base = b?.place === 'screen' ? graph.dataSources.find((d) => d.id === b.dataSourceId) : undefined;
+      // A source deleted since is the compile's to report, under its own id.
+      const made = b && base && (await placeSource(live, base, place));
+      if (!made) continue;
+      named.set(made.id, { ...made, for: [...new Set([...(named.get(made.id)?.for ?? []), base.id])] });
+      bindings[field] = { ...b, dataSourceId: made.id };
+      shown = true;
+    }
+    const def = live.place ? m.fields[live.place] : undefined;
+    // A place's name is up to 100 characters; a template's place field may hold fewer.
+    if (shown && live.place && def?.type === 'text') data[live.place] = place.name.slice(0, def.maxLength);
+  }
+  return { ...draft, bindings, data };
+}
+
+/**
+ * A screen's published graph as `compileScreen` takes it, plus why any published spot could not be included, and the
+ * place sources its spots read at the screen's place, whether or not its schedule reaches them.
+ */
+async function screenInput(
+  graph: OrgGraph,
+  screen: Screen,
+): Promise<{ input: CompileInput; unavailable: Map<string, string[]>; unavailableKits: Map<string, string[]>; places: PlaceSources }> {
   const templates: CompileInput['templates'] = {};
   const files: CompileInput['files'] = {};
   const spots: Spot[] = [];
   const unavailable = new Map<string, string[]>();
   const reads = graphReads(graph);
+  const place = placeOf(screen);
+  const own: PlaceSources = new Map();
   for (const row of graph.spots) {
     const pub = published(row);
     if (!pub) continue;
-    const { spot, problems } = spotFromDraft(spotDraft(pub), screen.orientation, reads, { templates, files });
+    const draft = place ? await atPlace(spotDraft(pub), graph, place, own) : spotDraft(pub);
+    const { spot, problems } = spotFromDraft(draft, screen.orientation, reads, { templates, files });
     if (spot) spots.push(spot);
     else unavailable.set(row.id, problems);
   }
@@ -303,19 +360,20 @@ function screenInput(graph: OrgGraph, screen: Screen): { input: CompileInput; un
       spots,
       playlists,
       schedule,
-      dataSources: graph.dataSources,
+      dataSources: [...graph.dataSources, ...[...own.values()].map((p) => ({ id: p.id, refreshS: p.refreshS }))],
       defaultPlaylist: graph.defaultPlaylist ?? '',
       brand,
     },
     unavailable,
     unavailableKits,
+    places: own,
   };
 }
 
 /** A screen's published graph as `compileScreen` takes it; undefined for a screen the org does not have. */
-export function compileInputFor(graph: OrgGraph, screenId: string): CompileInput | undefined {
+export async function compileInputFor(graph: OrgGraph, screenId: string): Promise<CompileInput | undefined> {
   const screen = graph.screens.find((s) => s.id === screenId);
-  return screen && screenInput(graph, screen).input;
+  return screen && (await screenInput(graph, screen)).input;
 }
 
 /** The loader: an org's published graph, read through its scope, for one screen. */
@@ -596,6 +654,8 @@ export async function publishOrg(
   brand: string;
   drafts: DraftReport;
   screens: ScreenPublish[];
+  /** The place sources the manifests it compiled name (#241): what its batch makes or marks named, and keeps. */
+  places: PlaceSources;
   revision: number;
   read: OrgGraph;
   graph: OrgGraph;
@@ -663,14 +723,19 @@ export async function publishOrg(
   const now = opts.now.getTime();
   const compiled = { ...graph, entries: graph.entries.filter((r) => (published(r)?.endsAt ?? Number.POSITIVE_INFINITY) > now) };
   const screens: ScreenPublish[] = [];
+  const places: PlaceSources = new Map();
   for (const screen of [...graph.screens].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const current = screen.desiredManifestId;
     if (!graph.defaultPlaylist) {
       screens.push({ screenId: screen.id, current, problems: ['the organization has no default playlist'] });
       continue;
     }
-    const { input, unavailable, unavailableKits } = screenInput(compiled, screen);
+    const { input, unavailable, unavailableKits, places: own } = await screenInput(compiled, screen);
     const result = await compileScreen(input, opts);
+    for (const id of Object.keys(result.manifest?.dataSources ?? {})) {
+      const p = own.get(id);
+      if (p) places.set(id, { ...p, for: [...new Set([...(places.get(id)?.for ?? []), ...p.for])] });
+    }
     // A published spot that could not be loaded shows up as unknown; say why.
     const reasons = [...unavailable]
       .filter(([id]) => result.problems.some((p) => p.includes(`spot "${id}"`)))
@@ -698,7 +763,7 @@ export async function publishOrg(
     const guard = guarded.has(key) ? [] : spot ? org.spots.stage.unchanged(spot).writes : playlist ? org.playlists.stage.unchanged(playlist).writes : [];
     return [...guard, ...org.draftSnapshots.stage.clear(k.kind, k.id).writes];
   });
-  return { writes, removals, pinGuards, keptCleared, brand, drafts, screens, revision: read.publishRevision, read, graph, madeDefault };
+  return { writes, removals, pinGuards, keptCleared, brand, drafts, screens, places, revision: read.publishRevision, read, graph, madeDefault };
 }
 
 /** Whether an entry plays on every screen at all hours, always: what a default playlist does. */
@@ -732,19 +797,26 @@ export interface GroupReach {
   screenIds: string[];
 }
 
-/** `publishes.targets_json` as stored: each screen id once, each group's members as indexes into them. */
+/**
+ * `publishes.targets_json` as stored: each screen id once, each group's members as indexes into them, and each screen's
+ * place as compiled (`places`, #241, beside `screens`: the stored place or null; absent before #241, when none had one).
+ */
 interface TargetsRecord {
   screens: string[];
   groups: { id: string; name: string; rule: boolean; members: number[] }[];
+  places?: (string | null)[];
 }
 
-/** Every group's members in `graph`, as a publish records them (`publishes.targets_json`), groups and screens by id. */
-export function recordTargets(graph: Pick<OrgGraph, 'groups' | 'groupsOf' | 'rules'>): string {
-  const screens = [...graph.groupsOf.keys()].toSorted();
+/** Every group's members in `graph`, and each screen's place, as a publish records them (`publishes.targets_json`), by id. */
+export function recordTargets(graph: Pick<OrgGraph, 'groups' | 'groupsOf' | 'rules' | 'screens'>): string {
+  // Every screen, with groups or not: each has a place to record.
+  const screens = [...new Set([...graph.groupsOf.keys(), ...graph.screens.map((s) => s.id)])].toSorted();
   const at = new Map(screens.map((id, i) => [id, i]));
   const ruled = new Set(graph.rules.map((r) => r.id));
+  const placeJson = new Map(graph.screens.map((s) => [s.id, s.placeJson]));
   const record: TargetsRecord = {
     screens,
+    places: screens.map((id) => placeJson.get(id) ?? null),
     groups: graph.groups
       .toSorted((a, b) => (a.id < b.id ? -1 : 1))
       .map((g) => ({
@@ -755,6 +827,12 @@ export function recordTargets(graph: Pick<OrgGraph, 'groups' | 'groupsOf' | 'rul
       })),
   };
   return JSON.stringify(record);
+}
+
+/** Each screen's place as a stored record (`recordTargets`) has it: its `place_json`, null for none. */
+export function readPlaces(json: string): Map<string, string | null> {
+  const record: TargetsRecord = JSON.parse(json);
+  return new Map(record.screens.map((id, i) => [id, record.places?.[i] ?? null]));
 }
 
 /** A stored record (`recordTargets`) read back, each group with its screens' ids, by name. */

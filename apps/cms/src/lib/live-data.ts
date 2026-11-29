@@ -18,10 +18,10 @@ import {
   type LiveSourceDef,
   type TableMapping,
   type TemplateManifest,
-  type WEATHER_UNITS,
 } from '@signforge/contract';
 import { isStale, sourceStaleS } from '@signforge/player-core';
 import type { ToolOutput } from '@signforge/tools/outputs';
+import { forecastUrl, forecastVariables, madeBySpotEditor, WIND_PARAM, type WeatherUnits } from '@signforge/compiler/weather';
 import { ago } from './screen-status';
 
 /** One data source, as the data source tools show it. Its feed URL is sealed and never shown. */
@@ -129,15 +129,6 @@ export function tableRows(m: TemplateManifest, field: string, binding: BindingIn
   return { items: Array.isArray(value) ? value : undefined, problems };
 }
 
-/** The units a forecast is fetched in, as the template's unit fields write them. */
-export interface WeatherUnits {
-  temperature: (typeof WEATHER_UNITS.temperature)[number];
-  wind: (typeof WEATHER_UNITS.wind)[number];
-}
-
-const TEMPERATURE_PARAM = { '°F': 'fahrenheit', '°C': 'celsius' } as const;
-const WIND_PARAM = { mph: 'mph', 'km/h': 'kmh' } as const;
-
 const isTemperature = (v: unknown): v is WeatherUnits['temperature'] => v === '°F' || v === '°C';
 const isWind = (v: unknown): v is WeatherUnits['wind'] => v === 'mph' || v === 'km/h';
 
@@ -163,21 +154,8 @@ export function withUnit(units: WeatherUnits, kind: keyof WeatherUnits, value: s
   return isWind(value) ? { ...units, wind: value } : units;
 }
 
-/**
- * What every weather source asks Open-Meteo for: the variables and days the base templates' live paths read, Weather's
- * and Info frame's (each one's template.json under templates/). A source for a place and units then serves them all (#345).
- */
-const BASE_WEATHER = {
-  current: ['is_day', 'relative_humidity_2m', 'temperature_2m', 'weather_code', 'wind_speed_10m'],
-  daily: ['sunrise', 'sunset', 'temperature_2m_max', 'temperature_2m_min', 'weather_code'],
-  days: 4,
-};
-
-/** The ids `weatherSource` makes. */
-const WEATHER_SOURCE_ID = /^weather-\d+-[cf]-(?:mph|kmh)-[0-9a-f]{6}$/;
-
 /** Whether two of `weatherSource`'s ids are for the same place and units, whatever variables each asks for. */
-export const sameWeather = (a: string, b: string) => madeByEditor(a) && madeByEditor(b) && a.slice(0, a.lastIndexOf('-')) === b.slice(0, b.lastIndexOf('-'));
+export const sameWeather = (a: string, b: string) => madeBySpotEditor(a) && madeBySpotEditor(b) && a.slice(0, a.lastIndexOf('-')) === b.slice(0, b.lastIndexOf('-'));
 
 /** A `weatherSource` id without its wind unit. */
 const windless = (id: string) => id.replace(/-(?:mph|kmh)-(?=[0-9a-f]{6}$)/, '-');
@@ -188,7 +166,7 @@ const windless = (id: string) => id.replace(/-(?:mph|kmh)-(?=[0-9a-f]{6}$)/, '-'
  * org's Weather made, or an Info frame source made before wind followed temperature (review of #546).
  */
 export const weatherToReuse = (live: LiveSourceDef, wanted: string, existing: readonly string[]) =>
-  existing.includes(wanted) ? wanted : live.units?.wind ? undefined : existing.find((id) => madeByEditor(id) && windless(id) === windless(wanted));
+  existing.includes(wanted) ? wanted : live.units?.wind ? undefined : existing.find((id) => madeBySpotEditor(id) && windless(id) === windless(wanted));
 
 /**
  * The source a spot stays on when `wanted` cannot be made (the org at its ten, #541): one it binds now (`bound`), that
@@ -199,59 +177,19 @@ export const weatherToKeep = (wanted: string, bound: readonly (string | undefine
   bound.find((id): id is string => id !== undefined && sameWeather(id, wanted) && existing.includes(id));
 
 /**
- * Whether the editor made this source from a place and units (`weatherSource`), so picking the
- * place again makes it again. A feed or calendar was added by its address, which is never shown
- * again: that one a person deletes, not the editor.
- */
-export const madeByEditor = (dataSourceId: string) => WEATHER_SOURCE_ID.test(dataSourceId);
-
-async function shortHash(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return [...new Uint8Array(digest).slice(0, 3)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-/**
- * The Open-Meteo forecast for a place, in these units: the variables every base template reads
- * (`BASE_WEATHER`), and any other the template's live paths read (`current.x`, `daily.x.N`). Its id
- * follows from the place, the units and the variables, sorted, so every spot for the same place and
- * units shares one source whichever base template it is (#345), and only a template reading more
- * gets its own. `timeformat=unixtime` makes times numbers, which number fields take.
+ * The Open-Meteo forecast for a place, in these units, with the variables `forecastVariables` asks for. Its id
+ * follows from the place, the units and the variables, so every spot for the same place and units shares one source
+ * whichever base template it is (#345), and only a template reading more gets its own.
  */
 export async function weatherSource(live: LiveSourceDef, place: PlaceView, asked: WeatherUnits) {
   // A template with no wind unit (Info frame) asks for the one that goes with its temperature, whatever the picker
   // holds: a metric org's spots of every base template then share one source for a place (#541).
   const units = live.units?.wind ? asked : { ...asked, wind: windFor(asked.temperature) };
-  const current = new Set<string>(BASE_WEATHER.current);
-  const daily = new Set<string>(BASE_WEATHER.daily);
-  let days = BASE_WEATHER.days;
-  for (const path of Object.values(live.fields)) {
-    const [block, variable, index] = path.split('.');
-    if (!variable) continue;
-    // Open-Meteo always includes `current.time` and `daily.time` and rejects `time` in the query list.
-    if (block === 'current' && variable !== 'time') current.add(variable);
-    if (block === 'daily') {
-      if (variable !== 'time') daily.add(variable);
-      days = Math.max(days, Number(index ?? 0) + 1);
-    }
-  }
-  const currentList = [...current].sort().join(',');
-  const dailyList = [...daily].sort().join(',');
-  const variables = `current=${currentList}&daily=${dailyList}&days=${days}`;
-  const params = new URLSearchParams({
-    latitude: String(place.latitude),
-    longitude: String(place.longitude),
-    current: currentList,
-    daily: dailyList,
-    forecast_days: String(days),
-    temperature_unit: TEMPERATURE_PARAM[units.temperature],
-    wind_speed_unit: WIND_PARAM[units.wind],
-    timezone: place.timezone,
-    timeformat: 'unixtime',
-  });
+  const variables = await forecastVariables(live);
   return {
-    id: `weather-${place.id}-${units.temperature === '°C' ? 'c' : 'f'}-${WIND_PARAM[units.wind]}-${await shortHash(variables)}`,
+    id: `weather-${place.id}-${units.temperature === '°C' ? 'c' : 'f'}-${WIND_PARAM[units.wind]}-${variables.key}`,
     name: `Weather, ${placeName(place)} (${units.temperature}, ${units.wind})`.slice(0, 100),
-    feedUrl: `https://api.open-meteo.com/v1/forecast?${params.toString().replaceAll('%2C', ',')}`,
+    feedUrl: forecastUrl(variables, place, units),
   };
 }
 

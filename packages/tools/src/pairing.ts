@@ -36,6 +36,7 @@ const claimScreen = defineTool({
         orientation: input.orientation,
         locale: input.locale ?? null,
         displayHoursJson: input.displayHours ? JSON.stringify(input.displayHours) : null,
+        placeJson: input.place ? JSON.stringify(input.place) : null,
       }),
     );
     // After the screen: the code references it. Fails the whole batch if another claim won the code.

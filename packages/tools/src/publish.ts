@@ -22,7 +22,7 @@ import { published, rollbackOpen, STORAGE_GRACE_MS, type OrgScope, type Schedule
 import { manifestPhotoSources } from '@signforge/player-core';
 import { z } from 'zod';
 import { clearOfSweep } from './assets';
-import { madeBySpotEditor } from './data-sources';
+import { madeBySpotEditor } from '@signforge/compiler/weather';
 import { sha256Hex } from './dispatch';
 import { parseHeartbeat } from './heartbeat';
 import { defaultConflict } from './playlists';
@@ -209,6 +209,10 @@ export async function runPublish(
   // read of its guards, not after every removal's or pin's (#396, #523).
   write(removals);
   write(pinGuards);
+  // The place sources its manifests name (#241), made or marked named by it at its revision. Those neither it nor the
+  // publish before named go, snapshots and all: Undo sends screens back one publish, to sources still polled.
+  write(org.dataSources.places.stage.put([...result.places.values()], result.revision + 1));
+  write(org.dataSources.places.stage.prune(result.revision));
   // What the manifests it stores name, for the storage sweep to keep (#235), and held to the commit: a file of an asset
   // deleted while this compiled refuses the batch, and the publish runs again from a fresh read (review of #429).
   const files = [...new Set(changed.flatMap((m) => Object.keys(m.files)))];

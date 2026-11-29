@@ -201,8 +201,9 @@ describe('the cost of each path (the Free plan: 50 D1 queries an invocation)', (
     expect(listing).toEqual({ statements: 5, queries: 5, rpcs: [] });
     expect(declining).toEqual({ statements: 9, queries: 6, rpcs: [] });
     // A person's approval is a publish, under the org's lock: acquire and release are its two RPCs.
-    // A publish reads which drafts have one kept beside them, and clears those it covers (#116).
-    expect(approving).toEqual({ statements: 33, queries: 23, rpcs: ['acquire', 'release'] });
+    // A publish reads which drafts have one kept beside them, and clears those it covers (#116), and prunes the place
+    // sources no publish names any more (#241).
+    expect(approving).toEqual({ statements: 34, queries: 23, rpcs: ['acquire', 'release'] });
     for (const path of [asking, reading, listing, declining, approving]) expect(path.queries).toBeLessThan(50);
   });
 

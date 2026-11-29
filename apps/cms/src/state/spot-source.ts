@@ -15,7 +15,8 @@
  * the stage to play until the source's first poll.
  */
 import { type LiveSourceDef, readPath, type TableFeed, type TemplateManifest } from '@signforge/contract';
-import { bindAll, type PlaceView, type TableFormat, weatherSource, weatherToKeep, weatherToReuse, type WeatherUnits } from '~/lib/live-data';
+import type { WeatherUnits } from '@signforge/compiler/weather';
+import { bindAll, type PlaceView, type TableFormat, weatherSource, weatherToKeep, weatherToReuse } from '~/lib/live-data';
 import type { SpotView } from '~/lib/spots';
 import { callTool, Refusal, toolMessage } from '~/lib/tools';
 import { dataSourceKeys, dataSourceQuery, dataSourcesQuery } from '~/queries/spots';

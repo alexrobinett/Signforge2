@@ -23,6 +23,7 @@ import {
   orientation,
   pageInput,
   rule,
+  screenPlace,
   selector,
   timezone,
 } from './fields';
@@ -286,6 +287,10 @@ const binding = z.object({
     .regex(BINDING_PATH, 'must be a dot path such as current.temperature_2m')
     .describe(`A dot path into the source's snapshot; numbers index arrays: daily.temperature_2m_max.0, items. With table, ${TABLE_ROWS_PATH}`),
   table: tableMapping.optional(),
+  place: z
+    .literal('screen')
+    .optional()
+    .describe("A weather field: 'screen' shows each screen's own place's forecast in place of this source's place (describe(data_source))"),
 });
 
 export const bindings = z
@@ -802,6 +807,7 @@ export const inputs = {
     locale: locale.optional(),
     displayHours: displayHours.optional().describe('Omit for always on'),
     labels: labels.optional().describe('Its first labels, by key, such as { "region": "north" }; as update_screen_labels sets them'),
+    place: screenPlace.optional(),
     idempotencyKey,
   }),
   // ------------------------------------------------------------ playlists
@@ -943,11 +949,12 @@ export const inputs = {
       locale: locale.nullable().optional(),
       orientation: orientation.optional(),
       displayHours: displayHours.nullable().optional(),
+      place: screenPlace.nullable().optional(),
       ifVersion,
     })
     .refine(
-      (v) => v.name !== undefined || v.timezone !== undefined || v.locale !== undefined || v.orientation !== undefined || v.displayHours !== undefined,
-      'give at least one of name, timezone, locale, orientation or displayHours to change',
+      (v) => [v.name, v.timezone, v.locale, v.orientation, v.displayHours, v.place].some((x) => x !== undefined),
+      'give at least one of name, timezone, locale, orientation, displayHours or place to change',
     ),
   screen_command: z.strictObject({
     screenId: id('screen'),

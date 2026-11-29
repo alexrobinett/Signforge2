@@ -124,5 +124,5 @@ export {
 } from './screen-state';
 export { tally } from './rollout';
 export { orgSettings } from './settings';
-export { madeBySpotEditor, reachesScreens, sourceRefusal } from './data-sources';
+export { reachesScreens, sourceRefusal } from './data-sources';
 export { orgGroups } from './memberships';

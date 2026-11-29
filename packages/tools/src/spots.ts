@@ -8,13 +8,13 @@
  * holds it back until then.
  */
 import { spotProblems } from '@signforge/compiler';
-import { bindingOf, DEFAULT_FIT, draftCheck, sampleAfterEdit, sampleData, sampleFieldsOf, unverified } from '@signforge/compiler/draft';
+import { DEFAULT_FIT, draftCheck, sampleAfterEdit, sampleData, sampleFieldsOf, unverified } from '@signforge/compiler/draft';
 import {
+  liveSources,
   missingColumns,
   readPath,
   templateKey,
   validateTableFeed,
-  type Binding,
   type SampleFields,
   type TableFeed,
   type TemplateManifest,
@@ -23,10 +23,11 @@ import { contentJson, draftChanged, published, StaleVersionError, type OrgScope,
 import type { z } from 'zod';
 import { DECIDING, decidedMeanwhile, keptFor, spotContent } from './agent-drafts';
 import { page } from './paging';
-import { loadOrg, previewInput, spotDraft } from './publishing';
+import { loadOrg, previewInput, spotDraft, storedBinding, type StoredBinding } from './publishing';
 import { defineTool, invalidFields, isAgent, notFound, ToolError } from './tool';
 import { outputs, type SpotView } from './outputs';
 import { type bindings, inputs } from './inputs';
+import { madeBySpotEditor } from '@signforge/compiler/weather';
 
 /** A new image, video or URL spot's length when none is given. */
 const DEFAULT_MEDIA_MS = 10_000;
@@ -77,7 +78,7 @@ const invalid = (path: string, problems: string[]) =>
  */
 function checkTemplateDraft(
   t: { key: string; manifest: TemplateManifest; html: string },
-  draft: { durationMs: number; data: Record<string, unknown>; assets: Record<string, string>; bindings: Record<string, Binding> },
+  draft: { durationMs: number; data: Record<string, unknown>; assets: Record<string, string>; bindings: Record<string, StoredBinding> },
 ) {
   const checked = draftCheck(t.manifest.fields, draft);
   for (const name of Object.keys(draft.assets))
@@ -95,11 +96,34 @@ function checkTemplateDraft(
     },
     { [t.key]: { manifest: { ...t.manifest, fields: checked.fields }, html: t.html } },
   );
+  const places = placeProblems(t.manifest, draft.bindings);
+  if (places.length) throw invalid('bindings', places);
   const range = problems.filter((p) => p.startsWith('duration'));
   if (range.length) throw invalid('durationMs', range);
   const bound = problems.filter((p) => p.startsWith('binding') || p.endsWith('cannot be bound to live data'));
   if (bound.length) throw invalid('bindings', bound);
   if (problems.length) throw invalid('data', problems);
+}
+
+/**
+ * What is wrong with the bindings' `place` (#241): it is for an Open-Meteo source's fields bound to a weather source
+ * the spot editor made from a place (the place sources stand in for one by its units), and one source's fields all say
+ * the same, since its forecast and its place field come from one place.
+ */
+function placeProblems(m: TemplateManifest, bindings: Record<string, StoredBinding>): string[] {
+  const problems: string[] = [];
+  const weather = Object.values(m.live ? liveSources(m.live) : {}).filter((live) => live.source === 'open-meteo');
+  for (const [field, b] of Object.entries(bindings)) {
+    if (!b.place) continue;
+    if (!weather.some((live) => field in live.fields)) problems.push(`binding for "${field}": place is for a weather field only`);
+    else if (!madeBySpotEditor(b.source)) problems.push(`binding for "${field}": ${b.source} was not made from a place, so it cannot follow each screen's`);
+  }
+  for (const live of weather) {
+    const bound = Object.keys(live.fields).flatMap((f) => (bindings[f] ? [bindings[f].place ?? 'source'] : []));
+    if (new Set(bound).size > 1)
+      problems.push(`the fields of one weather source all show each screen's place, or none does: ${Object.keys(live.fields).join(', ')}`);
+  }
+  return problems;
 }
 
 /**
@@ -133,7 +157,7 @@ const reaches = (shape: unknown, path: string) => readPath(shape, path.replace(/
  * and each path one its feed's shape has. A table binding's source must be a table, and once it
  * has been read, have every column the mapping names. Undefined when the input has none.
  */
-async function bindingsOf(org: OrgScope, input: z.infer<typeof bindings> | undefined): Promise<Record<string, Binding> | undefined> {
+async function bindingsOf(org: OrgScope, input: z.infer<typeof bindings> | undefined): Promise<Record<string, StoredBinding> | undefined> {
   if (!input) return undefined;
   const ids = [...new Set(Object.values(input).map((b) => b.dataSourceId))];
   const sources = new Map((await Promise.all(ids.map((i) => org.dataSources.get(i)))).flatMap((d) => (d ? [[d.id, d] as const] : [])));
@@ -156,11 +180,11 @@ async function bindingsOf(org: OrgScope, input: z.infer<typeof bindings> | undef
       problems.push(`${dataSourceId} is ${feed.what}, which has no ${path} (it has ${Object.keys(feed.shape).join(', ')})`);
   }
   if (problems.length) throw invalid('bindings', problems);
-  return Object.fromEntries(Object.entries(input).map(([field, b]) => [field, bindingOf(b)]));
+  return Object.fromEntries(Object.entries(input).map(([field, b]) => [field, storedBinding(b)]));
 }
 
 /** Bindings for the row: none is stored as no bindings at all. */
-const bindingsJson = (b: Record<string, Binding>) => (Object.keys(b).length ? JSON.stringify(b) : null);
+const bindingsJson = (b: Record<string, StoredBinding>) => (Object.keys(b).length ? JSON.stringify(b) : null);
 
 /** Fields that belong to one kind of spot only. */
 const KIND_FIELDS = { template: ['data', 'assets', 'bindings'], image: ['assetId', 'fit'], video: ['assetId', 'fit'], url: ['url'] } as const;
