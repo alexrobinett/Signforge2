@@ -213,8 +213,8 @@ function PlaceChoice({ target, ids, draft, canManage, onChange }: { target: Sour
       {option('source', `${fallback} on every screen`, 'Every screen shows the same forecast.')}
       {mode === 'screen' && (
         <p className="text-sm text-muted-foreground">
-          {placed} {placed === 1 ? 'screen shows its' : 'screens show their'} own place's weather · {screens.length - placed} {screens.length - placed === 1 ? 'screen' : 'screens'} use {fallback} (no place
-          set)
+          {placed} {placed === 1 ? 'screen shows its' : 'screens show their'} own place's weather · {screens.length - placed}{' '}
+          {screens.length - placed === 1 ? 'screen' : 'screens'} use {fallback} (no place set)
         </p>
       )}
     </fieldset>

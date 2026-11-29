@@ -95,7 +95,7 @@ describe('pollDataSources', () => {
     expect(feed.requests).toHaveLength(1);
   });
 
-  it("polls a place source from its forecast URL in plain, as any JSON source (#241)", async () => {
+  it('polls a place source from its forecast URL in plain, as any JSON source (#241)', async () => {
     const url = 'https://api.open-meteo.com/v1/forecast?latitude=30.3&longitude=-97.7&timezone=auto';
     const place = { id: 'wxp-f-mph-abc123-300-n303w977', name: 'Weather, Austin', url, refreshS: 300, for: [o.dataSource] };
     await o.scope.commit(o.scope.dataSources.places.stage.put([place], 1).writes);

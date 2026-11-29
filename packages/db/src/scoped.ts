@@ -2161,7 +2161,10 @@ export function scoped(d1: D1Database, orgId: string) {
                   .values(part as never)
                   .onConflictDoUpdate({
                     target: [ds.orgId, ds.id],
-                    set: { placeRevision: sql`excluded.${sql.identifier(ds.placeRevision.name)}`, placeForJson: sql`excluded.${sql.identifier(ds.placeForJson.name)}` },
+                    set: {
+                      placeRevision: sql`excluded.${sql.identifier(ds.placeRevision.name)}`,
+                      placeForJson: sql`excluded.${sql.identifier(ds.placeForJson.name)}`,
+                    },
                     setWhere: isNotNull(ds.placeUrl),
                   }),
               ),
@@ -2171,9 +2174,7 @@ export function scoped(d1: D1Database, orgId: string) {
           prune: (revision: number): Staged =>
             staged(
               undefined,
-              db
-                .delete(s.dataSources)
-                .where(and(eq(s.dataSources.orgId, orgId), isNotNull(s.dataSources.placeUrl), lt(s.dataSources.placeRevision, revision))),
+              db.delete(s.dataSources).where(and(eq(s.dataSources.orgId, orgId), isNotNull(s.dataSources.placeUrl), lt(s.dataSources.placeRevision, revision))),
             ),
         },
       },

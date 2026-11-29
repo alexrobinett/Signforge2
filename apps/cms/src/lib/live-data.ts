@@ -177,7 +177,8 @@ export function withUnit(units: WeatherUnits, kind: keyof WeatherUnits, value: s
 }
 
 /** Whether two of `weatherSource`'s ids are for the same place and units, whatever variables each asks for. */
-export const sameWeather = (a: string, b: string) => madeBySpotEditor(a) && madeBySpotEditor(b) && a.slice(0, a.lastIndexOf('-')) === b.slice(0, b.lastIndexOf('-'));
+export const sameWeather = (a: string, b: string) =>
+  madeBySpotEditor(a) && madeBySpotEditor(b) && a.slice(0, a.lastIndexOf('-')) === b.slice(0, b.lastIndexOf('-'));
 
 /** A `weatherSource` id without its wind unit. */
 const windless = (id: string) => id.replace(/-(?:mph|kmh)-(?=[0-9a-f]{6}$)/, '-');

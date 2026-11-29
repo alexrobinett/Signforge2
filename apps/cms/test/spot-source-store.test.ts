@@ -98,7 +98,7 @@ describe('an Info frame spot picking a place (review of #546)', () => {
   });
 });
 
-describe("whose place a weather spot shows (#241)", () => {
+describe('whose place a weather spot shows (#241)', () => {
   it("starts a new spot on each screen's place", async () => {
     listed.mockReturnValue([]);
     const p = picking('weather');

@@ -282,7 +282,8 @@ export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { route
       const places = (await callTool('find_places', { query })).places;
       if (seq === lookup.seq) placeSearch((p) => ({ ...p, places, searching: false }));
     } catch (err) {
-      if (seq === lookup.seq) placeSearch((p) => ({ ...p, for: form, places: null, searching: false, error: `Could not look the place up: ${toolMessage(err)}` }));
+      if (seq === lookup.seq)
+        placeSearch((p) => ({ ...p, for: form, places: null, searching: false, error: `Could not look the place up: ${toolMessage(err)}` }));
     }
   }
 
@@ -314,7 +315,14 @@ export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { route
     typeScreenPlace(form, typed) {
       clearTimeout(lookup.timer);
       const query = typed.trim();
-      placeSearch((p) => ({ ...(p.for === form ? p : noSearch), for: form, query: typed, searching: query.length >= 2, error: null, ...(query.length < 2 ? { places: null } : {}) }));
+      placeSearch((p) => ({
+        ...(p.for === form ? p : noSearch),
+        for: form,
+        query: typed,
+        searching: query.length >= 2,
+        error: null,
+        ...(query.length < 2 ? { places: null } : {}),
+      }));
       if (query.length >= 2) lookup.timer = setTimeout(() => void findPlaces(form, query), SEARCH_DELAY_MS);
     },
     chooseScreenPlace(form, found) {
