@@ -193,9 +193,9 @@ Required GitHub Actions repository secrets (environments need GitHub Pro on a pr
 
 ## Required status check
 
-`master` requires no check today. The repository was private on a plan without branch protection; it is public now, so rulesets work, but none is set yet. Nothing waits on `check`: a docs-only pull request, which starts no run, merges as any other.
+`master` has a ruleset, named `master` (Settings › Rules): no force push, no deletion, and every change through a pull request, with no approval required and no bypass, the owner's included. The player releases depend on it: their environment trusts `master` only (see [Player releases](#player-releases)).
 
-A `master` ruleset should block force pushes and deletion and require a pull request. The player releases depend on it: their environment trusts `master` only (see [Player releases](#player-releases)). To require `check` as well, change one thing first. A draft's skipped job counts as passed, but a docs-only pull request starts no run at all, so a required `check` would sit pending on it forever. Either drop the workflow's `paths:` filter (the run then only installs and runs the repo-wide checks, about 50 s, billed as a minute) or add a second workflow with the same job name that runs on exactly those paths and passes.
+It requires no check. Nothing waits on `check`: a docs-only pull request, which starts no run, merges as any other. To require `check`, change one thing first. A draft's skipped job counts as passed, but a docs-only pull request starts no run at all, so a required `check` would sit pending on it forever. Either drop the workflow's `paths:` filter (the run then only installs and runs the repo-wide checks, about 50 s, billed as a minute) or add a second workflow with the same job name that runs on exactly those paths and passes.
 
 ## Player releases
 
