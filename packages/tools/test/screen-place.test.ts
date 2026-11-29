@@ -201,6 +201,8 @@ describe("publishing a spot on each screen's place", () => {
     await call('publish', {});
     // Their manifests before read Austin: Undo would send them back to it. No screen's reads Denver.
     expect(await urls()).toEqual([expect.stringMatching(/latitude=30\.3/)]);
+    // Kept only for Undo: no screen shows it now, so the source covers no place.
+    expect((await call('list_data_sources', {})).dataSources.find((d: { id: string }) => d.id === ATLANTA).places).toBe(0);
     await call('update_screen', { screenId: screens.denver, place: DENVER });
     await call('publish', {});
     // Austin's screen and East's did not switch: their manifests before still read it.
