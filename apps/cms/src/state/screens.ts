@@ -270,7 +270,7 @@ export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { route
   async function saveEditor(editor: 'settings' | 'hours', screen: ScreenView, groups: GroupView[]) {
     const key = editorKey(editor, screen.id);
     const saved = await drafts.save(key, { screen, groups });
-    if (saved?.status === 'saved' && get().screens.drafts[key]?.id === saved.id) get().closeScreenEditor();
+    if (saved?.state.kind === 'saved' && get().screens.drafts[key]?.id === saved.id) get().closeScreenEditor();
   }
 
   /** The pending place lookup, and a count of lookups, so a slow answer never replaces a newer one. */

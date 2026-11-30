@@ -249,11 +249,7 @@ describe('a kit save (re-check of #103)', () => {
     await settle();
     expect(calls).toMatchObject([{ name: 'save_brand_kit', input: { brandKitId: 'bk_a', ifVersion: 1 } }]);
     // The page says it in a kit's words (This kit changed since you opened it).
-    expect(store.getState().brandKits.drafts.bk_a).toMatchObject({
-      stale: true,
-      error: 'This changed since you opened it.',
-      edit: { colors: { primary: '#c8102e' } },
-    });
+    expect(store.getState().brandKits.drafts.bk_a).toMatchObject({ state: { kind: 'stale' }, edit: { colors: { primary: '#c8102e' } } });
   });
 
   it('a save answered after the member switched org changes nothing: the kit is not marked saved, and its version stays (versioned draft)', async () => {
@@ -266,7 +262,7 @@ describe('a kit save (re-check of #103)', () => {
     router.state.matches = [{ routeId: '/_app', loaderData: { organization: { id: 'org_2' } } }];
     answer(new Response(JSON.stringify({ brandKit: { ...a, version: 2 } }), { status: 200 }));
     await settle();
-    expect(store.getState().brandKits.drafts.bk_a).toMatchObject({ status: 'unsaved', version: 1, savedAt: null, pending: false });
+    expect(store.getState().brandKits.drafts.bk_a).toMatchObject({ state: { kind: 'editing' }, version: 1 });
   });
 });
 
@@ -425,7 +421,7 @@ describe('kit actions run one at a time (review of #143)', () => {
     store.getState().editKit(ORG, a.id, (d) => ({ ...d, name: '  ' }));
     await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
     expect(calls).toEqual([]);
-    expect(store.getState().brandKits.drafts.bk_a?.status).toBe('invalid');
+    expect(store.getState().brandKits.drafts.bk_a?.state.kind).toBe('invalid');
   });
 
   it("a contrast fix says so with Undo, which puts the colour back and saves that, as the editors' Undo does (review of #461)", async () => {
@@ -512,7 +508,7 @@ describe('an edit still waiting when the member leaves the org (review of #461)'
     }));
     let atSwitch: string | undefined;
     vi.mocked(switchOrganization).mockImplementation(async () => {
-      atSwitch = store.getState().brandKits.drafts.bk_a?.status;
+      atSwitch = store.getState().brandKits.drafts.bk_a?.state.kind;
       router.state.matches = [{ routeId: '/_app', loaderData: { organization: { id: 'org_2' } } }];
     });
     store.getState().editKit(ORG, a.id, (d) => ({ ...d, colors: { ...d.colors, primary: '#335577' } }));

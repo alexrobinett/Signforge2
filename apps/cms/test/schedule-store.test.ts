@@ -62,7 +62,9 @@ describe('a retried create (#149)', () => {
     store.getState().openNewEntry(ORG, { playlistId: 'pls_breakfast' });
     replies.push(null);
     await store.getState().saveEntry(ORG);
-    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ error: 'Could not reach SignForge. Check your connection and try again.' });
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({
+      state: { kind: 'refused', error: 'Could not reach SignForge. Check your connection and try again.' },
+    });
 
     replies.push(made);
     await store.getState().saveEntry(ORG);
@@ -129,11 +131,11 @@ describe('a change to an entry', () => {
     replies.push({ status: 409, body: { error: 'conflict', message: 'stale', details: { version: 3 } } });
     await store.getState().saveEntry(ORG);
     expect(calls[0]).toMatchObject({ name: 'save_schedule_entry', input: { scheduleEntryId: 'sch_1', priority: 5, ifVersion: 2 } });
-    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ stale: true, edit: { priority: 5 }, error: 'This changed since you opened it.' });
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ state: { kind: 'stale' }, edit: { priority: 5 } });
 
     queryClient.setQueryData(scheduleKey(ORG), { entries: [{ ...entry, priority: 9, version: 3 }] });
     await store.getState().reloadEntry(ORG);
-    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ stale: false, version: 3, edit: { priority: 9 } });
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ state: { kind: 'opened' }, version: 3, edit: { priority: 9 } });
   });
 });
 
@@ -160,7 +162,7 @@ describe('a dialog closed while it saves, and opened again (review of #153, 2)',
     first.give({ status: 400, body: { error: 'error', message: 'Refused' } });
     await Promise.all([saving, again]);
     expect(calls.map((c) => c.input.playlistId)).toEqual(['pls_breakfast', 'pls_lunch']);
-    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ status: 'unsaved', pending: false, error: 'Refused again' });
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ state: { kind: 'refused', error: 'Refused again' } });
 
     await store.getState().saveEntry(ORG);
     expect(calls).toHaveLength(3);
@@ -192,7 +194,7 @@ describe('a not_found about the playlist an entry names (review of #153, 3)', ()
     store.getState().openNewEntry(ORG, { playlistId: 'pls_deleted' });
     replies.push({ status: 404, body: { error: 'not_found', message: 'playlist pls_deleted not found' } });
     await store.getState().saveEntry(ORG);
-    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ gone: false, error: 'playlist pls_deleted not found' });
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ state: { kind: 'refused', error: 'playlist pls_deleted not found' } });
     store.getState().editEntry({ playlistId: 'pls_lunch' });
     replies.push(made);
     await store.getState().saveEntry(ORG);
@@ -239,7 +241,7 @@ describe('save and publish (#181)', () => {
     replies.push({ status: 400, body: { error: 'invalid_input', message: 'Choose a playlist that exists.' } });
     await store.getState().saveAndPublishEntry(ORG);
     expect(publishEntry).not.toHaveBeenCalled();
-    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ error: 'Choose a playlist that exists.' });
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ state: { kind: 'refused', error: 'Choose a playlist that exists.' } });
   });
 });
 

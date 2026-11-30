@@ -291,7 +291,7 @@ export const createAgentSlice: SliceCreator<AgentSlice> = (set, get, { router, q
         // that does not save (a field marked, a save someone else's overtook) stops it, or Keep would drop what was typed.
         await get().saveSpotDraft(spotId);
         const draft = get().spotEditor.drafts[spotId];
-        if (draft?.orgId === orgId && draft.status !== 'saved')
+        if (draft?.orgId === orgId && draft.state.kind !== 'saved')
           throw new Refusal('invalid_input', 'Save the draft first: fix what is marked, then fill from a flyer.');
         const source = await sourceOf(photo, link);
         const { review } = await post<InlineReview>('/api/agent/inline', { source, spotId });
@@ -385,7 +385,7 @@ export const createAgentSlice: SliceCreator<AgentSlice> = (set, get, { router, q
       // As for any review: that spot's own typing is saved first, and a draft that does not save stops it.
       await get().saveSpotDraft(other.spotId);
       const draft = get().spotEditor.drafts[other.spotId];
-      if (draft?.orgId === orgId && draft.status !== 'saved') {
+      if (draft?.orgId === orgId && draft.state.kind !== 'saved') {
         toast.error('Not reviewed', { description: `Save the draft of ${other.name} first: fix what is marked, then review it.` });
         return;
       }

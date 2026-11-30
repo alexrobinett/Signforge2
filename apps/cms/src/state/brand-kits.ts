@@ -21,7 +21,7 @@ import { compilePreview, draftOf, versionsById, type SpotPreview } from '~/lib/s
 import { callTool, toolMessage } from '~/lib/tools';
 import { assetsQuery, brandKitsQuery, spotPreviewQuery, spotsQuery, templatesQuery } from '~/queries/spots';
 import type { SliceCreator } from './store';
-import { AUTOSAVE_MS, autosave, createVersionedDrafts, realClock, shown, type Drafts } from './versioned-draft';
+import { AUTOSAVE_MS, autosave, createVersionedDrafts, realClock, sendable, shown, type Drafts } from './versioned-draft';
 
 const PREVIEW_DELAY_MS = 40;
 
@@ -118,7 +118,8 @@ interface PreviewLink {
  * Whether a kit action, a save or a new kit is on its way. They run one at a time: a Duplicate
  * during a save would copy the colours from before it, and two that navigate would race.
  */
-export const kitActionRunning = ({ brandKits: k }: BrandKitsSlice) => k.pending !== null || k.newKit.pending || Object.values(k.drafts).some((d) => d.pending);
+export const kitActionRunning = ({ brandKits: k }: BrandKitsSlice) =>
+  k.pending !== null || k.newKit.pending || Object.values(k.drafts).some((d) => d.state.kind === 'saving');
 
 /** The draft the kit's page shows and edits, or null for `kit` as read (`shown`). */
 const kitEditing = (k: BrandKitsState, kit: BrandKitView): KitDraft | null => shown(k.drafts[kit.id], kit.version);
@@ -306,11 +307,12 @@ export const createBrandKitsSlice: SliceCreator<BrandKitsSlice> = (set, get, { r
       // Not read, or deleted: there is nothing to change.
       if (!kit) return;
       // Another kit's edit, still waiting out its second: it is saved now, not left behind, as an editor's is.
-      for (const [id, d] of Object.entries(get().brandKits.drafts)) if (id !== kitId && d.status === 'unsaved') void drafts.save(id);
+      for (const [id, d] of Object.entries(get().brandKits.drafts)) if (id !== kitId && sendable(d.state)) void drafts.save(id);
       // A new draft builds on the kit as the page holds it now; a later read of the kits does not move it.
       drafts.edit(kitId, { orgId, record: kitId, version: kit.version, edit: kitDraftOf(kit) }, change);
       redrawAll();
-      saveSoon(kitId);
+      // A stale kit's edit is kept and never sent (#669): no save waits for it.
+      if (sendable(get().brandKits.drafts[kitId]!.state)) saveSoon(kitId);
       if (undo) toast(undo.said, { action: { label: 'Undo', onClick: () => get().editKit(orgId, kitId, undo.change) } });
     },
 
@@ -362,8 +364,10 @@ export const createBrandKitsSlice: SliceCreator<BrandKitsSlice> = (set, get, { r
     async duplicateKit(orgId, kit) {
       // An edit still waiting out its second is saved first, and the copy is of the kit as saved; refused, the copy is
       // not made, and the refusal is said where the kit's are.
-      if (get().brandKits.drafts[kit.id]?.status === 'unsaved') {
-        if ((await drafts.save(kit.id))?.status !== 'saved') return;
+      // One saving now makes this a kit action while another runs: `act` ignores it.
+      const state = get().brandKits.drafts[kit.id]?.state.kind;
+      if (state === 'editing' || state === 'refused' || state === 'stale' || state === 'gone') {
+        if ((await drafts.save(kit.id))?.state.kind !== 'saved') return;
         kit = cachedKit(orgId, kit.id) ?? kit;
       }
       const of = `${kit.id}:${kit.version}`;

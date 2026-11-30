@@ -117,7 +117,7 @@ describe('rename', () => {
     store.getState().nameGroup('Front of house');
     refuse('conflict', 'stale', { version: 5 });
     await store.getState().renameGroup(ORG);
-    expect(store.getState().groups.renames.dialog).toMatchObject({ stale: true, edit: { name: 'Front of house' }, error: 'This changed since you opened it.' });
+    expect(store.getState().groups.renames.dialog).toMatchObject({ state: { kind: 'stale' }, edit: { name: 'Front of house' } });
     await store.getState().renameGroup(ORG);
     expect(calls()).toHaveLength(1);
   });

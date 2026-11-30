@@ -30,7 +30,7 @@ import { callTool, isStale, toolMessage } from '~/lib/tools';
 import type { Role } from '~/server/shell.functions';
 import { changingOrg } from './orgs';
 import type { SliceCreator } from './store';
-import { createVersionedDrafts, noteSaved, noteUnsaved, realClock, shown, type Drafts } from './versioned-draft';
+import { createVersionedDrafts, draftError, noteSaved, noteUnsaved, realClock, shown, type Drafts } from './versioned-draft';
 
 /** A page whose actions run one at a time. Account and the invitation page belong to no org. */
 type SettingsPage = 'general' | 'screens' | 'notifications' | 'members' | 'ai' | 'agents' | 'account' | 'invitation';
@@ -191,7 +191,7 @@ export interface SettingsSlice {
 /** The action running in `scope`, if one is: one of its own, or the save of a form on its page. */
 export const runningIn = (settings: SettingsState, scope: SettingsScope): string | undefined =>
   settings.pending[scopeKey(scope)] ??
-  FORMS.find((f) => FORM_PAGE[f] === scope.page && settings.drafts[f]?.orgId === scope.orgId && settings.drafts[f].pending);
+  FORMS.find((f) => FORM_PAGE[f] === scope.page && settings.drafts[f]?.orgId === scope.orgId && settings.drafts[f].state.kind === 'saving');
 
 const NO_EDITS: SettingsEdits = {};
 /**
@@ -206,7 +206,7 @@ export function editsIn(settings: SettingsState, form: string, orgId: string, ve
 /** Whether the form saved as `at` has edits not yet saved in `orgId`. */
 export const hasEdits = (settings: SettingsState, at: string, orgId: string | null) => {
   const draft = settings.drafts[at];
-  return draft?.orgId === orgId && draft.status !== 'saved' && Object.keys(draft.edit).length > 0;
+  return draft?.orgId === orgId && draft.state.kind !== 'saved' && Object.keys(draft.edit).length > 0;
 };
 
 /** A typed field of a form, as `settingsProblems` names it. */
@@ -240,7 +240,8 @@ export function settingsProblems(edits: SettingsEdits, settings: OrgSettings): P
 /** The error of the action `at`, if it failed in the org on screen (or belongs to none): a form's save's, else the action's. */
 export function errorOf(settings: SettingsState, at: string, orgId: string | undefined) {
   const draft = settings.drafts[at];
-  if (draft?.error && draft.orgId === orgId) return { orgId: draft.orgId, text: draft.error, stale: draft.stale };
+  const text = draft && draftError(draft.state);
+  if (text && draft.orgId === orgId) return { orgId: draft.orgId, text, stale: draft.state.kind === 'stale' };
   const error = settings.errors[at];
   return error && (error.orgId === null || error.orgId === orgId) ? error : undefined;
 }

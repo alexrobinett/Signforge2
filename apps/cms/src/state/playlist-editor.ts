@@ -23,7 +23,7 @@ import { playlistKeys, playlistQuery, playlistsQuery } from '~/queries/playlists
 import { assetsQuery, spotPreviewQuery, spotsQuery, templatesQuery } from '~/queries/spots';
 import type { StageTarget } from './spot-editor';
 import type { SliceCreator } from './store';
-import { AUTOSAVE_MS, autosave, createVersionedDrafts, realClock, shown, type Drafts } from './versioned-draft';
+import { AUTOSAVE_MS, autosave, createVersionedDrafts, realClock, sendable, shown, type Drafts } from './versioned-draft';
 
 interface PlaylistEditorState {
   /** Each playlist's draft, by playlist id. A saved one is shown while the playlist is at the version it saved. */
@@ -162,7 +162,7 @@ export const createPlaylistEditorSlice: SliceCreator<PlaylistEditorSlice> = (set
       // Deleted meanwhile (an Undo pressed after the playlist went): there is nothing to change.
       if (!playlist) return;
       // Another playlist's edit, still waiting out its second: it is saved now, not left behind.
-      for (const [id, d] of Object.entries(get().playlistEditor.drafts)) if (id !== playlistId && d.status === 'unsaved') void drafts.save(id);
+      for (const [id, d] of Object.entries(get().playlistEditor.drafts)) if (id !== playlistId && sendable(d.state)) void drafts.save(id);
       // The picker stays as it is: the first spot added from it is the edit that starts the draft.
       editor((e) => ({
         ...(e.playlistId === playlistId ? e : { ...initial, drafts: e.drafts, adding: e.adding, addQuery: e.addQuery, playlistId }),
@@ -170,7 +170,8 @@ export const createPlaylistEditorSlice: SliceCreator<PlaylistEditorSlice> = (set
       }));
       drafts.edit(playlistId, { orgId, record: playlistId, version: playlist.version, edit: playlistDraftOf(playlist) }, change);
       get().redrawStage();
-      saveSoon(playlistId);
+      // A stale or deleted playlist's edit is kept and never sent (#669): no save waits for it.
+      if (sendable(get().playlistEditor.drafts[playlistId]!.state)) saveSoon(playlistId);
     },
 
     addSpotToPlaylist: (orgId, playlistId, spotId) => get().editPlaylist(orgId, playlistId, (d) => ({ ...d, spotIds: [...d.spotIds, spotId] })),
