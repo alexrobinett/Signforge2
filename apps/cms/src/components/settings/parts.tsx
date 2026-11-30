@@ -109,7 +109,7 @@ export function SaveState({ form, canEdit }: { form: string; canEdit: boolean })
     <div className="space-y-2">
       <ActionError at={form} />
       <p className="text-sm text-muted-foreground" aria-live="polite">
-        {draft ? saveWord(draft.status, draft.savedAt) : 'Changes save as you make them.'}
+        {draft ? saveWord(draft.state) : 'Changes save as you make them.'}
       </p>
     </div>
   );

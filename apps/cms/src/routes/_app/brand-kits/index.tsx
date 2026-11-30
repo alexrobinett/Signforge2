@@ -106,7 +106,7 @@ function BrandKitsPage() {
                   >
                     {k.isDefault ? 'Default' : plural(k.reach.length, 'screen')}
                   </span>
-                  {drafts[k.id] !== undefined && drafts[k.id]?.status !== 'saved' && (
+                  {drafts[k.id] !== undefined && drafts[k.id]?.state.kind !== 'saved' && (
                     <span className="rounded-xs bg-status-updating-muted px-2 py-0.5 text-sm font-semibold text-status-updating-foreground">
                       Unsaved changes
                     </span>

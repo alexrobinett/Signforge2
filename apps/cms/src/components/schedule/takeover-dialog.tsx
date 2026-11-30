@@ -12,6 +12,7 @@ import type { PlaylistView } from '~/lib/playlists';
 import type { GroupView, ScreenView } from '~/lib/screen-types';
 import { useAppStore } from '~/state/provider';
 import { DIALOG, firstDefaultOf } from '~/state/schedule';
+import { draftError } from '~/state/versioned-draft';
 import { FirstDefaultChoice, UnpublishedDefault } from './first-default-note';
 import { PlaylistField } from './playlist-field';
 import { TargetPicker } from './target-picker';
@@ -53,7 +54,9 @@ export function TakeoverDialog({
   const id = useId();
   // A dialog opened in another org is not this page's.
   if (draft?.orgId !== orgId) return null;
-  const { edit: d, pending: saving, error } = draft;
+  const { edit: d, state } = draft;
+  const saving = state.kind === 'saving';
+  const error = draftError(state);
   const problem = takeoverProblem(d, now);
 
   function submit(e: SubmitEvent) {

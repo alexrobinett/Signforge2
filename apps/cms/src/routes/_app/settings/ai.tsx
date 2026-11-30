@@ -358,7 +358,13 @@ function Choices({ provider, canEdit }: { provider: AiProvider; canEdit: boolean
           </div>
           <ActionError at="choices" onRetry={() => saveNow()} />
           <p className="text-sm text-muted-foreground" aria-live="polite">
-            {running === 'choices' ? 'Saving…' : edit ? 'Unsaved changes' : savedAt ? saveWord('saved', savedAt) : 'Changes save as you make them.'}
+            {running === 'choices'
+              ? 'Saving…'
+              : edit
+                ? 'Unsaved changes'
+                : savedAt
+                  ? saveWord({ kind: 'saved', at: savedAt })
+                  : 'Changes save as you make them.'}
           </p>
         </form>
       </EditorFields>

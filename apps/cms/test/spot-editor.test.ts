@@ -117,8 +117,8 @@ describe('spot saves belong to the spot they were made for (review of #97, 2)', 
     store.getState().editSpot(ORG, b.id, (d) => ({ ...d, name: 'B, renamed' }));
     answers[0]!({ spot: { ...a, name: 'A, renamed', version: 5 } });
     await vi.advanceTimersByTimeAsync(0);
-    expect(store.getState().spotEditor.drafts.spt_b).toMatchObject({ version: 1, status: 'unsaved', error: null, stale: false });
-    expect(store.getState().spotEditor.drafts.spt_a).toMatchObject({ version: 5, status: 'saved' });
+    expect(store.getState().spotEditor.drafts.spt_b).toMatchObject({ version: 1, state: { kind: 'editing' } });
+    expect(store.getState().spotEditor.drafts.spt_a).toMatchObject({ version: 5, state: { kind: 'saved' } });
   });
 });
 
@@ -188,7 +188,7 @@ describe('an edit after a conflict (#669)', () => {
     expect(vi.getTimerCount()).toBe(0);
     const d = store.getState().spotEditor.drafts.spt_a!;
     expect(d.edit.name).toBe('Mine, still');
-    expect(saveWord(d.status, d.savedAt)).toBe('Not saved: changed since you opened it');
+    expect(saveWord(d.state)).toBe('Not saved: changed since you opened it');
     await vi.advanceTimersByTimeAsync(5000);
     expect(calls.map((c) => c.name)).toEqual(['save_spot']);
   });

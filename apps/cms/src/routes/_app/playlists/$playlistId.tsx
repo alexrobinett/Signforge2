@@ -33,7 +33,7 @@ import { scheduleQuery } from '~/queries/schedule';
 import { screensQuery } from '~/queries/screens';
 import { assetsQuery, brandKitsQuery, spotsQuery, templatesQuery } from '~/queries/spots';
 import { useAppStore } from '~/state/provider';
-import { shown } from '~/state/versioned-draft';
+import { draftError, shown } from '~/state/versioned-draft';
 
 /**
  * A move of a spot (#385): made at once, then shown. The rows slide from where they were to where they are
@@ -120,11 +120,10 @@ function PlaylistEditor() {
   const mine = saved?.orgId === orgId ? saved : undefined;
   // A saved draft is shown while the playlist is still at the version it saved.
   const editing = shown(mine, playlist?.version ?? null);
-  const status = mine?.status ?? 'saved';
-  const savedAt = mine?.savedAt ?? null;
-  const saveError = mine?.error ?? null;
-  const stale = mine?.stale ?? false;
-  const gone = mine?.gone ?? false;
+  const state = mine?.state;
+  const saveError = state ? draftError(state) : null;
+  const stale = state?.kind === 'stale';
+  const gone = state?.kind === 'gone';
   const leftOutList = useAppStore((s) => s.playlistEditor.leftOut);
   const dragging = useAppStore((s) => s.playlistEditor.dragging);
   const deleting = useAppStore((s) => s.playlistEditor.deleting);
@@ -176,7 +175,7 @@ function PlaylistEditor() {
       <EditorHeader
         back={{ to: '/playlists', label: 'Playlists' }}
         title={draft.name || playlist.name}
-        about={`${count} · ${loop} loop · ${saveWord(status, savedAt)} · ${playlistPublishWord(playlist)}`}
+        about={`${count} · ${loop} loop · ${saveWord(state)} · ${playlistPublishWord(playlist)}`}
       >
         {canPublish && <PublishButton pending={publishing} disabled={stale || gone} onPublish={() => void publish(orgId, playlist.id)} />}
         {canManage && <EditorMoreMenu onDelete={() => askDelete(true)} />}
@@ -190,7 +189,7 @@ function PlaylistEditor() {
           id={playlistId}
           version={playlist.version}
           spotNames={new Map(spots.map((x) => [x.id, x.name]))}
-          unsaved={status !== 'saved'}
+          unsaved={state !== undefined && state.kind !== 'saved'}
           canDecide={canManage}
         />
       )}

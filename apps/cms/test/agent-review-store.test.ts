@@ -63,7 +63,7 @@ type Draft = { data: Record<string, unknown>; bindings: Record<string, unknown> 
 
 type Store = AgentSlice & {
   clearSamples: (spotId: string, fields: readonly string[]) => void;
-  spotEditor: { drafts: Record<string, { orgId: string; status: string }> };
+  spotEditor: { drafts: Record<string, { orgId: string; state: { kind: string } }> };
   saveSpotDraft: (id: string) => Promise<void>;
   redrawStage: () => void;
   reloadSpot: (o: string, id: string) => Promise<void>;
@@ -84,7 +84,7 @@ function agentStore(saves: Record<string, string> = {}, draft: Draft = { data: {
     spotEditor: { drafts: {} },
     saveSpotDraft: async (id) => {
       saved.push(id);
-      set((s) => ({ spotEditor: { drafts: { ...s.spotEditor.drafts, [id]: { orgId: ORG, status: saves[id] ?? 'saved' } } } }));
+      set((s) => ({ spotEditor: { drafts: { ...s.spotEditor.drafts, [id]: { orgId: ORG, state: { kind: saves[id] ?? 'saved' } } } } }));
     },
     redrawStage: () => {},
     reloadSpot: async () => {},

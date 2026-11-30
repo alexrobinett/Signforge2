@@ -49,6 +49,7 @@ import { getScreen } from '~/server/screens.functions';
 import { useAppStore } from '~/state/provider';
 import { NEXT_PUBLISH } from '~/state/labels';
 import { editorDraft, hoursDraftOf, settingsDraftOf, type ScreenAction } from '~/state/screens';
+import { draftError } from '~/state/versioned-draft';
 
 /**
  * Why the screen needs you, and the one thing that fixes it, beside its state (#367): the page's one filled button,
@@ -633,7 +634,7 @@ function SettingsDialog({ screen, groups: all }: { screen: ScreenView; groups: G
   const id = useId();
   const groups = listedGroups(all);
   const draft = useAppStore((s) => settingsDraftOf(s.screens, screen.id));
-  const saving = useAppStore((s) => editorDraft(s.screens)?.pending ?? false);
+  const saving = useAppStore((s) => editorDraft(s.screens)?.state.kind === 'saving');
   const renameDraft = useAppStore((s) => s.renameDraft);
   const chooseDraftZone = useAppStore((s) => s.chooseDraftZone);
   const chooseDraftOrientation = useAppStore((s) => s.chooseDraftOrientation);
@@ -773,8 +774,11 @@ function LabelsDialog({ orgId, screen }: { orgId: string; screen: ScreenView }) 
 
 /** Why a save was refused; when the screen changed since the editor opened, a reload to start again from what is there now. */
 function SaveError() {
-  const error = useAppStore((s) => editorDraft(s.screens)?.error ?? null);
-  const stale = useAppStore((s) => editorDraft(s.screens)?.stale ?? false);
+  const error = useAppStore((s) => {
+    const d = editorDraft(s.screens);
+    return d ? draftError(d.state) : null;
+  });
+  const stale = useAppStore((s) => editorDraft(s.screens)?.state.kind === 'stale');
   const reload = useAppStore((s) => s.reloadScreenEditor);
   return (
     <div role="alert" className="flex flex-wrap items-center gap-2 text-sm font-medium text-destructive empty:hidden">
@@ -790,7 +794,7 @@ function SaveError() {
 
 function HoursDialog({ screen }: { screen: ScreenView }) {
   const hours = useAppStore((s) => hoursDraftOf(s.screens, screen.id));
-  const saving = useAppStore((s) => editorDraft(s.screens)?.pending ?? false);
+  const saving = useAppStore((s) => editorDraft(s.screens)?.state.kind === 'saving');
   const editDraftHours = useAppStore((s) => s.editDraftHours);
   const saveDisplayHours = useAppStore((s) => s.saveDisplayHours);
   const close = useAppStore((s) => s.closeScreenEditor);

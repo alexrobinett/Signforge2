@@ -188,7 +188,7 @@ export const createScheduleSlice: SliceCreator<ScheduleSlice> = (set, get, { rou
     if (get().schedule.entries[DIALOG]?.orgId !== orgId) return null;
     // This draft's outcome, though its dialog may have been closed, or opened on another, meanwhile.
     const saved = await entries.save(DIALOG);
-    if (saved?.status !== 'saved' || saved.record === null) return null;
+    if (saved?.state.kind !== 'saved' || saved.record === null) return null;
     if (get().schedule.entries[DIALOG]?.id === saved.id) entries.drop(DIALOG);
     return saved.record;
   }
@@ -307,7 +307,7 @@ export const createScheduleSlice: SliceCreator<ScheduleSlice> = (set, get, { rou
       if (!acks) return;
       // This takeover's outcome: one started is published, though its dialog was closed meanwhile.
       const made = await takeovers.save(DIALOG);
-      if (made?.status !== 'saved' || made.record === null) return;
+      if (made?.state.kind !== 'saved' || made.record === null) return;
       if (get().schedule.takeovers[DIALOG]?.id === made.id) takeovers.drop(DIALOG);
       await get().publishSchedule(orgId, [made.record], withDefault, acks);
     },

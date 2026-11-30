@@ -616,7 +616,7 @@ export const createPublishingSlice: SliceCreator<PublishingSlice> = (set, get, {
       await get().saveSpotDraft(spotId);
       const d = get().spotEditor.drafts[spotId];
       const spot = queryClient.getQueryData(spotQuery(orgId, spotId).queryKey);
-      if (!spot || (d?.orgId === orgId && d.status !== 'saved')) {
+      if (!spot || (d?.orgId === orgId && d.state.kind !== 'saved')) {
         toast.error('Not published', { description: 'Save the draft first: fix what is marked, then publish.' });
         return false;
       }
@@ -627,7 +627,7 @@ export const createPublishingSlice: SliceCreator<PublishingSlice> = (set, get, {
       await get().savePlaylistDraft(playlistId);
       const d = get().playlistEditor.drafts[playlistId];
       const playlist = queryClient.getQueryData(playlistQuery(orgId, playlistId).queryKey);
-      if (!playlist || (d?.orgId === orgId && d.status !== 'saved')) {
+      if (!playlist || (d?.orgId === orgId && d.state.kind !== 'saved')) {
         toast.error('Not published', { description: 'Save the draft first: fix what is marked, then publish.' });
         return false;
       }
@@ -710,7 +710,7 @@ export const createPublishingSlice: SliceCreator<PublishingSlice> = (set, get, {
         if (item.kind === 'spot') await get().saveSpotDraft(item.id);
         else await get().savePlaylistDraft(item.id);
         const d = item.kind === 'spot' ? get().spotEditor.drafts[item.id] : get().playlistEditor.drafts[item.id];
-        if (d?.orgId === orgId && d.status !== 'saved') {
+        if (d?.orgId === orgId && d.state.kind !== 'saved') {
           toast.error('Not published', { description: 'Save the draft first: fix what is marked, then publish.' });
           return false;
         }

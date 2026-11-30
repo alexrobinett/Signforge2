@@ -19,6 +19,7 @@ import type { SpotView } from '~/lib/spots';
 import type { GroupView, ScreenView } from '~/lib/screen-types';
 import { useAppStore } from '~/state/provider';
 import { DIALOG, entryProblems, entryWhen, everywhereAlways, firstDefaultOf } from '~/state/schedule';
+import { draftError } from '~/state/versioned-draft';
 import { FirstDefaultChoice, FirstDefaultNote, UnpublishedDefault } from './first-default-note';
 import { PlaylistField } from './playlist-field';
 import { TargetPicker } from './target-picker';
@@ -56,7 +57,10 @@ export function EntryDialog({
   const id = useId();
   // A dialog opened in another org is not this page's.
   if (draft?.orgId !== orgId) return null;
-  const { edit: d, pending: saving, error, stale } = draft;
+  const { edit: d, state } = draft;
+  const saving = state.kind === 'saving';
+  const error = draftError(state);
+  const stale = state.kind === 'stale';
   const problems = entryProblems(d);
   const screen = d.target === 'screen' ? screens.find((s) => s.id === d.screenId) : undefined;
   const names = new Map(playlists.map((p) => [p.id, p.name]));

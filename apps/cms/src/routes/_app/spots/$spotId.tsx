@@ -39,6 +39,7 @@ import { draftOf, movingAsks, publishWord, seconds, versionPlace, versionsById, 
 import { assetsQuery, brandKitsQuery, dataSourceQuery, dataSourcesQuery, spotPreviewQuery, spotQuery, templatesQuery } from '~/queries/spots';
 import { useAppStore } from '~/state/provider';
 import { spotShown } from '~/state/spot-editor';
+import { draftError } from '~/state/versioned-draft';
 
 export const Route = createFileRoute('/_app/spots/$spotId')({
   validateSearch: stageSearch,
@@ -94,10 +95,9 @@ function SpotEditor() {
   const templateVersionId = useDeferredValue(shownDraft?.templateVersionId ?? undefined);
   const preview = useSuspenseQuery(spotPreviewQuery(orgId, { orientation, templateVersionId, brandKitId: previewSearch.kit })).data;
   const editMove = useAppStore((s) => s.editSpotMove);
-  const status = mine?.status ?? 'saved';
-  const savedAt = mine?.savedAt ?? null;
-  const saveError = mine?.error ?? null;
-  const stale = mine?.stale ?? false;
+  const state = mine?.state;
+  const saveError = state ? draftError(state) : null;
+  const stale = state?.kind === 'stale';
   const picking = useAppStore((s) => s.spotEditor.picking === 'assetId');
   const edit = useAppStore((s) => s.editSpot);
   const reload = useAppStore((s) => s.reloadSpot);
@@ -135,11 +135,7 @@ function SpotEditor() {
   return (
     // Clipped, not hidden: an overflow-hidden box is a scroll container, so the review's action bar would stick to it, not the page.
     <div className={EDITOR}>
-      <EditorHeader
-        back={{ to: '/spots', label: 'Spots' }}
-        title={draft.name || spot.name}
-        about={`${what} · ${saveWord(status, savedAt)} · ${publishWord(spot)}`}
-      >
+      <EditorHeader back={{ to: '/spots', label: 'Spots' }} title={draft.name || spot.name} about={`${what} · ${saveWord(state)} · ${publishWord(spot)}`}>
         {canManage && spot.kind === 'template' && version && !reviewing && (
           <Button type="button" variant="outline" onClick={() => openFill(spotId)}>
             <SparklesIcon aria-hidden />
@@ -165,7 +161,7 @@ function SpotEditor() {
           template={place.template}
           current={place.current}
           newer={place.newer}
-          moving={moving && version ? { to: version, dropped: moving.dropped, asks: movingAsks(moving.edit, version), saving: status === 'saving' } : null}
+          moving={moving && version ? { to: version, dropped: moving.dropped, asks: movingAsks(moving.edit, version), saving: state?.kind === 'saving' } : null}
           canManage={canManage}
         />
       )}
@@ -177,7 +173,7 @@ function SpotEditor() {
         id={spotId}
         version={spot.version}
         fieldLabels={Object.fromEntries(Object.entries(version?.manifest.fields ?? {}).map(([k, f]) => [k, f.label]))}
-        unsaved={status !== 'saved'}
+        unsaved={state !== undefined && state.kind !== 'saved'}
         canDecide={canManage}
       />
       {version && <FillSpotDialog orgId={orgId} spotId={spotId} fields={version.manifest.fields} />}
