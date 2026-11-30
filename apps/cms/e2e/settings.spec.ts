@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import {
+  accountMenu,
   axe,
   choose,
   createOrg,
@@ -311,7 +312,17 @@ test('an owner sets defaults, alerts and members; an invited editor joins and ca
   await invitee.close();
 
   // Your account: name and theme.
-  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Your account' }).click();
+  // The account is the account menu's, not the settings' navigation's (UX audit C6).
+  await expect(settingsNav(page).getByRole('link')).toHaveText([
+    'General',
+    'Members & roles',
+    'Screens & groups',
+    'Notifications',
+    'AI model',
+    'Connected agents (MCP)',
+  ]);
+  await accountMenu(page).click();
+  await page.getByRole('menuitem', { name: 'Your account' }).click();
   await hydrated(page);
   await page.getByLabel('Name', { exact: true }).fill('Maria Okafor');
   // Saved once the field is left (#366).
