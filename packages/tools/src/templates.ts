@@ -113,7 +113,7 @@ const sourcesSchema = z.record(z.string(), z.string());
 const registerTemplateVersion = defineSharedTool({
   name: 'register_template_version',
   description:
-    "Register a built template version whose bundle and sources are already uploaded (`sf template push` does both). The server lints them as `sf build` does: the manifest, forbidden CSS (backdrop-filter), the 600 kB size budget and network references on the bundle, and forbidden code (fetch, navigation) on the author's sources. An org's new version is then rendered headless in the player's sandbox, with no network, in each orientation it supports (a few seconds): any request, navigation, uncaught error, failed prepare, no ready within 2 s, or no second of frames within 3 s of play refuses it. Colour literals in the CSS outside a var(--sf-*) fallback are reported as warnings in the check report and do not stop the version. A version that fails is refused with each problem and nothing is stored. Versions are immutable: registering an existing version with the same bundle and manifest changes nothing, and with different ones is refused; bump the version instead. A change that breaks spots on the version below it in the same major is refused unless the major goes up. A new version is a draft. Returns { template, version, changed }.",
+    "Register a built template version whose bundle and sources are already uploaded (`sf template push` does both). The server lints them as `sf build` does: the manifest, forbidden CSS (backdrop-filter), the 600 kB size budget and network references on the bundle, and forbidden code (fetch, navigation) on the author's sources. An org's new version is then rendered headless in the player's sandbox, with no network, in each orientation it supports (a few seconds): any request, navigation, uncaught error, failed prepare, no ready within 2 s, or no second of frames within 3 s of play refuses it. Colour literals in the CSS outside a var(--sf-*) fallback are reported as warnings in the check report and do not stop the version. A version that fails is refused with each problem and nothing is stored. Versions are immutable: registering an existing version with the same bundle and manifest changes nothing, and with different ones is refused; bump the version instead. A change that breaks a move to or from its neighbours on the same major is refused unless the major goes up. A new version is a draft. Returns { template, version, changed }.",
   scope: 'content:draft',
   minRole: 'editor',
   mutates: true,
@@ -183,15 +183,21 @@ const registerTemplateVersion = defineSharedTool({
         }
         return { template: templateView(existing, [prior]), version: versionView(prior), changed: false };
       }
-      // Semver (#451): a Version move within one major always fits, so the change from the nearest lower version on it may break no draft.
-      const below = (await org.templates.versions.forTemplate(existing.id))
-        .filter((v) => majorOf(v.version) === majorOf(manifest.version) && compareVersions(v.version, manifest.version) < 0)
-        .sort((a, b) => compareVersions(b.version, a.version))[0];
-      const breaks = below ? breakingChanges(JSON.parse(below.manifestJson), manifest) : [];
-      if (below && breaks.length)
+      // Semver (#451): a Version move within one major always fits, either way, so the new version may break no draft made on
+      // the nearest lower version on its major, and the nearest higher one may break none made on it.
+      const major = (await org.templates.versions.forTemplate(existing.id))
+        .filter((v) => majorOf(v.version) === majorOf(manifest.version))
+        .sort((a, b) => compareVersions(a.version, b.version));
+      const below = major.findLast((v) => compareVersions(v.version, manifest.version) < 0);
+      const above = major.find((v) => compareVersions(v.version, manifest.version) > 0);
+      const breaks = [
+        ...(below ? breakingChanges(JSON.parse(below.manifestJson), manifest).map((b) => `${below.version} → ${manifest.version}: ${b}`) : []),
+        ...(above ? breakingChanges(manifest, JSON.parse(above.manifestJson)).map((b) => `${manifest.version} → ${above.version}: ${b}`) : []),
+      ];
+      if (breaks.length)
         throw new ToolError(
           'invalid_input',
-          `${manifest.version} breaks spots made on ${below.version}, so it needs a new major version: ${breaks.join('; ')}`,
+          `${manifest.version} would break a Version move within major ${majorOf(manifest.version)}, so it needs a new major version: ${breaks.join('; ')}`,
           breaks.map((message) => ({ path: 'version', message })),
         );
     }
