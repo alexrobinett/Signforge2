@@ -23,10 +23,16 @@ interface Host {
   init(): Promise<void>;
 }
 
-async function host(data: Record<string, unknown>, { holdInit = false } = {}): Promise<Host> {
+async function host(data: Record<string, unknown>, { holdInit = false, html = h.templateHtml, photo = false } = {}): Promise<Host> {
   const page = await h.blankPage();
   await page.evaluate(
-    ({ html, data, sf, holdInit }) => {
+    async ({ html, data, sf, holdInit, photo }) => {
+      const assets: Record<string, Blob> = {};
+      if (photo) {
+        const c = new OffscreenCanvas(640, 360);
+        c.getContext('2d')!.fillRect(0, 0, 320, 180);
+        assets.photo = await c.convertToBlob({ type: 'image/jpeg' });
+      }
       const w = window as unknown as { msgs: string[]; sendInit?: () => void };
       w.msgs = [];
       const frame = document.createElement('iframe');
@@ -39,7 +45,7 @@ async function host(data: Record<string, unknown>, { holdInit = false } = {}): P
             sf,
             type: 'init',
             data,
-            assets: {},
+            assets,
             durationMs: 5000,
             orientation: 'landscape',
             viewport: { width: 960, height: 540 },
@@ -53,7 +59,7 @@ async function host(data: Record<string, unknown>, { holdInit = false } = {}): P
       frame.srcdoc = html;
       document.body.appendChild(frame);
     },
-    { html: h.templateHtml, data, sf: PROTOCOL_VERSION, holdInit },
+    { html, data, sf: PROTOCOL_VERSION, holdInit, photo },
   );
   await expect.poll(() => page.frames().length).toBe(2);
   const frame = page.frames()[1]!;
@@ -97,6 +103,22 @@ describe('template SDK lifecycle', () => {
     await expect.poll(t.messages).toEqual(['loaded', 'ready']);
     expect(await t.frame.evaluate(() => document.body.dataset.visibleInPrepare)).toBe('visible');
     expect(await visibility()).toBe('visible');
+  });
+
+  // A photo painted while its decode() runs is decoded a second time for the paint, after it (#232).
+  it('keeps a bound photo unpainted from when it is filled until it is decoded, and reports ready after', async () => {
+    // Before the SDK's script: records the photo's visibility the moment it is given its source.
+    const watch =
+      '<img id="photo" data-sf-src="photo"><script>new MutationObserver(() => { const p = document.getElementById("photo");' +
+      ' if (p.src && !p.dataset.filled) p.dataset.filled = getComputedStyle(p).visibility; })' +
+      '.observe(document.body, { attributes: true, subtree: true });</script><script>';
+    const t = await host({ label: 'Hello', mode: 'ok' }, { html: h.templateHtml.replace('<script>', watch), photo: true });
+    await expect.poll(t.messages).toEqual(['loaded', 'ready']);
+    const photo = await t.frame.evaluate(() => {
+      const p = document.querySelector<HTMLImageElement>('#photo')!;
+      return { filled: p.dataset.filled, now: getComputedStyle(p).visibility, width: p.naturalWidth, blob: p.src.startsWith('blob:') };
+    });
+    expect(photo).toEqual({ filled: 'hidden', now: 'visible', width: 640, blob: true });
   });
 
   it('gives an empty ctx.fallback for an init with no list, as a player from before #225 sends', async () => {

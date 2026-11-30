@@ -5,7 +5,9 @@
  *  - fills `[data-sf="field"]` text and `[data-sf-src="field"]` image sources from the spot's data
  *  - exposes `--sf-duration` (and `data-orientation`) so CSS can time an outro to the spot's length
  *  - holds every animation paused until the player says play
- *  - reports ready only after fonts and images have decoded, so the first frame is complete
+ *  - reports ready only after fonts and images have decoded, so the first frame is complete; a
+ *    `[data-sf-src]` image starts decoding as `init` arrives and stays unpainted until it has, so
+ *    painting it does not decode it again (#232)
  *  - keeps the document hidden until the first `init`, and until the frame has its size (see `sized`)
  *
  * Text shown to people should use `ctx.timezone` and `ctx.locale` (the screen's), for example
@@ -66,6 +68,11 @@ export function defineTemplate(hooks: TemplateHooks = {}): void {
   let hidden: HTMLStyleElement | undefined = document.createElement('style');
   hidden.textContent = 'html{visibility:hidden!important}';
   document.head.appendChild(hidden);
+  // An image painted while its decode() runs is decoded again for the paint, after it: on a Pi, a portrait 4K photo's
+  // first prepare took 200 ms longer (#232). So a bound image stays unpainted until its decode is done.
+  const decoding = document.createElement('style');
+  decoding.textContent = 'img[data-sf-decoding]{visibility:hidden!important}';
+  document.head.appendChild(decoding);
   let ctx: TemplateContext | undefined;
   let urls: string[] = [];
   /** The brand font rules this init added to `<head>`. */
@@ -109,6 +116,8 @@ export function defineTemplate(hooks: TemplateHooks = {}): void {
         run = ++generation;
         const assets: Record<string, string> = {};
         for (const [k, blob] of Object.entries(m.assets)) urls.push((assets[k] = URL.createObjectURL(blob)));
+        const decodes: Decodes = new Map();
+        bindImages(assets, decodes);
         if (hidden) {
           await sized();
           hidden?.remove();
@@ -137,8 +146,10 @@ export function defineTemplate(hooks: TemplateHooks = {}): void {
         root.style.setProperty('--sf-duration', `${m.durationMs}ms`);
         root.dataset.orientation = m.orientation;
         bind(ctx);
+        // The brand's logo, which the theme has only now made.
+        bindImages(assets, decodes);
         await hooks.prepare?.(ctx);
-        await settle();
+        await settle(decodes);
         if (run !== generation) return;
         document.getAnimations().forEach((a) => a.pause());
         send({ sf: PROTOCOL_VERSION, type: 'ready' });
@@ -236,9 +247,23 @@ function bind(ctx: TemplateContext): void {
     const v = ctx.data[el.dataset.sf!];
     if (v !== undefined) el.textContent = String(v);
   }
+}
+
+/** The images the SDK filled, each with the decode it started for the source it gave. */
+type Decodes = Map<HTMLImageElement, { src: string; done: Promise<void> }>;
+
+/** Fill the bound images not yet filled. Each starts decoding at once, alongside the rest of the init. */
+function bindImages(assets: Record<string, string>, decodes: Decodes): void {
   for (const el of document.querySelectorAll<HTMLImageElement>('[data-sf-src]')) {
-    const url = ctx.assets[el.dataset.sfSrc!];
-    if (url) el.src = url;
+    const url = assets[el.dataset.sfSrc!];
+    if (!url || decodes.has(el)) continue;
+    el.src = url;
+    el.dataset.sfDecoding = '';
+    const done = el
+      .decode()
+      .catch(() => undefined)
+      .finally(() => delete el.dataset.sfDecoding);
+    decodes.set(el, { src: el.src, done });
   }
 }
 
@@ -257,9 +282,10 @@ async function sized(): Promise<void> {
 }
 
 /** Wait until fonts are loaded, every image is decoded, and the browser has painted the result. */
-async function settle(): Promise<void> {
+async function settle(decodes: Decodes): Promise<void> {
   await document.fonts.ready;
-  await Promise.all([...document.images].filter((i) => i.src).map((i) => i.decode().catch(() => undefined)));
+  const images = [...document.images].filter((i) => i.src);
+  await Promise.all(images.map((i) => (decodes.get(i)?.src === i.src ? decodes.get(i)!.done : i.decode().catch(() => undefined))));
   await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
 }
 
