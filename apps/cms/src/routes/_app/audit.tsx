@@ -236,7 +236,8 @@ function EntryRow({ entry: e, who, words }: { entry: AuditEntry; who: string; wo
           {e.target && (
             <>
               {name && `${targetLabel(e.target.kind)} `}
-              <TargetLink target={e.target} name={name} className="inline" />
+              {/* Underlined: in a line of text, colour alone does not mark a link (WCAG 1.4.1). */}
+              <TargetLink target={e.target} name={name} className="inline underline" />
               {' · '}
             </>
           )}
