@@ -159,6 +159,49 @@ describe('register_template_version', () => {
     expect((await call('register_template_version', { manifest: manifest({ version: '1.1.0' }), ...ids })).version.key).toBe(`${o.orgId}/promo@1.1.0`);
   });
 
+  it('refuses a breaking change without a new major, against the nearest lower version on that major by semver (#451)', async () => {
+    const ids = await orgUpload(html());
+    const title = { type: 'text', label: 'Title', default: 'Hi' };
+    const sub = { type: 'text', label: 'Sub', default: 'There' };
+    const register = (version: string, fields: Record<string, unknown>) =>
+      dispatch(registry, 'register_template_version', { manifest: manifest({ id: 'semver', version, fields }), ...ids }, owner);
+    expect(await register('1.0.0', { title })).toMatchObject({ ok: true });
+    // A field with a default is minor.
+    expect(await register('1.10.0', { title, sub })).toMatchObject({ ok: true });
+    // Registered after 1.10.0, but below it: checked against 1.0.0, which has no sub to drop.
+    expect(await register('1.2.0', { title })).toMatchObject({ ok: true });
+    // A new field with no default whose start value passes is minor (#451): a move fills it.
+    expect(await register('1.10.1', { title, sub, on: { type: 'boolean', label: 'On' } })).toMatchObject({ ok: true });
+    const count = { type: 'number', label: 'Count', max: -1 };
+    expect(await register('1.11.0', { sub, on: { type: 'boolean', label: 'On' }, count })).toMatchObject({
+      ok: false,
+      error: 'invalid_input',
+      message:
+        '1.11.0 would break a Version move within major 1, so it needs a new major version: 1.10.1 → 1.11.0: field "title" was dropped; 1.10.1 → 1.11.0: field "count" is new and a moved spot\'s start value fails: field "count" must be at most -1',
+      details: [
+        { path: 'version', message: '1.10.1 → 1.11.0: field "title" was dropped' },
+        { path: 'version', message: '1.10.1 → 1.11.0: field "count" is new and a moved spot\'s start value fails: field "count" must be at most -1' },
+      ],
+    });
+    // A new major may break anything; the first version on it has nothing to be checked against.
+    expect(await register('2.0.0', { sub, count })).toMatchObject({ ok: true });
+  });
+
+  it('refuses a version that the nearest higher version on its major would break (#451)', async () => {
+    const ids = await orgUpload(html());
+    const title = { type: 'text', label: 'Title', default: 'Hi' };
+    const register = (version: string, fields: Record<string, unknown>) =>
+      dispatch(registry, 'register_template_version', { manifest: manifest({ id: 'semver-above', version, fields }), ...ids }, owner);
+    expect(await register('1.5.0', { title })).toMatchObject({ ok: true });
+    // A move from 1.2.0 to 1.5.0 would drop x inside major 1.
+    expect(await register('1.2.0', { title, x: { type: 'text', label: 'X', default: 'x' } })).toMatchObject({
+      ok: false,
+      error: 'invalid_input',
+      details: [{ path: 'version', message: '1.2.0 → 1.5.0: field "x" was dropped' }],
+    });
+    expect(await register('1.2.0', { title })).toMatchObject({ ok: true });
+  });
+
   it('rejects a bundle with backdrop-filter, with the reason', async () => {
     const ids = await orgUpload(html('.panel{backdrop-filter: blur(8px)}'));
     const r = await dispatch(registry, 'register_template_version', { manifest: manifest({ id: 'glass' }), ...ids }, owner);

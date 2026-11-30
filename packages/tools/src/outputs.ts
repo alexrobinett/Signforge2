@@ -1164,7 +1164,9 @@ export const outputs = {
   retry_alert_delivery: z.object({ delivery: deliveryView }),
   list_spots: z.object({ spots: z.array(spotOutput), next: nextOutput, total: z.number().describe('How many match the filters, over every page') }),
   get_spot: spotResult,
-  save_spot: spotResult,
+  save_spot: spotResult.extend({
+    dropped: z.array(z.string()).describe('Fields a Version move discarded, top level and list.item; empty when nothing moved'),
+  }),
   delete_spot: z.object({ deleted: z.string().describe("The deleted spot's id") }),
   revert_spot_draft: spotResult.extend({ rejected }),
   keep_spot_draft: spotResult,

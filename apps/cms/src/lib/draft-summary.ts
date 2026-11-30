@@ -5,7 +5,8 @@
  * from the schedule's own targeting (`howItReaches`, `entryPreview`), never from the model.
  *
  * It shows all a draft writes or says why it cannot: a spot's data on a template version not read,
- * so its fields are unknown. A data key no field of the template names is shown too, to check.
+ * so its fields are unknown. A data key no field of the template names is shown too, to check. A Version move (#451)
+ * reads the new fields from the version moved to and the old from the version before, and says what it drops.
  */
 import type { ProposedCall } from '@signforge/api/agent-chat';
 import type { FieldDef } from '@signforge/contract';
@@ -36,8 +37,8 @@ export interface DraftContext {
   entries: readonly ScheduleEntryView[];
   playlists: readonly { id: string; name: string; spotIds: readonly string[]; isDefault: boolean }[];
   spots: readonly { id: string; name: string }[];
-  /** A template version's fields, by its id. */
-  fieldsOf: (templateVersionId: string) => Record<string, FieldDef> | undefined;
+  /** A template version's number and fields, by its id. */
+  versionOf: (templateVersionId: string) => { version: string; fields: Record<string, FieldDef> } | undefined;
   at: Date;
 }
 
@@ -100,14 +101,24 @@ export function summarize(call: ProposedCall, d: DraftContext): DraftSummary | {
   switch (drafted) {
     case 'save_spot': {
       const data = isRow(input.data) ? input.data : undefined;
-      const fields = d.fieldsOf(str(before.templateVersionId));
-      if (data && !fields) return { problem: `The fields of spot ${str(before.name)}'s template could not be read, so its change cannot be shown.` };
+      const from = d.versionOf(str(before.templateVersionId));
+      const moved = typeof input.templateVersionId === 'string' && input.templateVersionId !== before.templateVersionId;
+      const to = moved ? d.versionOf(str(input.templateVersionId)) : from;
+      if ((data || moved) && (!from || !to))
+        return { problem: `The fields of spot ${str(before.name)}'s template could not be read, so its change cannot be shown.` };
+      const fields = to?.fields;
       const was = isRow(before.data) ? before.data : {};
       const changes = data && fields ? fillChanges(fields, was, data) : [];
+      // The fields the version moved to has not: their values go.
+      const dropped = moved ? Object.keys(was).filter((k) => Object.hasOwn(from?.fields ?? {}, k) && !Object.hasOwn(fields ?? {}, k)) : [];
       // The data replaces the draft's whole: a key no field names, added, changed or dropped, is shown as it is.
-      const unexplained = data ? [...new Set([...Object.keys(was), ...Object.keys(data)])].filter((k) => !Object.hasOwn(fields ?? {}, k)) : [];
+      const unexplained = data
+        ? [...new Set([...Object.keys(was), ...Object.keys(data)])].filter((k) => !Object.hasOwn(fields ?? {}, k) && !dropped.includes(k))
+        : [];
       const lines = [
         ...line('Name', before.name, input.name ?? before.name),
+        ...line('Template version', from?.version, to?.version),
+        ...dropped.flatMap((k) => line(`${from?.fields[k]?.label ?? k}, which ${to?.version} does not have`, was[k], undefined)),
         ...line(
           'Seconds on screen',
           Number(before.durationMs) / 1000,

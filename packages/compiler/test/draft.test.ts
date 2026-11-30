@@ -1,8 +1,9 @@
-import type { FieldDef } from '@signforge/contract';
+import type { FieldDef, TemplateManifest } from '@signforge/contract';
 import { describe, expect, it } from 'vitest';
 import {
   compileProbe,
   draftCheck,
+  planMove,
   sampleAfterEdit,
   sampleFieldsOf,
   spotFromDraft,
@@ -423,5 +424,72 @@ describe('a spot’s sample fields (#360)', () => {
   it('are none once every piece is edited', () => {
     const edited = { headline: 'Closed', greeting: '', facts: rows.map((r) => ({ label: `${r.label}!`, value: `${r.value}!` })) };
     expect(sampleAfterEdit(sample, fields, { data }, { data: edited, bindings: {} })).toBeNull();
+  });
+});
+
+describe('planMove (#451)', () => {
+  const v1: TemplateManifest = {
+    ...promo,
+    fields: {
+      title: { type: 'text', label: 'Title', default: 'Hello' },
+      note: { type: 'text', label: 'Note' },
+      photo: { type: 'image', label: 'Photo' },
+      items: { type: 'list', label: 'Items', item: { name: { type: 'text', label: 'Name' }, hot: { type: 'boolean', label: 'Hot', default: false } } },
+    },
+  };
+  const v2: TemplateManifest = {
+    ...promo,
+    version: '1.1.0',
+    fields: {
+      title: { type: 'text', label: 'Title', default: 'Hello there' },
+      items: { type: 'list', label: 'Items', item: { name: { type: 'text', label: 'Name' } } },
+      badge: { type: 'text', label: 'Badge', default: 'New' },
+      count: { type: 'number', label: 'Count', min: 3 },
+      lines: { type: 'list', label: 'Lines', item: { line: { type: 'text', label: 'Line' } }, default: [{ line: 'One' }] },
+    },
+  };
+  const empty = { data: {}, assets: {}, bindings: {}, sample: null };
+
+  it('drops and names each value whose field the target lacks, at the top and in list rows, and carries the rest', () => {
+    const plan = planMove(
+      {
+        data: { title: 'Mine', note: 'Gone', items: [{ name: 'Tea', hot: true }] },
+        assets: { photo: 'ast_1' },
+        bindings: { note: { dataSourceId: 'ds_1', path: 'x' } },
+        sample: null,
+      },
+      v1,
+      v2,
+    );
+    expect(plan.dropped.sort()).toEqual(['items.hot', 'note', 'photo']);
+    expect(plan.data).toEqual({ title: 'Mine', items: [{ name: 'Tea' }], badge: '', count: 3, lines: [] });
+    expect(plan.assets).toEqual({});
+    expect(plan.bindings).toEqual({});
+    expect(plan.sample).toBeNull();
+  });
+
+  it("starts a field new in the target as a new spot's start data starts it: text and lists empty, a default left to stand", () => {
+    expect(planMove(empty, v1, v2).data).toEqual({ badge: '', count: 3, lines: [] });
+  });
+
+  it("gives sample copy still as the old version gave it the new version's, still marked, and new text and lists theirs", () => {
+    const plan = planMove({ ...empty, sample: { texts: ['title'], lists: {} } }, v1, v2);
+    expect(plan.data).toEqual({ title: 'Hello there', badge: 'New', count: 3, lines: [{ line: 'One' }] });
+    expect(plan.sample).toEqual({ texts: ['title', 'badge'], lists: { lines: [['line']] } });
+  });
+
+  it('leaves a sample-marked text that shows other words alone, and keeps no mark for a dropped field or row cell', () => {
+    const plan = planMove(
+      {
+        data: { title: 'Typed', note: 'x', items: [{ name: 'Tea', hot: true }] },
+        assets: {},
+        bindings: {},
+        sample: { texts: ['note'], lists: { items: [['name', 'hot']] } },
+      },
+      v1,
+      v2,
+    );
+    expect(plan.data.title).toBe('Typed');
+    expect(plan.sample).toEqual({ texts: ['badge'], lists: { items: [['name']], lines: [['line']] } });
   });
 });

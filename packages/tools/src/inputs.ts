@@ -1001,7 +1001,9 @@ export const inputs = {
     name: name('spot').optional(),
     kind: z.enum(SPOT_KINDS).optional().describe("A new spot's kind; fixed once made"),
     durationMs: durationMs.optional(),
-    templateVersionId: id('template version').optional().describe("A new template spot's template version; fixed once made"),
+    templateVersionId: id('template version')
+      .optional()
+      .describe("A new template spot's template version; on a change, an approved version of its template to move it to"),
     ...kindInput,
     sample: z.boolean().optional().describe("A new template spot: start with the template's sample copy in place of data (describe(spot))"),
     ifVersion,

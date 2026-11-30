@@ -4,7 +4,7 @@ A takeover for emergencies and notices. What it draws and why are in `docs/templ
 
 ## Moving a spot to 1.1.0 (#230)
 
-1.1.0 draws the QR code at 40vmin, so a link of up to 213 bytes scans from 2 m on a 55-inch panel. 1.0.x draws it at 23vmin. A spot keeps the template version it was made on, and nothing moves it: `save_spot` changes a draft's data, not its template version. Seeding 1.1.0 adds it beside 1.0.x, and every 1.0.x spot keeps the small code until it is made again.
+1.1.0 draws the QR code at 40vmin, so a link of up to 213 bytes scans from 2 m on a 55-inch panel. 1.0.x draws it at 23vmin. A spot keeps the template version it was made on until someone moves it (a Version move: `save_spot` with another `templateVersionId`, or Use version in the spot editor). Seeding 1.1.0 adds it beside 1.0.x, and every 1.0.x spot keeps the small code until it is moved and published.
 
 For each Alert spot on 1.0.x:
 
