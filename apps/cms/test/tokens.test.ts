@@ -226,6 +226,15 @@ it('no control keeps a forced-colors outline at rest, and no select dims for a d
   const select = readFileSync(join(root, 'components/ui/select.tsx'), 'utf8');
   expect([...found, ...[...select.matchAll(ANY_DISABLED)].map((m) => `select.tsx: ${m[0]}`)]).toEqual([]);
 });
+// Headings and labels in sentence case (UX audit B7): capitals spaced out as an eyebrow are template chrome, and in a
+// table they wrapped. A code is typed in capitals, so the pairing code's boxes are the one place they belong.
+it('no class sets words in capitals but a code', () => {
+  const root = fileURLToPath(new URL('../src', import.meta.url));
+  const found = readdirSync(root, { recursive: true, encoding: 'utf8' })
+    .filter((f) => (f.endsWith('.tsx') || f.endsWith('.ts')) && f !== join('components', 'screens', 'pairing-code-input.tsx'))
+    .flatMap((f) => [...readFileSync(join(root, f), 'utf8').matchAll(/\buppercase\b/g)].map((m) => `${f}: ${m[0]}`));
+  expect(found).toEqual([]);
+});
 it.each([' outline-hidden ', '"outline-hidden ', ' hover:bg-muted outline-hidden'])('takes %s for an outline at rest', (cls) => {
   expect(new RegExp(AT_REST_OUTLINE.source).test(cls)).toBe(true);
 });

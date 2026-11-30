@@ -28,7 +28,7 @@ export function SettingsNav() {
     // Wrapping rows of links on phones, a column beside the page on wide screens.
     <nav aria-label="Settings" className="flex flex-wrap gap-1 lg:w-52 lg:shrink-0 lg:flex-col lg:flex-nowrap lg:gap-4">
       <div className="flex flex-wrap gap-1 lg:flex-col lg:gap-0.5">
-        <span className="hidden px-3 pb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase lg:block">Organization</span>
+        <span className="hidden px-3 pb-1 text-xs font-medium text-muted-foreground lg:block">Organization</span>
         {ORG_PAGES.map(({ to, label }) => (
           <Link key={label} to={to} className={LINK}>
             {label}
@@ -36,7 +36,7 @@ export function SettingsNav() {
         ))}
       </div>
       <div className="flex flex-wrap gap-1 lg:flex-col lg:gap-0.5">
-        <span className="hidden px-3 pb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase lg:block">Admin</span>
+        <span className="hidden px-3 pb-1 text-xs font-medium text-muted-foreground lg:block">Admin</span>
         <Link to="/audit" className={LINK}>
           Audit log
         </Link>

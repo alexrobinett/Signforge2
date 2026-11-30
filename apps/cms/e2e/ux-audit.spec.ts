@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { createOrg, hydrated, signInAs, tool } from './helpers';
+import { createOrg, hydrated, newSpot, signInAs, tool } from './helpers';
 import { API_PORT } from './servers';
 
 // The UX audit's Screens and shared findings (docs/research/cms-ux-audit.md §3.2, #674): layouts checked in the page,
@@ -112,4 +112,22 @@ test("the Screens toolbar's controls share one edge and one depth: none (B5)", a
     expect(looks.map((l) => l.depth)).toEqual(looks.map(() => 'none'));
   }
   await page.evaluate(() => document.documentElement.classList.remove('dark'));
+});
+
+test("a spot's form gives every field one label style, a list's rows' too, and its sections sentence-case headings (B7)", async () => {
+  await newSpot(page, 'Menu Board', 'Lunch specials');
+  const labels = page.locator('main label[for^="field-"]');
+  // The form's own fields and a list row's.
+  await page.getByRole('button', { name: 'Add a row' }).click();
+  await expect(page.getByRole('button', { name: 'Remove row 1 of Items' })).toBeVisible();
+  const styles = await labels.evaluateAll((els) => els.map((el) => `${getComputedStyle(el).fontSize} ${getComputedStyle(el).fontWeight}`));
+  expect(styles.length).toBeGreaterThan(3);
+  expect(new Set(styles)).toEqual(new Set([styles[0]]));
+  const content = page.getByRole('group', { name: 'Content' });
+  expect(
+    await content
+      .locator('legend')
+      .first()
+      .evaluate((l) => getComputedStyle(l).textTransform),
+  ).toBe('none');
 });

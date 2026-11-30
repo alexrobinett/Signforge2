@@ -1089,7 +1089,7 @@ function SortHeader({
   const Arrow = on === 'descending' ? ArrowDownIcon : ArrowUpIcon;
   const next = on === 'ascending' ? desc : column;
   return (
-    <th scope="col" aria-sort={on} className={cn('px-2 py-2.5 font-semibold', align === 'right' ? 'text-right' : 'text-left', className)}>
+    <th scope="col" aria-sort={on} className={cn('px-2 py-2.5 font-medium', align === 'right' ? 'text-right' : 'text-left', className)}>
       <Link
         to="/screens"
         search={(prev) => ({ ...prev, sort: next === 'name' ? undefined : next })}
@@ -1162,7 +1162,8 @@ function ScreenTable({
         )}
         <div className="relative overflow-x-auto rounded-xl border bg-card">
           <table className="w-full min-w-[56rem] border-collapse text-sm">
-            <thead className="bg-muted text-xs tracking-wide text-muted-foreground uppercase">
+            {/* Headers in sentence case, on one line each (UX audit B7). */}
+            <thead className="bg-muted text-xs whitespace-nowrap text-muted-foreground">
               <tr>
                 {canManage && (
                   <th scope="col" className="w-10 py-2.5 pl-4">
@@ -1178,25 +1179,25 @@ function ScreenTable({
                     />
                   </th>
                 )}
-                <th scope="col" className="px-2 py-2.5 pl-4 text-left font-semibold">
+                <th scope="col" className="px-2 py-2.5 pl-4 text-left font-medium">
                   Should be showing
                 </th>
                 <SortHeader column="name" sort={sort} className="sticky left-0 z-10 bg-muted">
                   Screen
                 </SortHeader>
-                <th scope="col" className="px-2 py-2.5 text-left font-semibold">
+                <th scope="col" className="px-2 py-2.5 text-left font-medium">
                   Labels
                 </th>
                 <SortHeader column="status" sort={sort}>
                   Status
                 </SortHeader>
-                <th scope="col" className="px-2 py-2.5 text-left font-semibold">
+                <th scope="col" className="px-2 py-2.5 text-left font-medium">
                   What it is doing
                 </th>
-                <th scope="col" className="px-2 py-2.5 text-left font-semibold">
+                <th scope="col" className="px-2 py-2.5 text-left font-medium">
                   Display hours
                 </th>
-                <th scope="col" className="px-2 py-2.5 text-right font-semibold">
+                <th scope="col" className="px-2 py-2.5 text-right font-medium">
                   Version
                 </th>
                 <SortHeader column="heard" sort={sort} align="right">

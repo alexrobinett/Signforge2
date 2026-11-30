@@ -56,7 +56,8 @@ export function EditorFields({ disabled = false, children }: { disabled?: boolea
 export function EditorSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <fieldset className="flex min-w-0 flex-col gap-3.5">
-      <legend className="mb-3 text-xs font-semibold tracking-[0.06em] text-muted-foreground uppercase">{title}</legend>
+      {/* A heading in sentence case, with room above it (UX audit B7): no capitals spaced out as an eyebrow. */}
+      <legend className="mb-3 text-sm font-semibold">{title}</legend>
       {children}
     </fieldset>
   );
