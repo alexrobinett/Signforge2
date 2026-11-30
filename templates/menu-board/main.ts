@@ -9,7 +9,7 @@ interface Item {
 }
 
 defineTemplate({
-  prepare(ctx) {
+  async prepare(ctx) {
     const stage = document.getElementById('stage')!;
     const accent = String(ctx.data.accent);
     document.documentElement.style.setProperty('--accent', accent);
@@ -31,5 +31,20 @@ defineTemplate({
     // Tags are the accent on the theme's background: amber, for one, does not read on the light one. They are large
     // text at 1080p (2.6vmin, 28 px), where 3:1 reads.
     stage.style.setProperty('--accent-text', readableOn(getComputedStyle(stage).getPropertyValue('--bg'), accent, { large: true }));
+    // Measured in the board's own faces: lay out, so they load, then wait for them.
+    list.getBoundingClientRect();
+    const page = document.body;
+    await document.fonts.ready;
+    // New data while the faces loaded: the SDK put a fresh body in place and inits again.
+    if (document.body !== page) throw new Error('new data replaced this prepare');
+    // Long names wrap, and ten or twelve rows of them run past the screen's foot (#616): the rows' type steps down, to
+    // 70% at least, then the rows that still do not fit go from the end.
+    // By layout, not painted boxes, so the rows' intros do not count. A board with no rows yet has none to fit.
+    const over = () => {
+      const last = list.querySelector<HTMLElement>('.item:last-child');
+      return last !== null && last.offsetTop + last.offsetHeight > list.offsetTop + list.clientHeight + 1;
+    };
+    for (let fit = 95; fit >= 70 && over(); fit -= 5) list.style.setProperty('--fit', String(fit / 100));
+    while (list.children.length > 1 && over()) list.lastElementChild!.remove();
   },
 });

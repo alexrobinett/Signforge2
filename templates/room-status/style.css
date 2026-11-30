@@ -1030,6 +1030,22 @@ ol {
   translate: 0 -50%;
   clip-path: polygon(0 0, 100% 50%, 0 100%);
 }
+/* A name too long for Pop's portrait line (main.ts) takes it to itself, on two lines if it needs them, over the seats
+   and floor. */
+[data-look='pop'] .ident.stacked {
+  flex-wrap: wrap;
+  row-gap: 1vmin;
+}
+[data-look='pop'] .stacked .room-mask {
+  flex-basis: 100%;
+}
+[data-look='pop'] .stacked .room {
+  display: -webkit-box;
+  text-wrap: balance;
+}
+[data-look='pop'] .stacked .facts > :first-child::before {
+  content: none;
+}
 /* Portrait is too narrow for the facts and the clock on one line at the labels' floor: the clock goes above. */
 [data-look='poster'][data-orientation='portrait'] .stage {
   grid-template-columns: 7vmin minmax(0, 1fr) auto 7vmin;

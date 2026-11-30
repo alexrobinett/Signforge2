@@ -469,6 +469,42 @@ describe('room status (#199)', () => {
       expect(found).toEqual([]);
     });
 
+  // #618: Pop's portrait line held a 32-character name beside its seats and floor by cutting it to "C…". A name too long
+  // for the line takes two lines of its own, whole, the seats and floor under it; a short one keeps them on its line.
+  it("wraps a long room's name in Pop portrait rather than cutting it, and keeps a short one on its line", async () => {
+    const r = await room('portrait');
+    const found: string[] = [];
+    const long = { room: 'Conference room in the east wing', seats: 999, floor: 'North tower L12a' };
+    for (const [name, facts] of [
+      [long.room, long],
+      [long.room, { room: long.room, floor: '3' }],
+      ['Harbour Room', { floor: '3' }],
+      ['Harbour Room', {}],
+    ] as const) {
+      const f = await r.show({ look: 'pop', ...facts, events: today });
+      for (const fault of await faults(f)) found.push(`${name}: ${fault}`);
+      const seen = await f.evaluate(() => {
+        for (const a of document.getAnimations()) a.currentTime = 3000;
+        const room = document.querySelector<HTMLElement>('.room')!;
+        const range = document.createRange();
+        range.selectNodeContents(room);
+        const lines = new Set([...range.getClientRects()].map((b) => Math.round(b.top))).size;
+        const [a, b] = [room.getBoundingClientRect(), document.querySelector('.facts')!.getBoundingClientRect()];
+        // A line past a clamp's last runs a line's height past its box; a tight leading's glyphs, a few px.
+        const em = Number.parseFloat(getComputedStyle(room).fontSize);
+        const cut = room.scrollWidth > room.clientWidth + 1 || room.scrollHeight > room.clientHeight + em / 2;
+        return { cut, lines, beside: b.left > a.right && b.top < a.bottom };
+      });
+      found.push(`${name}: ${seen.cut ? 'cut' : 'whole'}, ${seen.lines} line(s), facts ${seen.beside ? 'beside' : 'under'}`);
+    }
+    expect(found).toEqual([
+      'Conference room in the east wing: whole, 2 line(s), facts under',
+      'Conference room in the east wing: whole, 2 line(s), facts under',
+      'Harbour Room: whole, 1 line(s), facts under',
+      'Harbour Room: whole, 1 line(s), facts beside',
+    ]);
+  });
+
   it('with reduced motion, shows the final frame with nothing animating', async () => {
     const r = await room();
     await r.hst.page.emulateMedia({ reducedMotion: 'reduce' });

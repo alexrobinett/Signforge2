@@ -1675,3 +1675,22 @@ Master's player, content built from master `9c09d376` (A) and from the branch (B
 - **Landscape is the same or better**, and later prepares are unchanged (portrait 356 to 410 ms in both; landscape 312 to 376 against 342 to 379).
 
 **Night's caption clipped again** (review of #638). Night's caption rises into place from just below the photo's edge (7 px at 380 ms); inside the panel, the panel's rounded clip hid that. `.photo-area` now clips to the same rounded edge in Night. It never animates, but a rounded clip over layers can take a render pass of its own, so Night portrait fades, the branch without the clip (A) against it (B), ABBA, two runs a pass: A 0.78, 0.78, 0.78, 0.72%; B 0.89, 0.89, 0.89, 0.94%. About 0.15 points, under 1%, so the clip stays.
+
+## Three portrait layout fixes (issues #616, #617, #618, 2026-11-29)
+
+Menu board 1.5.2 steps its rows' type down (to 70% at most) before it drops rows, so ten rows of 36-character names fit; Weather 1.7.2 steps three figures down to the card's width; Room status 1.3.1 gives a long name in Pop portrait a line or two of its own over the seats and floor. Each spot at its worst case: ten rows of "Slow-roasted heirloom tomato tartine", tagged every third; 104 °F, clear by day; Pop, "Conference room in the east wing", 8 seats, floor 3, no bookings.
+
+**Method.** The deployed player on the Pi 400 at 1080p60, content built per orientation from master `f9a632cd`'s templates (A) and from the branch (B) with the branch's `sf build`, served from `~/signforge/content` (`&content=`, removed afterwards). `device/pi/isolate.py 30 fade`, each spot on its own, ABBA (A then B, then B then A) per orientation, the supervisor and the soak logger stopped. Portrait with `wlr-randr --transform 90`, restored afterwards. Overall dropped, then the three prepares measured:
+
+| Orientation | Spot | A | B | Prepares A | Prepares B |
+| --- | --- | --- | --- | --- | --- |
+| landscape | Menu board | 0.00, 0.00% | 0.00, 0.00% | 145 to 162 ms | 229 to 244 ms |
+| | Weather | 0.11, 0.00% | 0.00, 0.06% | 145 to 162 ms | 144 to 163 ms |
+| | Room status | 0.33, 0.28% | 0.28, 0.28% | 211 to 215 ms | 203 to 217 ms |
+| portrait | Menu board | 0.00, 0.06% | 0.06, 0.00% | 162 to 177 ms | 246 to 265 ms |
+| | Weather | 0.61, 0.67% | 0.61, 0.50% | 145 to 177 ms | 150 to 161 ms |
+| | Room status | 0.28, 0.33% | 0.28, 0.28% | 220 to 225 ms | 220 to 235 ms |
+
+- **Every run is under 1%**, with no frame over 50 ms, in both builds.
+- **Menu board's prepare costs about 85 ms more** at this worst case: each 5% step lays the list out again. It is still about half the 500 ms budget, and a board that fits at full size takes no step.
+- **Weather and Room status prepare as before**: one measurement each.

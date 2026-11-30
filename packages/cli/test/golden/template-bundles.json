@@ -6,9 +6,9 @@
   "base/countdown@1.2.1": "2991bdec140b5f8187bcad78707d4a4c8c51568329319c8c6f9130eb0fdf0a5f",
   "base/cstore-promo@1.4.1": "9f552bd465aae774f17d500819a28ef6c94521a01160e9aac448b71ed8b30ea6",
   "base/info-frame@1.4.0": "0e0b07ca8f7a4fc404a51dfbdf96ade6e8e215e6832d160245d917d5e60de3ba",
-  "base/menu-board@1.5.1": "7e0a575b9a76dc5da6bf5ade60992372608a3c5047194925be47d64f5e0be1ee",
+  "base/menu-board@1.5.2": "8dfbe6788918a2b52f417c90dd840bf742d2952a5da6ca2982e28bb8fab6c5f3",
   "base/news@2.2.0": "fec736de4497f3e58e35bf9c17a8e65450a9beb5d5bd42d73a7e65770762e63a",
   "base/photo-promo@1.6.1": "462f1fee741850bbb6c3655d8b86d2cb0c9e4f63b0fa4d9cce4078eb79127816",
-  "base/room-status@1.3.0": "059222a8db2e43b51c8efdb91f468fdccbcd9a1027ed5b2e53d8d9f8900f78bc",
-  "base/weather@1.7.1": "3d5d38db1415a9e3cba2e762d0b440245f4e93ac4dcd591e57100f8f61a7f53d"
+  "base/room-status@1.3.1": "c8d8a42d51e4de5059b1791850a05454b0ba8811b3b9250de5a190b4833ccf09",
+  "base/weather@1.7.2": "276cab1e680a64e1d00ce0f8436a6f34be81f18320c81ac198fbfadaf61eaf47"
 }

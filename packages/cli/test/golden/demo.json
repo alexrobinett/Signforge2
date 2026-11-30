@@ -101,16 +101,12 @@
     }
   },
   "files": {
-    "059222a8db2e43b51c8efdb91f468fdccbcd9a1027ed5b2e53d8d9f8900f78bc": {
-      "size": 400117,
+    "0e0b07ca8f7a4fc404a51dfbdf96ade6e8e215e6832d160245d917d5e60de3ba": {
+      "size": 399841,
       "type": "text/html"
     },
     "2991bdec140b5f8187bcad78707d4a4c8c51568329319c8c6f9130eb0fdf0a5f": {
       "size": 393933,
-      "type": "text/html"
-    },
-    "0e0b07ca8f7a4fc404a51dfbdf96ade6e8e215e6832d160245d917d5e60de3ba": {
-      "size": 399841,
       "type": "text/html"
     },
     "3280490f2c962ba8e241b1b6593a3b400df88a2f9f1d0b50fc7442d9029d4a04": {
@@ -168,6 +164,10 @@
     "aefa03cfc1b729812a032e1e7236e08533384d69862673a20739bac70501e89f": {
       "size": 639,
       "type": "image/svg+xml"
+    },
+    "c8d8a42d51e4de5059b1791850a05454b0ba8811b3b9250de5a190b4833ccf09": {
+      "size": 400500,
+      "type": "text/html"
     },
     "f9a06e79cd3a2a20951c0f0e28f66dd0e6d3fda73911d640a2125c8fcb78f21a": {
       "size": 24452,
@@ -1026,10 +1026,10 @@
       },
       "html": "fec736de4497f3e58e35bf9c17a8e65450a9beb5d5bd42d73a7e65770762e63a"
     },
-    "base/room-status@1.3.0": {
+    "base/room-status@1.3.1": {
       "manifest": {
         "id": "room-status",
-        "version": "1.3.0",
+        "version": "1.3.1",
         "name": "Room status",
         "description": "Whether a meeting room or class is free or busy now, until when, and the rest of its day. Bind the events field to the room's iCal calendar.",
         "fields": {
@@ -1150,7 +1150,7 @@
           }
         }
       },
-      "html": "059222a8db2e43b51c8efdb91f468fdccbcd9a1027ed5b2e53d8d9f8900f78bc"
+      "html": "c8d8a42d51e4de5059b1791850a05454b0ba8811b3b9250de5a190b4833ccf09"
     }
   },
   "spots": {
@@ -1415,7 +1415,7 @@
       "id": "room-status",
       "name": "Harbour Room status",
       "kind": "template",
-      "template": "base/room-status@1.3.0",
+      "template": "base/room-status@1.3.1",
       "data": {
         "room": "Harbour Room",
         "seats": 8,
@@ -1540,5 +1540,5 @@
     }
   ],
   "defaultPlaylist": "all-day",
-  "id": "e5157fa4c72bede8e58e7df064ff6b5e9e339770df2a208ed72694c4d1b4b496"
+  "id": "da64e74d8edd228dd70f6657e6d7c654ae7659218cfd5e3504fbf3bcb9c280f4"
 }
