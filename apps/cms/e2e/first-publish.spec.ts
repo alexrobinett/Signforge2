@@ -122,6 +122,7 @@ test('a default never published goes live only when the person ticks it: not wit
   await expect(empty.getByRole('link', { name: 'Make a playlist' })).toHaveAttribute('href', '/playlists');
   await expect(page.getByRole('button', { name: 'Schedule a playlist' })).toHaveAccessibleDescription('Make a playlist first.');
   await expect(page.getByRole('button', { name: 'Publish', exact: true })).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByRole('button', { name: 'Publish', exact: true })).toHaveAccessibleDescription('Make a playlist first.');
   const { templates } = await tool(page, 'list_templates', { status: 'approved' });
   const clock = templates.find((t: { key: string }) => t.key === 'clock' || t.key.endsWith('/clock')).versions.at(-1).id;
   const made = async (name: string) => {
@@ -133,7 +134,7 @@ test('a default never published goes live only when the person ticks it: not wit
   await page.reload();
   await hydrated(page);
   await expect(empty.getByRole('link', { name: 'Choose a default playlist' })).toHaveAttribute('href', '/playlists');
-  await expect(page.getByRole('button', { name: 'Publish', exact: true })).toHaveAccessibleDescription('Nothing to publish.');
+  await expect(page.getByRole('button', { name: 'Publish', exact: true })).toHaveAccessibleDescription('Nothing in the schedule to publish.');
   // The default, chosen and never published.
   await tool(page, 'set_default_playlist', { playlistId: allDay });
   const published = async () => (await tool(page, 'get_playlist', { playlistId: allDay })).playlist.published;

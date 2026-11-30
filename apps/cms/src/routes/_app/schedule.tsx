@@ -57,7 +57,8 @@ function SchedulePage() {
   // What the page's Publish sends (publishSchedule): with none, it has nothing to do.
   const unpublished = entries.some((e) => e.draftChanged);
   // A disabled button says why, beside it (#674 B8).
-  const why = !playlists.length && (canPublish || canManage) ? 'Make a playlist first.' : canPublish && !unpublished ? 'Nothing to publish.' : '';
+  const why =
+    !playlists.length && (canPublish || canManage) ? 'Make a playlist first.' : canPublish && !unpublished ? 'Nothing in the schedule to publish.' : '';
 
   return (
     // Until the page hydrates, a click on its controls would go nowhere (#136).
@@ -96,7 +97,7 @@ function SchedulePage() {
               <Button
                 onClick={() => !publishing && unpublished && void publishSchedule(orgId)}
                 aria-disabled={publishing || !unpublished || undefined}
-                aria-describedby={!unpublished && playlists.length ? 'schedule-why' : undefined}
+                aria-describedby={!unpublished ? 'schedule-why' : undefined}
                 className={publishing || !unpublished ? 'opacity-60' : undefined}
               >
                 {publishing && <LoaderCircleIcon className="animate-spin" aria-hidden />} Publish
@@ -196,7 +197,8 @@ function SchedulePage() {
               title={section.empty.title}
               action={
                 // The step that unblocks (#674 B8): a playlist to schedule, then the default. With both, it is the header's Schedule a playlist.
-                !canManage || fallback ? undefined : (
+                // Setting the default needs the right to publish (Play on every screen), so only a member who has it is offered it.
+                fallback || !(playlists.length ? canPublish : canManage) ? undefined : (
                   <Button asChild>
                     <Link to="/playlists">{playlists.length ? 'Choose a default playlist' : 'Make a playlist'}</Link>
                   </Button>
