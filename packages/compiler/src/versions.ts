@@ -1,7 +1,7 @@
 /**
  * Template versions in semver order, and what a new version breaks for drafts made on an earlier one (#451).
- * Registering a version refuses a breaking change on the same major, so a Version move within one major always
- * fits. The tools' `register_template_version` and the CMS's version picker both read it.
+ * Registering a version refuses a breaking change on the same major, so a Version move within one major fits between
+ * versions registered since; the save still checks every move. The tools' `register_template_version` and the CMS's version picker both read it.
  */
 import { type FieldDef, type ListItemFieldDef, type TemplateManifest, validateSpotField } from '@signforge/contract';
 import { sampleData, startData } from './draft';

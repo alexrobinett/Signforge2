@@ -183,7 +183,7 @@ const registerTemplateVersion = defineSharedTool({
         }
         return { template: templateView(existing, [prior]), version: versionView(prior), changed: false };
       }
-      // Semver (#451): a Version move within one major always fits, either way, so the new version may break no draft made on
+      // Semver (#451): a Version move within one major fits, either way, so the new version may break no draft made on
       // the nearest lower version on its major, and the nearest higher one may break none made on it.
       const major = (await org.templates.versions.forTemplate(existing.id))
         .filter((v) => majorOf(v.version) === majorOf(manifest.version))
