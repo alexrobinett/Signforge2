@@ -74,13 +74,13 @@ const spot = (id: string, data: Record<string, unknown>): SpotView => ({
 let calls: { name: string; input: Record<string, unknown> }[] = [];
 let answer: (name: string, input: Record<string, unknown>) => unknown;
 
-function setup(spots: SpotView[]) {
+function setup(spots: SpotView[], list = templates) {
   const queryClient = new QueryClient();
   const store = createStore<SpotEditorSlice & VersionMoveSlice>()((set, get) => ({
     ...createSpotEditorSlice(set as never, get as never, { router, queryClient } as never),
     ...createVersionMoveSlice(set as never, get as never, { router, queryClient } as never),
   }));
-  queryClient.setQueryData(templatesQuery(ORG).queryKey, { templates } as never);
+  queryClient.setQueryData(templatesQuery(ORG).queryKey, { templates: list } as never);
   // The bulk move reads the list again.
   vi.mocked(getSpots).mockResolvedValue({ spots } as never);
   for (const s of spots) queryClient.setQueryData(spotKeys.one(ORG, s.id), s);
@@ -140,14 +140,36 @@ describe('a Version move in the spot editor', () => {
     store.getState().pickSpotVersion(ORG, 'spt_a', 'tv_2');
     store.getState().editSpotMove('spt_a', (d) => ({ ...d, data: { ...d.data, count: 4 } }));
     store.getState().cancelSpotMove('spt_a');
-    expect(store.getState().versionMove.moving.spt_a).toMatchObject({ asking: true, edit: { data: { count: 4 } } });
+    expect(store.getState().versionMove.moving.spt_a).toMatchObject({ asking: 'tv_1', edit: { data: { count: 4 } } });
     store.getState().keepSpotMove('spt_a');
-    expect(store.getState().versionMove.moving.spt_a).toMatchObject({ asking: false, edit: { data: { count: 4 } } });
+    expect(store.getState().versionMove.moving.spt_a).toMatchObject({ asking: null, edit: { data: { count: 4 } } });
     // Picking the spot's own version is a Cancel too.
     store.getState().pickSpotVersion(ORG, 'spt_a', 'tv_1');
-    expect(store.getState().versionMove.moving.spt_a).toMatchObject({ asking: true });
+    expect(store.getState().versionMove.moving.spt_a).toMatchObject({ asking: 'tv_1' });
     store.getState().discardSpotMove('spt_a');
     expect(store.getState().versionMove.moving.spt_a).toBeUndefined();
+  });
+
+  it('asks before picking another version discards edits made during the move: discard starts the new move from the draft (#667)', () => {
+    const v3 = { id: 'tv_3', version: '1.1.0', status: 'approved', manifest: manifest('1.1.0', { headline, note: { type: 'text', label: 'Note' } }) };
+    const { store } = setup([spot('spt_a', { headline: 'Hi', note: 'Kept' })], [{ id: 'tpl_card', versions: [v1, v3, v2] }] as unknown as TemplateView[]);
+    store.getState().pickSpotVersion(ORG, 'spt_a', 'tv_2');
+    store.getState().editSpotMove('spt_a', (d) => ({ ...d, data: { ...d.data, count: 4 } }));
+    store.getState().pickSpotVersion(ORG, 'spt_a', 'tv_3');
+    // The move and its edits stay until the answer.
+    expect(store.getState().versionMove.moving.spt_a).toMatchObject({ asking: 'tv_3', edit: { templateVersionId: 'tv_2', data: { count: 4 } } });
+    store.getState().keepSpotMove('spt_a');
+    expect(store.getState().versionMove.moving.spt_a).toMatchObject({ asking: null, edit: { templateVersionId: 'tv_2', data: { count: 4 } } });
+    store.getState().pickSpotVersion(ORG, 'spt_a', 'tv_3');
+    store.getState().discardSpotMove('spt_a');
+    expect(store.getState().versionMove.moving.spt_a).toMatchObject({
+      asking: null,
+      edit: { templateVersionId: 'tv_3', data: { headline: 'Hi', note: 'Kept' } },
+      dropped: [],
+    });
+    // A move not edited switches without asking.
+    store.getState().pickSpotVersion(ORG, 'spt_a', 'tv_2');
+    expect(store.getState().versionMove.moving.spt_a).toMatchObject({ asking: null, edit: { templateVersionId: 'tv_2' } });
   });
 
   it('cancels a move with no edits without asking', () => {

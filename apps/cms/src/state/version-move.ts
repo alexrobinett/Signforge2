@@ -5,7 +5,8 @@
  * show the draft on that version, as the server's `save_spot` would make it (`movePreview`, the compiler's
  * `planMove`), with what it drops and what the version still asks for. Fields edited meanwhile edit the move.
  * Use version puts it in the spot's versioned draft and saves it now, version and content in one save; Cancel
- * leaves the draft as it was, asking first when the move was edited, since those edits go with it (#667).
+ * leaves the draft as it was. Cancel, or picking another version, asks first when the move was edited, since those edits
+ * go with it (#667).
  *
  * On the Spots list, a bulk move takes every spot on one version to another: each whose move fits is moved, one
  * `save_spot` at the version read, each a draft change; the others are listed with the fields each needs.
@@ -24,8 +25,8 @@ interface Moving {
   /** The edit as the move made it: another is the person's, which Cancel asks before discarding. */
   planned: SpotDraft;
   dropped: string[];
-  /** Cancel's question is open. */
-  asking: boolean;
+  /** The question before edits made during the move go: open for the version picked instead, the spot's own for Cancel. */
+  asking: string | null;
 }
 
 /** A bulk move from one version to another, and how it went: the spots that could not move, with why. */
@@ -72,8 +73,15 @@ export const createVersionMoveSlice: SliceCreator<VersionMoveSlice> = (set, get,
     pickSpotVersion(orgId, spotId, templateVersionId) {
       const spot = queryClient.getQueryData(spotQuery(orgId, spotId).queryKey);
       if (!spot) return;
+      const was = get().versionMove.moving[spotId];
+      if (was?.edit.templateVersionId === templateVersionId) return;
+      // Another version starts again from the draft, so the edits made during this move go with it.
+      if (was && was.edit !== was.planned) {
+        moves((m) => ({ ...m, moving: { ...m.moving, [spotId]: { ...was, asking: templateVersionId } } }));
+        return;
+      }
       if (templateVersionId === spot.templateVersionId) {
-        get().cancelSpotMove(spotId);
+        get().discardSpotMove(spotId);
         return;
       }
       const all = versions(orgId);
@@ -82,7 +90,7 @@ export const createVersionMoveSlice: SliceCreator<VersionMoveSlice> = (set, get,
       if (!from || !to) return;
       // From the draft as the page shows it, its unsaved edit included: the move keeps it.
       const { edit, dropped } = movePreview(spotShown(get().spotEditor, orgId, spot) ?? draftOf(spot), spot.sampleFields, from, to);
-      moves((m) => ({ ...m, moving: { ...m.moving, [spotId]: { orgId, edit, planned: edit, dropped, asking: false } } }));
+      moves((m) => ({ ...m, moving: { ...m.moving, [spotId]: { orgId, edit, planned: edit, dropped, asking: null } } }));
       get().redrawStage();
     },
 
@@ -95,18 +103,22 @@ export const createVersionMoveSlice: SliceCreator<VersionMoveSlice> = (set, get,
 
     cancelSpotMove(spotId) {
       const was = get().versionMove.moving[spotId];
-      if (was && was.edit !== was.planned) moves((m) => ({ ...m, moving: { ...m.moving, [spotId]: { ...was, asking: true } } }));
+      const own = was && queryClient.getQueryData(spotQuery(was.orgId, spotId).queryKey)?.templateVersionId;
+      if (was && own) get().pickSpotVersion(was.orgId, spotId, own);
       else get().discardSpotMove(spotId);
     },
 
     keepSpotMove(spotId) {
       const was = get().versionMove.moving[spotId];
-      if (was) moves((m) => ({ ...m, moving: { ...m.moving, [spotId]: { ...was, asking: false } } }));
+      if (was) moves((m) => ({ ...m, moving: { ...m.moving, [spotId]: { ...was, asking: null } } }));
     },
 
     discardSpotMove(spotId) {
+      const was = get().versionMove.moving[spotId];
       moves((m) => ({ ...m, moving: without(m.moving, spotId) }));
-      get().redrawStage();
+      // The question was asked for another version: its move starts from the draft.
+      if (was?.asking) get().pickSpotVersion(was.orgId, spotId, was.asking);
+      else get().redrawStage();
     },
 
     async useSpotVersion(orgId, spotId) {

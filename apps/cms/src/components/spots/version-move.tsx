@@ -37,7 +37,7 @@ export function VersionBanner({
   current: TemplateVersionView;
   newer: TemplateVersionView | undefined;
   /** The move being chosen: the version picked, and what it drops and asks for, by label. */
-  moving: { to: TemplateVersionView; dropped: string[]; asks: string[]; saving: boolean; asking: boolean } | null;
+  moving: { to: TemplateVersionView; dropped: string[]; asks: string[]; saving: boolean; asking: string | null } | null;
   canManage: boolean;
 }) {
   const pick = useAppStore((s) => s.pickSpotVersion);
@@ -111,7 +111,7 @@ export function VersionBanner({
         </div>
       )}
       {moving && (
-        <AlertDialog open={moving.asking} onOpenChange={(open) => !open && keep(spotId)}>
+        <AlertDialog open={moving.asking !== null} onOpenChange={(open) => !open && keep(spotId)}>
           {/* Cancel, which asked, is gone once the move is: focus goes to the picker, there either way. */}
           <AlertDialogContent
             onCloseAutoFocus={(e) => {
@@ -122,7 +122,10 @@ export function VersionBanner({
             <AlertDialogHeader>
               <AlertDialogTitle>Discard your edits?</AlertDialogTitle>
               <AlertDialogDescription>
-                You changed fields while choosing {moving.to.version}. Cancel discards them with the move; the draft stays as it was, on {current.version}.
+                You changed fields while choosing {moving.to.version}.{' '}
+                {moving.asking === current.id
+                  ? `Cancel discards them with the move; the draft stays as it was, on ${current.version}.`
+                  : `${versions.find((v) => v.id === moving.asking)?.version ?? 'Another version'} starts again from the draft, on ${current.version}, and discards them.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
