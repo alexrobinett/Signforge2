@@ -6,6 +6,23 @@ Run from the repo root: python3 -m unittest discover -s device/pi -p 'test_*.py'
 import contextlib, importlib.util, io, json, os, sys, tempfile, threading, unittest
 from unittest import mock
 
+
+class Contended:
+    """A lock that says when a second thread asks for it while it is held, so a test waits on that, not on a time."""
+
+    def __init__(self):
+        self.inner = threading.Lock()
+        self.contended = threading.Event()
+
+    def __enter__(self):
+        if not self.inner.acquire(blocking=False):
+            self.contended.set()
+            self.inner.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.inner.release()
+
 # The supervisor makes its token under ~/signforge as it loads: a home of its own for the tests.
 HOME = tempfile.mkdtemp()
 os.makedirs(os.path.join(HOME, "signforge"))
@@ -400,15 +417,22 @@ class Alive(unittest.TestCase):
         # The last quiet restart: once it takes the watchdog is idle, so a beat it overwrote would leave none watching.
         supervisor.watchdog.state = supervisor.Waiting(0.0, supervisor.QUIET_RESTARTS - 1)
         beat = threading.Thread(target=self.alive, args=(None,))
+        lock = Contended()
 
         def run(*cmd, timeout=10):
             beat.start()
-            beat.join(0.5)
-            # The beat is held at the watchdog's lock until the restart's outcome is in.
+            # The beat reaches the watchdog's lock and is held there until the restart's outcome is in. The wait ends when it
+            # asks for the lock, not after a time; its bound only keeps a broken handler, which never asks, from hanging the run.
+            self.assertTrue(lock.contended.wait(30))
             self.assertTrue(beat.is_alive())
             return 0, ""
 
-        with mock.patch.object(supervisor, "updates", None), mock.patch.object(supervisor, "run", run), contextlib.redirect_stdout(io.StringIO()):
+        with (
+            mock.patch.object(supervisor.watchdog, "lock", lock),
+            mock.patch.object(supervisor, "updates", None),
+            mock.patch.object(supervisor, "run", run),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
             supervisor.check_player(1.0)
             beat.join()
         state = supervisor.watchdog.state

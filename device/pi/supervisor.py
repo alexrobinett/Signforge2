@@ -53,7 +53,7 @@ one unit and verb). The check is armed at start and after each restart with STAR
 kiosk that hangs as it starts, before it ever beats, is restarted too. A player that never beats (an older build, a
 kiosk URL without the player) is restarted QUIET_RESTARTS times in a row, then not until it beats: never in a loop. A
 restart that fails is tried again RESTART_RETRY_S later, at most RESTART_TRIES times in all, then not until the next beat. An update's
-kiosk restart gives its new player START_GRACE_S too and drops a pending retry (#668).
+kiosk restart gives its new player START_GRACE_S too, with a fresh count, and drops a pending retry or a watchdog that gave up (#668).
 
 The output's mode (#511). kiosk.sh sets 1920x1080 at 60 Hz before the browser starts (a Pi 4 cannot
 animate at 4K), but a panel can bring its own mode back during play: a hotplug, an input switch. So
@@ -352,7 +352,7 @@ class Retrying:
 
 @dataclass(frozen=True)
 class Idle:
-    """Given up until the player beats: QUIET_RESTARTS took with no beat, or RESTART_TRIES failed."""
+    """Given up until the player beats or an update restarts the kiosk: QUIET_RESTARTS took with no beat, or RESTART_TRIES failed."""
 
 
 class Watchdog:
