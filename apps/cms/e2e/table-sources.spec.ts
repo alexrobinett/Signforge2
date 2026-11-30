@@ -162,8 +162,7 @@ test('a menu board fed by a CSV link: read it, map its columns, see its rows; th
   await page.reload();
   await hydrated(page);
   await expect(form.getByText('No items: the table has no column "Item"')).toBeVisible();
-  await expect(form.getByRole('combobox', { name: 'Name' })).toHaveText('Item');
-  await expect(form.getByRole('option', { name: 'Item (not in the file)' })).toBeAttached();
+  await expect(form.getByRole('combobox', { name: 'Name' })).toHaveText('Item (not in the file)');
   await choose(form.getByRole('combobox', { name: 'Name' }), 'Dish');
   await expect(form.getByRole('list', { name: 'First items' }).getByRole('listitem').first()).toHaveText('Dish 2');
 
