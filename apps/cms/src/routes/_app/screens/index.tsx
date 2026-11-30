@@ -205,9 +205,8 @@ function ScreensPage() {
               Type key=value and press Enter to filter by a label.
             </p>
           </div>
-          <div className="flex items-center gap-2 text-sm text-muted-foreground sm:ml-auto">
-            <label htmlFor="screen-group">Group</label>
-            <NativeSelect id="screen-group" value={search.group ?? ''} onChange={(e) => set({ group: e.target.value || undefined })}>
+          <div className="flex items-center gap-2 text-sm sm:ml-auto">
+            <NativeSelect id="screen-group" label="Group" value={search.group ?? ''} onChange={(e) => set({ group: e.target.value || undefined })}>
               <option value="">All groups</option>
               {[...groups].sort(byName).map((g) => (
                 <option key={g.id} value={g.id}>
@@ -221,9 +220,8 @@ function ScreensPage() {
           </div>
           {/* Group by and Status share a line on a phone, so the first screen stays in the first view. */}
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <label htmlFor="screen-by">Group by</label>
-              <NativeSelect id="screen-by" value={search.by ?? ''} onChange={(e) => set({ by: e.target.value || undefined })}>
+            <div className="flex items-center gap-2 text-sm">
+              <NativeSelect id="screen-by" label="Group by" value={search.by ?? ''} onChange={(e) => set({ by: e.target.value || undefined })}>
                 <option value="">Nothing</option>
                 {keys.map((k) => (
                   <option key={k.key} value={k.key}>
@@ -233,10 +231,10 @@ function ScreensPage() {
                 {search.by && !keys.some((k) => k.key === search.by) && <option value={search.by}>{search.by}</option>}
               </NativeSelect>
             </div>
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <label htmlFor="screen-status">Status</label>
+            <div className="flex items-center gap-2 text-sm">
               <NativeSelect
                 id="screen-status"
+                label="Status"
                 value={search.status ?? ''}
                 onChange={(e) => set({ status: isStatusFilter(e.target.value) ? e.target.value : undefined })}
               >
