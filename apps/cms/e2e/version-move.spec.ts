@@ -89,6 +89,8 @@ test('the editor’s banner picks a version, says what the move drops and asks f
   // The form is 2.0.0's: its badge, no note.
   await expect(page.getByRole('textbox', { name: 'Badge' })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Note' })).toHaveCount(0);
+  // The stage shows no frame of 1.0.0 while 2.0.0 cannot be drawn: it says why.
+  await expect(page.getByRole('region', { name: 'Live preview' }).getByRole('status')).toContainText('Not shown yet. Headline');
   await axe(page);
   await shots(page, '451-editor-version-move');
   await page.setViewportSize({ width: 390, height: 844 });

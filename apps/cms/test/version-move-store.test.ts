@@ -2,13 +2,14 @@
 // and content, in one save_spot; Cancel saves nothing; the Spots list's bulk move moves the spots that fit, each at
 // the version read, and lists the rest with what each needs. "Newest" is by semver, not registration order. Tool
 // calls go through a stubbed `fetch`, answered by the test.
-import type { TemplateManifest } from '@signforge/contract';
+import { PREVIEW_PROTOCOL, type ScreenManifest, type TemplateManifest } from '@signforge/contract';
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStore } from 'zustand/vanilla';
-import { type SpotView, type TemplateView, versionPlace } from '../src/lib/spots';
-import { spotKeys, templatesQuery } from '../src/queries/spots';
+import { compilePreview, type SpotView, type TemplateView, versionPlace } from '../src/lib/spots';
+import { assetsQuery, spotKeys, spotPreviewQuery, templatesQuery } from '../src/queries/spots';
 import { getSpots } from '../src/server/spots.functions';
+import { createAgentSlice, type AgentSlice } from '../src/state/agent';
 import { createSpotEditorSlice, spotShown, type SpotEditorSlice } from '../src/state/spot-editor';
 import { createVersionMoveSlice, type VersionMoveSlice } from '../src/state/version-move';
 
@@ -23,6 +24,8 @@ vi.mock('~/server/spots.functions', () => ({
   getTemplates: vi.fn(),
 }));
 vi.mock('~/server/assets.functions', () => ({ getAssets: vi.fn() }));
+// The stage's compile, answered by the test: the player's bundles are not here.
+vi.mock('~/lib/spots', async (original) => ({ ...(await original<typeof import('~/lib/spots')>()), compilePreview: vi.fn() }));
 
 const ORG = 'org_1';
 const router = { state: { matches: [{ routeId: '/_app', loaderData: { organization: { id: ORG } } }] } };
@@ -171,5 +174,53 @@ describe('newer versions', () => {
       moved: 1,
       left: [{ spotId: 'spt_b', name: 'spt_b', needs: [], error: 'spot spt_b changed since version 3' }],
     });
+  });
+});
+
+describe('the stage during a Version move', () => {
+  it('says the version picked is not shown yet, and what it needs, rather than hold the old version’s frame', async () => {
+    const { queryClient } = setup([spot('spt_a', { headline: 'Far too long', note: 'A note' })]);
+    let hear: (e: unknown) => void = () => {};
+    vi.stubGlobal('window', { addEventListener: (_: string, f: (e: unknown) => void) => (hear = f), innerWidth: 1280, innerHeight: 720 });
+    const store = createStore<SpotEditorSlice & AgentSlice & VersionMoveSlice>()((set, get) => ({
+      ...createSpotEditorSlice(set as never, get as never, { router, queryClient } as never),
+      ...createAgentSlice(set as never, get as never, { router, queryClient } as never),
+      ...createVersionMoveSlice(set as never, get as never, { router, queryClient } as never),
+    }));
+    queryClient.setQueryData(assetsQuery(ORG).queryKey, { assets: [] });
+    queryClient.setQueryData(spotPreviewQuery(ORG, { orientation: 'landscape' }).queryKey, {
+      preview: { templates: {}, files: {}, dataSources: [] },
+      brandKitId: null,
+      problems: [],
+      timezone: 'Europe/London',
+    } as never);
+    // 2.0.0 takes a headline of 5 at most.
+    vi.mocked(compilePreview).mockImplementation(async ({ draft }) =>
+      draft.templateVersionId === 'tv_2' && String(draft.data.headline).length > 5
+        ? { problems: ['spot spt_a: field "headline" is longer than 5'], refused: true }
+        : { manifest: { screen: 'preview' } as unknown as ScreenManifest, problems: [], refused: false },
+    );
+    const posted: unknown[] = [];
+    const frame: Window = { postMessage: (m: never) => posted.push(m), frameElement: { getBoundingClientRect: () => ({ top: 0, left: 0, bottom: 400, right: 600 }) } } as never;
+    store.getState().attachStage({ frame, orgId: ORG, spotId: 'spt_a', orientation: 'landscape' });
+    hear({ origin: 'http://cms.test', source: frame, data: { sfPreview: PREVIEW_PROTOCOL, type: 'listening' } });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(posted).toHaveLength(1);
+
+    store.getState().pickSpotVersion(ORG, 'spt_a', 'tv_2');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(posted).toHaveLength(1);
+    expect(store.getState().spotEditor).toMatchObject({ holding: true, holdingVersion: '2.0.0', refusals: [expect.stringContaining('Headline')] });
+
+    // Filled in, the move draws, and the stage plays it.
+    store.getState().editSpotMove('spt_a', (d) => ({ ...d, data: { ...d.data, headline: 'Hi' } }));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(posted).toHaveLength(2);
+    expect(store.getState().spotEditor).toMatchObject({ holding: false, holdingVersion: null });
+
+    // A field made wrong on the version the frame shows still holds that frame, as before.
+    store.getState().editSpotMove('spt_a', (d) => ({ ...d, data: { ...d.data, headline: 'Too long again' } }));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(store.getState().spotEditor).toMatchObject({ holding: true, holdingVersion: null });
   });
 });
