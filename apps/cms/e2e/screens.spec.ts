@@ -278,6 +278,13 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await expect(table).toBeChecked();
   await expect(tiles).not.toBeChecked();
   await expect(page.getByRole('rowheader', { name: /Lobby/ })).toBeVisible();
+  // At 1440 px, the commonest laptop's width, with the sidebar open, the table fits: its last column, whether the
+  // screen is alive, on screen, and nothing to scroll sideways (UX audit A4, #672).
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const frame = page.getByRole('table').locator('xpath=..');
+  await expect.poll(() => frame.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+  await expect(page.getByRole('columnheader', { name: 'Last heard' })).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1280, height: 720 });
   // By name unless a column says otherwise; a column's header sorts by it, and again the other way (#180).
   const heard = page.getByRole('columnheader', { name: 'Last heard' });
   await expect(page.getByRole('columnheader', { name: 'Screen', exact: true })).toHaveAttribute('aria-sort', 'ascending');
