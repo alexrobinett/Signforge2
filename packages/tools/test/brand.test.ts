@@ -91,7 +91,8 @@ describe('brand tools', () => {
 
   it('creates a kit with derived on-colours and warnings, makes the first the default, and shows where it reaches', async () => {
     const { call, lobby, hall } = await setup('brand-create');
-    const { brandKit } = await call('save_brand_kit', { name: 'House', colors: { ...COLORS, muted: '#22272f' }, displayFontId: 'base/oswald' });
+    const { brandKit, madeDefault } = await call('save_brand_kit', { name: 'House', colors: { ...COLORS, muted: '#22272f' }, displayFontId: 'base/oswald' });
+    expect(madeDefault).toBe(true);
     expect(brandKit.id).toMatch(/^bk_/);
     expect(brandKit).toMatchObject({
       name: 'House',
@@ -106,7 +107,10 @@ describe('brand tools', () => {
       warnings: ['muted on background is 1.27:1, below 4.5:1'],
     });
     const second = await call('save_brand_kit', { name: 'Winter', colors: COLORS, shape: 'round' });
-    expect(second.brandKit).toMatchObject({ isDefault: false, reach: [], warnings: [] });
+    expect(second).toMatchObject({ brandKit: { isDefault: false, reach: [], warnings: [] }, madeDefault: false });
+    // The first kit, made the default without makeDefault, is found under Made the default; the second is not (#507).
+    const { entries } = await call('list_audit_log', { action: 'set_default_brand_kit' });
+    expect(entries.map((e: { target: { id: string } }) => e.target.id)).toEqual([brandKit.id]);
     const { brandKits, next } = await call('list_brand_kits', {});
     expect(brandKits.map((k: { name: string }) => k.name).sort()).toEqual(['House', 'Winter']);
     expect(next).toBeNull();
