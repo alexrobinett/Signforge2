@@ -570,10 +570,15 @@ describe('write safety', () => {
     expect((await testScope(env.DB, o.orgId).screenGroups.list()).filter((g) => g.name === 'Raced')).toHaveLength(1);
   });
 
-  it('refuses a key reused for a different input, and keeps keys apart between orgs', async () => {
+  it('refuses a key reused for a different input, saying so in its details, and keeps keys apart between orgs', async () => {
     const input = { name: 'Keyed', idempotencyKey: 'retry-key-2' };
     expect(await dispatch(registry, 'save_group', input, caller('editor'))).toMatchObject({ ok: true });
-    expect(await dispatch(registry, 'save_group', { ...input, name: 'Other' }, caller('editor'))).toMatchObject({ ok: false, error: 'conflict' });
+    // The details tell a reused key from any other conflict a create can get (#685).
+    expect(await dispatch(registry, 'save_group', { ...input, name: 'Other' }, caller('editor'))).toMatchObject({
+      ok: false,
+      error: 'conflict',
+      details: { idempotencyKey: true },
+    });
     const other = await seedOrg(env.DB, 'disp-org-2');
     const r = await dispatch(registry, 'save_group', input, { ...caller('editor'), org: testScope(env.DB, other.orgId) });
     expect(r).toMatchObject({ ok: true });

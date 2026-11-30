@@ -601,7 +601,9 @@ function idempotencyOf(org: DataScope, action: string, input: unknown) {
       const prior = await org.idempotency.get(key);
       if (!prior) return undefined;
       if (prior.action !== action || prior.inputSha256 !== (await inputSha256)) {
-        return fail('conflict', `idempotency key ${JSON.stringify(key)} was used for a different call; use a new key for a new creation`);
+        return fail('conflict', `idempotency key ${JSON.stringify(key)} was used for a different call; use a new key for a new creation`, {
+          idempotencyKey: true,
+        });
       }
       return { ok: true, output: JSON.parse(prior.outputJson) };
     },
