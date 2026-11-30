@@ -63,6 +63,19 @@ export async function fillUntilEnabled(page: Page, label: string, value: string,
   }).toPass();
 }
 
+/**
+ * Choose an option, by its words, in a select (ui/select.tsx): with a fine pointer, as the desktop specs have, from the
+ * menu below the control (#675). A `native` one, a time zone, takes `selectOption`.
+ */
+export async function choose(select: Locator, option: string) {
+  // The hidden native select can share the name (it takes the trigger's): the one shown is the one a person uses.
+  await select.filter({ visible: true }).click();
+  const menu = select.page().getByRole('listbox');
+  await menu.getByRole('option', { name: option, exact: true }).click();
+  // Gone, its closing fade over: until then it is in the page, and a check of the page meets it.
+  await expect(menu).toHaveCount(0);
+}
+
 /** Wait until React has hydrated the page (`data-hydrated` on body), so clicks reach handlers. */
 export async function hydrated(page: Page) {
   await expect(page.locator('body[data-hydrated]')).toBeAttached();

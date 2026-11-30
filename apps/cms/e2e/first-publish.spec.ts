@@ -3,7 +3,7 @@
 // playlist (owner decision); Save and publish makes it the default, publishes, and reaches the screen,
 // which plays it, instead of compiling no manifest and leaving it blank. Axe at desktop and phone.
 import { expect, test, type Page } from '@playwright/test';
-import { axe, createOrg, hydrated, shots, signInAs, testScreenToPair, tool, toolResponse } from './helpers';
+import { axe, choose, createOrg, hydrated, shots, signInAs, testScreenToPair, tool, toolResponse } from './helpers';
 
 /** This spec's own client address, so its sign-ins have their own rate limits. */
 const ADDRESS = '192.0.2.181';
@@ -47,14 +47,14 @@ test('a new org with no default playlist plays a playlist on its screen: the pub
   // A takeover makes its playlist the default first (owner decision on #243), said once, not asked again (#371).
   await page.getByRole('button', { name: 'Take over this screen…' }).click();
   const takeover = page.getByRole('dialog', { name: 'Take over screens' });
-  await takeover.getByLabel('Playlist', { exact: true }).selectOption({ label: 'Opening week' });
+  await choose(takeover.getByRole('combobox', { name: 'Playlist', exact: true }), 'Opening week');
   await expect(takeover.getByText('Opening week also becomes the default playlist', { exact: false })).toBeVisible();
-  await expect(takeover.getByLabel('Default playlist', { exact: true })).toHaveCount(0);
+  await expect(takeover.getByRole('combobox', { name: 'Default playlist', exact: true })).toHaveCount(0);
   // Change opens the choice, its focus in it, with another playlist or none.
   await takeover.getByRole('button', { name: 'Change the default playlist' }).click();
-  const takeoverChoice = takeover.getByLabel('Default playlist', { exact: true });
+  const takeoverChoice = takeover.getByRole('combobox', { name: 'Default playlist', exact: true });
   await expect(takeoverChoice).toBeFocused();
-  await expect(takeoverChoice).toHaveValue(opening);
+  await expect(takeoverChoice).toHaveText('Opening week');
   await expect(takeover.getByText('Taking over makes the one chosen here the default first.')).toBeVisible();
   await takeover.getByRole('button', { name: 'Cancel' }).click();
 
@@ -66,7 +66,7 @@ test('a new org with no default playlist plays a playlist on its screen: the pub
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Play on this screen…' }).click();
   const narrow = page.getByRole('dialog', { name: 'Schedule a playlist' });
-  await narrow.getByLabel('Playlist', { exact: true }).selectOption({ label: unbroken });
+  await choose(narrow.getByRole('combobox', { name: 'Playlist', exact: true }), unbroken);
   const notice = narrow.getByText('also becomes the default playlist', { exact: false });
   await expect(notice).toBeVisible();
   const [box, frame] = await Promise.all([notice.boundingBox(), narrow.boundingBox()]);
@@ -82,9 +82,9 @@ test('a new org with no default playlist plays a playlist on its screen: the pub
   // So does Play on this screen: an entry on one screen is narrower than a default.
   await page.getByRole('button', { name: 'Play on this screen…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Schedule a playlist' });
-  await dialog.getByLabel('Playlist', { exact: true }).selectOption({ label: 'Opening week' });
+  await choose(dialog.getByRole('combobox', { name: 'Playlist', exact: true }), 'Opening week');
   await expect(dialog.getByText('Opening week also becomes the default playlist', { exact: false })).toBeVisible();
-  await expect(dialog.getByLabel('Default playlist', { exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('combobox', { name: 'Default playlist', exact: true })).toHaveCount(0);
   await axe(page);
   await shots(page, '58-first-publish-default');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -130,7 +130,7 @@ test('a default never published goes live only when the person ticks it: not wit
   // An entry for another playlist: the dialog says the default is not published, and leaves it so unless ticked.
   await page.getByRole('button', { name: 'Schedule a playlist' }).click();
   const entry = page.getByRole('dialog', { name: 'Schedule a playlist' });
-  await entry.getByLabel('Playlist', { exact: true }).selectOption({ label: 'Lunch' });
+  await choose(entry.getByRole('combobox', { name: 'Playlist', exact: true }), 'Lunch');
   await expect(entry.getByText('All day is the default playlist but is not published yet')).toBeVisible();
   const box = entry.getByRole('checkbox', { name: 'Publish All day too, with its unpublished spots' });
   await expect(box).not.toBeChecked();
@@ -143,7 +143,7 @@ test('a default never published goes live only when the person ticks it: not wit
   // A takeover, the box ticked: the default goes live with it.
   await page.getByRole('button', { name: 'Take over screens' }).click();
   const takeover = page.getByRole('dialog', { name: 'Take over screens' });
-  await takeover.getByLabel('Playlist', { exact: true }).selectOption({ label: 'Lunch' });
+  await choose(takeover.getByRole('combobox', { name: 'Playlist', exact: true }), 'Lunch');
   await takeover.getByRole('checkbox', { name: 'Publish All day too, with its unpublished spots' }).check();
   await takeover.getByRole('button', { name: 'Take over now' }).click();
   await expect(takeover).toBeHidden();

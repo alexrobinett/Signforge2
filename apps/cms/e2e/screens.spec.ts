@@ -1,5 +1,19 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { axe, createOrg, d1, disabledOnServer, hydrated, innerCorner, joinAsEditor, publishImage, shots, signInAs, tool, toolResponse } from './helpers';
+import {
+  axe,
+  choose,
+  createOrg,
+  d1,
+  disabledOnServer,
+  hydrated,
+  innerCorner,
+  joinAsEditor,
+  publishImage,
+  shots,
+  signInAs,
+  tool,
+  toolResponse,
+} from './helpers';
 import { API_PORT } from './servers';
 
 /** This spec's own client address, so its sign-in has its own rate limit and leaves the other specs theirs. */
@@ -242,15 +256,11 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await expect(page.getByRole('status').filter({ hasText: '1 screen' })).toBeVisible();
   await axe(page);
   await shots(page, '14-screens-tiles');
-  // A toolbar's select names itself inside its closed control, within its edge, so a platform's menu, which opens
-  // over the control, never covers its name (#672).
-  const nameInside = await page.getByLabel('Status', { exact: true }).evaluate((select) => {
-    if (!(select instanceof HTMLSelectElement)) return false;
-    let edge: Element | null = select;
-    while (edge && getComputedStyle(edge).borderTopWidth === '0px') edge = edge.parentElement;
-    const box = edge?.getBoundingClientRect();
-    const name = select.labels[0]?.getBoundingClientRect();
-    return Boolean(box && name && name.left >= box.left && name.right <= box.right && name.top >= box.top && name.bottom <= box.bottom);
+  // A toolbar's select names itself inside its closed control, within its edge, and its menu opens below it (#672, #675).
+  const nameInside = await page.getByRole('combobox', { name: 'Status' }).evaluate((trigger) => {
+    const box = trigger.getBoundingClientRect();
+    const name = document.getElementById(trigger.getAttribute('aria-labelledby') ?? '')?.getBoundingClientRect();
+    return Boolean(name && name.left >= box.left && name.right <= box.right && name.top >= box.top && name.bottom <= box.bottom);
   });
   expect(nameInside).toBe(true);
   // A landscape tile does not say 16:9: only a portrait one says its ratio (#374).
@@ -573,7 +583,7 @@ test("Take over's notice keeps a name with no break inside the dialog at a phone
   await hydrated(page);
   await page.getByRole('button', { name: 'Take over this screen…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Take over screens' });
-  await dialog.getByLabel('Playlist', { exact: true }).selectOption({ label: unbroken });
+  await choose(dialog.getByRole('combobox', { name: 'Playlist', exact: true }), unbroken);
   const notice = dialog.getByText('also becomes the default playlist', { exact: false });
   await expect(notice).toBeVisible();
   const [box, frame] = await Promise.all([notice.boundingBox(), dialog.boundingBox()]);
@@ -605,7 +615,7 @@ test("the Screens page's pairing form, and its search and filters, are disabled 
   expect(await disabledOnServer(page, '/screens', filters)).toEqual(Object.fromEntries(filters.map((n) => [n, [true]])));
   await page.goto('/screens');
   await hydrated(page);
-  await expect(page.getByLabel('Status', { exact: true })).toBeEnabled();
+  await expect(page.getByRole('combobox', { name: 'Status' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeEnabled();
 });
 

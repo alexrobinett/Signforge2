@@ -13,7 +13,7 @@ import { PageHeader } from '~/components/page';
 import { FieldProblem, SaveState, SettingsSection } from '~/components/settings/parts';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import { useOrgId, useRole } from '~/lib/live';
 import { getOrgSettings } from '~/server/settings.functions';
 import { useAppStore } from '~/state/provider';
@@ -98,32 +98,27 @@ function GeneralSettings() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="grid content-start gap-1.5">
               <Label htmlFor={`${id}-tz`}>Time zone</Label>
-              <NativeSelect id={`${id}-tz`} name="timezone" value={timezone} onChange={(e) => choose({ timezone: e.target.value })} disabled={!canEdit}>
-                <option value="">The browser's, when pairing</option>
-                {zones.map((z) => (
-                  <option key={z} value={z}>
-                    {z.replaceAll('_', ' ')}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select
+                id={`${id}-tz`}
+                name="timezone"
+                value={timezone}
+                onValueChange={(chosen) => choose({ timezone: chosen })}
+                disabled={!canEdit}
+                native
+                options={[{ value: '', label: "The browser's, when pairing" }, ...zones.map((z) => ({ value: z, label: z.replaceAll('_', ' ') }))]}
+              />
             </div>
             <div className="grid content-start gap-1.5">
               <Label htmlFor={`${id}-locale`}>Locale</Label>
-              <NativeSelect
+              <Select
                 id={`${id}-locale`}
                 name="locale"
                 value={locale}
-                onChange={(e) => choose({ locale: e.target.value })}
+                onValueChange={(chosen) => choose({ locale: chosen })}
                 disabled={!canEdit}
                 aria-describedby={`${id}-locale-help`}
-              >
-                <option value="">The player's default</option>
-                {locales.map((tag) => (
-                  <option key={tag} value={tag}>
-                    {localeName(tag)}
-                  </option>
-                ))}
-              </NativeSelect>
+                options={[{ value: '', label: "The player's default" }, ...locales.map((tag) => ({ value: tag, label: localeName(tag) }))]}
+              />
               <p id={`${id}-locale-help`} className="text-meta text-muted-foreground">
                 Templates format dates, times and prices with it.
               </p>

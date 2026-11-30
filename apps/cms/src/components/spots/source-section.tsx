@@ -16,7 +16,7 @@ import { TableSource } from '~/components/spots/table-source';
 import { Button } from '~/components/ui/button';
 import { choiceVariants } from '~/components/ui/choice';
 import { Input } from '~/components/ui/input';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import type { AssetView } from '~/lib/assets';
 import { useNow } from '~/lib/live';
 import {
@@ -239,13 +239,12 @@ function PlacePicker({ target, ids, draft, bound }: { target: SourceTarget; ids:
         <label htmlFor={`${ids}.${kind}`} className="font-medium">
           {label}
         </label>
-        <NativeSelect id={`${ids}.${kind}`} value={units[kind]} onChange={(e) => pickUnits(target, withUnit(units, kind, e.target.value))}>
-          {def.options.map((o) => (
-            <option key={o} value={o}>
-              {o}
-            </option>
-          ))}
-        </NativeSelect>
+        <Select
+          id={`${ids}.${kind}`}
+          value={units[kind]}
+          onValueChange={(chosen) => pickUnits(target, withUnit(units, kind, chosen))}
+          options={def.options.map((o) => ({ value: o, label: o }))}
+        />
       </div>
     );
   };

@@ -6,7 +6,7 @@
 import { Link2Icon, TriangleAlertIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '~/components/ui/button';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import type { DataSourceView } from '~/lib/live-data';
 import { cn } from '~/lib/utils';
 import { useAppStore } from '~/state/provider';
@@ -63,16 +63,13 @@ export function SourceChoice({
       <label htmlFor={id} className="font-medium">
         {label}
       </label>
-      <NativeSelect id={id} value={choice ?? ''} disabled={st.pending} onChange={(e) => chooseFeed(target, e.target.value)}>
-        <option value="" disabled>
-          Choose a {word}
-        </option>
-        {sources.map((d) => (
-          <option key={d.id} value={d.id}>
-            {d.name}
-          </option>
-        ))}
-      </NativeSelect>
+      <Select
+        id={id}
+        value={choice ?? ''}
+        disabled={st.pending}
+        onValueChange={(chosen) => chooseFeed(target, chosen)}
+        options={[{ value: '', label: `Choose a ${word}`, disabled: true }, ...sources.map((d) => ({ value: d.id, label: d.name }))]}
+      />
       <Button
         type="button"
         variant="outline"

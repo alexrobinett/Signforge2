@@ -73,6 +73,8 @@ interface SettingsState {
   errors: Record<string, { orgId: string | null; text: string; stale: boolean }>;
   /** Each form's edits, by form: drafts of one record, the org's settings. */
   drafts: Drafts<SettingsEdits>;
+  /** The role the invite form gives the people it invites. */
+  inviteRole: Role;
   /** The role a member's running change gives them, so their select shows where it is going. */
   roleChange: { memberId: string; role: Role } | null;
   /** The member the remove dialog asks about. */
@@ -172,6 +174,7 @@ export interface SettingsSlice {
   reloadSettings: (orgId: string | null, at: string) => Promise<void>;
   /** After a switch: the old org's edits and confirmations go. Its running actions finish, and change nothing here. */
   forgetOrgSettings: () => void;
+  chooseInviteRole: (role: Role) => void;
   /** True once every invite is sent, so the form can clear. */
   inviteMembers: (orgId: string, emails: string[], role: Role) => Promise<boolean>;
   resendInvitation: (orgId: string, email: string, role: Role) => Promise<void>;
@@ -409,6 +412,7 @@ export const createSettingsSlice: SliceCreator<SettingsSlice> = (set, get, { rou
       pending: {},
       errors: {},
       drafts: {},
+      inviteRole: 'editor',
       roleChange: null,
       removing: null,
       removingChannel: null,
@@ -677,6 +681,7 @@ export const createSettingsSlice: SliceCreator<SettingsSlice> = (set, get, { rou
       focusNext = null;
       patch((s) => ({
         ...s,
+        inviteRole: 'editor',
         removing: null,
         removingChannel: null,
         signingSecret: null,
@@ -689,6 +694,7 @@ export const createSettingsSlice: SliceCreator<SettingsSlice> = (set, get, { rou
       }));
     },
 
+    chooseInviteRole: (role) => patch((s) => ({ ...s, inviteRole: role })),
     inviteMembers(orgId, emails, role) {
       return run(
         members(orgId),

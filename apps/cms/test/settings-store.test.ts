@@ -384,6 +384,13 @@ describe('the settings pages share one version (third re-check of #143)', () => 
 });
 
 describe('edits and actions belong to their org (re-check of #143, 2)', () => {
+  it('a role picked for an invite in one org is not the one picked in the next (review of #675)', () => {
+    const store = settingsStore();
+    store.getState().chooseInviteRole('viewer');
+    store.getState().forgetOrgSettings();
+    expect(store.getState().settings.inviteRole).toBe('editor');
+  });
+
   it('a switch drops the old org’s display hours; its late answer changes nothing in the new one, and a save there sends only its own edits', async () => {
     const write = held<Reply>();
     replies.push(write.promise, saved(8));

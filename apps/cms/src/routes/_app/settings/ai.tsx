@@ -15,7 +15,7 @@ import { ActionError, SettingsSection, useRunning } from '~/components/settings/
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import { useOrgId, useRole } from '~/lib/live';
 import type { AiProvider } from '~/lib/settings';
 import { backToPage } from '~/server/form-post.server';
@@ -314,25 +314,19 @@ function Choices({ provider, canEdit }: { provider: AiProvider; canEdit: boolean
               return (
                 <div key={m.name} className="space-y-1.5">
                   <Label htmlFor={`${id}-${m.name}`}>{m.label}</Label>
-                  <NativeSelect
+                  <Select
                     id={`${id}-${m.name}`}
                     name={m.name}
                     value={choices[m.name]}
                     className="w-full font-mono"
                     disabled={!options.length}
                     // A choice saves at once (#366).
-                    onChange={(e) => {
-                      editChoices(orgId, { [m.name]: e.target.value });
-                      saveNow({ [m.name]: e.target.value });
+                    onValueChange={(chosen) => {
+                      editChoices(orgId, { [m.name]: chosen });
+                      saveNow({ [m.name]: chosen });
                     }}
-                  >
-                    <option value="">Not chosen</option>
-                    {options.map((o) => (
-                      <option key={o} value={o}>
-                        {o}
-                      </option>
-                    ))}
-                  </NativeSelect>
+                    options={[{ value: '', label: 'Not chosen' }, ...options.map((o) => ({ value: o, label: o }))]}
+                  />
                   <p className="text-xs text-muted-foreground">{m.use}</p>
                 </div>
               );
