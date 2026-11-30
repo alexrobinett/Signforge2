@@ -1101,6 +1101,13 @@ function SortHeader({
   );
 }
 
+/** A name's start and its last word, kept whole beside the start's cut; a long last word stays in the start, and can wrap. */
+function nameEnds(name: string): [string, string | null] {
+  const at = name.trimEnd().lastIndexOf(' ');
+  const end = name.slice(at + 1).trim();
+  return at > 0 && end.length <= 10 ? [name.slice(0, at), end] : [name, null];
+}
+
 /** A row's actions (#181): the schedule's dialogs, aimed at the screen. */
 function RowMenu({ orgId, screen }: { orgId: string; screen: ScreenView }) {
   const canPublish = useCanPublish();
@@ -1215,6 +1222,7 @@ function ScreenTable({
                 {sec.screens.map((s) => {
                   const d = describeScreen(s, now);
                   const v = versionText(s);
+                  const [start, end] = nameEnds(s.name);
                   return (
                     <tr key={s.id} className="group h-9 border-t hover:bg-muted">
                       {canManage && (
@@ -1232,10 +1240,12 @@ function ScreenTable({
                         <ScreenThumb screen={s} size="row" className="w-16 rounded" />
                       </td>
                       {/* A long name wraps to two lines in a column of its own width, then is cut, whole in its title: on
-                          one line it pushed the table past 1440 px (#674, review of #687). */}
+                          one line it pushed the table past 1440 px (#674, review of #687). Its last word stays after the
+                          cut, so names that start alike still differ (#702). */}
                       <th scope="row" className="sticky left-0 z-10 w-52 min-w-40 bg-card px-2 py-1.5 text-left font-semibold group-hover:bg-muted">
-                        <Link to="/screens/$screenId" params={{ screenId: s.id }} title={s.name} className="line-clamp-2 wrap-anywhere hover:underline">
-                          {s.name}
+                        <Link to="/screens/$screenId" params={{ screenId: s.id }} title={s.name} className="flex gap-1 hover:underline">
+                          <span className="line-clamp-2 min-w-0 wrap-anywhere">{start}</span>
+                          {end && <span className="shrink-0 self-end">{end}</span>}
                         </Link>
                         <div className="text-meta font-normal text-muted-foreground">
                           {s.kind === 'browser' && 'Test screen · '}

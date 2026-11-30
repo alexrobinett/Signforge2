@@ -202,3 +202,53 @@ test('at 1440 px with the sidebar open, the Screens table fits long names, each 
   expect(lines).toHaveLength(NAMES.length);
   for (const n of lines) expect(n).toBeLessThanOrEqual(2);
 });
+
+// Follow-ups from #700's review (#702), on an org of ten screens whose names differ only at the end, and a label with ten
+// values, so the Filter menu's values have a search.
+test.describe('ten screens that start alike', () => {
+  let ferry: Page;
+  const FERRY = Array.from({ length: 10 }, (_, i) => `Ferry Terminal Departures Hall Screen East Wing Number ${i + 1}`);
+
+  test.beforeAll(async ({ browser }) => {
+    ferry = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+    await signInAs(ferry, `e2e-ux-audit-ferry-${Date.now()}@example.com`, '192.0.2.92');
+    await createOrg(ferry, 'Breakwater Ferries', '192.0.2.92');
+    for (const [i, name] of FERRY.entries()) {
+      const start = await ferry.request.post(`${DEVICE}/pair/start`, { headers: { 'cf-connecting-ip': '192.0.2.93' } });
+      expect(start.status()).toBe(200);
+      const { code } = (await start.json()) as { code: string };
+      const labels = { region: i % 2 ? 'south' : 'north', aisle: `A${i + 1}` };
+      await tool(ferry, 'claim_screen', { code, name, timezone: 'America/New_York', orientation: 'landscape', labels });
+    }
+  });
+
+  test.afterAll(() => ferry.context().close());
+
+  test("the Screens table keeps each name's last word in sight, and still fits at 1440 px with the sidebar open", async () => {
+    await ferry.goto('/screens?view=table');
+    await hydrated(ferry);
+    const frame = ferry.getByRole('table').locator('xpath=..');
+    await expect.poll(() => frame.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+    await expect(ferry.getByRole('columnheader', { name: 'Last heard' })).toBeInViewport({ ratio: 1 });
+    for (const name of FERRY) await expect(ferry.getByRole('rowheader').getByRole('link', { name, exact: true })).toBeVisible();
+    // Where each name's last word is drawn: inside its link's box, not on a line the cut hides.
+    const ends = await ferry
+      .getByRole('rowheader')
+      .getByRole('link')
+      .evaluateAll((links) =>
+        links.map((a) => {
+          const walker = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+          let last: Text | null = null;
+          while (walker.nextNode()) if (walker.currentNode instanceof Text && walker.currentNode.data.trim()) last = walker.currentNode;
+          const text = last!.data.trimEnd();
+          const range = document.createRange();
+          range.setStart(last!, text.lastIndexOf(' ') + 1);
+          range.setEnd(last!, text.length);
+          const word = range.getBoundingClientRect();
+          const box = a.getBoundingClientRect();
+          return { word: range.toString(), inside: word.bottom <= box.bottom + 0.5 && word.right <= box.right + 0.5 && word.width > 0 };
+        }),
+      );
+    expect(ends).toEqual(FERRY.toSorted((x, y) => x.localeCompare(y, undefined, { numeric: true })).map((n) => ({ word: n.split(' ').at(-1), inside: true })));
+  });
+});
