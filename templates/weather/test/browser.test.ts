@@ -245,3 +245,30 @@ for (const orientation of ['landscape', 'portrait'] as const)
     });
     expect(seen).toEqual({ clouds: 0, glass: true, edge: true, city: 'none', clear: true, unit: true, rows: [2, 2, 'tabular-nums'] });
   });
+
+// #617: a three-digit temperature pushed the unit past the portrait card's right edge. The figures and the unit stay
+// inside the card's padding for any temperature a forecast gives, in °F or °C; two figures keep their size.
+for (const orientation of ['landscape', 'portrait'] as const)
+  it(`keeps three-figure temperatures and their unit inside the card, ${orientation}`, async () => {
+    const k = await screenFrame(t(), orientation, {});
+    const found: string[] = [];
+    const sizes: Record<string, number> = {};
+    for (const unit of ['°F', '°C'])
+      for (const temp of [72, -8, 100, 104, 128, -40, -45]) {
+        const f = await k.play({ temp, unit, code: 2, isDay: 1 });
+        const seen = await f.evaluate(() => {
+          for (const a of document.getAnimations()) a.currentTime = 3000;
+          const card = document.querySelector('.info')!;
+          const pad = Number.parseFloat(getComputedStyle(card).paddingRight);
+          const right = card.getBoundingClientRect().right - pad;
+          const ends = ['#temp', '.temp .unit'].map((sel) => document.querySelector(sel)!.getBoundingClientRect().right);
+          return { past: Math.round(Math.max(...ends) - right), size: Number.parseFloat(getComputedStyle(document.querySelector('.temp')!).fontSize) };
+        });
+        if (seen.past > 1) found.push(`${temp}${unit} runs ${seen.past}px past the card's padding`);
+        sizes[`${temp}${unit}`] = seen.size;
+      }
+    expect(found).toEqual([]);
+    // At 1080p, 1vmin is 10.8px: 40vmin in portrait, 34vmin in landscape.
+    const size = orientation === 'portrait' ? 432 : 367;
+    expect([sizes['72°F'], sizes['-8°C']].map(Math.round)).toEqual([size, size]);
+  });
