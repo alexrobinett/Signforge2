@@ -187,6 +187,21 @@ class ModeWatch(unittest.TestCase):
         self.assertEqual(panel.sets, supervisor.MODE_TRIES + 1)
         self.refuse(panel, last + 2 * supervisor.MODE_RETRY_S, 1)
 
+    def test_after_a_try_after_the_hour_takes_a_panel_that_refuses_another_mode_is_backed_off_again(self):
+        panel = Panel("3840x2160@30", takes=False)
+        last = self.stuck(panel)
+        panel.takes = True
+        self.check(panel, last + supervisor.MODE_RETRY_S)
+        # Before the next check the panel brings its own mode back, then another, and refuses both.
+        panel.mode, panel.takes = "3840x2160@30", False
+        now = self.refuse(panel, last + supervisor.MODE_RETRY_S + 60, 1)
+        panel.mode = "3840x2160@60"
+        now = self.refuse(panel, now, supervisor.MODE_TRIES - 1)
+        self.assertIn("stuck at 3840x2160@60, next try in 60 min", self.log.getvalue())
+        sets = panel.sets
+        self.check(panel, now)
+        self.assertEqual(panel.sets, sets)
+
     def test_a_set_that_leaves_no_reading_is_refused_and_reports_the_mode_before_it(self):
         panel = Panel("3840x2160@30")
 

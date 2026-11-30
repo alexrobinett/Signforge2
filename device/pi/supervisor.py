@@ -300,7 +300,7 @@ def check_mode(now):
             was, mode = mode, after[1] if after else mode
             why = "" if rc == 0 else " (" + msg.strip()[:120] + ")"
             if mode == MODE:
-                mode_watch.update(resets=mode_watch["resets"] + 1, failed=0, next_try=0.0)
+                mode_watch.update(resets=mode_watch["resets"] + 1, failed=0, next_try=0.0, stuck_at=None)
                 print(f"output at {was}, not {MODE}: set back{why}", flush=True)
             else:
                 mode_watch["failed"] += 1
