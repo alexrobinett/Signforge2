@@ -88,10 +88,10 @@ test('make a kit, see it on the real player as you pick colours, fix a pair that
   await expect.poll(() => themed(page, 'on-accent'), { timeout: 5_000 }).toEqual(['#000000']);
 
   // A font from the catalogue, drawn in its sample. A choice says so, with Undo, as the editors' do (#366).
-  await choose(page.getByLabel('Display font'), 'Archivo');
+  await choose(page.getByRole('combobox', { name: 'Display font' }), 'Archivo');
   await page.locator('[data-sonner-toast]').filter({ hasText: 'Display font changed' }).getByRole('button', { name: 'Undo' }).click();
-  await expect(page.getByLabel('Display font')).toHaveText("The template's own");
-  await choose(page.getByLabel('Display font'), 'Montserrat');
+  await expect(page.getByRole('combobox', { name: 'Display font' })).toHaveText("The template's own");
+  await choose(page.getByRole('combobox', { name: 'Display font' }), 'Montserrat');
   // It saves itself a second after the last edit, as the editors do (#366): no Save kit, no Discard.
   await expect(page.getByText(/Default kit · Saved \d/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save kit' })).toHaveCount(0);
@@ -103,7 +103,7 @@ test('make a kit, see it on the real player as you pick colours, fix a pair that
   await page.reload();
   await hydrated(page);
   await expect(page.getByLabel('Primary', { exact: true })).toHaveValue('#7a3e1d');
-  await expect(page.getByLabel('Display font')).toHaveText('Montserrat');
+  await expect(page.getByRole('combobox', { name: 'Display font' })).toHaveText('Montserrat');
   await expect(page.getByText('Text on accent. Derived for 4.5:1 contrast')).toBeVisible();
 });
 

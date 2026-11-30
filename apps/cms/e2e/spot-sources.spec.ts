@@ -49,7 +49,7 @@ test('a weather spot: pick a place and units, see live weather on the stage, and
   // Nothing to type for the weather itself: those fields wait in the collapsed fallback.
   for (const label of ['Temperature', "Today's high", 'WMO weather code', 'Humidity %']) await expect(form.getByLabel(label, { exact: true })).toBeHidden();
 
-  await choose(form.getByLabel('Temperature in'), '°F');
+  await choose(form.getByRole('combobox', { name: 'Temperature in' }), '°F');
   // The status region is there before the first search, so its first message is announced.
   await expect(form.getByRole('status')).toHaveCount(1);
   await form.getByLabel('Place', { exact: true }).fill('Atl');
@@ -121,7 +121,7 @@ test('a second spot for the same place and units shares the source; moving it le
   // Change the place: the picker opens looking up the city the spot names.
   await form.getByRole('button', { name: 'Change source' }).click();
   await expect(form.getByLabel('Place', { exact: true })).toHaveValue('Atlanta');
-  await choose(form.getByLabel('Temperature in'), '°C');
+  await choose(form.getByRole('combobox', { name: 'Temperature in' }), '°C');
   await form.getByLabel('Place', { exact: true }).fill('Reyk');
   await form.getByRole('list', { name: 'Places found' }).getByRole('button', { name: 'Reykjavík, Capital Region, Iceland' }).click();
   await expect(form.getByText('Weather, Reykjavík, Capital Region, Iceland (°C, mph)')).toBeVisible();
@@ -147,7 +147,7 @@ test('a second spot for the same place and units shares the source; moving it le
 
   // Moved again, the source it leaves is bound by no other spot: it goes, so it no longer counts against the org's ten.
   await form.getByRole('button', { name: 'Change source' }).click();
-  await choose(form.getByLabel('Temperature in'), '°F');
+  await choose(form.getByRole('combobox', { name: 'Temperature in' }), '°F');
   await form.getByRole('list', { name: 'Places found' }).getByRole('button', { name: 'Reykjavík, Capital Region, Iceland' }).click();
   await expect(form.getByText('Weather, Reykjavík, Capital Region, Iceland (°F, mph)')).toBeVisible();
   await expect(page.getByText(/Saved \d/)).toBeVisible();
@@ -203,7 +203,7 @@ test('a news spot: add a feed by its address, see the headlines live, and edit n
   // Another news spot picks the feed the org has.
   await newSpot(page, 'News', 'Lobby news');
   // Choosing in the list binds nothing (arrow keys change a closed select on Windows); the button does.
-  await choose(form.getByLabel('News feed'), 'World desk');
+  await choose(form.getByRole('combobox', { name: 'News feed' }), 'World desk');
   await expect(form.getByRole('listitem').filter({ hasText: 'Harbour bridge reopens after repairs' })).toBeHidden();
   await form.getByRole('button', { name: 'Use this feed' }).click();
   await expect(form.getByRole('listitem').filter({ hasText: 'Harbour bridge reopens after repairs' })).toBeVisible();
@@ -223,7 +223,7 @@ test('a news spot: add a feed by its address, see the headlines live, and edit n
   const sent = (r: Request) => void (r.url().endsWith('/api/tools/delete') && deletes.push(r.url()));
   page.on('request', sent);
   await form.getByRole('button', { name: 'Change source' }).click();
-  await choose(form.getByLabel('News feed'), 'World desk');
+  await choose(form.getByRole('combobox', { name: 'News feed' }), 'World desk');
   await form.getByRole('button', { name: 'Use this feed' }).click();
   await expect(form.getByRole('listitem').filter({ hasText: 'Harbour bridge reopens after repairs' })).toBeVisible();
   await expect(page.getByText(/Saved \d/)).toBeVisible();

@@ -108,7 +108,7 @@ test("a filter on the same page keeps the page and the filter's focus, its rows 
   await page.goto('/audit');
   await hydrated(page);
   const release = await hold(page, auditRead);
-  const what = page.getByLabel('What');
+  const what = page.getByRole('combobox', { name: 'What' });
   await choose(what, 'Organization: Settings changed');
   // Its rows wait on the held read, marked busy; the page and the select stay.
   await expect(page.locator('table').locator('xpath=..')).toHaveAttribute('aria-busy', 'true');

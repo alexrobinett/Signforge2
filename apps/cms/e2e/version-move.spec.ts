@@ -78,7 +78,7 @@ test('the editor’s banner picks a version, says what the move drops and asks f
   await hydrated(page);
   const banner = page.getByRole('region', { name: 'Version 2.0.0 of Version card (test) is available' });
   await expect(banner).toContainText('This spot is on 1.0.0');
-  const picker = banner.getByLabel('Version');
+  const picker = banner.getByRole('combobox', { name: 'Version' });
   await picker.click();
   await expect(page.getByRole('listbox').getByRole('option')).toHaveText(['2.0.0 · new major', '1.0.0 (this spot’s)']);
   await page.keyboard.press('Escape');
@@ -116,7 +116,7 @@ test('Cancel puts the form back on the spot’s version and saves nothing', asyn
   await page.goto(`/spots/${before.spot.id}`);
   await hydrated(page);
   const banner = page.getByRole('region', { name: /is available$/ });
-  await choose(banner.getByLabel('Version'), '2.0.0 · new major');
+  await choose(banner.getByRole('combobox', { name: 'Version' }), '2.0.0 · new major');
   await expect(page.getByRole('textbox', { name: 'Note' })).toHaveCount(0);
   await banner.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('textbox', { name: 'Note' })).toHaveValue('Late');
@@ -128,7 +128,7 @@ test('Cancel asks before it discards edits made during the move: Keep editing ke
   await page.goto(`/spots/${before.spot.id}`);
   await hydrated(page);
   const banner = page.getByRole('region', { name: /is available$/ });
-  await choose(banner.getByLabel('Version'), '2.0.0 · new major');
+  await choose(banner.getByRole('combobox', { name: 'Version' }), '2.0.0 · new major');
   await page.getByRole('textbox', { name: 'Headline' }).fill('Toast');
   await banner.getByRole('button', { name: 'Cancel' }).click();
   const question = page.getByRole('alertdialog', { name: 'Discard your edits?' });
@@ -145,7 +145,7 @@ test('Cancel asks before it discards edits made during the move: Keep editing ke
   await question.getByRole('button', { name: 'Discard edits' }).click();
   await expect(question).toBeHidden();
   await expect(page.getByRole('textbox', { name: 'Headline' })).toHaveValue('Waffles');
-  await expect(banner.getByLabel('Version')).toBeFocused();
+  await expect(banner.getByRole('combobox', { name: 'Version' })).toBeFocused();
   expect((await tool(page, 'get_spot', { spotId: before.spot.id })).spot).toMatchObject({ templateVersionId: v1, version: before.spot.version });
 });
 
@@ -157,7 +157,7 @@ test('a spot on the newest version shows no banner, and Change version… in ⋯
   await page.getByRole('button', { name: 'More actions: change version, delete' }).click();
   await page.getByRole('menuitem', { name: 'Change version…' }).click();
   const banner = page.getByRole('region', { name: 'Another version of Version card (test)' });
-  const picker = banner.getByLabel('Version');
+  const picker = banner.getByRole('combobox', { name: 'Version' });
   await expect(picker).toBeFocused();
   await picker.press('Enter');
   await expect(page.getByRole('listbox').getByRole('option')).toHaveText(['2.0.0 (this spot’s)', '1.0.0']);

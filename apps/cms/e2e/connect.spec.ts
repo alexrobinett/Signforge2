@@ -86,7 +86,7 @@ test('an agent connects: sign in and back, pick an org and scopes, Allow gives t
   await shots(page, '30-connect-agent');
 
   // Publishing on: the warning names the org.
-  await choose(page.getByLabel('Organisation', { exact: true }), 'Quayside Market');
+  await choose(page.getByRole('combobox', { name: 'Organisation', exact: true }), 'Quayside Market');
   await page.getByRole('checkbox', { name: /Publish to live screens/ }).check();
   const publishing = page.getByRole('status').filter({ hasText: 'Publishing lets' });
   await expect(publishing).toContainText('Publishing lets “Test agent” change what every screen in Quayside Market shows without asking.');
@@ -148,7 +148,7 @@ test('an editor in an org where only owners publish is not offered publishing', 
   await page.goto(stub.authorizeUrl);
   await expect(page.getByRole('heading', { name: '“Editor agent” wants to work in SignForge' })).toBeVisible();
   await hydrated(page);
-  await expect(page.getByLabel('Organisation', { exact: true })).toHaveText(/.+/);
+  await expect(page.getByRole('combobox', { name: 'Organisation', exact: true })).toHaveText(/.+/);
   await expect(page.getByText('Signed in as')).toContainText('Editor');
   await expect(page.getByRole('checkbox', { name: /Make and edit drafts/ })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: /Publish to live screens/ })).toHaveCount(0);

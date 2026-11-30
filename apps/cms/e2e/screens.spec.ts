@@ -583,7 +583,7 @@ test("Take over's notice keeps a name with no break inside the dialog at a phone
   await hydrated(page);
   await page.getByRole('button', { name: 'Take over this screen…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Take over screens' });
-  await choose(dialog.getByLabel('Playlist', { exact: true }), unbroken);
+  await choose(dialog.getByRole('combobox', { name: 'Playlist', exact: true }), unbroken);
   const notice = dialog.getByText('also becomes the default playlist', { exact: false });
   await expect(notice).toBeVisible();
   const [box, frame] = await Promise.all([notice.boundingBox(), dialog.boundingBox()]);

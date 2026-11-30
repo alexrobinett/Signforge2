@@ -311,7 +311,7 @@ test('a smart group made from a rule, the screens it matches seen before it is s
   await made.getByLabel('Name').fill('North');
   await made.getByRole('radio', { name: /Screens that match/ }).click();
   const first = made.getByRole('group', { name: 'Condition 1' });
-  await choose(first.getByLabel('Label'), 'region');
+  await choose(first.getByRole('combobox', { name: 'Label' }), 'region');
   await first.getByLabel('Value').fill('NORTH');
   const matched = made.getByRole('region', { name: 'Matching screens' });
   await expect(matched).toContainText('Matches 2 screens now');
@@ -319,11 +319,11 @@ test('a smart group made from a rule, the screens it matches seen before it is s
   // A second condition no screen meets with the first: it says none matches, and why when no screen meets it at all.
   await made.getByRole('button', { name: 'Add a condition' }).click();
   const second = made.getByRole('group', { name: 'Condition 2' });
-  await choose(second.getByLabel('Label'), 'store');
-  await choose(second.getByLabel('Compared'), 'is one of');
+  await choose(second.getByRole('combobox', { name: 'Label' }), 'store');
+  await choose(second.getByRole('combobox', { name: 'Compared' }), 'is one of');
   await second.getByRole('checkbox', { name: '0142' }).check();
   await expect(matched.getByRole('alert')).toHaveText('Matches no screen now.');
-  await choose(second.getByLabel('Compared'), 'is not set');
+  await choose(second.getByRole('combobox', { name: 'Compared' }), 'is not set');
   await expect(matched).toContainText('Matches 2 screens now');
   await axe(page);
   await shotsBoth(page, '186-new-smart-group');
@@ -338,7 +338,7 @@ test('a smart group made from a rule, the screens it matches seen before it is s
   await expect(page.getByRole('menuitem', { name: 'Members…' })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'Rule…' }).click();
   const rule = page.getByRole('dialog', { name: 'North’s rule' });
-  await expect(rule.getByRole('group', { name: 'Condition 2' }).getByLabel('Compared')).toHaveText('is not set');
+  await expect(rule.getByRole('group', { name: 'Condition 2' }).getByRole('combobox', { name: 'Compared' })).toHaveText('is not set');
   await rule.getByRole('button', { name: 'Remove condition 2' }).click();
   await rule.getByRole('group', { name: 'Condition 1' }).getByLabel('Value').fill('south');
   await expect(rule.getByRole('region', { name: 'Matching screens' })).toContainText('Matches 1 screen now');
@@ -354,7 +354,7 @@ test('a smart group made from a rule, the screens it matches seen before it is s
   await groups.getByRole('button', { name: 'Change Zoned' }).click();
   await page.getByRole('menuitem', { name: 'Rule…' }).click();
   const zoned = page.getByRole('dialog', { name: 'Zoned’s rule' });
-  await expect(zoned.getByRole('group', { name: 'Condition 1' }).getByLabel('Label')).toHaveText('zone (no screen has it)');
+  await expect(zoned.getByRole('group', { name: 'Condition 1' }).getByRole('combobox', { name: 'Label' })).toHaveText('zone (no screen has it)');
   await expect(zoned.getByRole('group', { name: 'Condition 1' }).getByLabel('Value')).toHaveValue('a');
   await page.keyboard.press('Escape');
   await shotsBoth(page, '186-groups-rule-badge');
@@ -402,7 +402,7 @@ test("save a filtered view as a smart group, then schedule a playlist to it (#18
   const entry = page.getByRole('dialog', { name: 'Schedule a playlist' });
   await expect(entry.getByRole('combobox', { name: 'Plays on' })).toHaveText('North');
   await expect(entry.getByRole('combobox', { name: 'Plays on' })).toHaveAccessibleDescription('Its rule matches 2 screens now: North door, North kiosk');
-  await choose(entry.getByLabel('Playlist', { exact: true }), 'Breakfast');
+  await choose(entry.getByRole('combobox', { name: 'Playlist', exact: true }), 'Breakfast');
   await entry.getByRole('button', { name: 'Done' }).click();
   await expect(entry).toBeHidden();
   const groups = (await tool(page, 'list_groups', {})) as { groups: { name: string; selector: unknown; screenIds: string[] }[] };

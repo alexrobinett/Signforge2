@@ -58,14 +58,14 @@ test('a change shows in the audit log, filters to it, pages and exports, with th
 
   // Filter to the CMS change. The filters' labels are matched exactly: a random id in a row's
   // "Only member <id>" link can contain "who" (#178's e2e run met mem_…kwhoy).
-  await choose(page.getByLabel('What', { exact: true }), 'Organization: Settings changed');
+  await choose(page.getByRole('combobox', { name: 'What', exact: true }), 'Organization: Settings changed');
   await expect(page).toHaveURL(/what=update_org_settings/);
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Settings changed');
   await expect(rows.first()).toContainText('time zone Europe/London');
 
   // Search, then clear.
-  await choose(page.getByLabel('What', { exact: true }), 'All changes');
+  await choose(page.getByRole('combobox', { name: 'What', exact: true }), 'All changes');
   await page.getByLabel('Search', { exact: true }).fill('Lobby 12');
   await page.getByLabel('Search', { exact: true }).press('Enter');
   await expect(rows).toHaveCount(1);
@@ -76,12 +76,12 @@ test('a change shows in the audit log, filters to it, pages and exports, with th
   await expect(page.getByLabel('Search', { exact: true })).toHaveValue('');
 
   // One target: the screen's own history.
-  await choose(page.getByLabel('Who', { exact: true }), 'People');
+  await choose(page.getByRole('combobox', { name: 'Who', exact: true }), 'People');
   await onlyTheScreen();
 
   // Export what the filters match: the screen's 56 entries, its code still redacted.
   await page.getByRole('link', { name: 'Show every screen' }).click();
-  await choose(page.getByLabel('Target', { exact: true }), 'Screen');
+  await choose(page.getByRole('combobox', { name: 'Target', exact: true }), 'Screen');
   await expect(rows).toHaveCount(50);
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export CSV' }).click();
@@ -144,7 +144,7 @@ test("the What filter's create and change find a content save's rows, which list
   await page.goto('/audit');
   await hydrated(page);
   const rows = page.locator('tbody tr');
-  const what = page.getByLabel('What', { exact: true });
+  const what = page.getByRole('combobox', { name: 'What', exact: true });
   await expect(page.locator('option[value="save_playlist"]')).toHaveCount(0);
   await choose(what, 'Playlists: Created');
   await expect(rows).toHaveCount(1);
@@ -173,7 +173,7 @@ test("the audit log's filters, search and Export CSV are disabled in the server'
   // Rendered by the server, they are enabled once the page has hydrated.
   await page.goto('/audit');
   await hydrated(page);
-  await expect(page.getByLabel('When', { exact: true })).toBeEnabled();
+  await expect(page.getByRole('combobox', { name: 'When', exact: true })).toBeEnabled();
 });
 
 test("searching the audit log for an invitee's email keeps it out of the page's URL and every request's (#140)", async ({ page }) => {

@@ -413,7 +413,7 @@ test('make an Announcement in a look, with a QR code, and see both on the real p
   const stage = page.getByRole('region', { name: 'Live preview' });
   await expect(stage.getByRole('status')).toHaveText('Preview ready', { timeout: 30_000 });
 
-  await choose(page.getByLabel('Look'), 'Night');
+  await choose(page.getByRole('combobox', { name: 'Look' }), 'Night');
   await page.getByLabel('Headline').fill('Pier 9 opens Monday');
   await expect(page.getByLabel('Headline')).not.toHaveAccessibleDescription(/Sample text/);
   await expect.poll(() => stageShows(page, 'Pier 9 opens Monday'), { timeout: 10_000 }).toBe(true);
