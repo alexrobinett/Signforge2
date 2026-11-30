@@ -36,6 +36,15 @@ describe('the menu and the native select answer alike (#675)', () => {
     }
   });
 
+  it('a value not among the options shows as nothing on both, not as the first option on the native one', () => {
+    const html = renderToStaticMarkup(createElement(Select, { id: 'kit', value: 'deleted-kit', onValueChange: () => {}, options }));
+    expect(/<button[^>]*>(.*?)<\/button>/.exec(html)![1]!.replace(/<[^>]*>/g, '')).toBe('');
+    // Ours, not the one Radix hides for forms.
+    const native = /<select[^>]*data-slot="select"[^>]*>(.*?)<\/select>/.exec(html)![1]!;
+    const selected = [...native.matchAll(/<option[^>]* selected=""[^>]*>([^<]*)<\/option>/g)];
+    expect(selected.map((m) => m[1])).toEqual(['']);
+  });
+
   it('a native one is the native select alone, on every pointer', () => {
     const html = renderToStaticMarkup(
       createElement(Select, { id: 'tz', native: true, value: 'UTC', onValueChange: () => {}, options: [{ value: 'UTC', label: 'UTC' }] }),

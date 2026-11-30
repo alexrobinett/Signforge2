@@ -123,6 +123,9 @@ export function Select({
         onClick={(e) => !e.currentTarget.checkVisibility() && document.getElementById(triggerId)?.focus()}
         {...aria}
       >
+        {/* A value no option has (a kit since deleted, a stale filter in the URL) shows as nothing, as the menu's trigger
+            shows it, not as the first option, which the native select would fall back to. */}
+        {keys.keyOf(value) === '' && <option value={value} disabled hidden />}
         {options.map((o) =>
           isGroup(o) ? (
             <optgroup key={o.group} label={o.group}>
