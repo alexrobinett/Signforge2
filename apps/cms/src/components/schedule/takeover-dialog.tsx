@@ -11,19 +11,13 @@ import { Input } from '~/components/ui/input';
 import type { PlaylistView } from '~/lib/playlists';
 import type { GroupView, ScreenView } from '~/lib/screen-types';
 import { useAppStore } from '~/state/provider';
-import { DIALOG, firstDefaultOf } from '~/state/schedule';
+import { DIALOG, firstDefaultOf, takeoverConflict } from '~/state/schedule';
 import { draftError } from '~/state/versioned-draft';
 import { FirstDefaultChoice, UnpublishedDefault } from './first-default-note';
 import { PlaylistField } from './playlist-field';
 import { TargetPicker } from './target-picker';
 
 const DAY_MS = 86_400_000;
-
-/**
- * A takeover is new when its dialog opens, so only the person's own change, made with its answer lost, makes it stale:
- * the takeover was made, and waits on the Schedule, not published.
- */
-const LOST = 'Your takeover was made, but the answers to it were lost on the way. It is on the Schedule, not published: reload it to start it.';
 
 /** Why the takeover cannot be started yet, or undefined. */
 function takeoverProblem(d: { playlistId: string; target: string; groupId: string; screenId: string; until: string }, now: number): string | undefined {
@@ -58,13 +52,14 @@ export function TakeoverDialog({
   const start = useAppStore((s) => s.startTakeover);
   const close = useAppStore((s) => s.closeScheduleDialog);
   const reload = useAppStore((s) => s.reloadTakeover);
+  const conflict = useAppStore((s) => takeoverConflict(s.schedule));
   const id = useId();
   // A dialog opened in another org is not this page's.
   if (draft?.orgId !== orgId) return null;
   const { edit: d, state } = draft;
   const saving = state.kind === 'saving';
   const stale = state.kind === 'stale';
-  const error = stale ? LOST : draftError(state);
+  const error = stale ? conflict : draftError(state);
   const problem = takeoverProblem(d, now);
 
   function submit(e: SubmitEvent) {
