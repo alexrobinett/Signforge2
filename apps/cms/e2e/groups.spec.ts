@@ -383,7 +383,7 @@ test("save a filtered view as a smart group, then schedule a playlist to it (#18
   await expect(entry.getByRole('combobox', { name: 'Plays on' })).toHaveText('North');
   await expect(entry.getByRole('combobox', { name: 'Plays on' })).toHaveAccessibleDescription('Its rule matches 2 screens now: North door, North kiosk');
   await entry.getByLabel('Playlist', { exact: true }).selectOption({ label: 'Breakfast' });
-  await entry.getByRole('button', { name: 'Save draft' }).click();
+  await entry.getByRole('button', { name: 'Done' }).click();
   await expect(entry).toBeHidden();
   const groups = (await tool(page, 'list_groups', {})) as { groups: { name: string; selector: unknown; screenIds: string[] }[] };
   expect(groups.groups).toEqual([

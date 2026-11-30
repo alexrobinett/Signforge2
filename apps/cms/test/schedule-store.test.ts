@@ -1,14 +1,17 @@
 // The Schedule page's dialogs in the store (#149): a create keeps one idempotency key until it is
 // answered, so a retry after a lost answer makes no second entry or takeover; a change that
-// conflicts keeps the edit and offers Reload. Tool calls go through a stubbed `fetch` that answers
-// from a queue the test fills; nothing waits on a clock.
+// conflicts keeps the edit and offers Reload. The entry dialog saves itself a second after the last
+// edit (#366), on fake timers. Tool calls go through a stubbed `fetch` that answers from a queue the
+// test fills; nothing waits on the wall clock.
 import { QueryClient } from '@tanstack/react-query';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SampleSpot } from '../src/lib/tools';
 import { createStore } from 'zustand/vanilla';
 import type { ScheduleEntryView } from '../src/lib/schedule';
 import { scheduleKey } from '../src/queries/schedule';
-import { createScheduleSlice, DIALOG, type ScheduleSlice } from '../src/state/schedule';
+import { toast } from 'sonner';
+import { closeLoses, createScheduleSlice, DIALOG, type ScheduleSlice } from '../src/state/schedule';
+import { AUTOSAVE_MS } from '../src/state/versioned-draft';
 
 // The tab's org comes from the page's router, which a store test has none of.
 vi.mock('~/lib/tab-org', () => ({ tabOrgHeaders: async () => ({}) }));
@@ -44,6 +47,7 @@ function scheduleStore(sample: SampleSpot[] | null = []) {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   calls = [];
   replies = [];
   vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {
@@ -54,10 +58,15 @@ beforeEach(() => {
   });
 });
 
-const made = { status: 200, body: { entry: { id: 'sch_1' } } };
+afterEach(() => {
+  vi.useRealTimers();
+  vi.mocked(toast.success).mockClear();
+});
+
+const made = { status: 200, body: { entry: { id: 'sch_1', version: 1 } } };
 
 describe('a retried create (#149)', () => {
-  it('a new entry whose answer was lost is sent again with the same idempotency key, and the dialog closes once answered', async () => {
+  it('a new entry whose answer was lost is sent again with the same idempotency key by Try again, and Done closes it once answered', async () => {
     const { store } = scheduleStore();
     store.getState().openNewEntry(ORG, { playlistId: 'pls_breakfast' });
     replies.push(null);
@@ -70,6 +79,9 @@ describe('a retried create (#149)', () => {
     await store.getState().saveEntry(ORG);
     expect(calls.map((c) => c.name)).toEqual(['save_schedule_entry', 'save_schedule_entry']);
     expect(calls[1]!.input.idempotencyKey).toBe(calls[0]!.input.idempotencyKey);
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ record: 'sch_1', version: 1, state: { kind: 'saved' } });
+    await store.getState().closeEntry(ORG);
+    expect(calls).toHaveLength(2);
     expect(store.getState().schedule.entries).toEqual({});
   });
 
@@ -199,7 +211,7 @@ describe('a not_found about the playlist an entry names (review of #153, 3)', ()
     replies.push(made);
     await store.getState().saveEntry(ORG);
     expect(calls.map((c) => c.input.playlistId)).toEqual(['pls_deleted', 'pls_lunch']);
-    expect(store.getState().schedule.entries).toEqual({});
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ state: { kind: 'saved' } });
   });
 });
 
@@ -290,5 +302,132 @@ describe('the default playlist a publish from the dialogs asks for, with none ye
     replies.push(made);
     await store.getState().startTakeover(ORG);
     expect(publishSchedule).toHaveBeenLastCalledWith(ORG, ['sch_1'], { choice: 'pls_flash', publishDefault: true }, []);
+  });
+});
+
+describe('the entry dialog saves itself (#366)', () => {
+  const entry = { id: 'sch_1', playlistId: 'pls_breakfast', target: 'org', priority: 0, days: null, version: 2 } as ScheduleEntryView;
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+
+  it('a second after the last edit, with the version it opened on, and then the one its save left', async () => {
+    const { store } = scheduleStore();
+    store.getState().openEditEntry(ORG, entry);
+    store.getState().editEntry({ priority: 4 });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS - 1);
+    store.getState().editEntry({ priority: 5 });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS - 1);
+    expect(calls).toEqual([]);
+    replies.push({ status: 200, body: { entry: { id: 'sch_1', version: 3 } } });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls.map((c) => c.input)).toEqual([expect.objectContaining({ scheduleEntryId: 'sch_1', priority: 5, ifVersion: 2 })]);
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ version: 3, state: { kind: 'saved' } });
+
+    store.getState().editEntry({ priority: 6 });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(calls[1]!.input).toMatchObject({ scheduleEntryId: 'sch_1', priority: 6, ifVersion: 3 });
+  });
+
+  it('a new entry is made once, then changed at the version it was made at', async () => {
+    const { store } = scheduleStore();
+    store.getState().openNewEntry(ORG);
+    store.getState().editEntry({ playlistId: 'pls_breakfast' });
+    replies.push(made);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    store.getState().editEntry({ priority: 2 });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(calls.map((c) => c.input)).toEqual([
+      expect.objectContaining({ playlistId: 'pls_breakfast', idempotencyKey: expect.any(String) }),
+      expect.objectContaining({ scheduleEntryId: 'sch_1', priority: 2, ifVersion: 1 }),
+    ]);
+  });
+
+  it('an edit the server would refuse is not sent, and Done keeps it open until Discard changes', async () => {
+    const { store } = scheduleStore();
+    store.getState().openEditEntry(ORG, entry);
+    store.getState().editEntry({ days: [] });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(calls).toEqual([]);
+    const d = store.getState().schedule.entries[DIALOG]!;
+    expect(d.state).toEqual({ kind: 'invalid' });
+    expect(closeLoses(d)).toBe(true);
+    await store.getState().closeEntry(ORG);
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ edit: { days: [] } });
+    store.getState().closeScheduleDialog();
+    expect(store.getState().schedule.entries).toEqual({});
+    expect(calls).toEqual([]);
+  });
+
+  it('Done sends an edit still waiting, then closes once it is saved, saying so', async () => {
+    const { store } = scheduleStore();
+    store.getState().openEditEntry(ORG, entry);
+    store.getState().editEntry({ priority: 5 });
+    replies.push({ status: 200, body: { entry: { id: 'sch_1', version: 3 } } });
+    await store.getState().closeEntry(ORG);
+    expect(calls.map((c) => c.input)).toEqual([expect.objectContaining({ priority: 5, ifVersion: 2 })]);
+    expect(store.getState().schedule.entries).toEqual({});
+    expect(toast.success).toHaveBeenCalledWith('Saved, as a draft', { description: 'Publish to send it to screens.' });
+    // Its autosave was let go: nothing more is sent.
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('Done on an entry not changed closes it and sends nothing', async () => {
+    const { store } = scheduleStore();
+    store.getState().openEditEntry(ORG, entry);
+    await store.getState().closeEntry(ORG);
+    expect(store.getState().schedule.entries).toEqual({});
+    expect(calls).toEqual([]);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('a refused save stays open with its refusal at Done; the edit is kept', async () => {
+    const { store } = scheduleStore();
+    store.getState().openEditEntry(ORG, entry);
+    store.getState().editEntry({ priority: 5 });
+    replies.push({ status: 400, body: { error: 'invalid_input', message: 'Refused' } });
+    await store.getState().closeEntry(ORG);
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ edit: { priority: 5 }, state: { kind: 'refused', error: 'Refused' } });
+    expect(closeLoses(store.getState().schedule.entries[DIALOG]!)).toBe(true);
+  });
+
+  it('an edit made while a save is on its way is kept and sent after it, one save at a time', async () => {
+    const { store } = scheduleStore();
+    const first = held();
+    replies.push(first.promise, { status: 200, body: { entry: { id: 'sch_1', version: 4 } } });
+    store.getState().openEditEntry(ORG, entry);
+    store.getState().editEntry({ priority: 5 });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    store.getState().editEntry({ priority: 7 });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(calls).toHaveLength(1);
+    first.give({ status: 200, body: { entry: { id: 'sch_1', version: 3 } } });
+    await settle();
+    await settle();
+    expect(calls.map((c) => c.input)).toEqual([expect.objectContaining({ priority: 5, ifVersion: 2 }), expect.objectContaining({ priority: 7, ifVersion: 3 })]);
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ edit: { priority: 7 }, version: 4, state: { kind: 'saved' } });
+  });
+
+  it("a save still waiting when its dialog was discarded never sends the next dialog's entry", async () => {
+    const { store } = scheduleStore();
+    store.getState().openEditEntry(ORG, entry);
+    store.getState().editEntry({ priority: 5 });
+    store.getState().closeScheduleDialog();
+    store.getState().openNewEntry(ORG, { playlistId: 'pls_lunch' });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(calls).toEqual([]);
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ state: { kind: 'opened' } });
+  });
+
+  it("a stale entry's edit queues no save; Done keeps it for Reload", async () => {
+    const { store } = scheduleStore();
+    store.getState().openEditEntry(ORG, entry);
+    store.getState().editEntry({ priority: 5 });
+    replies.push({ status: 409, body: { error: 'conflict', message: 'stale', details: { version: 3 } } });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    store.getState().editEntry({ priority: 6 });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    await store.getState().closeEntry(ORG);
+    expect(calls).toHaveLength(1);
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ edit: { priority: 6 }, state: { kind: 'stale' } });
   });
 });

@@ -76,7 +76,7 @@ test('a new org with no default playlist plays a playlist on its screen: the pub
   const week = narrow.getByRole('region', { name: 'What this screen will play' });
   expect(await week.evaluate((w) => w.scrollWidth <= w.clientWidth)).toBe(true);
   await axe(page);
-  await narrow.getByRole('button', { name: 'Cancel' }).click();
+  await narrow.getByRole('button', { name: 'Done' }).click();
   await page.setViewportSize({ width: 1280, height: 900 });
 
   // So does Play on this screen: an entry on one screen is narrower than a default.
