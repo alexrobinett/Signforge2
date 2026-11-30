@@ -18,6 +18,7 @@
 import type { SampleFields } from '@signforge/contract';
 import { brandFont, compileScreen, targetIdOf, type CompileInput, type CompileOptions, type TargetedEntry } from '@signforge/compiler';
 import { resolveGroups } from './memberships';
+import { reaches } from '@signforge/compiler/schedule';
 import { assetFile, bindingOf, compileProbe, spotFromDraft, type DraftBinding, type DraftReads, type Probe, type SpotDraft } from '@signforge/compiler/draft';
 import {
   liveSources,
@@ -572,6 +573,18 @@ export interface ScreenPublish {
   problems: string[];
 }
 
+export type SwitchingScreen = ScreenPublish & { manifest: NonNullable<ScreenPublish['manifest']> };
+
+/**
+ * What a publish read and compiled: the screens it switches, by id, sorted; the default playlist as read, null for none
+ * (still null when this publish makes the first one, #243); and the brand state.
+ */
+export interface PublishHolds {
+  screens: string[];
+  defaultPlaylist: string | null;
+  brand: string;
+}
+
 /** A draft chosen for a publish, at the version it was chosen at. */
 export interface DraftPin {
   kind: DraftKind;
@@ -591,6 +604,25 @@ export interface SampleAck {
   fields: string[];
 }
 
+/** What a publish is asked to do: every changed draft, without `pins`. */
+export interface PublishAsk {
+  /**
+   * Only these drafts are promoted, and only at the version pinned: one that changed or was deleted since is refused
+   * (`conflict`, details `{ id, version }`, the version now, 0 if gone).
+   */
+  pins?: readonly DraftPin[];
+  /** Schedule entries this publish deletes, whatever the pins (`takeover`'s end). */
+  end?: readonly string[];
+  /** An approved request's: nothing removed that it does not pin, and its pins' guards go with its decision. */
+  exact?: boolean;
+  /** The sample text a person was shown and published anyway (#360). */
+  allowSample?: readonly SampleAck[];
+  /** Schedule entries the caller staged before these writes in its batch, read as if they were there (`takeover`'s publish). */
+  added?: readonly ScheduleEntryRow[];
+  /** The org as the caller read it (`loadOrg`), for a caller that needs it twice; else read here. */
+  loaded?: OrgGraph;
+}
+
 /** What a publish refused for sample text names (#360): each spot, at its version, and its fields still holding the sample. */
 const sampleRefusal = z.object({ spots: z.array(z.object({ id: z.string(), name: z.string(), version: z.number(), fields: z.array(z.string()) })) });
 
@@ -600,10 +632,10 @@ const sampleRefusal = z.object({ spots: z.array(z.object({ id: z.string(), name:
  * for their template's sample text are named, and it is worked out again acknowledging exactly those,
  * as the person's press does. Any other refusal is thrown.
  */
-export async function dryPublish(org: OrgScope, opts: CompileOptions, pins?: readonly DraftPin[], exact = false, loaded?: OrgGraph) {
+export async function dryPublish(org: OrgScope, opts: CompileOptions, ask: Pick<PublishAsk, 'pins' | 'exact' | 'loaded'> = {}) {
   // The org read once, for the first run and the one acknowledging sample text alike: nothing is written between them.
-  const graph = loaded ?? (await loadOrg(org));
-  const run = (allow: SampleAck[]) => publishOrg(org, opts, pins, [], exact, allow, [], graph);
+  const graph = ask.loaded ?? (await loadOrg(org));
+  const run = (allowSample: SampleAck[]) => publishOrg(org, opts, { ...ask, allowSample, loaded: graph });
   try {
     return { result: await run([]), samples: [] };
   } catch (err) {
@@ -620,26 +652,15 @@ export async function dryPublish(org: OrgScope, opts: CompileOptions, pins?: rea
  * (`publishes.stage.advance`) and each promotion is guarded by its draft's version, so a batch
  * that lost to another publish or to an edit fails with `StaleVersionError` and writes nothing.
  *
- * With `pins`, only those drafts are promoted, and only at the version pinned: one that changed or
- * was deleted since is refused (`conflict`, details `{ id, version }`, the version now, 0 if gone).
- * `end` names schedule entries this publish deletes, whatever the pins (`takeover`'s end). A takeover
- * that has ended is in no screen's manifest, and goes with the publish; with `exact` (an approved
- * request) only if it is pinned, as nothing else is touched. `revision` is the org's publish revision as read; the
- * publish moves it to the next. `read` is the org as read, and `graph` as it will be once the
- * writes commit, its drafts promoted. `removals` delete schedule entries: commit them with the
- * rest, and also when no draft was promoted and no screen changed, which makes no publish. `added`:
- * schedule entries the caller staged before these writes in its batch, read as if they were there.
- * `loaded`: the org as the caller read it (`loadOrg`), for a dry run that needs it twice; else read here.
+ * A takeover that has ended is in no screen's manifest, and goes with the publish; with `exact` only if it is pinned.
+ * `revision` is the org's publish revision as read; the publish moves it to the next. `read` is the org as read, and
+ * `graph` as it will be once the writes commit, its drafts promoted. `removals` delete schedule entries: commit them
+ * with the rest, and also when no draft was promoted and no screen changed, which makes no publish.
  */
 export async function publishOrg(
   org: OrgScope,
   opts: CompileOptions,
-  pins?: readonly DraftPin[],
-  end: readonly string[] = [],
-  exact = false,
-  allowSample: readonly SampleAck[] = [],
-  added: readonly ScheduleEntryRow[] = [],
-  loaded?: OrgGraph,
+  { pins, end = [], exact = false, allowSample = [], added = [], loaded }: PublishAsk = {},
 ): Promise<{
   writes: Write[];
   removals: Write[];
@@ -650,10 +671,10 @@ export async function publishOrg(
    * with no pins every one, changed or not, but those it held back. Commit them whatever else is, as `removals`.
    */
   keptCleared: Write[];
-  /** The org's brand state as this publish read it (`brandStateOf`): what its manifests were compiled with. */
-  brand: string;
   drafts: DraftReport;
   screens: ScreenPublish[];
+  switching: SwitchingScreen[];
+  holds: PublishHolds;
   /** The place sources the manifests it compiled name (#241): what its batch makes if new. */
   places: PlaceSources;
   revision: number;
@@ -763,7 +784,35 @@ export async function publishOrg(
     const guard = guarded.has(key) ? [] : spot ? org.spots.stage.unchanged(spot).writes : playlist ? org.playlists.stage.unchanged(playlist).writes : [];
     return [...guard, ...org.draftSnapshots.stage.clear(k.kind, k.id).writes];
   });
-  return { writes, removals, pinGuards, keptCleared, brand, drafts, screens, places, revision: read.publishRevision, read, graph, madeDefault };
+  const switching = screens.flatMap((s) => (s.manifest && s.manifest.id !== s.current ? [{ ...s, manifest: s.manifest }] : []));
+  const holds = { screens: switching.map((s) => s.screenId), defaultPlaylist: read.defaultPlaylist, brand };
+  return { writes, removals, pinGuards, keptCleared, drafts, screens, switching, holds, places, revision: read.publishRevision, read, graph, madeDefault };
+}
+
+/**
+ * The screens an entry aimed at `aim` reaches now, by id, sorted: a smart group's as its rule matches them.
+ */
+export function screensReached(read: Pick<OrgGraph, 'screens' | 'groupsOf'>, aim: Parameters<typeof targetIdOf>[0]): string[] {
+  const at = { target: aim.target, targetId: targetIdOf(aim) };
+  return read.screens
+    .filter((s) => reaches(at, { id: s.id, groups: read.groupsOf.get(s.id) ?? [] }))
+    .map((s) => s.id)
+    .toSorted();
+}
+
+/** What a takeover of `playlist` plays, each at the version screens have of it (null: never published). */
+export interface TakeoverPlays {
+  playlist: number | null;
+  /** Its published items' spots, or its draft's if it was never published. */
+  spots: Record<string, number | null>;
+}
+
+export function playsOf(read: Pick<OrgGraph, 'spots' | 'items'>, playlist: PlaylistRow): TakeoverPlays {
+  const items = published(playlist)?.items ?? read.items.get(playlist.id) ?? [];
+  return {
+    playlist: playlist.publishedVersion,
+    spots: Object.fromEntries(read.spots.filter((s) => items.includes(s.id)).map((s) => [s.id, s.publishedVersion])),
+  };
 }
 
 /** Whether an entry plays on every screen at all hours, always: what a default playlist does. */
