@@ -62,7 +62,10 @@ describe('the settings editor (versioned draft)', () => {
     });
 
     // The page has not read the screen again: the retry compares with what it showed.
-    replies.push({ status: 200, body: { screen: { ...screen, name: 'Front lobby', version: 5 } } }, { status: 200, body: { group: { id: 'grp_1' } } });
+    replies.push(
+      { status: 200, body: { screen: { ...screen, name: 'Front lobby', version: 5 } } },
+      { status: 200, body: { group: { id: 'grp_1', version: 1 } } },
+    );
     await store.getState().saveScreenSettings(screen, groups);
     expect(calls.slice(2)).toMatchObject([
       { name: 'update_screen', input: { ifVersion: 4 } },
@@ -70,6 +73,52 @@ describe('the settings editor (versioned draft)', () => {
     ]);
     expect(store.getState().screens.page.editing).toBeNull();
     expect(editorDraft(store.getState().screens)).toBeUndefined();
+  });
+
+  it('a new group whose answer was lost, then renamed, is made once with the new name (#689)', async () => {
+    // Groups as dispatch keeps keys: a key's first call and output; another call under it is refused as reused.
+    const made = new Map<string, { name: unknown; version: number }>();
+    type Output = { group: { id: string; version: number } };
+    const keys = new Map<string, { call: string; output: Output }>();
+    vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {
+      const input: Record<string, unknown> = JSON.parse(init.body);
+      const n = calls.push({ name: url.split('/').at(-1) ?? '', input }) - 1;
+      const { idempotencyKey, groupId, ifVersion, ...rest } = input;
+      let output: Output;
+      if (typeof idempotencyKey === 'string') {
+        const prior = keys.get(idempotencyKey);
+        if (prior && prior.call !== JSON.stringify(rest))
+          return new Response(JSON.stringify({ error: 'conflict', message: 'key reused', details: { idempotencyKey: true } }), { status: 409 });
+        if (!prior) {
+          made.set(`grp_${made.size + 1}`, { name: rest.name, version: 1 });
+          keys.set(idempotencyKey, { call: JSON.stringify(rest), output: { group: { id: `grp_${made.size}`, version: 1 } } });
+        }
+        output = keys.get(idempotencyKey)!.output;
+      } else {
+        const group = made.get(String(groupId))!;
+        if (group.version !== ifVersion) return new Response(JSON.stringify({ error: 'conflict', message: 'stale' }), { status: 409 });
+        made.set(String(groupId), { name: rest.name, version: group.version + 1 });
+        output = { group: { id: String(groupId), version: group.version + 1 } };
+      }
+      if (n === 0) throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify(output), { status: 200 });
+    });
+    const store = screensStore();
+    store.getState().openScreenSettings(ORG, screen, []);
+    store.getState().nameNewGroup('Front');
+    await store.getState().saveScreenSettings(screen, groups);
+    expect(editorDraft(store.getState().screens)).toMatchObject({ state: { kind: 'refused' } });
+
+    store.getState().nameNewGroup('Front desk');
+    await store.getState().saveScreenSettings(screen, groups);
+    // The replay of the lost create answers with the group it made, and the rename goes to it.
+    expect(calls.slice(1)).toMatchObject([
+      { name: 'save_group', input: { name: 'Front desk' } },
+      { name: 'save_group', input: { name: 'Front' } },
+      { name: 'save_group', input: { groupId: 'grp_1', name: 'Front desk', ifVersion: 1 } },
+    ]);
+    expect([...made]).toEqual([['grp_1', { name: 'Front desk', version: 2 }]]);
+    expect(store.getState().screens.page.editing).toBeNull();
   });
 
   it('a conflict keeps the hours edited, marks them stale, and saves nothing more until Reload', async () => {

@@ -219,6 +219,9 @@ export function hoursDraftOf(s: ScreensState, screenId: string): DisplayHours | 
   return edit?.kind === 'hours' ? edit.hours : null;
 }
 
+/** A group a tool answers with, as a draft takes it on. */
+const madeOf = ({ group }: { group: { id: string; version: number } }) => ({ record: group.id, version: group.version });
+
 const toggled = (ids: string[], id: string, member: boolean) => (member ? [...new Set([...ids, id])] : ids.filter((x) => x !== id));
 
 export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { router, queryClient }) => {
@@ -231,7 +234,7 @@ export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { route
     currentOrg: () => orgOnScreen(router),
     clock: realClock,
     state: { read: () => get().screens.drafts, write: (change) => screens((s) => ({ ...s, drafts: change(s.drafts) })) },
-    async save({ draft: { edit, version, idempotencyKey }, context: { screen, groups }, moved }) {
+    async save({ draft: { edit, version }, context: { screen, groups }, moved, create }) {
       const screenId = screen.id;
       if (edit.kind === 'hours') {
         const saved = (await callTool('update_screen', { screenId, displayHours: edit.hours, ifVersion: version! })).screen.version;
@@ -255,7 +258,12 @@ export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { route
         const is = d.groupIds.includes(g.id);
         if (was !== is) await callTool('save_group', { groupId: g.id, screenIds: [screenId], membership: is ? 'add' : 'remove' });
       }
-      if (d.newGroup.trim()) await callTool('save_group', { name: d.newGroup.trim(), screenIds: [screenId], idempotencyKey });
+      if (d.newGroup.trim())
+        await create(d.newGroup.trim(), {
+          create: async (name, idempotencyKey) => madeOf(await callTool('save_group', { name, screenIds: [screenId], idempotencyKey })),
+          // The group a lost create made, renamed to the name typed since.
+          change: async ({ record, version }, name) => madeOf(await callTool('save_group', { groupId: record, name, ifVersion: version })),
+        });
       await router.invalidate();
       return {};
     },
