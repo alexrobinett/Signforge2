@@ -185,7 +185,9 @@ describe('the look kit (#190)', () => {
         .t-swell { animation: t-swell 11s linear both; }
         .t-story { position: absolute; inset: 0; pointer-events: none; }
         @keyframes t-gone { to { opacity: 0; } }
-        .t-story .t-late-exit { animation: t-gone .3s cubic-bezier(0.3, 0, 0.8, 0.15) 5.7s forwards; }`;
+        .t-story .t-late-exit { animation: t-gone .3s cubic-bezier(0.3, 0, 0.8, 0.15) 5.7s forwards; }
+        @keyframes t-carried { from { transform: translateX(-40vmin); } }
+        .t-carried { animation: t-carried .5s ${dec} both; }`;
       document.head.append(style);
       const add = (name: string) => document.body.appendChild(Object.assign(document.createElement('div'), { className: `t ${name}` }));
       for (const name of ['t-centred', 't-steps', 't-clip', 't-mask', 't-over', 't-early', 't-wobble', 't-far', 't-faint', 't-linear-first', 't-pseudo'])
@@ -205,6 +207,13 @@ describe('the look kit (#190)', () => {
       const story = add('t-story');
       story.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1, delay: 4999, fill: 'forwards' });
       story.appendChild(Object.assign(document.createElement('div'), { className: 't t-late-exit' }));
+      // A slide in from off the screen, inside a parent held where its own move puts the child off the screen too: the
+      // child is read against where it rests with its parent at rest, so the slide is named for leaving the screen.
+      const carrier = add('t-carrier');
+      const drift = carrier.animate([{ transform: 'none' }, { transform: 'translateX(-60vmin)' }], { duration: 1000, fill: 'both' });
+      drift.pause();
+      drift.currentTime = 1000;
+      carrier.appendChild(Object.assign(document.createElement('div'), { className: 't t-carried' }));
       // A list marker's move, row to row through a middle keyframe; then one that passes its row and comes back.
       const move = { duration: 600, delay: 5000, easing: std, fill: 'both' } as const;
       add('t-marker').animate([{ transform: 'none' }, { transform: 'translateY(4vmin)' }, { transform: 'translateY(8vmin)' }], move);
@@ -265,6 +274,7 @@ describe('the look kit (#190)', () => {
           't-late-slide',
           't-swell',
           't-late-exit',
+          't-carried',
         ].map((c) => [c, of(c)]),
       ),
     ).toEqual({
@@ -294,6 +304,7 @@ describe('the look kit (#190)', () => {
       't-late-slide': ['t-late-slide travels 40.0vmin'],
       't-swell': expect.arrayContaining(['t-swell scales to 1.10']),
       't-late-exit': ['t-gone leaves at 6000 ms, after div.t.t-story hides at 5000'],
+      't-carried': ['t-carried travels 40.0vmin', 't-carried goes off the screen'],
     });
     expect(found).toContain('t t-pseudo::before t-nowhere: no such keyframes');
     expect(found.filter((l) => l.startsWith('t t-stays'))).toEqual([]);
