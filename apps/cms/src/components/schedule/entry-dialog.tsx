@@ -1,8 +1,8 @@
 /**
  * Making or changing a schedule entry (M3-19): a playlist, whom it plays on (every screen, a group,
  * one screen), and when (weekdays, a daily window, dates), with a priority for where entries
- * overlap. Saved as a draft, which the Schedule page's Publish sends; or saved and published alone
- * (#181). Aimed at one screen, it says what that screen will play this week, and how to win where
+ * overlap. It saves itself as a draft a second after the last change (#366), which the Schedule
+ * page's Publish sends; or Save and publish sends it alone (#181). Aimed at one screen, it says what that screen will play this week, and how to win where
  * it would lose.
  */
 import { Choice } from '~/components/ui/choice';
@@ -18,8 +18,9 @@ import { entryPreview, publishedEntries, type ScheduleEntryView } from '~/lib/sc
 import type { SpotView } from '~/lib/spots';
 import type { GroupView, ScreenView } from '~/lib/screen-types';
 import { useAppStore } from '~/state/provider';
-import { DIALOG, entryProblems, entryWhen, everywhereAlways, firstDefaultOf } from '~/state/schedule';
+import { closeLoses, DIALOG, entryProblems, entryWhen, everywhereAlways, firstDefaultOf } from '~/state/schedule';
 import { draftError } from '~/state/versioned-draft';
+import { saveWord } from '~/components/editor';
 import { FirstDefaultChoice, FirstDefaultNote, UnpublishedDefault } from './first-default-note';
 import { PlaylistField } from './playlist-field';
 import { TargetPicker } from './target-picker';
@@ -48,12 +49,14 @@ export function EntryDialog({
   onCloseAutoFocus: (e: Event) => void;
 }) {
   const draft = useAppStore((s) => s.schedule.entries[DIALOG]);
+  const isNew = useAppStore((s) => s.schedule.newEntry !== null && s.schedule.newEntry === s.schedule.entries[DIALOG]?.id);
   const edit = useAppStore((s) => s.editEntry);
   const save = useAppStore((s) => s.saveEntry);
+  const closeEntry = useAppStore((s) => s.closeEntry);
   const saveAndPublish = useAppStore((s) => s.saveAndPublishEntry);
   const canPublish = useCanPublish();
   const reload = useAppStore((s) => s.reloadEntry);
-  const close = useAppStore((s) => s.closeScheduleDialog);
+  const discard = useAppStore((s) => s.closeScheduleDialog);
   const id = useId();
   // A dialog opened in another org is not this page's.
   if (draft?.orgId !== orgId) return null;
@@ -61,6 +64,7 @@ export function EntryDialog({
   const saving = state.kind === 'saving';
   const error = draftError(state);
   const stale = state.kind === 'stale';
+  const loses = closeLoses(draft);
   const problems = entryProblems(d);
   const screen = d.target === 'screen' ? screens.find((s) => s.id === d.screenId) : undefined;
   const names = new Map(playlists.map((p) => [p.id, p.name]));
@@ -77,7 +81,7 @@ export function EntryDialog({
           at: new Date(now),
         })
       : null;
-  // As drafted, as Save draft and then Publish give it; and, where Save and publish is offered, over
+  // As drafted, as the page's Publish gives it; and, where Save and publish is offered, over
   // what screens have, as that pinned publish gives it: other drafts stay off screens.
   const preview = week(entries);
   const afterPublish = canPublish ? week(publishedEntries(entries)) : null;
@@ -85,18 +89,21 @@ export function EntryDialog({
   // The playlist's spots that go with it when it has never been published.
   const firstSpots = playlist && !playlist.published ? spots.filter((s) => playlist.spotIds.includes(s.id) && !s.published) : [];
 
+  // Enter in a field, Escape or ×: Done, which never loses an edit; only Discard changes does.
   function submit(e: SubmitEvent) {
     e.preventDefault();
-    if (!problems.length) void save(orgId);
+    void closeEntry(orgId);
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && close()}>
+    <Dialog open onOpenChange={(open) => !open && void closeEntry(orgId)}>
       {/* Scroll padding the height of the stuck footer, so a field focused near the foot scrolls clear of it (#253). */}
       <DialogContent className="max-h-[90dvh] scroll-pb-56 overflow-y-auto sm:max-w-xl" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
-          <DialogTitle>{draft.record ? 'Change schedule entry' : 'Schedule a playlist'}</DialogTitle>
-          <DialogDescription>Days and times are each screen's own, in its time zone. Saved as a draft: Publish sends it.</DialogDescription>
+          <DialogTitle>{isNew ? 'Schedule a playlist' : 'Change schedule entry'}</DialogTitle>
+          <DialogDescription>
+            Days and times are each screen's own, in its time zone. Changes save as a draft as you make them: Publish sends them.
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid grid-cols-1 gap-4">
           <PlaylistField id={`${id}-playlist`} value={d.playlistId} playlists={playlists} onPick={(playlistId) => edit({ playlistId })} />
@@ -191,10 +198,18 @@ export function EntryDialog({
           {(error || problems.length > 0) && (
             <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
               {problems[0] ?? error}
-              {stale && (
+              {stale ? (
                 <Button type="button" variant="outline" size="sm" onClick={() => void reload(orgId)}>
                   <RotateCwIcon aria-hidden /> Reload
                 </Button>
+              ) : (
+                // Refused for a reason it can say, or no answer: the edit is still here, and saves when tried again.
+                state.kind === 'refused' &&
+                !problems.length && (
+                  <Button type="button" variant="outline" size="sm" onClick={() => void save(orgId)}>
+                    Try again
+                  </Button>
+                )
               )}
             </div>
           )}
@@ -209,13 +224,20 @@ export function EntryDialog({
             </p>
           )}
           {/* Stuck to the dialog's foot (#253): on a phone its fields scroll, and Save would be below them. The negative margins span the dialog's padding. */}
-          <DialogFooter className="sticky -bottom-6 -mx-6 -mb-6 border-t bg-popover px-6 pt-4 pb-6">
-            <Button type="button" variant="outline" onClick={close}>
-              Cancel
-            </Button>
-            <Button type="submit" variant={canPublish ? 'outline' : 'default'} disabled={saving || problems.length > 0}>
-              {saving && <LoaderCircleIcon className="animate-spin" aria-hidden />} Save draft
-            </Button>
+          <DialogFooter className="sticky -bottom-6 -mx-6 -mb-6 items-center border-t bg-popover px-6 pt-4 pb-6">
+            <p role="status" className="mr-auto text-xs text-muted-foreground">
+              {saving && <LoaderCircleIcon className="mr-1 inline size-3 animate-spin" aria-hidden />}
+              {saveWord(state)}
+            </p>
+            {loses ? (
+              <Button type="button" variant="outline" onClick={discard}>
+                Discard changes
+              </Button>
+            ) : (
+              <Button type="submit" variant={canPublish ? 'outline' : 'default'}>
+                Done
+              </Button>
+            )}
             {canPublish && (
               <Button type="button" disabled={saving || problems.length > 0} onClick={() => void saveAndPublish(orgId)}>
                 Save and publish
