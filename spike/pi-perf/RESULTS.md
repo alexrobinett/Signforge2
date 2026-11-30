@@ -1694,3 +1694,54 @@ Menu board 1.5.2 steps its rows' type down (to 70% at most) before it drops rows
 - **Every run is under 1%**, with no frame over 50 ms, in both builds.
 - **Menu board's prepare costs about 85 ms more** at this worst case: each 5% step lays the list out again. It is still about half the 500 ms budget, and a board that fits at full size takes no step.
 - **Weather and Room status prepare as before**: one measurement each.
+
+## A bound photo decoded once (issue #232, 2026-11-30)
+
+What #635 and #641 left of the first prepare after a page load, measured again on master `c0d3de78`: in portrait Info frame and Announcement were still over 500 ms. Pi 400 at 1080p 60 Hz, the supervisor and soak logger stopped while measured, portrait with the output rotated (`wlr-randr --transform 90`) and restored afterwards.
+
+**Content.** The stress example's Announcement (4K river photo, QR code), Info frame (4K kitchen photo), Countdown, News and Room status, each in Pop, 10 s, their own data and no bindings; Photo promo (`photo-river`, the 4K river photo) and C-store promo (`energy`, three SVG bottles) as the stress example has them, 10 s. Built with `sf build` once per orientation and served beside the deployed player (release 4) under `players/4/m232*/<orientation>/`: master's SDK (A) and the branch's (E), the same player.
+
+**Method.** As for #635 and #641, through DevTools: per spot, one page load with the HTTP cache and the origin's storage cleared, 12 s to settle, then three page loads keeping both (five for Photo promo and C-store promo in portrait), as a kiosk restart does. The figure is the page's first prepare (`__sf.prepares[0]`). ABBA: A, E, E, A.
+
+**Where the photo's time went.** A trace of Announcement's first prepare in portrait, a load keeping storage (796 ms): the SDK's `img.decode()` was queued after `prepare`, which un-hides the photo at its end, and decoded the 3413x1920 photo from 614 to 804 ms. The first frame's raster asked for the same photo at 722 ms, while that decode still ran: it found no decoded copy, waited 80 ms behind the first for the photo's header and decoded it again, 170 ms, to 975 ms. Info frame's photo was decoded once (105 ms) and the raster used it.
+
+**The fix** (`packages/template-sdk`): each `[data-sf-src]` image gets its source and its `decode()` as `init` arrives, before the frame's size, the theme and `prepare`, and is unpainted (`img[data-sf-decoding]{visibility:hidden!important}`) until that decode is done. The same trace on the branch: one decode, from 75 ms after `init` to 275 ms, then a 26 ms upload; the prepare took 545 ms. The steps, portrait, storage kept:
+- B, the decode started where the source was set before (after the theme), and the photo unpainted until it ends: Announcement 485 to 550 ms, Info frame 422 to 445 (A 723 to 767 and 501 to 546).
+- C, the source and decode as `init` arrives: Announcement 432 to 505 ms against B's 498 to 539, BCCB.
+- D, C with a task's yield after the frame's size, so the frame commits the decode before `prepare` runs: 481 to 521 ms against C's 482 to 504, no difference, not kept.
+
+**A against E**, the page's first prepare. Storage kept: range and median of six loads (ten for Photo promo and C-store promo in portrait); cleared: one load a pass.
+
+| Orientation | Spot | A, storage kept | E, storage kept | A, cleared | E, cleared |
+| --- | --- | --- | --- | --- | --- |
+| portrait | Announcement | 727-760 ms (747) | 448-555 ms (501) | 887, 893 | 669, 659 |
+| | Info frame | 501-553 (527) | 417-445 (429) | 676, 664 | 583, 568 |
+| | Countdown | 385-426 (393) | 377-396 (385) | 544, 560 | 566, 562 |
+| | News | 321-347 (338) | 320-371 (325) | 489, 500 | 495, 486 |
+| | Room status | 351-371 (358) | 354-380 (367) | 508, 510 | 523, 508 |
+| | Photo promo | 434-631 (464) | 392-463 (423) | 535, 658 | 452, 445 |
+| | C-store promo | 227-288 (261) | 248-264 (254) | 307, 305 | 313, 312 |
+| landscape | Announcement | 381-431 (400) | 317-374 (346) | 550, 558 | 522, 487 |
+| | Info frame | 427-474 (440) | 380-414 (393) | 588, 578 | 545, 549 |
+| | Countdown | 351-392 (375) | 366-397 (377) | 549, 540 | 543, 541 |
+| | News | 296-329 (318) | 304-325 (316) | 470, 475 | 473, 477 |
+| | Room status | 336-361 (345) | 332-360 (341) | 494, 500 | 499, 499 |
+| | Photo promo | 285-338 (293) | 260-298 (262) | 359, 351 | 315, 296 |
+| | C-store promo | 209-262 (250) | 242-275 (257) | 268, 293 | 322, 344 |
+
+- **Over a photo the first prepare is about 245 ms sooner in portrait for Announcement, about 100 ms for Info frame, and about 50 ms for both in landscape** (medians), the ranges apart. Every kit template is now under 500 ms after a page load that keeps storage, in both orientations, but Announcement in portrait: 448 to 555 ms, median 501.
+- **Without a photo, nothing moves**: Countdown, News and Room status are within the spread. C-store promo's SVGs too with storage kept; its two cleared loads in landscape were slower (322, 344 against 268, 293) and its portrait ones the same.
+- **What is left in Announcement's portrait prepare** (the trace above): about 240 ms to the template's `loaded`, as for every kit template, then 75 ms to the decode's start, 200 ms decoding the photo and 26 ms uploading it. The photo decodes at full size: a JPEG's YUV planes decode whole whatever the drawn size, and master's raster decode for a box of about 1024x576 took as long. So what is left is the photo's size: a 4K photo covering a portrait screen is 3413x1920, 6.6 megapixels. A copy cut to 1080x1920 (#576) would be 2.1, about a third of the decode.
+
+**Playback.** `isolate.py 40 fade` and `isolate.py 90 fade` over `announcement-pop+info-frame-pop+countdown-pop+photo-river+energy`, ABBA:
+
+| Run | Orientation | Overall | Playing | Loading next | Transition | Worst frame |
+| --- | --- | --- | --- | --- | --- | --- |
+| A, 40 s | landscape | 0.12, 0.21% | 0.00, 0.05% | 4.84, 6.67% | 0.00, 0.00% | 33, 50 ms |
+| E, 40 s | landscape | 0.17, 0.29 | 0.00, 0.00 | 7.14, 11.86 | 0.00, 0.00 | 50, 50 |
+| A, 40 s | portrait | 0.46, 0.38 | 0.14, 0.14 | 4.55, 4.55 | 3.33, 1.65 | 50, 50 |
+| E, 40 s | portrait | 0.50, 0.50 | 0.09, 0.14 | 7.41, 7.50 | 3.23, 2.44 | 67, 67 |
+| A, 90 s | portrait | 0.44, 0.41 | 0.12, 0.16 | 6.19, 4.59 | 2.17, 1.80 | 50, 67 |
+| E, 90 s | portrait | 0.41, 0.41 | 0.08, 0.12 | 7.30, 7.30 | 1.83, 1.07 | 67, 67 |
+
+Overall within the same spread and under 1% throughout; repeat prepares as before (portrait 224 to 441 ms in A, 224 to 423 in E). Frames dropped while the next spot loads ran higher in every E run (7.1 to 11.9% against 4.6 to 6.7%), and while fading lower; the next spot's photo now decodes from its `init` on, while the spot on screen plays. The worst frame in portrait was 67 ms in all four E runs and in one of four A runs, over the 50 ms budget in both builds; `isolate.py` does not say in which phase.
