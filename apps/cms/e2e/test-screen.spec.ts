@@ -84,8 +84,11 @@ test('a new org opens a test screen, pairs it, publishes to it and sees it play;
   // The screen's page: a test screen, with no wake or sleep (a tab has no panel).
   await page.reload();
   await hydrated(page);
-  await expect(page.getByRole('button', { name: 'Identify (10 s)' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Sleep now|Wake now/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Identify (10 s)' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /Sleep now|Wake now/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
   await axe(page);
   await shots(page, '42-test-screen-detail');
   await page.getByRole('link', { name: 'Screens', exact: true }).first().click();
@@ -95,7 +98,7 @@ test('a new org opens a test screen, pairs it, publishes to it and sees it play;
   await page.getByRole('link', { name: 'Test screen' }).click();
 
   // Revoked from its page: the tab wipes its credential and files, and shows a code again.
-  await page.getByRole('button', { name: /More actions/ }).click();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Revoke…' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke' }).click();
   await expect(page.getByText(/credential was revoked/)).toBeVisible();

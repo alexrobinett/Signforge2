@@ -48,7 +48,7 @@ test('a screen paired with a place, its time zone switched only when asked, then
   screenId = new URL(page.url()).pathname.split('/').at(-1) ?? '';
 
   // Moved on its page: the offer left alone keeps the screen's zone.
-  await page.getByRole('button', { name: 'More actions: settings, display hours, revoke' }).click();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Settings and groups…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings' });
   await expect(dialog.getByText('Reykjavík', { exact: true })).toBeVisible();

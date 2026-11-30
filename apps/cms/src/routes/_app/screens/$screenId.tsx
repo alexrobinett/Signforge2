@@ -8,7 +8,7 @@
 import { Badge } from '~/components/ui/badge';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, getRouteApi, Link, notFound } from '@tanstack/react-router';
-import { LoaderCircleIcon, MoonIcon, MoreHorizontalIcon, RotateCwIcon, ScanEyeIcon, SunIcon, UndoIcon, ZapIcon } from 'lucide-react';
+import { ChevronDownIcon, LoaderCircleIcon, MoonIcon, RotateCwIcon, ScanEyeIcon, SunIcon, UndoIcon, ZapIcon } from 'lucide-react';
 import { useId, type SubmitEvent, type ReactNode } from 'react';
 import { EditorFields } from '~/components/editor';
 import { describeHours, DisplayHoursEditor, WeekBars } from '~/components/screens/display-hours-editor';
@@ -42,7 +42,6 @@ import type { PlaylistView } from '~/lib/playlists';
 import { describeWhen, howItReaches, runsAfter, stateWord, timeWord, type ScheduleEntryView } from '~/lib/schedule';
 import { isOrientation, listedGroups, type GroupView, type ScreenView } from '~/lib/screen-types';
 import { byName } from '~/lib/targets';
-import { cn } from '~/lib/utils';
 import { playlistsQuery } from '~/queries/playlists';
 import { scheduleQuery } from '~/queries/schedule';
 import { getScreen } from '~/server/screens.functions';
@@ -99,7 +98,7 @@ function NeedsYouFix({
             )
           : null;
   return (
-    <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-2 text-sm text-status-needs-you-foreground">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-status-needs-you-foreground">
       <span className="min-w-0 wrap-anywhere">{line}.</span>
       {fix && <EditorFields>{fix}</EditorFields>}
     </div>
@@ -171,166 +170,168 @@ function ScreenPage() {
   const run = (label: string, tool: ScreenAction['tool'], input: Record<string, unknown>, done: string) =>
     void actOnScreen(screen.id, { label, tool, input, done });
 
-  const spinner = (label: string, icon: ReactNode) => (busy === label ? <LoaderCircleIcon className="animate-spin" aria-hidden /> : icon);
   const override = screen.displayOverride;
   const playIsTheFix = screen.state.kind === 'needs_you' && screen.state.reason === 'nothing_published' && playlists.length > 0;
-  // Drawn only with a button in it: an editor who cannot publish, where Play is the fix, has none (#474).
-  const playsGroup = !playIsTheFix || canPublish;
 
   return (
     <div className="space-y-5">
-      <div className="space-y-1.5">
-        <nav aria-label="Breadcrumb" className="flex gap-1.5 text-sm">
-          <Link to="/screens" className="text-primary underline-offset-4 hover:underline">
-            Screens
-          </Link>
-          <span aria-hidden className="text-muted-foreground">
-            /
-          </span>
-          <span aria-current="page" className="min-w-0 text-muted-foreground wrap-anywhere">
-            {screen.name}
-          </span>
-        </nav>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
-          <h1 className="min-w-0 text-3xl leading-tight font-semibold tracking-tight wrap-anywhere">{screen.name}</h1>
-          {/* Its own row on a phone, so the seconds since it was heard cannot push it onto another line (#375). */}
-          <span className="flex items-center gap-2 tabular-nums max-sm:basis-full">
-            <ScreenStatus screen={screen} now={now} />
-            {screen.kind === 'browser' && <Badge title="The player in a browser tab">Test screen</Badge>}
-            {screen.lastSeenAt && <span className="text-meta text-muted-foreground">last heard {ago(now - screen.lastSeenAt)} ago</span>}
-          </span>
-          {screen.state.kind === 'needs_you' && (
-            <NeedsYouFix
-              reason={screen.state.reason}
-              line={d.line}
-              canFix={canManage}
-              fellBackFrom={fallbackPublish}
-              hasPlaylists={playlists.length > 0}
-              onPlay={() => openNewEntry(orgId, { target: 'screen', screenId: screen.id })}
-              onMakePlaylist={() => void startNewPlaylist(orgId)}
-            />
-          )}
-          {canManage && !revoked && (
-            <div className="flex flex-wrap gap-2 sm:ml-auto">
-              <EditorFields>
-                {/* What it plays, apart from what is done to the screen now (#367). */}
-                {playsGroup && (
-                  <fieldset className="flex flex-wrap gap-2">
-                    <legend className="sr-only">What it plays</legend>
-                    {/* When it is the fix, beside why, it is not drawn twice. */}
-                    {!playIsTheFix && (
-                      <Button variant="outline" onClick={() => openNewEntry(orgId, { target: 'screen', screenId: screen.id })}>
-                        Play on this screen…
-                      </Button>
-                    )}
-                    {canPublish && (
-                      <>
-                        {/* Disruptive, and marked so: it cuts in at once over whatever the screen plays. */}
-                        <Button
-                          variant="outline"
-                          className="border-status-updating text-status-updating-foreground hover:bg-status-updating-muted"
-                          aria-describedby="takeover-hint"
-                          onClick={() => openTakeover(orgId, { target: 'screen', screenId: screen.id })}
-                        >
-                          <ZapIcon aria-hidden /> Take over this screen…
-                        </Button>
-                        <span id="takeover-hint" className="sr-only">
-                          Cuts in at once over whatever the screen plays.
-                        </span>
-                      </>
-                    )}
-                  </fieldset>
-                )}
-                <fieldset className={cn('flex flex-wrap gap-2', playsGroup && 'sm:border-l sm:pl-2')}>
-                  <legend className="sr-only">The screen now</legend>
+      {/* The title with its state and facts, then why it needs you, then one row of actions: what it plays first, and
+          what is done to the screen now in one menu, as those are rare (UX audit B3). */}
+      <div className="space-y-3">
+        <div className="space-y-1.5">
+          <nav aria-label="Breadcrumb" className="flex gap-1.5 text-sm">
+            <Link to="/screens" className="text-primary underline-offset-4 hover:underline">
+              Screens
+            </Link>
+            <span aria-hidden className="text-muted-foreground">
+              /
+            </span>
+            <span aria-current="page" className="min-w-0 text-muted-foreground wrap-anywhere">
+              {screen.name}
+            </span>
+          </nav>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
+            <h1 className="min-w-0 text-3xl leading-tight font-semibold tracking-tight wrap-anywhere">{screen.name}</h1>
+            {/* Its own row on a phone, so the seconds since it was heard cannot push it onto another line (#375). */}
+            <span className="flex items-center gap-2 tabular-nums max-sm:basis-full">
+              <ScreenStatus screen={screen} now={now} />
+              {screen.kind === 'browser' && <Badge title="The player in a browser tab">Test screen</Badge>}
+              {screen.lastSeenAt && <span className="text-meta text-muted-foreground">last heard {ago(now - screen.lastSeenAt)} ago</span>}
+            </span>
+          </div>
+          <p className="text-md text-muted-foreground">
+            {/* No pixel size: templates fit any resolution (#463). */}
+            {screen.orientation === 'portrait' ? 'Portrait' : 'Landscape'} · {inGroups.length ? `group ${inGroups.map((g) => g.name).join(', ')}` : 'No group'}{' '}
+            · {screen.timezone.replaceAll('_', ' ')}
+            {screen.place && ` · in ${screen.place.name}`}
+            {plays?.playlist && (
+              <>
+                {' · '}
+                <Link to="/schedule" onClick={() => chooseWeekScreen(screen.id)} className="underline underline-offset-4">
+                  {plays.takeover ? 'takeover: ' : 'plays '}
+                  {plays.playlist.name} now
+                </Link>
+              </>
+            )}
+          </p>
+        </div>
+        {screen.state.kind === 'needs_you' && (
+          <NeedsYouFix
+            reason={screen.state.reason}
+            line={d.line}
+            canFix={canManage}
+            fellBackFrom={fallbackPublish}
+            hasPlaylists={playlists.length > 0}
+            onPlay={() => openNewEntry(orgId, { target: 'screen', screenId: screen.id })}
+            onMakePlaylist={() => void startNewPlaylist(orgId)}
+          />
+        )}
+        {canManage && !revoked && (
+          <div className="flex flex-wrap items-center gap-2">
+            <EditorFields>
+              {/* When it is the fix, beside why, it is not drawn twice; the one filled button, unless a fix beside why is. */}
+              {!playIsTheFix && (
+                <Button
+                  variant={screen.state.kind === 'needs_you' ? 'outline' : 'default'}
+                  onClick={() => openNewEntry(orgId, { target: 'screen', screenId: screen.id })}
+                >
+                  Play on this screen…
+                </Button>
+              )}
+              {canPublish && (
+                <>
+                  {/* Disruptive, and marked so: it cuts in at once over whatever the screen plays. In the menu on a phone. */}
                   <Button
                     variant="outline"
+                    className="border-status-updating text-status-updating-foreground hover:bg-status-updating-muted max-sm:hidden"
+                    aria-describedby="takeover-hint"
+                    onClick={() => openTakeover(orgId, { target: 'screen', screenId: screen.id })}
+                  >
+                    <ZapIcon aria-hidden /> Take over this screen…
+                  </Button>
+                  <span id="takeover-hint" className="sr-only">
+                    Cuts in at once over whatever the screen plays.
+                  </span>
+                </>
+              )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline">
+                    {busy ? <LoaderCircleIcon className="animate-spin" aria-hidden /> : null}
+                    Screen
+                    <ChevronDownIcon aria-hidden />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  {canPublish && (
+                    <DropdownMenuItem
+                      className="sm:hidden"
+                      aria-describedby="takeover-hint"
+                      onSelect={() => openTakeover(orgId, { target: 'screen', screenId: screen.id })}
+                    >
+                      <ZapIcon aria-hidden className="text-status-updating-foreground" /> Take over this screen…
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem
                     disabled={!!busy}
-                    onClick={() =>
+                    onSelect={() =>
                       run('identify', 'screen_command', { command: 'identify' }, 'Sent. The screen shows its name for 10 seconds, if it is connected.')
                     }
                   >
-                    {spinner('identify', <ScanEyeIcon aria-hidden />)} Identify (10 s)
-                  </Button>
-                  {/* A restart goes only to a screen in touch (#253): off, with the reason by the actions. */}
-                  <Button
-                    variant="outline"
+                    <ScanEyeIcon aria-hidden /> Identify (10 s)
+                  </DropdownMenuItem>
+                  {/* A restart goes only to a screen in touch (#253): off, with the reason under the actions. */}
+                  <DropdownMenuItem
                     disabled={!!busy || !inTouch}
                     aria-describedby={inTouch ? undefined : 'restart-off'}
-                    onClick={() => run('restart', 'screen_command', { command: 'restart' }, 'Sent. The player restarts and plays from its cache at once.')}
+                    onSelect={() => run('restart', 'screen_command', { command: 'restart' }, 'Sent. The player restarts and plays from its cache at once.')}
                   >
-                    {spinner('restart', <RotateCwIcon aria-hidden />)} Restart player
-                  </Button>
+                    <RotateCwIcon aria-hidden /> Restart player
+                  </DropdownMenuItem>
                   {/* A browser tab has no panel to power: it ignores wake and sleep. */}
                   {screen.kind === 'browser' ? null : override ? (
-                    <Button
-                      variant="outline"
+                    <DropdownMenuItem
                       disabled={!!busy}
-                      onClick={() => run('display', 'screen_command', { command: 'display_auto' }, 'Back to its display hours.')}
+                      onSelect={() => run('display', 'screen_command', { command: 'display_auto' }, 'Back to its display hours.')}
                     >
-                      {spinner('display', <UndoIcon aria-hidden />)} Back to display hours
-                    </Button>
+                      <UndoIcon aria-hidden /> Back to display hours
+                    </DropdownMenuItem>
                   ) : screen.heartbeat?.displayOn === false || screen.state.kind === 'asleep' ? (
-                    <Button
-                      variant="outline"
+                    <DropdownMenuItem
                       disabled={!!busy}
-                      onClick={() => run('display', 'screen_command', { command: 'display_on' }, 'Waking it until its next scheduled change.')}
+                      onSelect={() => run('display', 'screen_command', { command: 'display_on' }, 'Waking it until its next scheduled change.')}
                     >
-                      {spinner('display', <SunIcon aria-hidden />)} Wake now
-                    </Button>
+                      <SunIcon aria-hidden /> Wake now
+                    </DropdownMenuItem>
                   ) : (
-                    <Button
-                      variant="outline"
+                    <DropdownMenuItem
                       disabled={!!busy}
-                      onClick={() => run('display', 'screen_command', { command: 'display_off' }, 'Sleeping it until its next scheduled change.')}
+                      onSelect={() => run('display', 'screen_command', { command: 'display_off' }, 'Sleeping it until its next scheduled change.')}
                     >
-                      {spinner('display', <MoonIcon aria-hidden />)} Sleep now
-                    </Button>
+                      <MoonIcon aria-hidden /> Sleep now
+                    </DropdownMenuItem>
                   )}
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="outline" size="icon" aria-label="More actions: settings, display hours, revoke">
-                        <MoreHorizontalIcon aria-hidden />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onSelect={() => openScreenSettings(orgId, screen, groupIds)}>Settings and groups…</DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => openDisplayHours(orgId, screen)}>Display hours…</DropdownMenuItem>
-                      {owner && (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => askToRevoke(true)}>
-                            Revoke…
-                          </DropdownMenuItem>
-                        </>
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </fieldset>
-              </EditorFields>
-              {!inTouch && (
-                <p id="restart-off" className="basis-full text-meta text-muted-foreground sm:text-right">
-                  Restart is off: the screen cannot be reached now, and a restart only reaches a screen in touch.
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-        <p className="text-md text-muted-foreground">
-          {/* No pixel size: templates fit any resolution (#463). */}
-          {screen.orientation === 'portrait' ? 'Portrait' : 'Landscape'} · {inGroups.length ? `group ${inGroups.map((g) => g.name).join(', ')}` : 'No group'} ·{' '}
-          {screen.timezone.replaceAll('_', ' ')}
-          {screen.place && ` · in ${screen.place.name}`}
-          {plays?.playlist && (
-            <>
-              {' · '}
-              <Link to="/schedule" onClick={() => chooseWeekScreen(screen.id)} className="underline underline-offset-4">
-                {plays.takeover ? 'takeover: ' : 'plays '}
-                {plays.playlist.name} now
-              </Link>
-            </>
-          )}
-        </p>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => openScreenSettings(orgId, screen, groupIds)}>Settings and groups…</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => openDisplayHours(orgId, screen)}>Display hours…</DropdownMenuItem>
+                  {owner && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => askToRevoke(true)}>
+                        Revoke…
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </EditorFields>
+            {!inTouch && (
+              <p id="restart-off" className="basis-full text-meta text-muted-foreground">
+                Restart is off: the screen cannot be reached now, and a restart only reaches a screen in touch.
+              </p>
+            )}
+          </div>
+        )}
         <p role="status" className={notice?.ok === false ? 'text-sm font-medium text-destructive' : 'text-sm text-muted-foreground'}>
           {notice?.text}
         </p>

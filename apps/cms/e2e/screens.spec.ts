@@ -57,6 +57,12 @@ async function sync(request: APIRequestContext, credential: string, display = { 
   return (await res.json()) as { commands: unknown[] };
 }
 
+/** Chooses `name` from the screen page's Screen menu (UX audit B3). */
+async function screenAction(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
+  await page.getByRole('menuitem', { name }).click();
+}
+
 /**
  * As if the screen stopped syncing `minutes` ago: its last sync moved back in the run's local D1,
  * which the dev API reads (`e2e/global-setup.ts`). Waiting out the org's 5-minute minimum would do the same, slowly.
@@ -133,18 +139,17 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await fix.click();
   await expect(page.getByRole('dialog', { name: 'Schedule a playlist' })).toBeVisible();
   await page.keyboard.press('Escape');
-  // What it plays apart from what is done to the screen now, Play not drawn there again while it is the fix; Take
-  // over said to cut in at once.
+  // What it plays apart from what is done to the screen now, in its menu (UX audit B3), Play not drawn there again
+  // while it is the fix; Take over said to cut in at once.
   await expect(page.getByRole('button', { name: 'Play on this screen…' })).toHaveCount(1);
-  await expect(page.getByRole('group', { name: 'What it plays' }).getByRole('button')).toHaveText(['Take over this screen…']);
-  await expect(page.getByRole('group', { name: 'The screen now' }).getByRole('button', { name: 'Identify (10 s)' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Take over this screen…' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Take over this screen…' })).toHaveAccessibleDescription('Cuts in at once over whatever the screen plays.');
   // The thumbnail's corner fits the stage around it: the stage's radius less its padding (#383).
   const stageCorner = await innerCorner(page.getByRole('img', { name: 'Nothing published yet' }));
   expect(stageCorner.radius).toBe(stageCorner.fits);
   // And a menu's item, its highlight, inside the menu (ui/dropdown-menu.tsx).
-  await page.getByRole('button', { name: 'More actions: settings, display hours, revoke' }).click();
-  const itemCorner = await innerCorner(page.getByRole('menuitem').first(), page.getByRole('menu'));
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
+  const itemCorner = await innerCorner(page.getByRole('menuitem', { name: 'Identify (10 s)' }), page.getByRole('menu'));
   expect(itemCorner.radius).toBe(itemCorner.fits);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menu')).toHaveCount(0);
@@ -161,7 +166,7 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await page.clock.setFixedTime(step);
   await page.setViewportSize({ width: 390, height: 844 });
   const heardLine = page.getByText(/^last heard \d+ s ago$/);
-  const boxes = () => Promise.all([heardLine.boundingBox(), page.getByRole('button', { name: 'Sleep now' }).boundingBox()]);
+  const boxes = () => Promise.all([heardLine.boundingBox(), page.getByRole('button', { name: 'Screen', exact: true }).boundingBox()]);
   const heardAgo = async (seconds: number) => {
     await d1(`UPDATE screens SET last_seen_at = ${step - seconds * 1000} WHERE id = '${lobbyId}'`);
     await page.reload();
@@ -183,14 +188,16 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await hydrated(page);
 
   // Sleep now: stored, and carried by the next sync to the screen.
-  await page.getByRole('button', { name: 'Sleep now' }).click();
+  await screenAction(page, 'Sleep now');
   await expect(page.getByRole('status').filter({ hasText: 'Sleeping it until' })).toBeVisible();
   await expect(page.getByText(/Put to sleep from the CMS until/)).toBeVisible();
   expect((await sync(request, credential)).commands).toEqual([{ type: 'display', override: { state: 'off', until: expect.any(String) } }]);
-  await page.getByRole('button', { name: 'Back to display hours' }).click();
-  await expect(page.getByRole('button', { name: 'Sleep now' })).toBeVisible();
+  await screenAction(page, 'Back to display hours');
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Sleep now' })).toBeVisible();
+  await page.keyboard.press('Escape');
 
-  await page.getByRole('button', { name: 'Identify (10 s)' }).click();
+  await screenAction(page, 'Identify (10 s)');
   await expect(page.getByRole('status').filter({ hasText: 'shows its name for 10 seconds' })).toBeVisible();
 
   // Display hours, checked as the player checks them.
@@ -331,7 +338,7 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await page.setViewportSize({ width: 1280, height: 720 });
 
   // Revoke, behind a confirmation: the screen is refused from then on.
-  await page.getByRole('button', { name: /More actions/ }).click();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Revoke…' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke' }).click();
   await expect(page.getByText(/credential was revoked/)).toBeVisible();
@@ -369,7 +376,7 @@ test('an edit keeps a change someone else made while the form was open, and refu
 
   await page.goto(`/screens/${lobby}`);
   await hydrated(page);
-  await page.getByRole('button', { name: /More actions/ }).click();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Settings and groups…' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await settings.getByLabel('Windows').check();
@@ -382,7 +389,7 @@ test('an edit keeps a change someone else made while the form was open, and refu
   expect(groups.find((g) => g.id === group.id)?.screenIds).toEqual([hall, lobby].sort());
 
   // An agent renames the screen while the form is open; the person's rename is refused, not written over it.
-  await page.getByRole('button', { name: /More actions/ }).click();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Settings and groups…' }).click();
   await tool('update_screen', { screenId: lobby, name: 'Front lobby' });
   await settings.getByLabel('Name').fill('Main lobby');
@@ -519,14 +526,15 @@ test("a screen's actions are disabled in the server's HTML, until the page has h
   const { code } = await startPairing(request);
   const { screen } = await tool(page, 'claim_screen', { code, name: 'Front window', timezone: 'UTC', orientation: 'landscape' });
   const path = `/screens/${screen.id}`;
-  const names = ['Identify (10 s)', 'Restart player', 'More actions: settings, display hours, revoke'];
+  const names = ['Play on this screen…', 'Screen'];
   expect(await disabledOnServer(page, path, names)).toEqual(Object.fromEntries(names.map((n) => [n, [true]])));
-  // Rendered by the server, they are enabled once the page has hydrated.
+  // Rendered by the server, they are enabled once the page has hydrated, and the menu's actions with them.
   await page.goto(path);
   await hydrated(page);
-  await expect(page.getByRole('button', { name: 'Identify (10 s)' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Identify (10 s)' })).toBeEnabled();
   // But for Restart: a screen not heard from yet cannot be reached, so it stays off, and says why (#253).
-  const restart = page.getByRole('button', { name: 'Restart player' });
+  const restart = page.getByRole('menuitem', { name: 'Restart player' });
   await expect(restart).toBeDisabled();
   await expect(restart).toHaveAccessibleDescription('Restart is off: the screen cannot be reached now, and a restart only reaches a screen in touch.');
   // Heard from, with nothing published to it, it needs you: its fix is off in the server's HTML too (review of #458).
@@ -560,11 +568,9 @@ test('an editor who may not publish, where Play is the fix, sees no empty What i
   await page.goto(`/screens/${screen.id}`);
   await hydrated(page);
   await expect(page.getByRole('main').locator('[data-slot="button"][data-variant="default"]')).toHaveAccessibleName('Play on this screen…');
-  await expect(page.getByRole('group', { name: 'What it plays' })).toHaveCount(0);
-  const now = page.getByRole('group', { name: 'The screen now' });
-  await expect(now.getByRole('button', { name: 'Identify (10 s)' })).toBeVisible();
-  // Nothing before it to divide it from.
-  expect(await now.evaluate((f) => getComputedStyle(f).borderLeftWidth)).toBe('0px');
+  // Nor a Take over: the screen's menu alone, after the fix (UX audit B3).
+  await expect(page.getByRole('button', { name: 'Take over this screen…' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Screen', exact: true })).toBeVisible();
   await axe(page);
   await shots(page, '28-screen-editor-play-fix');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -581,7 +587,8 @@ test("Take over's notice keeps a name with no break inside the dialog at a phone
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/screens/${screen.id}`);
   await hydrated(page);
-  await page.getByRole('button', { name: 'Take over this screen…' }).click();
+  // On a phone, Take over is in the screen's menu (UX audit B3).
+  await screenAction(page, 'Take over this screen…');
   const dialog = page.getByRole('dialog', { name: 'Take over screens' });
   await choose(dialog.getByRole('combobox', { name: 'Playlist', exact: true }), unbroken);
   const notice = dialog.getByText('also becomes the default playlist', { exact: false });

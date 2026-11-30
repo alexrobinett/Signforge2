@@ -68,3 +68,24 @@ test("the sidebar's search and agent buttons stay inside its padding, as its lin
   const agent = await rightOf(page, 'Ask the agent');
   expect(agent.x + agent.width).toBeLessThanOrEqual(link.x + link.width + 0.5);
 });
+
+test("a screen's page: its title, state and facts, then why it needs you, then its actions in one row (B3)", async () => {
+  await page.goto(`/screens/${first}`);
+  await hydrated(page);
+  const facts = (await page.getByText(/^Landscape · No group · America\/New York/).boundingBox())!;
+  const why = (await page.getByText('Nothing is published to it yet.').boundingBox())!;
+  const tops = async (names: string[]) => Promise.all(names.map(async (name) => (await page.getByRole('button', { name, exact: true }).boundingBox())!.y));
+  // The facts under the title, before anything to press; the actions in one row under why.
+  expect(facts.y + facts.height).toBeLessThanOrEqual(why.y);
+  const row = await tops(['Play on this screen…', 'Take over this screen…', 'Screen']);
+  expect(new Set(row).size).toBe(1);
+  expect(row[0]).toBeGreaterThan(why.y + why.height);
+  // On a phone: Play and the menu, one row, Take over in the menu.
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(new Set(await tops(['Play on this screen…', 'Screen'])).size).toBe(1);
+  await expect(page.getByRole('button', { name: 'Take over this screen…' })).toBeHidden();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Take over this screen…' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1440, height: 900 });
+});
