@@ -63,8 +63,8 @@ does and logs it. GET /display reports the last reading and how often a set took
 "resets"}); the player sends it in its heartbeat, so the screen's tools show it. A panel that refuses
 MODE is set MODE_TRIES times in a row, then once every MODE_RETRY_S, its own mode reported meanwhile
 (#558); a reading other than the one it is stuck at, or none (the panel unplugged), ends the wait, so a panel
-plugged back in is set at its next check. A check that fails unexpectedly is logged (then once an hour while it goes on) and the
-reading dropped, so none looks current. Not read while the panel is off: the signal is off by design
+plugged back in is set at its next check. No reading drops the last one (#692), and so does a check that fails unexpectedly,
+which is logged (then once an hour while it goes on), so none looks current. Not read while the panel is off: the signal is off by design
 then, and setting a mode would turn it on.
 SF_MODE=preferred holds no mode: the signage OS image (device/bootc) meets panels of any size, so the signal comes on
 at the panel's preferred mode, and the check reads and reports the mode but never sets one.
@@ -344,6 +344,8 @@ def check_mode(now):
         found = read_mode()
         if not found:
             mode_watch.step("read", None, now)
+            # No mode, not the last one: a panel nobody can see is at none (#692).
+            state.pop("output", None)
             return
         out, mode, wenv = found
         if mode_watch.step("read", mode, now) == "set":
