@@ -180,3 +180,12 @@ test("in the dark theme a screen's thumbnail has an edge against its card, on a 
   }
   await page.evaluate(() => document.documentElement.classList.remove('dark'));
 });
+
+test('Settings, General: two cards, not one per field, and how changes save said by the title, above them (B10)', async () => {
+  await page.goto('/settings/general');
+  await hydrated(page);
+  const cards = page.getByRole('main').locator('form').getByRole('region');
+  await expect(cards).toHaveText([/^Organization/, /^New screens/]);
+  const note = (await page.getByText('Changes save as you make them.').boundingBox())!;
+  expect(note.y + note.height).toBeLessThanOrEqual((await cards.first().boundingBox())!.y);
+});

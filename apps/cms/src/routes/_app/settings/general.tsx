@@ -70,8 +70,12 @@ function GeneralSettings() {
   return (
     <form onSubmit={submit} className="flex flex-col gap-6" noValidate>
       <EditorFields>
-        <PageHeader title="General" description="The organization's name, and what new screens start with." />
-        <SettingsSection id={`${id}-org`} title="Organization" description="Shown to members and in invite emails.">
+        {/* Two cards, the organization's and what new screens start with, not one per field; how changes save is said
+            by the title, before anything is changed (UX audit B10). */}
+        <PageHeader title="General" description="The organization's name, and what new screens start with.">
+          <SaveState form="general" canEdit={canEdit} />
+        </PageHeader>
+        <SettingsSection id={`${id}-org`} title="Organization">
           <div className="grid max-w-md gap-1.5">
             <Label htmlFor={`${id}-name`}>Name</Label>
             <Input
@@ -84,15 +88,48 @@ function GeneralSettings() {
               required
               disabled={!canEdit}
               aria-invalid={problems.name !== undefined || undefined}
-              aria-describedby={problems.name ? `${id}-name-bad` : undefined}
+              aria-describedby={problems.name ? `${id}-name-help ${id}-name-bad` : `${id}-name-help`}
             />
+            <p id={`${id}-name-help`} className="text-meta text-muted-foreground">
+              Shown to members and in invite emails.
+            </p>
             <FieldProblem id={`${id}-name-bad`} text={problems.name} />
+          </div>
+          <div className="grid gap-1.5 border-t pt-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Label htmlFor={`${id}-retention`}>Keep audit log entries for</Label>
+              <Input
+                id={`${id}-retention`}
+                name="auditRetentionDays"
+                type="number"
+                min={30}
+                max={3650}
+                step={1}
+                inputMode="numeric"
+                value={edits.auditRetentionDays ?? settings.auditRetentionDays}
+                onChange={(e) => edit({ auditRetentionDays: e.target.value })}
+                onBlur={save}
+                disabled={!canEdit}
+                className="w-24"
+                aria-invalid={problems.auditRetentionDays !== undefined || undefined}
+                aria-describedby={
+                  problems.auditRetentionDays ? `${id}-retention-unit ${id}-retention-help ${id}-retention-bad` : `${id}-retention-unit ${id}-retention-help`
+                }
+              />
+              <span id={`${id}-retention-unit`} className="text-sm">
+                days, 30 to 3,650
+              </span>
+            </div>
+            <p id={`${id}-retention-help`} className="text-meta text-muted-foreground">
+              Every change by a person, agent or screen is recorded. Entries older than this are deleted each night at 00:00 UTC.
+            </p>
+            <FieldProblem id={`${id}-retention-bad`} text={problems.auditRetentionDays} />
           </div>
         </SettingsSection>
 
         <SettingsSection
-          id={`${id}-time`}
-          title="Time and language"
+          id={`${id}-new`}
+          title="New screens"
           description="New screens start with these; each screen can change them afterwards. Schedules run in each screen's own time zone."
         >
           <div className="grid gap-4 sm:grid-cols-2">
@@ -124,56 +161,23 @@ function GeneralSettings() {
               </p>
             </div>
           </div>
-        </SettingsSection>
-
-        <SettingsSection
-          id={`${id}-hours`}
-          title="Default display hours"
-          description="New screens start with these. Outside them a screen turns its panel off and keeps syncing."
-        >
-          {canEdit ? (
-            <DisplayHoursEditor
-              value={hours}
-              // Hours a screen would refuse are said in the editor, and not sent.
-              onChange={(displayHours) => (hoursProblems(displayHours).length ? edit({ displayHours }) : choose({ displayHours }))}
-              headed
-            />
-          ) : (
-            <p className="text-sm">{describeHours(settings.displayHours)}</p>
-          )}
-        </SettingsSection>
-
-        <SettingsSection
-          id={`${id}-audit`}
-          title="Audit log"
-          description="Every change by a person, agent or screen is recorded. Entries older than this are deleted each night at 00:00 UTC."
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <Label htmlFor={`${id}-retention`}>Keep entries for</Label>
-            <Input
-              id={`${id}-retention`}
-              name="auditRetentionDays"
-              type="number"
-              min={30}
-              max={3650}
-              step={1}
-              inputMode="numeric"
-              value={edits.auditRetentionDays ?? settings.auditRetentionDays}
-              onChange={(e) => edit({ auditRetentionDays: e.target.value })}
-              onBlur={save}
-              disabled={!canEdit}
-              className="w-24"
-              aria-invalid={problems.auditRetentionDays !== undefined || undefined}
-              aria-describedby={problems.auditRetentionDays ? `${id}-retention-unit ${id}-retention-bad` : `${id}-retention-unit`}
-            />
-            <span id={`${id}-retention-unit`} className="text-sm">
-              days, 30 to 3,650
-            </span>
+          <div className="grid gap-1.5 border-t pt-4">
+            {canEdit ? (
+              <DisplayHoursEditor
+                value={hours}
+                // Hours a screen would refuse are said in the editor, and not sent.
+                onChange={(displayHours) => (hoursProblems(displayHours).length ? edit({ displayHours }) : choose({ displayHours }))}
+                headed={false}
+              />
+            ) : (
+              <>
+                <p className="text-sm font-medium">Display hours</p>
+                <p className="text-sm">{describeHours(settings.displayHours)}</p>
+              </>
+            )}
+            <p className="text-meta text-muted-foreground">Outside them a screen turns its panel off and keeps syncing.</p>
           </div>
-          <FieldProblem id={`${id}-retention-bad`} text={problems.auditRetentionDays} />
         </SettingsSection>
-
-        <SaveState form="general" canEdit={canEdit} />
       </EditorFields>
     </form>
   );

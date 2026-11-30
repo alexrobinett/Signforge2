@@ -79,10 +79,10 @@ test('an owner sets defaults, alerts and members; an invited editor joins and ca
   await page.getByLabel('Time zone').selectOption('Europe/London');
   await choose(page.getByRole('combobox', { name: 'Locale' }), 'British English, en-GB');
   await page.getByText('Set hours').click();
-  await expect(page.getByLabel('Keep entries for')).toHaveValue('365');
-  await page.getByLabel('Keep entries for').fill('90');
+  await expect(page.getByLabel('Keep audit log entries for')).toHaveValue('365');
+  await page.getByLabel('Keep audit log entries for').fill('90');
   // Each change saves itself (#366): the choices at once, a typed field once it is left.
-  await page.getByLabel('Keep entries for').blur();
+  await page.getByLabel('Keep audit log entries for').blur();
   await expect(page.getByText(/^Saved \d/)).toBeVisible();
   await axe(page);
   await shots(page, '40-settings-general');
@@ -90,7 +90,7 @@ test('an owner sets defaults, alerts and members; an invited editor joins and ca
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Northside Library Co');
   await expect(page.getByLabel('Time zone')).toHaveValue('Europe/London');
   await expect(page.getByRole('combobox', { name: 'Locale' })).toHaveText('British English, en-GB');
-  await expect(page.getByLabel('Keep entries for')).toHaveValue('90');
+  await expect(page.getByLabel('Keep audit log entries for')).toHaveValue('90');
 
   // Screens & groups: the offline alert waits 30 minutes.
   // After a reload, a click before hydration is lost: the router never sees it (CI, 2026-11-19).
@@ -230,8 +230,8 @@ test('an owner sets defaults, alerts and members; an invited editor joins and ca
   // An editor reads the settings but cannot change them, or anyone's role.
   await invitee.goto('/settings/general');
   await expect(invitee.getByLabel('Name', { exact: true })).toBeDisabled();
-  await expect(invitee.getByLabel('Keep entries for')).toBeDisabled();
-  await expect(invitee.getByLabel('Keep entries for')).toHaveValue('90');
+  await expect(invitee.getByLabel('Keep audit log entries for')).toBeDisabled();
+  await expect(invitee.getByLabel('Keep audit log entries for')).toHaveValue('90');
   await expect(invitee.getByText('Only owners can change these.')).toBeVisible();
   await expect(invitee.getByText(/^Saved|Changes save as you make them/)).toHaveCount(0);
   await invitee.goto('/settings/members');
@@ -495,7 +495,7 @@ test("an edit typed while its save runs is kept: the next addresses to invite, a
 
   await page.goto('/settings/general');
   await hydrated(page);
-  const retention = page.getByLabel('Keep entries for');
+  const retention = page.getByLabel('Keep audit log entries for');
   const timezone = page.getByLabel('Time zone');
   await expect(retention).toBeEnabled();
   await retention.fill('100');
@@ -548,7 +548,7 @@ test('edits belong to the org they were made in: after a switch, a late answer f
 
   await page.goto('/settings/general');
   await hydrated(page);
-  const retention = page.getByLabel('Keep entries for');
+  const retention = page.getByLabel('Keep audit log entries for');
   await expect(retention).toBeEnabled();
   await retention.fill('100');
   // Alpha's save is written; its answer is held on its way back.
@@ -587,7 +587,7 @@ test("each settings page saves on the version the last save made, and a conflict
   await createOrg(page, 'Northside Library', '192.0.2.48');
   await page.goto('/settings/general');
   await hydrated(page);
-  const retention = page.getByLabel('Keep entries for');
+  const retention = page.getByLabel('Keep audit log entries for');
   await expect(retention).toBeEnabled();
   await retention.fill('111');
   await expect(page.getByText('Unsaved changes')).toBeVisible();
@@ -650,7 +650,7 @@ test('Keep it waits for a webhook removal that has been sent, and says so (revie
 
   // It holds up only its own page: General still saves (re-check of #143, 3).
   await settingsNav(page).getByRole('link', { name: 'General' }).click();
-  const retention = page.getByLabel('Keep entries for');
+  const retention = page.getByLabel('Keep audit log entries for');
   await expect(retention).toBeEnabled();
   await retention.fill('95');
   const sent = page.waitForRequest('**/api/tools/update_org_settings');
