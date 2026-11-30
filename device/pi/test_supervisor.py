@@ -47,7 +47,7 @@ class ModeWatch(unittest.TestCase):
             mock.patch.dict(supervisor.env, {"XDG_RUNTIME_DIR": runtime}),
             mock.patch.dict(supervisor.state, {"on": True}),
             mock.patch.dict(supervisor.mode_watch, {"resets": 0, "failed": 0, "next_try": 0.0, "stuck_at": None}),
-            mock.patch.dict(supervisor.restarts, {"failed": 0, "retry_at": None, "quiet": 0}),
+            mock.patch.object(supervisor.watchdog, "state", supervisor.Idle()),
             mock.patch.dict(supervisor.mode_errors, {"count": 0, "next_log": 0.0}),
         ]
         for p in self.patches:
@@ -206,14 +206,15 @@ class ModeWatch(unittest.TestCase):
             raise RuntimeError("systemctl went away")
 
         with (
-            mock.patch.object(supervisor, "beat_due", -10_000.0),
+            mock.patch.object(supervisor.watchdog, "state", supervisor.Waiting(-10_000.0, 0)),
             mock.patch.object(supervisor, "run", broken),
             mock.patch.object(supervisor.time, "sleep", sleep),
             contextlib.redirect_stdout(self.log),
         ):
             with self.assertRaises(Stop):
                 supervisor.watch_player()
-        self.assertEqual(self.log.getvalue().count("player check failed: RuntimeError('systemctl went away')"), 1)
+        # Both checks ran: the first failure did not end the watch.
+        self.assertEqual(self.log.getvalue().count("player check failed: RuntimeError('systemctl went away')"), 2)
 
 
 class PlayerWatch(unittest.TestCase):
@@ -222,13 +223,9 @@ class PlayerWatch(unittest.TestCase):
 
     def setUp(self):
         # A beat at 0.
-        self.patches = [
-            mock.patch.dict(supervisor.restarts, {"failed": 0, "retry_at": None, "quiet": 0}),
-            mock.patch.object(supervisor, "beat_due", float(supervisor.STALE_S)),
-        ]
-        for p in self.patches:
-            p.start()
-        self.addCleanup(lambda: [p.stop() for p in self.patches])
+        p = mock.patch.object(supervisor.watchdog, "state", supervisor.Waiting(float(supervisor.STALE_S), 0))
+        p.start()
+        self.addCleanup(p.stop)
         self.log = io.StringIO()
 
     def check(self, answers, now):
@@ -266,7 +263,7 @@ class PlayerWatch(unittest.TestCase):
 
     def test_restarts_a_kiosk_that_hangs_as_it_starts_then_waits_for_a_beat(self):
         # The supervisor starts at 0; Chromium hangs before the player's first beat, every time.
-        supervisor.arm(0.0)
+        supervisor.watchdog.step("started", 0.0)
         answers = [(0, "")] * supervisor.QUIET_RESTARTS
         self.assertEqual(self.check(answers, supervisor.START_GRACE_S), 0)
         at, tries = supervisor.START_GRACE_S + 1, 0
@@ -276,7 +273,52 @@ class PlayerWatch(unittest.TestCase):
         # Restarted QUIET_RESTARTS times, each with its grace, then left for a beat: never in a loop.
         self.assertEqual(tries, supervisor.QUIET_RESTARTS)
         self.assertIn(f"{supervisor.QUIET_RESTARTS} in a row with no beat: no more until the player beats", self.log.getvalue())
-        self.assertIsNone(supervisor.beat_due)
+        self.assertEqual(supervisor.watchdog.state, supervisor.Idle())
+
+
+class WatchdogStep(unittest.TestCase):
+    """Every watchdog state against every event, as plain calls to step(): no systemctl, no clock (#668)."""
+
+    def test_every_state_against_every_event(self):
+        W, R, I = supervisor.Waiting, supervisor.Retrying, supervisor.Idle
+        grace, stale, retry = supervisor.START_GRACE_S, supervisor.STALE_S, supervisor.RESTART_RETRY_S
+        quiet_last, tries_last = supervisor.QUIET_RESTARTS - 1, supervisor.RESTART_TRIES - 1
+        # (state, event, now): (the state after, the action).
+        table = {
+            (W(100, 1), "started", 50): (W(50 + grace, 0), None),
+            (R(100, 1, 1), "started", 50): (W(50 + grace, 0), None),
+            (I(), "started", 50): (W(50 + grace, 0), None),
+            (W(100, 1), "beat", 50): (W(50 + stale, 0), None),
+            (R(100, 1, 1), "beat", 50): (W(50 + stale, 0), None),
+            (I(), "beat", 50): (W(50 + stale, 0), None),
+            # An update's restart gives the new player a start's grace and drops a pending retry.
+            (W(100, 1), "update_restart", 50): (W(50 + grace, 1), None),
+            (R(100, 1, 1), "update_restart", 50): (W(50 + grace, 1), None),
+            (I(), "update_restart", 50): (W(50 + grace, 0), None),
+            (W(100, 1), "tick", 100): (W(100, 1), None),
+            (W(100, 1), "tick", 101): (W(100, 1), "restart"),
+            (R(100, 1, 1), "tick", 99): (R(100, 1, 1), None),
+            (R(100, 1, 1), "tick", 100): (R(100, 1, 1), "restart"),
+            (I(), "tick", 10_000): (I(), None),
+            (W(100, 1), "restart_ok", 101): (W(101 + grace, 2), None),
+            (W(100, quiet_last), "restart_ok", 101): (I(), None),
+            (R(100, 1, 1), "restart_ok", 100): (W(100 + grace, 2), None),
+            (I(), "restart_ok", 100): (I(), None),
+            (W(100, 1), "restart_failed", 101): (R(101 + retry, 1, 1), None),
+            (R(100, 1, 1), "restart_failed", 100): (R(100 + retry, 2, 1), None),
+            (R(100, tries_last, 1), "restart_failed", 100): (I(), None),
+            (I(), "restart_failed", 100): (I(), None),
+        }
+        for (state, event, now), want in table.items():
+            with self.subTest(state=state, event=event, now=now):
+                dog = supervisor.Watchdog()
+                dog.state = state
+                action = dog.step(event, now)
+                self.assertEqual((dog.state, action), want)
+
+    def test_refuses_an_event_it_does_not_know(self):
+        with self.assertRaises(ValueError):
+            supervisor.Watchdog().step("beep", 0.0)
 
 
 class Alive(unittest.TestCase):
@@ -297,10 +339,7 @@ class Alive(unittest.TestCase):
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.shutdown)
         self.addCleanup(self.server.server_close)
-        p = mock.patch.dict(supervisor.restarts, {"failed": 0, "retry_at": None, "quiet": 0})
-        p.start()
-        self.addCleanup(p.stop)
-        p = mock.patch.object(supervisor, "beat_due", None)
+        p = mock.patch.object(supervisor.watchdog, "state", supervisor.Idle())
         p.start()
         self.addCleanup(p.stop)
 
@@ -340,7 +379,7 @@ class Alive(unittest.TestCase):
             # Still a beat, for no release's gate.
             self.assertEqual(self.raw("/alive", -1), "HTTP/1.0 200 OK")
         self.assertEqual(updates.beats, [None])
-        self.assertIsNotNone(supervisor.beat_due)
+        self.assertIsInstance(supervisor.watchdog.state, supervisor.Waiting)
         stored = os.path.join(HOME, "neg.credential")
         with mock.patch.object(supervisor, "CREDENTIAL_FILE", stored):
             self.assertEqual(self.raw("/credential", -1), "HTTP/1.0 400 Bad Request")
@@ -348,14 +387,33 @@ class Alive(unittest.TestCase):
         self.assertFalse(os.path.exists(stored))
 
     def test_a_beat_starts_the_count_of_quiet_restarts_again(self):
-        supervisor.restarts["quiet"] = supervisor.QUIET_RESTARTS - 1
+        supervisor.watchdog.state = supervisor.Waiting(0.0, supervisor.QUIET_RESTARTS - 1)
         with mock.patch.object(supervisor, "updates", None):
             self.alive(None)
         with mock.patch.object(supervisor, "run", return_value=(0, "")) as run, contextlib.redirect_stdout(io.StringIO()):
-            supervisor.check_player(supervisor.beat_due + 1)
+            supervisor.check_player(supervisor.watchdog.state.due + 1)
         # The player beat, then hung: its restart is the first in a row, so it is armed again.
         self.assertEqual(run.call_count, 1)
-        self.assertIsNotNone(supervisor.beat_due)
+        self.assertIsInstance(supervisor.watchdog.state, supervisor.Waiting)
+
+    def test_a_beat_during_a_watchdog_restart_waits_for_its_outcome_and_still_counts(self):
+        # The last quiet restart: once it takes the watchdog is idle, so a beat it overwrote would leave none watching.
+        supervisor.watchdog.state = supervisor.Waiting(0.0, supervisor.QUIET_RESTARTS - 1)
+        beat = threading.Thread(target=self.alive, args=(None,))
+
+        def run(*cmd, timeout=10):
+            beat.start()
+            beat.join(0.5)
+            # The beat is held at the watchdog's lock until the restart's outcome is in.
+            self.assertTrue(beat.is_alive())
+            return 0, ""
+
+        with mock.patch.object(supervisor, "updates", None), mock.patch.object(supervisor, "run", run), contextlib.redirect_stdout(io.StringIO()):
+            supervisor.check_player(1.0)
+            beat.join()
+        state = supervisor.watchdog.state
+        self.assertIsInstance(state, supervisor.Waiting)
+        self.assertEqual(state.quiet, 0)
 
     def test_drops_a_client_that_stalls_mid_request(self):
         import socket
@@ -491,9 +549,9 @@ class Updates(unittest.TestCase):
 
     def watchdog(self):
         """The watchdog's state as a supervisor starts it, for one test."""
-        for p in (mock.patch.dict(supervisor.restarts, {"failed": 0, "retry_at": None, "quiet": 0}), mock.patch.object(supervisor, "beat_due", None)):
-            p.start()
-            self.addCleanup(p.stop)
+        p = mock.patch.object(supervisor.watchdog, "state", supervisor.Idle())
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_an_update_s_kiosk_restart_gives_the_new_player_a_start_s_grace(self):
         self.watchdog()
