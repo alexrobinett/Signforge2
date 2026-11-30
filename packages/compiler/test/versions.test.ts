@@ -60,6 +60,24 @@ describe('breakingChanges', () => {
     expect(breakingChanges(next(prev), next(now))).toEqual(breaks);
   });
 
+  describe('a number step', () => {
+    const n = (extra: object = {}): Record<string, FieldDef> => ({ n: { type: 'number', label: 'N', ...extra } });
+    it.each<[string, object, object, string[]]>([
+      ['a step where none was', {}, { step: 5 }, ['field "n" step is now 5']],
+      ['a step that is no divisor of the old one', { step: 4 }, { step: 3 }, ['field "n" step changed from 4 to 3']],
+      ['a larger step', { step: 5 }, { step: 10 }, ['field "n" step changed from 5 to 10']],
+      ['a min moved off the grid while a step is set', { min: 0, step: 5 }, { min: 1, step: 5 }, ['field "n" min raised from 0 to 1', 'field "n" step grid moved from 0 to 1']],
+      ['a min set off the old grid', { step: 5 }, { min: -3, step: 5 }, ['field "n" min is now -3', 'field "n" step grid moved from 0 to -3']],
+      ['a step dropped', { step: 5 }, {}, []],
+      ['a divisor of the old step', { step: 6 }, { step: 3 }, []],
+      ['a float divisor', { step: 0.5 }, { step: 0.1 }, []],
+      ['a min lowered by whole steps', { min: 10, step: 5 }, { min: 0, step: 5 }, []],
+      ['a min lowered with a finer step that keeps the grid', { min: 1, step: 2 }, { min: 0, step: 1 }, []],
+    ])('%s', (_, prev, now, breaks) => {
+      expect(breakingChanges(next(n(prev)), next(n(now)))).toEqual(breaks);
+    });
+  });
+
   it('names a narrower duration range', () => {
     expect(breakingChanges(promo, next(promo.fields, { defaultMs: 8000, minMs: 5000, maxMs: 30000 }))).toEqual([
       'duration minMs raised from 4000 to 5000',

@@ -37,6 +37,22 @@ function newFieldBreaks(name: string, def: FieldDef | ListItemFieldDef, inRow: b
   return 'default' in def && def.default !== undefined ? [] : [`field "${name}" is new and has no default`];
 }
 
+/** Whether `x` is a whole number, allowing for float rounding as the contract's step check does. */
+const whole = (x: number) => Math.abs(x - Math.round(x)) <= 1e-9 * Math.max(1, Math.abs(x));
+
+/**
+ * A number's step grid, counted from its `min` (or 0) as the contract checks it: breaking unless every point of the old
+ * grid (or every number, with no step before) is on the new one.
+ */
+function stepBreaks(name: string, prev: object, next: object): string[] {
+  const [a, b] = [numberOf(prev, 'step'), numberOf(next, 'step')];
+  if (b === undefined) return [];
+  if (a === undefined) return [`field "${name}" step is now ${b}`];
+  if (!whole(a / b)) return [`field "${name}" step changed from ${a} to ${b}`];
+  const [baseA, baseB] = [numberOf(prev, 'min') ?? 0, numberOf(next, 'min') ?? 0];
+  return whole((baseA - baseB) / b) ? [] : [`field "${name}" step grid moved from ${baseA} to ${baseB}`];
+}
+
 function fieldBreaks(name: string, prev: FieldDef | ListItemFieldDef, next: FieldDef | ListItemFieldDef): string[] {
   if (prev.type !== next.type) return [`field "${name}" changed from ${prev.type} to ${next.type}`];
   const out: string[] = [];
@@ -49,6 +65,7 @@ function fieldBreaks(name: string, prev: FieldDef | ListItemFieldDef, next: Fiel
     out.push(`field "${name}" min ${minA === undefined ? `is now ${minB}` : `raised from ${minA} to ${minB}`}`);
   if (maxB !== undefined && (maxA === undefined || maxB < maxA))
     out.push(`field "${name}" max ${maxA === undefined ? `is now ${maxB}` : `lowered from ${maxA} to ${maxB}`}`);
+  if (prev.type === 'number') out.push(...stepBreaks(name, prev, next));
   if (prev.type === 'select' && next.type === 'select')
     for (const option of prev.options) if (!next.options.includes(option)) out.push(`field "${name}" lost option "${option}"`);
   if (prev.type === 'list' && next.type === 'list') out.push(...fieldsBreaks(prev.item, next.item, `${name}.`, true));
@@ -73,7 +90,7 @@ function fieldsBreaks(
 /**
  * Each change from `prev` to `next` that could make a draft valid on `prev` fail `next` (#451): breaking unless the
  * major goes up. A field dropped or retyped, a new field the check refuses missing, a limit or range narrowed, a
- * select option removed, a narrower duration range; in list rows too. Anything else (a field with a default, a
+ * number's step grid changed so an old value is off it, a select option removed, a narrower duration range; in list rows too. Anything else (a field with a default, a
  * limit widened, the look) is minor or patch.
  */
 export function breakingChanges(prev: TemplateManifest, next: TemplateManifest): string[] {
