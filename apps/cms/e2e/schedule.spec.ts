@@ -88,6 +88,21 @@ test('schedule a playlist for a group, see its week, and publish it to the scree
   await page.getByRole('button', { name: 'Schedule a playlist' }).click();
   const dialog = page.getByRole('dialog', { name: 'Schedule a playlist' });
   await choose(dialog.getByRole('combobox', { name: 'Playlist' }), 'Breakfast');
+  // One set of controls (#674 B6): the days are the segmented control, at the size of its other uses; both pickers
+  // have the one chevron; the date and time fields' picker button sits at the right, as that chevron does.
+  const days = dialog.getByRole('group', { name: 'Days' });
+  await expect(days.locator('[data-slot=toggle-group]')).toBeVisible();
+  const saturday = days.getByRole('button', { name: 'Saturday' });
+  await expect(saturday).toHaveAttribute('aria-pressed', 'true');
+  expect(await saturday.evaluate((b) => getComputedStyle(b).fontSize)).toBe('14px');
+  await saturday.click();
+  await expect(saturday).toHaveAttribute('aria-pressed', 'false');
+  await saturday.click();
+  await expect(saturday).toHaveAttribute('aria-pressed', 'true');
+  for (const name of ['Playlist', 'Plays on'])
+    await expect(dialog.getByRole('combobox', { name, exact: true }).locator('svg.lucide-chevron-down')).toHaveCount(1);
+  // Chrome keeps the picker button's own style from the page; it draws it at the right of a block input, not a flex one.
+  for (const label of ['From', 'First date']) expect(await dialog.getByLabel(label).evaluate((i) => getComputedStyle(i).display)).toBe('block');
   // Whom it plays on: found by typing part of a group's name, picked with Enter; it says whom the group reaches.
   await dialog.getByRole('combobox', { name: 'Plays on' }).click();
   const picker = page.getByRole('dialog', { name: 'Plays on' });

@@ -4,7 +4,7 @@
  * phone, keyboard first; a group says how many screens it reaches. What is typed is in the store
  * (state/target-picker.ts). The schedule's dialogs use it, and the week view for its one screen.
  */
-import { CheckIcon, ChevronsUpDownIcon } from 'lucide-react';
+import { CheckIcon, ChevronDownIcon } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { useId, useRef } from 'react';
 import { KIND_WORD, StatusGlyph, toneOf } from '~/components/screens/status';
@@ -98,7 +98,7 @@ export function TargetPicker({
           >
             {screen && <StatusGlyph tone={toneOf(screen.state.kind)} />}
             <span className={cn('min-w-0 flex-1 truncate', !group && !screen && value.target !== 'org' && 'text-muted-foreground')}>{chosen}</span>
-            <ChevronsUpDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           </button>
         </DialogPrimitive.Trigger>
         <DialogPrimitive.Portal>

@@ -5,12 +5,12 @@
  * page's Publish sends; or Save and publish sends it alone (#181). Aimed at one screen, it says what that screen will play this week, and how to win where
  * it would lose.
  */
-import { Choice } from '~/components/ui/choice';
 import { LoaderCircleIcon, RotateCwIcon } from 'lucide-react';
 import { useId, type SubmitEvent } from 'react';
 import { Button } from '~/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog';
 import { Input } from '~/components/ui/input';
+import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group';
 import { DAYS } from '~/lib/days';
 import { useCanPublish } from '~/lib/live';
 import type { PlaylistView } from '~/lib/playlists';
@@ -143,22 +143,16 @@ export function EntryDialog({
           )}
           <fieldset className="grid gap-1.5">
             <legend className="mb-1.5 text-sm font-medium">Days</legend>
-            <div className="flex flex-wrap gap-1">
-              {DAYS.map(([day, short, long]) => {
-                const on = d.days.includes(day);
-                return (
-                  <Choice
-                    key={day}
-                    selected={on}
-                    onClick={() => edit({ days: on ? d.days.filter((x) => x !== day) : [...d.days, day] })}
-                    className="h-10 min-w-11 rounded-md px-2 text-xs font-medium"
-                  >
-                    <span aria-hidden>{short}</span>
-                    <span className="sr-only">{long}</span>
-                  </Choice>
-                );
-              })}
-            </div>
+            {/* Some of seven: the segmented control as a multi-select (A2), spread to the dialog's width on a phone. */}
+            <ToggleGroup type="multiple" value={d.days.map(String)} onValueChange={(days) => edit({ days: days.map(Number) })} className="w-full sm:w-fit">
+              {DAYS.map(([day, short, long]) => (
+                <ToggleGroupItem key={day} value={String(day)} className="min-w-0 flex-1 px-2 sm:min-w-12 sm:flex-none">
+                  {/* Named "Monday" by hidden text, not aria-label: axe counts a label that does not contain the "Mon" shown as a mismatch. */}
+                  <span aria-hidden>{short}</span>
+                  <span className="sr-only">{long}</span>
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
           </fieldset>
           <fieldset className="grid gap-1.5">
             <legend className="mb-1.5 text-sm font-medium">Time of day</legend>
@@ -261,7 +255,9 @@ function Field({ label, type, value, onChange }: { label: string; type: 'time' |
         step={type === 'time' ? 60 : undefined}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full tabular-nums"
+        // Block, not the field's flex: in a flex input Chrome draws its picker button after the typed part, mid-field;
+        // in a block one, at the right, as a select's chevron is (#674 B6).
+        className="block w-full tabular-nums"
       />
     </div>
   );

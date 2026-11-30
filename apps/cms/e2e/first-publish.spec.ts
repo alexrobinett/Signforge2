@@ -134,6 +134,14 @@ test('a default never published goes live only when the person ticks it: not wit
   await expect(entry.getByText('All day is the default playlist but is not published yet')).toBeVisible();
   const box = entry.getByRole('checkbox', { name: 'Publish All day too, with its unpublished spots' });
   await expect(box).not.toBeChecked();
+  // One run of words, not three flex items spaced by the label's gap (#674 B6): the name sits in the sentence, inline.
+  expect(
+    await entry
+      .locator('label')
+      .filter({ hasText: 'Publish All day too' })
+      .locator('bdi')
+      .evaluate((b) => getComputedStyle(b).display),
+  ).toBe('inline');
   await axe(page);
   await entry.getByRole('button', { name: 'Save and publish' }).click();
   await expect(entry).toBeHidden();
