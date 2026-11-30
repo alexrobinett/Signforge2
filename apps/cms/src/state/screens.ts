@@ -262,8 +262,7 @@ export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { route
         await create(d.newGroup.trim(), {
           create: async (name, idempotencyKey) => madeOf(await callTool('save_group', { name, screenIds: [screenId], idempotencyKey })),
           // The group a lost create made, renamed to the name typed since.
-          change: async ({ record, version }, name) =>
-            madeOf(await callTool('save_group', { groupId: record, name, screenIds: [screenId], membership: 'add', ifVersion: version })),
+          change: async ({ record, version }, name) => madeOf(await callTool('save_group', { groupId: record, name, ifVersion: version })),
         });
       await router.invalidate();
       return {};

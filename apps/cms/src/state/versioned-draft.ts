@@ -13,8 +13,9 @@
  * tab has left that org changes nothing there. A create's idempotency key is made with the draft
  * and kept for every retry until a save is answered, so a retry after a lost answer makes no
  * second one; a retry with changed fields after a lost answer learns the record the lost one made
- * and changes it (`put`), unless the tab has left the org; `create` does the same for a record the draft does not edit. A save belongs to the draft it was asked for: a draft dropped and started again at
- * the same key (a dialog closed and opened) is another, with saves and outcomes of its own.
+ * and changes it (`put`), unless the tab has left the org; `create` does the same for a record the
+ * draft does not edit. A save belongs to the draft it was asked for: a draft dropped and started
+ * again at the same key (a dialog closed and opened) is another, with saves and outcomes of its own.
  * Autosave is a debounce on top (`autosave`).
  *
  * A draft's save stands in one `DraftState`, and `step` makes every change to it: what a page shows,

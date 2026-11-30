@@ -115,7 +115,7 @@ describe('the settings editor (versioned draft)', () => {
     expect(calls.slice(1)).toMatchObject([
       { name: 'save_group', input: { name: 'Front desk' } },
       { name: 'save_group', input: { name: 'Front' } },
-      { name: 'save_group', input: { groupId: 'grp_1', name: 'Front desk', screenIds: ['scr_1'], membership: 'add', ifVersion: 1 } },
+      { name: 'save_group', input: { groupId: 'grp_1', name: 'Front desk', ifVersion: 1 } },
     ]);
     expect([...made]).toEqual([['grp_1', { name: 'Front desk', version: 2 }]]);
     expect(store.getState().screens.page.editing).toBeNull();
