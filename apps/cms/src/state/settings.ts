@@ -681,6 +681,7 @@ export const createSettingsSlice: SliceCreator<SettingsSlice> = (set, get, { rou
       focusNext = null;
       patch((s) => ({
         ...s,
+        inviteRole: 'editor',
         removing: null,
         removingChannel: null,
         signingSecret: null,
