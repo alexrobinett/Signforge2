@@ -2,7 +2,7 @@
 // spot on one version that fits, listing the one that does not with the field it needs; its editor's banner picks
 // the version, says what the move drops and asks for before anything is saved, and Use version saves it. The card
 // fixture's 2.0.0 drops its note and shortens its headline (e2e/fixtures/version-card-2). Cancel asks before it
-// discards edits made during a move (#667).
+// discards edits made during a move, and a spot on the newest version can move back to an older one (#667).
 import { expect, test, type Page } from '@playwright/test';
 import { axe, createOrg, hydrated, shots, signInAs, tool } from './helpers';
 
@@ -145,4 +145,23 @@ test('Cancel asks before it discards edits made during the move: Keep editing ke
   await expect(page.getByRole('textbox', { name: 'Headline' })).toHaveValue('Waffles');
   await expect(banner.getByLabel('Version')).toBeFocused();
   expect((await tool(page, 'get_spot', { spotId: before.spot.id })).spot).toMatchObject({ templateVersionId: v1, version: before.spot.version });
+});
+
+test('a spot on the newest version can move back to an older approved one (#667)', async () => {
+  await page.goto(`/spots/${ids.Breakfast}`);
+  await hydrated(page);
+  const banner = page.getByRole('region', { name: 'Version card (test) 2.0.0, the newest version' });
+  await expect(banner).toContainText('You can move this spot back to an older approved version.');
+  const picker = banner.getByLabel('Version');
+  await expect(picker.getByRole('option')).toHaveText(['2.0.0 (this spot’s)', '1.0.0']);
+  await axe(page);
+  await shots(page, '667-editor-newest');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await shots(page, '667-editor-newest-phone');
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  await picker.selectOption({ label: '1.0.0' });
+  await banner.getByRole('button', { name: 'Use version 1.0.0' }).click();
+  await expect.poll(async () => (await spot('Breakfast')).templateVersionId).toBe(v1);
 });

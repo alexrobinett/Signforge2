@@ -2,7 +2,8 @@
  * Version moves (#451): the spot editor's banner, shown when a newer approved version of the spot's template
  * exists or a move is being chosen, with its picker (every approved version, newest first, a new major marked),
  * what the move would drop and ask for, Use version, and Cancel's question when the move was edited; and the
- * Spots list's bulk move with what it left.
+ * Spots list's bulk move with what it left. A spot on the newest version gets the picker too, for anyone who
+ * may move it, when an older approved version exists: a move back is a move like any other (#667).
  */
 import { Link } from '@tanstack/react-router';
 import {
@@ -45,17 +46,19 @@ export function VersionBanner({
   const keep = useAppStore((s) => s.keepSpotMove);
   const discard = useAppStore((s) => s.discardSpotMove);
   const versions = approvedVersions(template);
-  if (!newer && !moving) return null;
+  const others = canManage && versions.some((v) => v.id !== current.id);
+  if (!newer && !moving && !others) return null;
   const name = current.manifest.name;
   return (
     <section aria-labelledby="version-banner-title" className="flex flex-col gap-3 border-b bg-muted/50 px-4 py-3 sm:px-6">
       <div className="flex flex-col gap-x-4 gap-y-2 sm:flex-row sm:items-end">
         <div className="min-w-0 flex-1">
           <h2 id="version-banner-title" className="font-medium">
-            {newer ? `Version ${newer.version} of ${name} is available` : `Another version of ${name}`}
+            {newer ? `Version ${newer.version} of ${name} is available` : moving ? `Another version of ${name}` : `${name} ${current.version}, the newest version`}
           </h2>
           <p className="text-sm text-muted-foreground">
-            This spot is on {current.version}. A move changes the draft only; screens keep {current.version} until you publish.
+            {newer || moving ? `This spot is on ${current.version}. ` : 'You can move this spot back to an older approved version. '}A move changes the draft only;
+            screens keep {current.version} until you publish.
           </p>
         </div>
         {canManage && (
