@@ -36,6 +36,8 @@ export type FieldChange =
       changed: { name: string; key: string; cells: { column: string; label: string; before: string; after: string }[] }[];
       added: string[];
       removed: string[];
+      /** The rows kept are in a new order ("put Latte first"). */
+      reordered: boolean;
     };
 
 export function fillChanges(fields: Record<string, FieldDef>, before: Record<string, unknown>, after: Record<string, unknown>): FieldChange[] {
@@ -55,7 +57,8 @@ export function fillChanges(fields: Record<string, FieldDef>, before: Record<str
       return cells.length ? [{ name: column ? shown(a[column]) : `Row ${i + 1}`, key: column ? rowKey(a, column) : '', cells }] : [];
     });
     // Rows that differ only in cells the list does not have (a Version move dropping one, #667) change nothing it shows.
-    if (!changed.length && !added.length && !removed.length) return [];
+    const own = (rows: Row[]) => rows.map((r) => Object.fromEntries(Object.keys(def.item).map((k) => [k, r[k]])));
+    if (same(own(was), own(now))) return [];
     return [
       {
         field,
@@ -64,6 +67,7 @@ export function fillChanges(fields: Record<string, FieldDef>, before: Record<str
         changed,
         added: added.map((j) => rowText(def.item, now[j] ?? {})),
         removed: removed.map((i) => rowText(def.item, was[i] ?? {})),
+        reordered: pairs.some(([i], n) => n > 0 && i < (pairs[n - 1]?.[0] ?? 0)),
       },
     ];
   });

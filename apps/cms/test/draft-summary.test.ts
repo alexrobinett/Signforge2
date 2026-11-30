@@ -186,6 +186,24 @@ describe('summarize', () => {
     ]);
   });
 
+  it('says a list whose rows were only reordered, as "put Scone first" does (#667)', () => {
+    const items = [
+      { name: 'Latte', note: 'Oat milk' },
+      { name: 'Scone', note: '' },
+    ];
+    const s = summarize(
+      {
+        token: 'tok',
+        tool: 'save_spot',
+        input: { spotId: 'spt_promo', data: { headline: 'Fresh today', items: [items[1], items[0]] }, ifVersion: 3 },
+        target: { kind: 'spot', id: 'spt_promo' },
+        before: { id: 'spt_promo', name: 'Promo', durationMs: 8000, templateVersionId: 'tpv_menu', data: { headline: 'Fresh today', items }, version: 3 },
+      },
+      CONTEXT,
+    );
+    expect(s.lines).toEqual([{ label: 'Items', before: '(none)', after: '0 changed, 0 added, 0 removed, in a new order', check: false }]);
+  });
+
   it('says where a new entry wins: breakfast weekdays 6-11 on the drive-thrus, above their entry', () => {
     const s = summarize(
       {

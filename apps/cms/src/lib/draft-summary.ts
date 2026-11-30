@@ -168,7 +168,12 @@ export function summarize(call: ProposedCall, d: DraftContext): DraftSummary | {
               : {
                   label: c.label,
                   before: [...c.changed.map((r) => r.name), ...c.removed].join(', ') || '(none)',
-                  after: [`${c.changed.length} changed`, `${c.added.length} added`, `${c.removed.length} removed`].join(', '),
+                  after: [
+                    `${c.changed.length} changed`,
+                    `${c.added.length} added`,
+                    `${c.removed.length} removed`,
+                    ...(c.reordered ? ['in a new order'] : []),
+                  ].join(', '),
                   check: false,
                 },
         ),

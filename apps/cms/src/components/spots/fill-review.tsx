@@ -85,6 +85,7 @@ export function FillReview({ spotId, fields }: { spotId: string; fields: Record<
                       <span className="font-medium text-destructive">Removed</span> {row}
                     </li>
                   ))}
+                  {c.reordered && <li data-row="reordered">In a new order</li>}
                 </ul>
               )}
             </li>
