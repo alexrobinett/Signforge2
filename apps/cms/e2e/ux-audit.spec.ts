@@ -64,7 +64,10 @@ const rightOf = async (page: Page, name: string) => (await page.getByRole('butto
 test("the sidebar's search and agent buttons stay inside its padding, as its links do (B1)", async () => {
   await page.goto('/screens');
   await hydrated(page);
-  const link = (await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Screens/ }).boundingBox())!;
+  const link = (await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: /^Screens/ })
+    .boundingBox())!;
   const agent = await rightOf(page, 'Ask the agent');
   expect(agent.x + agent.width).toBeLessThanOrEqual(link.x + link.width + 0.5);
 });

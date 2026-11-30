@@ -42,12 +42,16 @@ import { Label } from '~/components/ui/label';
 import { LabelChips } from '~/components/screens/labels';
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '~/components/ui/dropdown-menu';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '~/components/ui/sheet';
@@ -56,7 +60,19 @@ import { Select } from '~/components/ui/select';
 import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group';
 import { describeHours } from '~/components/screens/display-hours-editor';
 import { needingAttention } from '~/lib/groups';
-import { matchesTerms, searchFinds, sectionsBy, termsOf, termsParam, typedTerm, withTerm, type LabelSection, type LabelTerm } from '~/lib/label-filter';
+import { foldValue } from '@signforge/compiler/selector';
+import {
+  matchesTerms,
+  searchFinds,
+  sectionsBy,
+  termsOf,
+  termsParam,
+  tickTerm,
+  typedTerm,
+  withTerm,
+  type LabelSection,
+  type LabelTerm,
+} from '~/lib/label-filter';
 import { acrossWords, labelsAcross, lonelyValue, MAX_BULK_SCREENS, type LabelKey } from '~/lib/labels';
 import { ago, describeScreen, isRetired, summarise } from '~/lib/screen-status';
 import { isStateKind, listedGroups, STATE_KINDS, type GroupView, type ScreenView, type StateKind } from '~/lib/screen-types';
@@ -172,7 +188,15 @@ function ScreensPage() {
         onValueChange={(chosen) => set({ status: isStatusFilter(chosen) ? chosen : undefined })}
         options={[{ value: '', label: 'Any' }, ...STATE_KINDS.map((k) => ({ value: k, label: KIND_WORD[k] })), { value: 'retired', label: 'Retired' }]}
       />
-      <FilterMenu groups={groups} activeIds={activeIds} group={search.group} hasKeys={keys.length > 0} onGroup={(group) => set({ group })} />
+      <FilterMenu
+        groups={groups}
+        activeIds={activeIds}
+        group={search.group}
+        keys={keys}
+        terms={terms}
+        onGroup={(group) => set({ group })}
+        onTerms={(next) => set({ l: termsParam(next) })}
+      />
       <ToggleGroup
         type="single"
         aria-label="View"
@@ -439,9 +463,8 @@ function Section({ by, section, children }: { by: string; section: LabelSection<
 }
 
 /**
- * The filters in the URL as chips, each removable: the group's, then the labels'. And the dialog the Filter menu's
- * "Label…" opens, which adds a label's from the keys and values the org's screens have (`list_label_keys`). A chip on a
- * key replaces that key's chip: a screen has one value of a key.
+ * The filters in the URL as chips, each removable: the group's, then the labels'. A label's chip opens its key's values
+ * to tick, as the Filter menu does.
  */
 function LabelFilterRow({
   terms,
@@ -458,13 +481,6 @@ function LabelFilterRow({
 }) {
   const orgId = useOrgId();
   const openSaveAsGroup = useAppStore((s) => s.openSaveAsGroup);
-  const open = useAppStore((s) => s.labels.filter);
-  const openLabelFilter = useAppStore((s) => s.openLabelFilter);
-  const chooseFilterKey = useAppStore((s) => s.chooseFilterKey);
-  const tickFilterValue = useAppStore((s) => s.tickFilterValue);
-  const close = useAppStore((s) => s.closeLabelFilter);
-  const id = useId();
-  const values = keys.find((k) => k.key === open?.key)?.values ?? [];
   const setTerms = (next: LabelTerm[]) => set({ l: termsParam(next) });
   // Focus goes on to the next chip, else the one before, else the search box: never lost to the page.
   const remove = (chip: HTMLElement, then: () => void) => {
@@ -501,29 +517,48 @@ function LabelFilterRow({
                     </span>
                   </li>
                 )}
-                {terms.map((t) => (
-                  <li key={t.key}>
-                    <span className={chip}>
-                      <button
-                        type="button"
-                        className="rounded focus-visible:outline-hidden hover:underline focus-visible:ring-3 focus-visible:ring-ring"
-                        onClick={() => openLabelFilter(t.key, t.values)}
-                      >
-                        <span className="text-muted-foreground">{t.key}:</span> {t.values.join(', ')}
-                      </button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-7 rounded-full"
-                        aria-label={`Remove filter ${t.key}`}
-                        data-chip-remove
-                        onClick={(e) => remove(e.currentTarget, () => setTerms(terms.filter((x) => x.key !== t.key)))}
-                      >
-                        <XIcon aria-hidden />
-                      </Button>
-                    </span>
-                  </li>
-                ))}
+                {terms.map((t) => {
+                  const known = keys.find((k) => k.key === t.key);
+                  const words = (
+                    <>
+                      <span className="text-muted-foreground">{t.key}:</span> {t.values.join(', ')}
+                    </>
+                  );
+                  return (
+                    <li key={t.key}>
+                      <span className={chip}>
+                        {/* A key no screen has now (a stale link) has no values to tick: its chip is only removed. */}
+                        {known ? (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                type="button"
+                                className="rounded focus-visible:outline-hidden hover:underline focus-visible:ring-3 focus-visible:ring-ring"
+                              >
+                                {words}
+                              </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="start">
+                              <LabelValueItems labelKey={known} terms={terms} onTerms={setTerms} />
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        ) : (
+                          <span>{words}</span>
+                        )}
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 rounded-full"
+                          aria-label={`Remove filter ${t.key}`}
+                          data-chip-remove
+                          onClick={(e) => remove(e.currentTarget, () => setTerms(terms.filter((x) => x.key !== t.key)))}
+                        >
+                          <XIcon aria-hidden />
+                        </Button>
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
               <Button
                 variant="link"
@@ -549,64 +584,6 @@ function LabelFilterRow({
           </EditorFields>
         </div>
       )}
-      <EditorFields>
-        <Dialog open={open !== null} onOpenChange={(o) => !o && close()}>
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Filter by a label</DialogTitle>
-              <DialogDescription>Screens with any of the values you tick. A filter on a key replaces that key&apos;s.</DialogDescription>
-            </DialogHeader>
-            {open && (
-              <form
-                className="grid gap-4"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!open.key || !open.values.length) return;
-                  setTerms(withTerm(terms, { key: open.key, values: open.values }));
-                  close();
-                }}
-              >
-                <div className="grid gap-1.5">
-                  <Label htmlFor={`${id}-key`}>Label</Label>
-                  <Select
-                    id={`${id}-key`}
-                    value={open.key}
-                    onValueChange={chooseFilterKey}
-                    options={[
-                      { value: '', label: 'Choose a label' },
-                      ...keys.map((k) => ({ value: k.key, label: `${k.key}${k.system ? ' (from settings)' : ''}` })),
-                    ]}
-                  />
-                </div>
-                {values.length > 0 && (
-                  <fieldset className="grid max-h-64 gap-2 overflow-y-auto">
-                    <legend className="mb-1.5 text-sm font-medium">Values</legend>
-                    {values.map((v) => (
-                      <label key={v.value} className="flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          className="size-4 accent-primary"
-                          checked={open.values.some((x) => x.trim().toLowerCase() === v.value.trim().toLowerCase())}
-                          onChange={(e) => tickFilterValue(v.value, e.target.checked)}
-                        />
-                        {v.value} <span className="text-muted-foreground tabular-nums">({v.screens})</span>
-                      </label>
-                    ))}
-                  </fieldset>
-                )}
-                <DialogFooter>
-                  <Button type="button" variant="outline" onClick={close}>
-                    Cancel
-                  </Button>
-                  <Button type="submit" disabled={!open.key || !open.values.length}>
-                    Apply
-                  </Button>
-                </DialogFooter>
-              </form>
-            )}
-          </DialogContent>
-        </Dialog>
-      </EditorFields>
     </>
   );
 }
@@ -822,23 +799,27 @@ function BulkLabelsDialog({ screens }: { screens: ScreenView[] }) {
 }
 
 /**
- * The toolbar's Filter menu (#672): a group to show the screens of, which then shows as a chip, and a label, by the
- * dialog that adds one. Group is a filter, so it is here and not beside Group by.
+ * The toolbar's Filter menu (#672): a group to show the screens of, and labels, each key's values ticked in a menu of its
+ * own, applied as they are ticked (UX audit B4). Either then shows as a chip. Group is a filter, so it is here and not
+ * beside Group by.
  */
 function FilterMenu({
   groups,
   activeIds,
   group,
-  hasKeys,
+  keys,
+  terms,
   onGroup,
+  onTerms,
 }: {
   groups: GroupView[];
   activeIds: Set<string>;
   group: string | undefined;
-  hasKeys: boolean;
+  keys: LabelKey[];
+  terms: LabelTerm[];
   onGroup: (group: string | undefined) => void;
+  onTerms: (next: LabelTerm[]) => void;
 }) {
-  const openLabelFilter = useAppStore((s) => s.openLabelFilter);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -857,9 +838,23 @@ function FilterMenu({
           ))}
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={!hasKeys} onSelect={() => openLabelFilter()}>
-          Label…
-        </DropdownMenuItem>
+        <DropdownMenuLabel>Label</DropdownMenuLabel>
+        {keys.length ? (
+          keys.map((k) => (
+            <DropdownMenuSub key={k.key}>
+              <DropdownMenuSubTrigger>
+                {k.key}
+                {k.system && <span className="text-muted-foreground">from settings</span>}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto">
+                <LabelValueItems labelKey={k} terms={terms} onTerms={onTerms} />
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          ))
+        ) : (
+          <DropdownMenuItem disabled>No labels yet</DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
           <Link to="/settings/screens" hash="groups">
             Manage groups
@@ -868,6 +863,21 @@ function FilterMenu({
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+/** A key's values to tick, each applied as it is ticked, the menu kept open for the next. */
+function LabelValueItems({ labelKey, terms, onTerms }: { labelKey: LabelKey; terms: LabelTerm[]; onTerms: (next: LabelTerm[]) => void }) {
+  const chosen = terms.find((t) => t.key === labelKey.key)?.values ?? [];
+  return labelKey.values.map((v) => (
+    <DropdownMenuCheckboxItem
+      key={v.value}
+      checked={chosen.some((x) => foldValue(x) === foldValue(v.value))}
+      onSelect={(e) => e.preventDefault()}
+      onCheckedChange={(on) => onTerms(tickTerm(terms, labelKey.key, v.value, on))}
+    >
+      {v.value} <span className="text-muted-foreground tabular-nums">({v.screens})</span>
+    </DropdownMenuCheckboxItem>
+  ));
 }
 
 /**
