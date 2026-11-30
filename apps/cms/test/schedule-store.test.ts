@@ -65,6 +65,47 @@ afterEach(() => {
 
 const made = { status: 200, body: { entry: { id: 'sch_1', version: 1 } } };
 
+/**
+ * A server that keeps idempotency keys as dispatch does: a key's first call and output; the same call gets that output
+ * again, and another under the key is refused as reused (#685). The calls numbered in `lose` are made, and their answers
+ * lost on the way back.
+ */
+function keepingKeys(lose: number[]) {
+  const rows = new Map<string, { version: number; input: Record<string, unknown> }>();
+  const keys = new Map<string, { call: string; output: unknown }>();
+  const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+  vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {
+    const name = url.split('/').at(-1) ?? '';
+    const input: Record<string, unknown> = JSON.parse(init.body);
+    const n = calls.push({ name, input }) - 1;
+    const { idempotencyKey, scheduleEntryId, ifVersion, ...rest } = input;
+    let output: unknown;
+    if (typeof idempotencyKey === 'string') {
+      const call = JSON.stringify([name, rest]);
+      const prior = keys.get(idempotencyKey);
+      if (prior && prior.call !== call) {
+        const message = `idempotency key "${idempotencyKey}" was used for a different call; use a new key for a new creation`;
+        return answer(409, { error: 'conflict', message, details: { idempotencyKey: true } });
+      }
+      if (prior) output = prior.output;
+      else {
+        const id = `sch_${rows.size + 1}`;
+        rows.set(id, { version: 1, input: rest });
+        output = { entry: { id, version: 1 } };
+        keys.set(idempotencyKey, { call, output });
+      }
+    } else {
+      const row = rows.get(String(scheduleEntryId))!;
+      if (row.version !== ifVersion) return answer(409, { error: 'conflict', message: 'stale', details: { id: scheduleEntryId, version: row.version } });
+      rows.set(String(scheduleEntryId), { version: row.version + 1, input: { ...row.input, ...rest } });
+      output = { entry: { id: scheduleEntryId, version: row.version + 1 } };
+    }
+    if (lose.includes(n)) throw new TypeError('Failed to fetch');
+    return answer(200, output);
+  });
+  return { rows };
+}
+
 describe('a retried create (#149)', () => {
   it('a new entry whose answer was lost is sent again with the same idempotency key by Try again, and Done closes it once answered', async () => {
     const { store } = scheduleStore();
@@ -123,40 +164,7 @@ describe('a retried create (#149)', () => {
   });
 
   it('a create whose answer was lost, then edited, makes one entry holding the latest edit (#366)', async () => {
-    // The server's idempotency store, as dispatch keeps it: a key's first input and output; the same input gets that output
-    // again, another input under the key is refused as a different call.
-    const rows = new Map<string, { version: number; input: Record<string, unknown> }>();
-    const keys = new Map<string, { input: string; output: unknown }>();
-    let lose = 1;
-    vi.stubGlobal('fetch', async (_url: string, init: { body: string }) => {
-      const input: Record<string, unknown> = JSON.parse(init.body);
-      calls.push({ name: 'save_schedule_entry', input });
-      const { idempotencyKey, scheduleEntryId, ifVersion, ...rest } = input;
-      let output: unknown;
-      if (typeof idempotencyKey === 'string') {
-        const prior = keys.get(idempotencyKey);
-        if (prior && prior.input !== JSON.stringify(rest)) {
-          const message = `idempotency key "${idempotencyKey}" was used for a different call; use a new key for a new creation`;
-          return new Response(JSON.stringify({ error: 'conflict', message }), { status: 409 });
-        }
-        if (prior) output = prior.output;
-        else {
-          const id = `sch_${rows.size + 1}`;
-          rows.set(id, { version: 1, input: rest });
-          output = { entry: { id, version: 1 } };
-          keys.set(idempotencyKey, { input: JSON.stringify(rest), output });
-        }
-      } else {
-        const row = rows.get(String(scheduleEntryId))!;
-        if (row.version !== ifVersion)
-          return new Response(JSON.stringify({ error: 'conflict', message: 'stale', details: { version: row.version } }), { status: 409 });
-        rows.set(String(scheduleEntryId), { version: row.version + 1, input: rest });
-        output = { entry: { id: scheduleEntryId, version: row.version + 1 } };
-      }
-      // Made, and its answer lost on the way back.
-      if (lose-- > 0) throw new TypeError('Failed to fetch');
-      return new Response(JSON.stringify(output), { status: 200 });
-    });
+    const server = keepingKeys([0]);
     const { store } = scheduleStore();
     store.getState().openNewEntry(ORG, { playlistId: 'pls_breakfast' });
     await store.getState().saveEntry(ORG);
@@ -165,11 +173,63 @@ describe('a retried create (#149)', () => {
     store.getState().editEntry({ priority: 3 });
     await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
     expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ record: 'sch_1', version: 2, state: { kind: 'saved' } });
-    expect([...rows]).toEqual([['sch_1', { version: 2, input: expect.objectContaining({ playlistId: 'pls_breakfast', priority: 3 }) }]]);
+    expect([...server.rows]).toEqual([['sch_1', { version: 2, input: expect.objectContaining({ playlistId: 'pls_breakfast', priority: 3 }) }]]);
 
     await store.getState().closeEntry(ORG);
     expect(store.getState().schedule.entries).toEqual({});
-    expect(rows.size).toBe(1);
+    expect(server.rows.size).toBe(1);
+  });
+
+  it('a create refused as a conflict of another kind after a lost answer is shown, not replayed (#685)', async () => {
+    const { store } = scheduleStore();
+    store.getState().openNewEntry(ORG, { playlistId: 'pls_breakfast' });
+    replies.push(null);
+    await store.getState().saveEntry(ORG);
+    store.getState().editEntry({ priority: 3 });
+    // A conflict with no version that is not a reused key.
+    replies.push({ status: 409, body: { error: 'conflict', message: 'That playlist is being deleted.' } });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(calls).toHaveLength(2);
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ record: null, state: { kind: 'refused', error: 'That playlist is being deleted.' } });
+  });
+
+  it('a takeover whose answer was lost, then changed, is started once with the change and published once (#685)', async () => {
+    const server = keepingKeys([0]);
+    const { store, publishSchedule } = scheduleStore();
+    store.getState().openTakeover(ORG, { playlistId: 'pls_flash', until: '2026-12-01T10:00' });
+    await store.getState().startTakeover(ORG);
+    expect(publishSchedule).not.toHaveBeenCalled();
+
+    store.getState().editTakeover({ until: '2026-12-01T11:00' });
+    await store.getState().startTakeover(ORG);
+    // The replay of the lost start answers with the takeover it made, and the change goes to it.
+    expect(calls.map((c) => c.name)).toEqual(['start_takeover', 'start_takeover', 'start_takeover', 'save_schedule_entry']);
+    expect([...server.rows]).toEqual([
+      ['sch_1', { version: 2, input: expect.objectContaining({ playlistId: 'pls_flash', endsAt: new Date('2026-12-01T11:00').toISOString() }) }],
+    ]);
+    expect(publishSchedule).toHaveBeenCalledExactlyOnceWith(ORG, ['sch_1'], { choice: 'pls_flash', publishDefault: false }, []);
+    expect(store.getState().schedule.takeovers).toEqual({});
+  });
+
+  it("a create's answer and then its change's both lost: the retry conflicts on the entry it made, and Reload opens it (#685)", async () => {
+    // Lost: the first create, and the change sent after the replay (the fourth call).
+    const server = keepingKeys([0, 3]);
+    const { store, queryClient } = scheduleStore();
+    store.getState().openNewEntry(ORG, { playlistId: 'pls_breakfast' });
+    await store.getState().saveEntry(ORG);
+    store.getState().editEntry({ priority: 3 });
+    await store.getState().saveEntry(ORG);
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ record: 'sch_1', version: 1, state: { kind: 'refused' } });
+
+    await store.getState().saveEntry(ORG);
+    expect(calls.at(-1)).toMatchObject({ name: 'save_schedule_entry', input: { scheduleEntryId: 'sch_1', ifVersion: 1 } });
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ record: 'sch_1', state: { kind: 'stale' } });
+
+    const entry = { id: 'sch_1', playlistId: 'pls_breakfast', target: 'org', priority: 3, days: null, version: 2 } as ScheduleEntryView;
+    queryClient.setQueryData(scheduleKey(ORG), { entries: [entry] });
+    await store.getState().reloadEntry(ORG);
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ record: 'sch_1', version: 2, state: { kind: 'opened' }, edit: { priority: 3 } });
+    expect(server.rows.size).toBe(1);
   });
 
   it('the next new entry is a new creation, with a new key', async () => {

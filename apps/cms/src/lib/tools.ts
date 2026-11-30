@@ -95,6 +95,9 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 /** Whether a refusal is an `ifVersion` conflict: someone changed the thing since the page read it. */
 export const isStale = (err: unknown) => err instanceof Refusal && err.code === 'conflict' && isRecord(err.details) && typeof err.details.version === 'number';
 
+/** Whether a create was refused because its idempotency key was used for another call (#685). */
+export const isKeyReused = (err: unknown) => err instanceof Refusal && err.code === 'conflict' && isRecord(err.details) && err.details.idempotencyKey === true;
+
 /** Whether a refusal is a conflict of any kind, such as a publish made since an Undo's. */
 export const isConflict = (err: unknown) => err instanceof Refusal && err.code === 'conflict';
 
