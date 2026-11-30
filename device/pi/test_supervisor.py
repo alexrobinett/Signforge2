@@ -63,7 +63,7 @@ class ModeWatch(unittest.TestCase):
         self.patches = [
             mock.patch.dict(supervisor.env, {"XDG_RUNTIME_DIR": runtime}),
             mock.patch.dict(supervisor.state, {"on": True}),
-            mock.patch.dict(supervisor.mode_watch, {"resets": 0, "failed": 0, "next_try": 0.0, "stuck_at": None}),
+            mock.patch.object(supervisor, "mode_watch", supervisor.ModeWatch()),
             mock.patch.object(supervisor.watchdog, "state", supervisor.Idle()),
             mock.patch.dict(supervisor.mode_errors, {"count": 0, "next_log": 0.0}),
         ]
@@ -100,13 +100,13 @@ class ModeWatch(unittest.TestCase):
         panel.takes = True
         self.assertEqual(self.check(panel, last + supervisor.MODE_RETRY_S), {"mode": "1920x1080@60", "resets": 1})
         self.assertEqual(panel.sets, supervisor.MODE_TRIES + 1)
-        self.assertEqual(supervisor.mode_watch["failed"], 0)
+        self.assertEqual(supervisor.mode_watch.state, supervisor.Holding())
 
     def stuck(self, panel):
         """`panel` refused the mode MODE_TRIES times, a minute apart: the watch waits an hour. The last check's time."""
         for minute in range(supervisor.MODE_TRIES):
             self.check(panel, minute * 60)
-        self.assertEqual(supervisor.mode_watch["stuck_at"], panel.mode)
+        self.assertEqual(supervisor.mode_watch.state.at, panel.mode)
         return (supervisor.MODE_TRIES - 1) * 60
 
     def test_a_panel_back_at_another_mode_is_set_at_once_not_after_the_hour(self):
@@ -438,6 +438,53 @@ class WatchdogStep(unittest.TestCase):
     def test_refuses_an_event_it_does_not_know(self):
         with self.assertRaises(ValueError):
             supervisor.Watchdog().step("beep", 0.0)
+
+
+class ModeWatchStep(unittest.TestCase):
+    """Every mode watch state against every event, as plain calls to step(): no wlr-randr, no clock (#671)."""
+
+    def test_every_state_against_every_event(self):
+        H, R, S = supervisor.Holding, supervisor.Refusing, supervisor.Stuck
+        held, own, other, retry = "1920x1080@60", "3840x2160@30", "3840x2160@60", supervisor.MODE_RETRY_S
+        tries_last = supervisor.MODE_TRIES - 1
+        # (state, event, mode, now): (the state after, the action, the resets added).
+        table = {
+            (H(), "read", held, 50): (H(), None, 0),
+            (R(1), "read", held, 50): (H(), None, 0),
+            (S(own, 100), "read", held, 50): (H(), None, 0),
+            (H(), "read", None, 50): (H(), None, 0),
+            (R(1), "read", None, 50): (H(), None, 0),
+            (S(own, 100), "read", None, 50): (H(), None, 0),
+            (H(), "read", own, 50): (H(), "set", 0),
+            (R(1), "read", own, 50): (R(1), "set", 0),
+            (S(own, 100), "read", own, 99): (S(own, 100), None, 0),
+            (S(own, 100), "read", own, 100): (S(own, 100), "set", 0),
+            # Stuck and now at another mode: set at once, its wait over.
+            (S(own, 100), "read", other, 50): (H(), "set", 0),
+            (H(), "set_ok", held, 50): (H(), None, 1),
+            (R(1), "set_ok", held, 50): (H(), None, 1),
+            (S(own, 100), "set_ok", held, 100): (H(), None, 1),
+            (H(), "set_failed", own, 50): (R(1), None, 0),
+            (R(1), "set_failed", own, 50): (R(2), None, 0),
+            (R(tries_last), "set_failed", own, 50): (S(own, 50 + retry), None, 0),
+            (S(own, 100), "set_failed", other, 100): (S(other, 100 + retry), None, 0),
+        }
+        for (state, event, mode, now), want in table.items():
+            with self.subTest(state=state, event=event, mode=mode, now=now):
+                watch = supervisor.ModeWatch()
+                watch.state = state
+                action = watch.step(event, mode, now)
+                self.assertEqual((watch.state, action, watch.resets), want)
+
+    def test_with_no_mode_held_a_reading_is_never_set(self):
+        watch = supervisor.ModeWatch()
+        with mock.patch.object(supervisor, "MODE", None):
+            self.assertIsNone(watch.step("read", "3840x2160@60", 0.0))
+        self.assertEqual(watch.state, supervisor.Holding())
+
+    def test_refuses_an_event_it_does_not_know(self):
+        with self.assertRaises(ValueError):
+            supervisor.ModeWatch().step("beep", None, 0.0)
 
 
 class Alive(unittest.TestCase):
