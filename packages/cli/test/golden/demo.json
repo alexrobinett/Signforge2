@@ -101,16 +101,16 @@
     }
   },
   "files": {
-    "059222a8db2e43b51c8efdb91f468fdccbcd9a1027ed5b2e53d8d9f8900f78bc": {
-      "size": 400117,
+    "0e0b07ca8f7a4fc404a51dfbdf96ade6e8e215e6832d160245d917d5e60de3ba": {
+      "size": 399841,
+      "type": "text/html"
+    },
+    "2137dcda1c20fd30cbc7295717816537b927c8d3bd735f51c5bb4b9768146faa": {
+      "size": 400500,
       "type": "text/html"
     },
     "2991bdec140b5f8187bcad78707d4a4c8c51568329319c8c6f9130eb0fdf0a5f": {
       "size": 393933,
-      "type": "text/html"
-    },
-    "0e0b07ca8f7a4fc404a51dfbdf96ade6e8e215e6832d160245d917d5e60de3ba": {
-      "size": 399841,
       "type": "text/html"
     },
     "3280490f2c962ba8e241b1b6593a3b400df88a2f9f1d0b50fc7442d9029d4a04": {
@@ -1026,10 +1026,10 @@
       },
       "html": "fec736de4497f3e58e35bf9c17a8e65450a9beb5d5bd42d73a7e65770762e63a"
     },
-    "base/room-status@1.3.0": {
+    "base/room-status@1.3.1": {
       "manifest": {
         "id": "room-status",
-        "version": "1.3.0",
+        "version": "1.3.1",
         "name": "Room status",
         "description": "Whether a meeting room or class is free or busy now, until when, and the rest of its day. Bind the events field to the room's iCal calendar.",
         "fields": {
@@ -1150,7 +1150,7 @@
           }
         }
       },
-      "html": "059222a8db2e43b51c8efdb91f468fdccbcd9a1027ed5b2e53d8d9f8900f78bc"
+      "html": "2137dcda1c20fd30cbc7295717816537b927c8d3bd735f51c5bb4b9768146faa"
     }
   },
   "spots": {
@@ -1415,7 +1415,7 @@
       "id": "room-status",
       "name": "Harbour Room status",
       "kind": "template",
-      "template": "base/room-status@1.3.0",
+      "template": "base/room-status@1.3.1",
       "data": {
         "room": "Harbour Room",
         "seats": 8,
@@ -1540,5 +1540,5 @@
     }
   ],
   "defaultPlaylist": "all-day",
-  "id": "e5157fa4c72bede8e58e7df064ff6b5e9e339770df2a208ed72694c4d1b4b496"
+  "id": "8821d263a75e6f5ea37a71cc625508569cb9ed2d8bcfdb50c4eebb0297633d8d"
 }
