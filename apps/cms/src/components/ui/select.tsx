@@ -67,20 +67,7 @@ export function optionList(options: SelectProps['options']) {
   };
 }
 
-export function Select({
-  options,
-  value,
-  onValueChange,
-  label,
-  native,
-  id,
-  name,
-  disabled,
-  className,
-  ref,
-  'aria-label': ariaLabel,
-  ...aria
-}: SelectProps) {
+export function Select({ options, value, onValueChange, label, native, id, name, disabled, className, ref, 'aria-label': ariaLabel, ...aria }: SelectProps) {
   const own = useId();
   // `id` is the native select's, so a `<label for>` names it and a tap on the label focuses it, as on any select.
   const nativeId = id ?? `${own}-native`;
