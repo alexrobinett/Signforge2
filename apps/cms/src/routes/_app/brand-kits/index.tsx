@@ -6,7 +6,7 @@
 import { FONTS } from '@signforge/compiler';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { PaletteIcon, TriangleAlertIcon } from 'lucide-react';
+import { TriangleAlertIcon } from 'lucide-react';
 import { CatalogueFonts, fontStack, KitTile } from '~/components/brand/kit-fields';
 import { NameDialog } from '~/components/name-dialog';
 import { EmptyState, PageHeader } from '~/components/page';
@@ -154,7 +154,7 @@ function BrandKitsPage() {
           ))}
         </ul>
       ) : (
-        <EmptyState icon={PaletteIcon} title="No brand kits yet" action={canManage ? <NewKitDialog orgId={orgId} /> : undefined}>
+        <EmptyState title="No brand kits yet" action={canManage ? <NewKitDialog orgId={orgId} /> : undefined}>
           A kit holds your colours, fonts and logo. Every template draws with it, so one kit keeps every screen on brand.
         </EmptyState>
       )}

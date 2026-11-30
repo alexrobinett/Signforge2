@@ -4,7 +4,7 @@
  * server refuses it otherwise, and for a brand kit's logo).
  */
 import { createFileRoute } from '@tanstack/react-router';
-import { ImagesIcon, Trash2Icon } from 'lucide-react';
+import { Trash2Icon } from 'lucide-react';
 import { ASSET_GRID, AssetCard, AssetSearch } from '~/components/assets/asset-card';
 import { UploadButton, UploadProgress } from '~/components/assets/upload-images';
 import { EmptyState, PageHeader } from '~/components/page';
@@ -50,7 +50,6 @@ function AssetsPage() {
 
       {!assets.length ? (
         <EmptyState
-          icon={ImagesIcon}
           title="No images yet"
           action={canManage ? <UploadButton id="asset-upload" /> : <p className="text-sm text-muted-foreground">Ask an editor or owner to upload images.</p>}
         >

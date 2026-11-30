@@ -92,7 +92,10 @@ export function UnpublishedDefault({ playlists, checked, onChange }: { playlists
       </p>
       <label className="flex items-center gap-2 font-medium">
         <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="size-4 accent-primary" />
-        Publish <bdi>{current.name}</bdi> too, with its unpublished spots
+        {/* One text run: as the label's own flex items, its words and the name were spaced by the gap (#674). */}
+        <span>
+          Publish <bdi>{current.name}</bdi> too, with its unpublished spots
+        </span>
       </label>
     </div>
   );

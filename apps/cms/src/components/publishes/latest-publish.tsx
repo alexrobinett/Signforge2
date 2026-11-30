@@ -42,7 +42,7 @@ export function LatestPublish({ orgId, now }: { orgId: string; now: number }) {
           <RolloutLegend publish={publish} screens={data.screens} now={now} />
         </>
       ) : (
-        <p className="text-sm text-muted-foreground">It changed what no screen plays.</p>
+        <p className="text-sm text-muted-foreground">No screen plays anything from this publish yet.</p>
       )}
     </section>
   );

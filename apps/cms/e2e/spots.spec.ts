@@ -66,6 +66,9 @@ test('choose a template by its thumbnail, by keyboard alone, in two columns on a
   // Every base template in templates/ shows the thumbnail the player drew, from the CMS's own assets.
   await opener.click();
   await expect(radios.first()).toBeChecked();
+  // Name and Create are in view as it opens, stuck to its foot, not past the template grid (#674 C5).
+  await expect(dialog.getByLabel('Name')).toBeInViewport();
+  await expect(dialog.getByRole('button', { name: 'Create spot' })).toBeInViewport();
   // Selected without colour (#373): under forced colors the checked template card's edge is thicker than the others'.
   await page.emulateMedia({ forcedColors: 'active' });
   const cardEdge = (i: number) =>

@@ -92,6 +92,8 @@ test('a new org follows the setup checklist to a playing screen, and Overview sh
   await expect(nav.getByRole('link', { name: 'Spots', exact: true })).toBeVisible();
   await page.reload();
   await expect(setup).toContainText('2 of 3 done');
+  // With no screen yet, the publish reached none, said plainly (#674 C1).
+  await expect(page.getByRole('region', { name: 'Latest publish' })).toContainText('No screen plays anything from this publish yet.');
 
   // Step 3: a test screen, paired by its code, ticks once it has taken a publish; then the checklist goes.
   const screen = await (await browser.newContext()).newPage();
@@ -127,7 +129,7 @@ test('a new org follows the setup checklist to a playing screen, and Overview sh
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Screens 1 needs you' })).toBeVisible();
   // It has not taken the publish, so it is not counted as playing it; the finished checklist stays gone.
   await expect(page.getByRole('region', { name: 'Get your first spot on a screen' })).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Playing now' })).toContainText('None of the screens is playing its latest publish right now.');
+  await expect(page.getByRole('region', { name: 'Playing now' })).toContainText('No screen is playing the latest publish.');
   await expect(page.getByRole('region', { name: 'Latest publish' })).toBeVisible();
   await bothWidths(page, '111-overview-status');
   await page.getByRole('button', { name: 'Fold the sidebar' }).click();

@@ -73,9 +73,7 @@ function PublishesPage() {
     return (
       <div className="space-y-8">
         <PageHeader title={section.label} description={section.description} />
-        <EmptyState icon={section.icon} title={section.empty.title}>
-          {section.empty.body}
-        </EmptyState>
+        <EmptyState title={section.empty.title}>{section.empty.body}</EmptyState>
       </div>
     );
   }
