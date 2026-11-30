@@ -205,6 +205,7 @@ ol {
 [data-look='pop'] .room,
 [data-look='pop'] .facts > * {
   --lk-motion: none;
+  --lk-leave: none;
 }
 /* Pop's seats and floor follow the name on its line; Night's sit on a line of their own, spaced, not dotted. */
 [data-look='pop'] .facts > *::before {

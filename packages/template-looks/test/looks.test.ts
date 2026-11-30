@@ -223,6 +223,16 @@ describe('the look kit (#190)', () => {
       for (const a of slide.getAnimations()) a.pause();
       // A kit element with no exit: the shorthand must not turn `none` into an animation named after its fill mode.
       add('t-stays lk-text').style.setProperty('--lk-leave', 'none');
+      // Two parts of a kit card that enter with it (`--lk-motion: none`): one leaves with it too, one on its own as well.
+      const card = add('t-card lk-text');
+      for (const [part, leave] of [
+        ['t-rides', 'lk-leave'],
+        ['t-along', 'none'],
+      ]) {
+        const el = card.appendChild(Object.assign(document.createElement('div'), { className: `t ${part} lk-text` }));
+        el.style.setProperty('--lk-motion', 'none');
+        el.style.setProperty('--lk-leave', leave!);
+      }
     });
     const found = await motionContract(f, durationMs, {
       progress: '.t-bar, .t-ring, .t-marker, .t-wild',
@@ -287,6 +297,9 @@ describe('the look kit (#190)', () => {
     });
     expect(found).toContain('t t-pseudo::before t-nowhere: no such keyframes');
     expect(found.filter((l) => l.startsWith('t t-stays'))).toEqual([]);
+    expect(found.filter((l) => /t-(card|rides|along)/.test(l))).toEqual([
+      'div.t.t-rides.lk-text lk-leave leaves inside div.t.t-card.lk-text, which leaves too, though it has no entrance of its own',
+    ]);
   });
 
   it('motionContract counts flashes, bounds loops that shrink, adds up moves and progress, and reads what ran early (#552)', async () => {

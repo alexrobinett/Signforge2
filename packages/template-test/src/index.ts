@@ -965,6 +965,7 @@ export const MOTION = {
  *   650 ms, at most 1.5vmin from rest;
  * - an exit, from rest to unseen: the accelerating curve, 300 ms, at most 0.6vmin, and not an entrance played
  *   backwards. It ends as the spot does, or, inside `exits`, by when that ancestor hides (a story that leaves mid-play);
+ *   an element with no entrance of its own (it enters with an ancestor) has none inside an ancestor that leaves;
  * - progress, on an element `progress` selects (a bar or ring that shows time passing, or a marker that moves to the
  *   current item): linear or the standard curve, along one axis only (across, down, a turn, or a fill no larger than
  *   full size), one way each time it runs, any reach, as often as it needs, never back and forth;
@@ -1018,6 +1019,8 @@ export async function motionContract(
         return { a, effect, frames: effect.getKeyframes(), timing: effect.getComputedTiming() };
       });
       const midPlay = new Map<Element, number[]>();
+      const entering = new Set<Element>();
+      const leaving = new Map<Element, string>();
       const ways = new Map<Element, Map<string, number>>();
       // An element's CSS animations that ran, kept no fill, and so are gone from `getAnimations`.
       const running = new Map<Element, Set<string>>();
@@ -1169,10 +1172,12 @@ export async function motionContract(
           ways.set(el, way);
           if (samples.some((s) => Math.max(s.sx, s.sy) > 1.001)) found.push(`${who} shows progress past full size`);
         } else if (atRest(last) && !atRest(first) && (unseen(first) || start < window)) {
+          if (!pseudo) entering.add(el);
           if (dur < m.introMs[0] || dur > m.introMs[1]) found.push(`${who} arrives in ${Math.round(dur)} ms`);
           if (curve !== m.easeIn) found.push(`${who} arrives on ${curve}`);
           if (travel > m.inVmin + 0.01) found.push(`${who} travels ${travel.toFixed(1)}vmin`);
         } else if (atRest(first) && unseen(last) && dur < durationMs / 2) {
+          if (!pseudo) leaving.set(el, who);
           if (Math.round(dur) !== m.outroMs) found.push(`${who} leaves in ${Math.round(dur)} ms`);
           if (curve !== m.easeOut) found.push(`${who} leaves on ${curve}`);
           // By when its holder hides, the last of the holder's own animations to end; a holder that never hides holds
@@ -1213,6 +1218,15 @@ export async function motionContract(
         const total = moves.reduce((n, t) => n + t, 0);
         if (moves.length > 1 && total > m.inVmin + 0.01) found.push(`${name(el)} moves ${total.toFixed(1)}vmin mid-play in all`);
       }
+      // An element with no entrance of its own enters with an ancestor, so it leaves with it too: its own exit inside
+      // one that leaves would lift and fade it twice over.
+      for (const [el, who] of leaving)
+        if (!entering.has(el))
+          for (let up = el.parentElement; up; up = up.parentElement)
+            if (leaving.has(up)) {
+              found.push(`${who} leaves inside ${name(up)}, which leaves too, though it has no entrance of its own`);
+              break;
+            }
       return [...new Set(found)];
     },
     { durationMs, loops, progress, exits, window: INTRO_WINDOW_MS, m: MOTION },

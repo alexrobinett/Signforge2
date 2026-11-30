@@ -101,8 +101,8 @@
     }
   },
   "files": {
-    "0e0b07ca8f7a4fc404a51dfbdf96ade6e8e215e6832d160245d917d5e60de3ba": {
-      "size": 399841,
+    "fb212e5d07825051ca185a49e65aa979503628144fada2caa9c44b12cc282e68": {
+      "size": 399909,
       "type": "text/html"
     },
     "2991bdec140b5f8187bcad78707d4a4c8c51568329319c8c6f9130eb0fdf0a5f": {
@@ -165,8 +165,8 @@
       "size": 639,
       "type": "image/svg+xml"
     },
-    "c8d8a42d51e4de5059b1791850a05454b0ba8811b3b9250de5a190b4833ccf09": {
-      "size": 400500,
+    "254dbf40cb559042c5ffe9e5444de4f77faab75e9788cac0e7bf2f1fb5f80973": {
+      "size": 400517,
       "type": "text/html"
     },
     "f9a06e79cd3a2a20951c0f0e28f66dd0e6d3fda73911d640a2125c8fcb78f21a": {
@@ -617,10 +617,10 @@
       },
       "html": "4ffbf3c61194060f103b63a6a8c7c2b310c949dc87bce1d3ba9697d9acb9978e"
     },
-    "base/info-frame@1.4.0": {
+    "base/info-frame@1.4.1": {
       "manifest": {
         "id": "info-frame",
-        "version": "1.4.0",
+        "version": "1.4.1",
         "name": "Info frame",
         "description": "A main photo with a caption, framed by a clock, the weather with a three-day forecast, the logo and a news crawl. Bind the weather to a place and the crawl to an RSS feed; the rail and the crawl go where you put them, and each part can be switched off.",
         "fields": {
@@ -905,7 +905,7 @@
           }
         }
       },
-      "html": "0e0b07ca8f7a4fc404a51dfbdf96ade6e8e215e6832d160245d917d5e60de3ba"
+      "html": "fb212e5d07825051ca185a49e65aa979503628144fada2caa9c44b12cc282e68"
     },
     "base/news@2.2.0": {
       "manifest": {
@@ -1026,10 +1026,10 @@
       },
       "html": "fec736de4497f3e58e35bf9c17a8e65450a9beb5d5bd42d73a7e65770762e63a"
     },
-    "base/room-status@1.3.1": {
+    "base/room-status@1.3.2": {
       "manifest": {
         "id": "room-status",
-        "version": "1.3.1",
+        "version": "1.3.2",
         "name": "Room status",
         "description": "Whether a meeting room or class is free or busy now, until when, and the rest of its day. Bind the events field to the room's iCal calendar.",
         "fields": {
@@ -1150,7 +1150,7 @@
           }
         }
       },
-      "html": "c8d8a42d51e4de5059b1791850a05454b0ba8811b3b9250de5a190b4833ccf09"
+      "html": "254dbf40cb559042c5ffe9e5444de4f77faab75e9788cac0e7bf2f1fb5f80973"
     }
   },
   "spots": {
@@ -1262,7 +1262,7 @@
       "id": "info-frame",
       "name": "Coffee info frame",
       "kind": "template",
-      "template": "base/info-frame@1.4.0",
+      "template": "base/info-frame@1.4.1",
       "data": {
         "captionTitle": "Large coffee and a pastry",
         "captionLine": "Every weekday until 11 am",
@@ -1415,7 +1415,7 @@
       "id": "room-status",
       "name": "Harbour Room status",
       "kind": "template",
-      "template": "base/room-status@1.3.1",
+      "template": "base/room-status@1.3.2",
       "data": {
         "room": "Harbour Room",
         "seats": 8,
@@ -1540,5 +1540,5 @@
     }
   ],
   "defaultPlaylist": "all-day",
-  "id": "da64e74d8edd228dd70f6657e6d7c654ae7659218cfd5e3504fbf3bcb9c280f4"
+  "id": "cd9af9643b8328cc065927e6b016f4a7f8b574363bd466fd70e4a71cd20d17dc"
 }
