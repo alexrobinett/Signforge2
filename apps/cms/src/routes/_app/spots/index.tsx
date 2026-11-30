@@ -87,7 +87,6 @@ function SpotsPage() {
       ) : (
         <>
           <EmptyState
-            icon={section.icon}
             title={section.empty.title}
             action={
               canManage ? <NewSpotDialog orgId={orgId} templates={templates} asked={asked} /> : <p className="text-sm text-muted-foreground">{ASK_AN_EDITOR}</p>

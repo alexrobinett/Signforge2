@@ -75,7 +75,10 @@ export const SECTIONS: Section[] = [
     label: 'Schedule',
     icon: CalendarClockIcon,
     description: 'Which playlist plays on which screens, and when.',
-    empty: { title: 'Nothing scheduled', body: 'Schedule entries choose a playlist by screen, day and time of day.' },
+    empty: {
+      title: 'Nothing scheduled',
+      body: 'An entry plays a playlist on the screens, days and hours you choose. Where none applies, screens play the default playlist.',
+    },
   },
   {
     to: '/publishes',

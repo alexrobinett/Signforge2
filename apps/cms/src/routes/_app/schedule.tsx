@@ -54,29 +54,50 @@ function SchedulePage() {
   // Running or to come, as drafted or as screens have it.
   const takeovers = entries.filter((e) => e.takeover && (runsAfter(e, now) || runsAfter(e.live, now)));
   const scheduled = entries.filter((e) => !e.takeover);
+  // What the page's Publish sends (publishSchedule): with none, it has nothing to do.
+  const unpublished = entries.some((e) => e.draftChanged);
+  // A disabled button says why, beside it (#674 B8).
+  const why = !playlists.length && (canPublish || canManage) ? 'Make a playlist first.' : canPublish && !unpublished ? 'Nothing to publish.' : '';
 
   return (
     // Until the page hydrates, a click on its controls would go nowhere (#136).
     <EditorFields>
       <div className="space-y-8">
         <PageHeader title={section.label} description={section.description}>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {why && (
+              <p id="schedule-why" className="text-sm text-muted-foreground sm:order-first">
+                {why}
+              </p>
+            )}
             {canPublish && (
-              <Button variant="outline" onClick={() => openTakeover(orgId)} disabled={!playlists.length}>
+              <Button
+                variant="outline"
+                onClick={() => openTakeover(orgId)}
+                disabled={!playlists.length}
+                aria-describedby={!playlists.length ? 'schedule-why' : undefined}
+              >
                 Take over screens
               </Button>
             )}
             {canManage && (
-              <Button variant="outline" onClick={() => openNewEntry(orgId)} disabled={!playlists.length}>
+              <Button
+                variant="outline"
+                onClick={() => openNewEntry(orgId)}
+                disabled={!playlists.length}
+                aria-describedby={!playlists.length ? 'schedule-why' : undefined}
+              >
                 Schedule a playlist
               </Button>
             )}
             {canPublish && (
-              // Never disabled while it runs (README): focus stays on it, so the sample-text question gives it back.
+              // Never disabled, only marked so, while it runs or has nothing to send (README): focus stays on it, so the
+              // sample-text question gives it back, and a publish that leaves nothing to send keeps it there.
               <Button
-                onClick={() => !publishing && void publishSchedule(orgId)}
-                aria-disabled={publishing || undefined}
-                className={publishing ? 'opacity-60' : undefined}
+                onClick={() => !publishing && unpublished && void publishSchedule(orgId)}
+                aria-disabled={publishing || !unpublished || undefined}
+                aria-describedby={!unpublished && playlists.length ? 'schedule-why' : undefined}
+                className={publishing || !unpublished ? 'opacity-60' : undefined}
               >
                 {publishing && <LoaderCircleIcon className="animate-spin" aria-hidden />} Publish
               </Button>
@@ -94,7 +115,13 @@ function SchedulePage() {
               , the default playlist.
             </>
           ) : (
-            <>No default playlist yet: open a playlist and choose Play on every screen, or no screen can be published to.</>
+            <>
+              No default playlist yet:{' '}
+              <Link to="/playlists" className="font-medium underline underline-offset-4">
+                open a playlist
+              </Link>{' '}
+              and choose Play on every screen, or no screen can be published to.
+            </>
           )}
         </p>
 
@@ -165,7 +192,17 @@ function SchedulePage() {
               ))}
             </ul>
           ) : (
-            <EmptyState icon={section.icon} title={section.empty.title}>
+            <EmptyState
+              title={section.empty.title}
+              action={
+                // The step that unblocks (#674 B8): a playlist to schedule, then the default. With both, it is the header's Schedule a playlist.
+                !canManage || fallback ? undefined : (
+                  <Button asChild>
+                    <Link to="/playlists">{playlists.length ? 'Choose a default playlist' : 'Make a playlist'}</Link>
+                  </Button>
+                )
+              }
+            >
               {section.empty.body}
             </EmptyState>
           )}

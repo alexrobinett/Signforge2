@@ -45,9 +45,7 @@ function ApprovalsPage() {
       {items.length ? (
         items.map((item) => <RequestCard key={item.check.request.id} item={item} orgId={orgId} />)
       ) : (
-        <EmptyState icon={section.icon} title={section.empty.title}>
-          {section.empty.body}
-        </EmptyState>
+        <EmptyState title={section.empty.title}>{section.empty.body}</EmptyState>
       )}
       {open && <ApproveDialog item={open} orgId={orgId} />}
     </div>
