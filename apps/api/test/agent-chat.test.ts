@@ -757,6 +757,34 @@ describe('confirmation cards (#269)', () => {
     expect((await s.member.post('/api/agent/chat', card.body)).status).toBe(409);
   });
 
+  it.for(['screen', 'group', 'smart group'] as const)(
+    'runs a press on %s as shown, its playlist published with a spot: what the card holds is what the tool checks',
+    async (aim) => {
+      const s = await takeover();
+      const spot = await s.scope.spots.insert({ name: 'Closure', kind: 'url', durationMs: 10_000, url: 'https://example.com/closure' });
+      await s.scope.playlists.setItems(s.playlist.id, [spot.id]);
+      expect((await s.owner.tool('publish', {})).status).toBe(200);
+      const [first] = await s.scope.screens.list();
+      if (aim === 'screen') Object.assign(s.called, { target: 'screen', screenId: first!.id });
+      if (aim === 'group') {
+        const group = await s.scope.screenGroups.insert({ name: 'Bayside' });
+        await s.scope.screenGroups.setMembers(group.id, [first!.id]);
+        Object.assign(s.called, { target: 'group', groupId: group.id });
+      }
+      if (aim === 'smart group') {
+        await s.scope.commit((await s.scope.screens.labels.stage.update([first!.id], { set: { store: 'bayside' }, remove: [] })).writes);
+        const group = await s.scope.screenGroups.insert({
+          name: 'Bayside',
+          selectorJson: JSON.stringify({ all: [{ key: 'store', op: 'eq', values: ['Bayside'] }] }),
+        });
+        Object.assign(s.called, { target: 'group', groupId: group.id });
+      }
+      const { body } = pressOf(await raw(await s.ask('q')), 'q');
+      expect(doneOf(await raw(await s.member.post('/api/agent/chat', body)))).toMatchObject({ ok: true });
+      expect((await s.scope.scheduleEntries.list()).map((e) => e.publishedJson !== null)).toEqual([true]);
+    },
+  );
+
   it.for([
     ['no target', (c: Record<string, unknown>) => delete c.target, /publish needs target/],
     ['org with a screenId', (c: Record<string, unknown>) => Object.assign(c, { screenId: 'scr_lobby' }), /give groupId for a group entry/],
