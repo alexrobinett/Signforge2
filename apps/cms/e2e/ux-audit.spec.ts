@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { createOrg, hydrated, newSpot, signInAs, tool } from './helpers';
+import { createOrg, hydrated, newSpot, signInAs, sync, tool } from './helpers';
 import { contrastRatio } from '@signforge/compiler';
 import { API_PORT } from './servers';
 
@@ -39,21 +39,7 @@ test.beforeAll(async ({ browser }) => {
     first = screen.id;
     const poll = await page.request.post(`${DEVICE}/pair/poll`, { data: { pollToken }, headers: { 'cf-connecting-ip': '192.0.2.91' } });
     const { credential } = (await poll.json()) as { credential: string };
-    const sync = await page.request.post(`${DEVICE}/sync`, {
-      headers: { authorization: `Bearer ${credential}` },
-      data: {
-        seq: 0,
-        epoch: 'e2e',
-        player: { version: '0.0.0-e2e', manifestSchemas: [2], protocols: [1, 2] },
-        manifest: { filesMissing: 0 },
-        display: { on: true },
-        deviceTime: new Date().toISOString(),
-        clock: { offsetMs: 0, trusted: true },
-        playCounts: [],
-        snapshots: {},
-      },
-    });
-    expect(sync.status()).toBe(200);
+    await sync(page.request, credential);
   }
 });
 

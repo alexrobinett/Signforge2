@@ -11,6 +11,7 @@ import {
   publishImage,
   shots,
   signInAs,
+  sync,
   tool,
   toolResponse,
 } from './helpers';
@@ -35,26 +36,6 @@ async function startPairing(request: APIRequestContext) {
       return body.credential!;
     },
   };
-}
-
-/** One sync, as a player playing `active` (by default nothing) would send it. */
-async function sync(request: APIRequestContext, credential: string, display = { on: true }, active?: string) {
-  const res = await request.post(`${DEVICE}/sync`, {
-    headers: { authorization: `Bearer ${credential}` },
-    data: {
-      seq: 0,
-      epoch: 'e2e',
-      player: { version: '0.0.0-e2e', manifestSchemas: [2], protocols: [1, 2] },
-      manifest: { ...(active ? { active } : {}), filesMissing: 0 },
-      display,
-      deviceTime: new Date().toISOString(),
-      clock: { offsetMs: 0, trusted: true },
-      playCounts: [],
-      snapshots: {},
-    },
-  });
-  expect(res.status()).toBe(200);
-  return (await res.json()) as { commands: unknown[] };
 }
 
 /** Chooses `name` from the screen page's Screen menu (UX audit B3). */
