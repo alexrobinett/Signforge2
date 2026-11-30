@@ -9,7 +9,6 @@
  * are kept in the URL (`l=region:north`), so a filtered view can be shared; "Group by" shows the screens in sections by
  * a key's value; the table has a Labels column and each tile its labels (`src/lib/label-filter.ts`).
  */
-import { Choice } from '~/components/ui/choice';
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import {
@@ -42,6 +41,7 @@ import { LabelChips } from '~/components/screens/labels';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
 import { Input } from '~/components/ui/input';
 import { NativeSelect } from '~/components/ui/select';
+import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group';
 import { describeHours } from '~/components/screens/display-hours-editor';
 import { needingAttention } from '~/lib/groups';
 import { matchesTerms, searchFinds, sectionsBy, termsOf, termsParam, typedTerm, withTerm, type LabelSection, type LabelTerm } from '~/lib/label-filter';
@@ -250,24 +250,14 @@ function ScreensPage() {
               </NativeSelect>
             </div>
           </div>
-          <fieldset className="flex rounded-lg border border-border-strong bg-card p-0.5">
-            <legend className="sr-only">View</legend>
-            {(
-              [
-                ['tiles', 'Tiles', LayoutGridIcon],
-                ['table', 'Table', TableIcon],
-              ] as const
-            ).map(([v, label, Icon]) => (
-              <Choice
-                key={v}
-                selected={view === v}
-                onClick={() => set({ view: v === 'tiles' ? undefined : v })}
-                className="flex h-9 items-center gap-1.5 rounded-[calc(var(--radius-lg)-(--spacing(0.5)))] px-3 text-sm font-medium"
-              >
-                <Icon className="size-4" aria-hidden /> {label}
-              </Choice>
-            ))}
-          </fieldset>
+          <ToggleGroup type="single" aria-label="View" value={view} onValueChange={(v) => v && set({ view: v === 'table' ? 'table' : undefined })}>
+            <ToggleGroupItem value="tiles">
+              <LayoutGridIcon aria-hidden /> Tiles
+            </ToggleGroupItem>
+            <ToggleGroupItem value="table">
+              <TableIcon aria-hidden /> Table
+            </ToggleGroupItem>
+          </ToggleGroup>
           <Button variant="outline" className="h-10" onClick={() => openLabelFilter()} disabled={!keys.length}>
             <PlusIcon aria-hidden /> Filter
           </Button>
