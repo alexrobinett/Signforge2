@@ -56,7 +56,12 @@ for (const orientation of ['landscape', 'portrait'] as const)
   it(`keeps ten rows of 36-character names on screen, ${orientation}`, async () => {
     const k = await screenFrame(t(), orientation, {});
     const name = 'Slow-roasted heirloom tomato tartine';
-    const items = Array.from({ length: 10 }, (_, i) => ({ name, description: 'Basil, ricotta and sourdough', price: `$${12 + i}.50`, tag: i % 3 ? '' : 'Popular' }));
+    const items = Array.from({ length: 10 }, (_, i) => ({
+      name,
+      description: 'Basil, ricotta and sourdough',
+      price: `$${12 + i}.50`,
+      tag: i % 3 ? '' : 'Popular',
+    }));
     const f = await k.play({ title: 'Lunch menu', subtitle: 'Served until three', items, footnote: 'Ask about allergens' });
     const seen = await f.evaluate(() => {
       for (const a of document.getAnimations()) a.currentTime = 3000;
