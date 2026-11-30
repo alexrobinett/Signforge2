@@ -149,6 +149,43 @@ describe('summarize', () => {
     ]);
   });
 
+  it('says a move that also sends data: the list-row field it drops, and no line for a list whose rows only lost it (#667)', () => {
+    const s = summarize(
+      {
+        token: 'tok',
+        tool: 'save_spot',
+        input: {
+          spotId: 'spt_promo',
+          templateVersionId: 'tpv_menu2',
+          data: { headline: 'Fresh today', items: [{ name: 'Latte' }, { name: 'Scone' }], footer: 'Open late' },
+          ifVersion: 3,
+        },
+        target: { kind: 'spot', id: 'spt_promo' },
+        before: {
+          id: 'spt_promo',
+          name: 'Promo',
+          durationMs: 8000,
+          templateVersionId: 'tpv_menu',
+          data: {
+            headline: "Today's specials",
+            items: [
+              { name: 'Latte', note: 'Oat milk' },
+              { name: 'Scone', note: '' },
+            ],
+          },
+          version: 3,
+        },
+      },
+      CONTEXT,
+    );
+    expect(s.lines).toEqual([
+      { label: 'Template version', before: '1.0.0', after: '2.0.0', check: false },
+      { label: 'Items: Note, which 2.0.0 does not have', before: 'Oat milk', after: '(empty)', check: false },
+      { label: 'Headline', before: "Today's specials", after: 'Fresh today', check: false },
+      { label: 'Footer', before: '(empty)', after: 'Open late', check: false },
+    ]);
+  });
+
   it('says where a new entry wins: breakfast weekdays 6-11 on the drive-thrus, above their entry', () => {
     const s = summarize(
       {
