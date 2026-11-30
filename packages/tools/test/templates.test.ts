@@ -170,18 +170,21 @@ describe('register_template_version', () => {
     expect(await register('1.10.0', { title, sub })).toMatchObject({ ok: true });
     // Registered after 1.10.0, but below it: checked against 1.0.0, which has no sub to drop.
     expect(await register('1.2.0', { title })).toMatchObject({ ok: true });
-    expect(await register('1.11.0', { sub, count: { type: 'number', label: 'Count' } })).toMatchObject({
+    // A new field with no default whose start value passes is minor (#451): a move fills it.
+    expect(await register('1.10.1', { title, sub, on: { type: 'boolean', label: 'On' } })).toMatchObject({ ok: true });
+    const count = { type: 'number', label: 'Count', max: -1 };
+    expect(await register('1.11.0', { sub, on: { type: 'boolean', label: 'On' }, count })).toMatchObject({
       ok: false,
       error: 'invalid_input',
       message:
-        '1.11.0 would break a Version move within major 1, so it needs a new major version: 1.10.0 → 1.11.0: field "title" was dropped; 1.10.0 → 1.11.0: field "count" is new and has no default',
+        '1.11.0 would break a Version move within major 1, so it needs a new major version: 1.10.1 → 1.11.0: field "title" was dropped; 1.10.1 → 1.11.0: field "count" is new and a moved spot\'s start value fails: field "count" must be at most -1',
       details: [
-        { path: 'version', message: '1.10.0 → 1.11.0: field "title" was dropped' },
-        { path: 'version', message: '1.10.0 → 1.11.0: field "count" is new and has no default' },
+        { path: 'version', message: '1.10.1 → 1.11.0: field "title" was dropped' },
+        { path: 'version', message: '1.10.1 → 1.11.0: field "count" is new and a moved spot\'s start value fails: field "count" must be at most -1' },
       ],
     });
     // A new major may break anything; the first version on it has nothing to be checked against.
-    expect(await register('2.0.0', { sub, count: { type: 'number', label: 'Count' } })).toMatchObject({ ok: true });
+    expect(await register('2.0.0', { sub, count })).toMatchObject({ ok: true });
   });
 
   it('refuses a version that the nearest higher version on its major would break (#451)', async () => {

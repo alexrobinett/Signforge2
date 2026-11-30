@@ -1,5 +1,6 @@
-import type { FieldDef, ScalarFieldDef, TemplateManifest } from '@signforge/contract';
+import { type FieldDef, type ScalarFieldDef, type TemplateManifest, validateSpotData } from '@signforge/contract';
 import { describe, expect, it } from 'vitest';
+import { planMove } from '../src/draft';
 import { breakingChanges, compareVersions, majorOf } from '../src/versions';
 import { promo } from './fixtures';
 
@@ -24,7 +25,18 @@ describe('breakingChanges', () => {
   it.each<[string, Record<string, FieldDef>, Record<string, FieldDef>, string[]]>([
     ['a field dropped', { a: text(), b: text() }, { a: text() }, ['field "b" was dropped']],
     ['a type changed', { a: text() }, { a: { type: 'number', label: 'T' } }, ['field "a" changed from text to number']],
-    ['a new field with no default', { a: text() }, { a: text(), b: text() }, ['field "b" is new and has no default']],
+    [
+      'a new number whose start value is out of range',
+      { a: text() },
+      { a: text(), n: { type: 'number', label: 'N', max: -1 } },
+      ['field "n" is new and a moved spot\'s start value fails: field "n" must be at most -1'],
+    ],
+    [
+      'a new date with nothing to start from',
+      { a: text() },
+      { a: text(), d: { type: 'date', label: 'D' } },
+      ['field "d" is new and a moved spot\'s start value fails: field "d" has no date yet'],
+    ],
     ['a new image field', { a: text() }, { a: text(), p: { type: 'image', label: 'P' } }, ['image field "p" is new: a spot has no asset for it yet']],
     ['a lower maxLength', { a: text({ maxLength: 40 }) }, { a: text({ maxLength: 30 }) }, ['field "a" maxLength lowered from 40 to 30']],
     ['a maxMarks where none was', { a: text() }, { a: text({ maxMarks: 2 }) }, ['field "a" maxMarks is now 2']],
@@ -55,7 +67,12 @@ describe('breakingChanges', () => {
     ['a lower maxItems', { l: items({ n: text() }, 5) }, { l: items({ n: text() }, 3) }, ['field "l" maxItems lowered from 5 to 3']],
     ['a row field dropped', { l: items({ n: text(), m: text() }) }, { l: items({ n: text() }) }, ['field "l.m" was dropped']],
     ['a row field narrowed', { l: items({ n: text() }) }, { l: items({ n: text({ maxLength: 5 }) }) }, ['field "l.n" maxLength is now 5']],
-    ['a new row field with no default', { l: items({ n: text() }) }, { l: items({ n: text(), m: text() }) }, ['field "l.m" is new and has no default']],
+    [
+      'a new row field with no default, which the rows a move keeps lack',
+      { l: items({ n: text() }) },
+      { l: items({ n: text(), m: text() }) },
+      ['field "l.m" is new and a moved spot\'s start value fails: field "l" row 1 is missing "m"'],
+    ],
   ])('names %s', (_, prev, now, breaks) => {
     expect(breakingChanges(next(prev), next(now))).toEqual(breaks);
   });
@@ -95,8 +112,29 @@ describe('breakingChanges', () => {
       { s: { type: 'select', label: 'S', options: ['a', 'b'], default: 'b' } },
     ],
     ['a new row image, which a row may leave out', { l: items({ n: text() }) }, { l: items({ n: text(), p: { type: 'image', label: 'P' } }) }],
+    ['a new text with no default, which starts empty', { a: text() }, { a: text(), b: text() }],
+    ['a new text whose sample copy is cut to its limit', { a: text() }, { a: text(), b: { type: 'text', label: 'A long label', maxLength: 3 } }],
+    ['a new number with no default, which starts at its min', { a: text() }, { a: text(), n: { type: 'number', label: 'N', min: 3, step: 2 } }],
+    ['a new boolean with no default', { a: text() }, { a: text(), b: { type: 'boolean', label: 'B' } }],
+    ['a new date with a min to start from', { a: text() }, { a: text(), d: { type: 'date', label: 'D', min: '2026-01-01' } }],
+    ['a new list, which starts empty', { a: text() }, { a: text(), l: items({ n: text() }) }],
+    ['a new row field with a default', { l: items({ n: text() }) }, { l: items({ n: text(), m: text({ default: 'x' }) }) }],
     ['a label or default changed', { a: text({ default: 'x' }) }, { a: { type: 'text', label: 'Other', default: 'y' } }],
   ])('passes %s', (_, prev, now) => {
     expect(breakingChanges(next(prev), next(now))).toEqual([]);
+  });
+
+  it.each<[string, Record<string, FieldDef>]>([
+    ['a text', { b: text() }],
+    ['a number', { n: { type: 'number', label: 'N', min: 3, step: 2 } }],
+    ['a boolean', { b: { type: 'boolean', label: 'B' } }],
+    ['a list', { l: items({ n: text() }) }],
+  ])('a new %s with no default that it passes is one a move fills validly, sample copy or not', (_, fresh) => {
+    const [from, to] = [next({ a: text() }), next({ a: text(), ...fresh })];
+    expect(breakingChanges(from, to)).toEqual([]);
+    for (const sample of [null, { texts: ['a'], lists: {} }]) {
+      const plan = planMove({ data: { a: 'Hi' }, assets: {}, bindings: {}, sample }, from, to);
+      expect(validateSpotData(to.fields, plan.data, plan.assets, plan.bindings)).toEqual([]);
+    }
   });
 });
