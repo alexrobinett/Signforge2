@@ -151,7 +151,7 @@ test('an owner asks the agent to cancel an invitation: a card says whose, the pr
   await hydrated(page);
   const row = page.getByRole('row', { name: /Invitation cancelled/ });
   await expect(row).toContainText('via agent');
-  await expect(row).toContainText('email: kim.bayside@example.com');
+  await expect(row.getByRole('link', { name: 'Only invitation kim.bayside@example.com' })).toBeVisible();
   await axe(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await shots(page, '104-cancel-invitation-audit');

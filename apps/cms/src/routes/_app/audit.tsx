@@ -22,8 +22,9 @@ import {
   auditInput,
   auditTime,
   csvRow,
-  detailText,
+  detailWords,
   isWhen,
+  knownNames,
   TARGET_KINDS,
   targetLabel,
   viaText,
@@ -31,8 +32,10 @@ import {
   whatText,
   WHENS,
   WHO_OPTIONS,
+  targetName,
   whoText,
   type AuditEntry,
+  type AuditWords,
   type AuditFilters,
 } from '~/lib/audit';
 import { useNow, useOrgId } from '~/lib/live';
@@ -107,6 +110,7 @@ function AuditLogPage() {
   const names = useMemo(() => new Map(members.map((m) => [m.userId, m.user.name || m.user.email])), [members]);
   const entries = data.pages.flatMap((p) => p.entries);
   const timezone = settings?.timezone ?? 'UTC';
+  const words = { known: knownNames(entries, names), time: (t: number) => auditTime(t, timezone, now) };
   const kept = settings ? ` Kept ${settings.auditRetentionDays} days.` : '';
   const filtered = Object.values(search).some(Boolean) || query !== '';
 
@@ -133,7 +137,7 @@ function AuditLogPage() {
 
         {search.targetId && (
           <p className="text-sm">
-            Only {targetLabel(search.target ?? '')} <span className="font-mono text-meta">{search.targetId}</span>.{' '}
+            Only {targetLabel(search.target ?? '')} {words.known.get(search.targetId) ?? <span className="font-mono text-meta">{search.targetId}</span>}.{' '}
             <Link from="/audit" to="/audit" search={({ targetId: _, ...rest }) => rest} className="font-medium text-primary underline-offset-4 hover:underline">
               Show every {targetLabel(search.target ?? '').toLowerCase()}
             </Link>
@@ -165,7 +169,7 @@ function AuditLogPage() {
               <tbody>
                 {entries.map((e, i) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: entries carry no id (#77) and a row holds no state, so a shifted key only redraws its text.
-                  <EntryRow key={`${e.at}-${i}`} entry={e} who={whoText(e, names, me)} time={auditTime(e.at, timezone, now)} />
+                  <EntryRow key={`${e.at}-${i}`} entry={e} who={whoText(e, names, me)} words={words} />
                 ))}
               </tbody>
             </table>
@@ -210,27 +214,30 @@ function AuditLogPage() {
 const ACTOR_COLOR: Record<AuditEntry['actor']['kind'], string> = { user: '', system: '', agent: 'text-actor-agent', device: 'text-actor-device' };
 const actorColor = (e: AuditEntry) => (e.actor.clientId === CMS_AGENT ? 'text-actor-agent' : ACTOR_COLOR[e.actor.kind]);
 
-function EntryRow({ entry: e, who, time }: { entry: AuditEntry; who: string; time: string }) {
-  const detail = detailText(e);
+function EntryRow({ entry: e, who, words }: { entry: AuditEntry; who: string; words: AuditWords }) {
+  const detail = detailWords(e, words);
+  const name = targetName(e, words.known);
   return (
     <tr className={cn('border-t align-top', e.detail.refused !== undefined && 'bg-accent/50')}>
       <td className="px-3 py-2 text-meta whitespace-nowrap text-muted-foreground tabular-nums">
-        <time dateTime={new Date(e.at).toISOString()}>{time}</time>
+        <time dateTime={new Date(e.at).toISOString()}>{words.time(e.at)}</time>
       </td>
       <td className={cn('px-3 py-2 font-semibold whitespace-nowrap', actorColor(e))}>{who}</td>
       <td className="px-3 py-2">
         {whatText(e)}
         {/* In <bdi>: what a tool was given (an agent's reason for its publish request) cannot reorder the row around it. */}
         {detail && (
-          <span className="mt-0.5 block text-meta break-all text-muted-foreground">
+          <span className="mt-0.5 block text-meta wrap-anywhere text-muted-foreground">
             <bdi>{detail}</bdi>
           </span>
         )}
         {/* Phones have no room for the last two columns: they read under what was done. */}
-        <span className="mt-0.5 block text-sm break-all text-muted-foreground sm:hidden">
+        <span className="mt-0.5 block text-sm wrap-anywhere text-muted-foreground sm:hidden">
           {e.target && (
             <>
-              {targetLabel(e.target.kind)} <TargetLink target={e.target} className="inline" />
+              {name && `${targetLabel(e.target.kind)} `}
+              {/* Underlined: in a line of text, colour alone does not mark a link (WCAG 1.4.1). */}
+              <TargetLink target={e.target} name={name} className="inline underline" />
               {' · '}
             </>
           )}
@@ -240,8 +247,8 @@ function EntryRow({ entry: e, who, time }: { entry: AuditEntry; who: string; tim
       <td className="hidden px-3 py-2 sm:table-cell">
         {e.target && (
           <>
-            {targetLabel(e.target.kind)}
-            <TargetLink target={e.target} className="block" />
+            {name && targetLabel(e.target.kind)}
+            <TargetLink target={e.target} name={name} className="block" />
           </>
         )}
       </td>
@@ -250,17 +257,18 @@ function EntryRow({ entry: e, who, time }: { entry: AuditEntry; who: string; tim
   );
 }
 
-/** A target's id, narrowing the log to that one thing. */
-function TargetLink({ target, className }: { target: { kind: string; id: string }; className: string }) {
+/** A target by name, or by its kind when the log never named it, narrowing the log to that one thing; its id in the title. */
+function TargetLink({ target, name, className }: { target: { kind: string; id: string }; name: string | undefined; className: string }) {
   return (
     <Link
       from="/audit"
       to="/audit"
       search={(s) => ({ ...s, target: target.kind, targetId: target.id })}
-      className={cn('font-mono text-meta break-all text-primary underline-offset-4 hover:underline', className)}
-      aria-label={`Only ${targetLabel(target.kind).toLowerCase()} ${target.id}`}
+      className={cn('wrap-anywhere text-primary underline-offset-4 hover:underline', className)}
+      title={target.id}
+      aria-label={`Only ${targetLabel(target.kind).toLowerCase()} ${name ?? target.id}`}
     >
-      {target.id}
+      {name ?? targetLabel(target.kind)}
     </Link>
   );
 }
