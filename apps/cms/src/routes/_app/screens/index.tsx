@@ -412,7 +412,8 @@ function Tiles({ screens, groupsOf, now }: { screens: ScreenView[]; groupsOf: Ma
         return (
           <li key={s.id} className="relative flex flex-col overflow-hidden rounded-xl border bg-card focus-within:ring-3 focus-within:ring-ring">
             <div className="relative">
-              <ScreenThumb screen={s} />
+              {/* At the card's top, inside its edge: a rule under it alone, in the dark theme. */}
+              <ScreenThumb screen={s} className="dark:border-b dark:border-border-strong dark:after:ring-0" />
               <ScreenStatus screen={s} now={now} className="absolute top-2.5 left-2.5" />
               {/* Only a portrait screen says its ratio: landscape is every other tile's (#374). */}
               {s.orientation === 'portrait' && (

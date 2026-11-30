@@ -1,5 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createOrg, hydrated, newSpot, signInAs, tool } from './helpers';
+import { contrastRatio } from '@signforge/compiler';
 import { API_PORT } from './servers';
 
 // The UX audit's Screens and shared findings (docs/research/cms-ux-audit.md §3.2, #674): layouts checked in the page,
@@ -130,4 +131,52 @@ test("a spot's form gives every field one label style, a list's rows' too, and i
       .first()
       .evaluate((l) => getComputedStyle(l).textTransform),
   ).toBe('none');
+});
+
+/** The colour of `el`'s edge as hex: its bottom border, else its own ring, else its ::after's, else none. */
+const edgeOf = (el: Locator) =>
+  el.evaluate((e) => {
+    const hex = (rgb: string) =>
+      `#${(rgb.match(/\d+/g) ?? [])
+        .slice(0, 3)
+        .map((n) => Number(n).toString(16).padStart(2, '0'))
+        .join('')}`;
+    const own = getComputedStyle(e);
+    // Tailwind's ring is one layer of several, the others transparent.
+    const ring = (shadow: string) => shadow.match(/rgba?\([^)]*\)/g)?.find((c) => !/,\s*0\)$/.test(c));
+    const edge = own.borderBottomWidth !== '0px' ? own.borderBottomColor : (ring(own.boxShadow) ?? ring(getComputedStyle(e, '::after').boxShadow));
+    return edge ? hex(edge) : 'none';
+  });
+
+test("in the dark theme a screen's thumbnail has an edge against its card, on a tile, a row and its page (B9)", async () => {
+  await page.goto('/screens');
+  await hydrated(page);
+  await page.evaluate(() => document.documentElement.classList.add('dark'));
+  const card = await page
+    .getByRole('main')
+    .getByRole('listitem')
+    .first()
+    .evaluate((li) => getComputedStyle(li).backgroundColor);
+  const cardHex = `#${(card.match(/\d+/g) ?? [])
+    .slice(0, 3)
+    .map((n) => Number(n).toString(16).padStart(2, '0'))
+    .join('')}`;
+  const tile = page.getByRole('main').getByRole('img', { name: 'Nothing published yet' }).first();
+  await page.goto('/screens?view=table');
+  await hydrated(page);
+  await page.evaluate(() => document.documentElement.classList.add('dark'));
+  const rowEdge = await edgeOf(page.getByRole('table').getByRole('img').first());
+  await page.goto(`/screens/${first}`);
+  await hydrated(page);
+  await page.evaluate(() => document.documentElement.classList.add('dark'));
+  const pageEdge = await edgeOf(page.getByRole('img', { name: 'Nothing published yet' }).locator('..'));
+  await page.goto('/screens');
+  await hydrated(page);
+  await page.evaluate(() => document.documentElement.classList.add('dark'));
+  const tileEdge = await edgeOf(tile);
+  for (const [where, edge] of Object.entries({ tile: tileEdge, row: rowEdge, page: pageEdge })) {
+    expect(edge, where).not.toBe('none');
+    expect(contrastRatio(edge, cardHex), where).toBeGreaterThanOrEqual(1.5);
+  }
+  await page.evaluate(() => document.documentElement.classList.remove('dark'));
 });

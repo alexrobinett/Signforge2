@@ -101,6 +101,13 @@ it('stage tokens hold their words at 4.5:1 and their marks at 3:1', () => {
   for (const mark of ['stage-ring', 'stage-warning']) expect(ratio(mark, 'stage'), `--${mark} on --stage`).toBeGreaterThanOrEqual(3);
 });
 
+// In the dark theme a thumbnail's stage is near the card's colour, so its edge, --border-strong, sets it off: 1.5:1 on the
+// card and on the stage, a surface's edge rather than a control's (UX audit B9).
+it("dark: a thumbnail's edge sets it off the card and its stage at 1.5:1", () => {
+  const [dark, root] = [tokens('.dark'), tokens(':root')];
+  for (const bg of [dark.card, root.stage]) expect(contrastRatio(dark['border-strong'] ?? '', bg ?? ''), bg).toBeGreaterThanOrEqual(1.5);
+});
+
 /** `fg` drawn at `alpha` over `bg`, as the browser renders it. */
 function over(fg: string, bg: string, alpha: number): string {
   const ch = (hex: string, i: number) => Number.parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);
