@@ -6,6 +6,8 @@
  * A spot the agent just filled (#263) opens with its marks and a banner (src/components/spots/fill-marks.tsx).
  * Fill from a flyer updates a template spot (#264): its review takes the form's place, with the stage
  * first on a phone, until it is kept or let go (src/components/spots/fill-review.tsx).
+ * A newer approved version of its template shows a banner whose picker moves the draft to another version (#451,
+ * src/components/spots/version-move.tsx): the form and stage show the move until Use version saves it or Cancel.
  * Delete (#242) asks first; a spot a playlist plays is refused, and the dialog links those playlists.
  * The stage's orientation, scale, brand kit and data are in the URL:
  * `?o=portrait&scale=actual&kit=<id>&data=fallback`.
@@ -24,6 +26,7 @@ import { FillBanner, UpdateBanner } from '~/components/spots/fill-marks';
 import { FillReview, FillSpotDialog } from '~/components/spots/fill-review';
 import { EDITOR, EDITOR_FORM, EDITOR_ROW, PlayerStage, STAGE_COLUMN, stageSearch, type StageSearch } from '~/components/spots/player-stage';
 import { SourceSection } from '~/components/spots/source-section';
+import { VersionBanner } from '~/components/spots/version-move';
 import { AlertDialogCancel, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '~/components/ui/alert-dialog';
 import { Button } from '~/components/ui/button';
 import { templateThumbnail } from '~/lib/template-thumbnail';
@@ -32,7 +35,7 @@ import { Input } from '~/components/ui/input';
 import { NativeSelect } from '~/components/ui/select';
 import { useCanManage, useCanPublish, useOrgId } from '~/lib/live';
 import { boundSource, typedFields } from '~/lib/live-data';
-import { draftOf, publishWord, seconds, versionsById, type SpotDraft, type SpotView } from '~/lib/spots';
+import { draftOf, movingAsks, publishWord, seconds, versionPlace, versionsById, type SpotDraft, type SpotView } from '~/lib/spots';
 import { assetsQuery, brandKitsQuery, dataSourceQuery, dataSourcesQuery, spotPreviewQuery, spotQuery, templatesQuery } from '~/queries/spots';
 import { useAppStore } from '~/state/provider';
 import { spotShown } from '~/state/spot-editor';
@@ -79,15 +82,18 @@ function SpotEditor() {
   const { templates } = useSuspenseQuery(templatesQuery(orgId)).data;
   const { assets } = useSuspenseQuery(assetsQuery(orgId)).data;
   const { brandKits } = useSuspenseQuery(brandKitsQuery(orgId)).data;
-  // The stage draws the deferred orientation and kit, with the preview read for them: never one without the other.
-  const orientation = previewSearch.o ?? 'landscape';
-  const templateVersionId = spot?.templateVersionId ?? undefined;
-  const preview = useSuspenseQuery(spotPreviewQuery(orgId, { orientation, templateVersionId, brandKitId: previewSearch.kit })).data;
-
   const saved = useAppStore((s) => s.spotEditor.drafts[spotId]);
   const mine = saved?.orgId === orgId ? saved : undefined;
   // A saved draft is shown while the spot is still at the version it saved: what was typed stays, a trailing space included.
   const editing = useAppStore((s) => (spot ? spotShown(s.spotEditor, orgId, spot) : null));
+  // A Version move being chosen (#451) is shown in its place, on the version picked.
+  const moving = useAppStore((s) => (s.versionMove.moving[spotId]?.orgId === orgId ? s.versionMove.moving[spotId] : undefined));
+  const shownDraft = moving?.edit ?? editing ?? (spot && draftOf(spot));
+  // The stage draws the deferred orientation, kit and version, with the preview read for them: never one without the other.
+  const orientation = previewSearch.o ?? 'landscape';
+  const templateVersionId = useDeferredValue(shownDraft?.templateVersionId ?? undefined);
+  const preview = useSuspenseQuery(spotPreviewQuery(orgId, { orientation, templateVersionId, brandKitId: previewSearch.kit })).data;
+  const editMove = useAppStore((s) => s.editSpotMove);
   const status = mine?.status ?? 'saved';
   const savedAt = mine?.savedAt ?? null;
   const saveError = mine?.error ?? null;
@@ -114,10 +120,11 @@ function SpotEditor() {
   const askDelete = useAppStore((s) => s.askDeleteSpot);
   const deleteSpot = useAppStore((s) => s.deleteSpot);
 
-  if (!spot) return null;
-  const draft = editing ?? draftOf(spot);
-  const version = versionsById(templates).get(templateVersionId ?? '');
-  const change = (c: (d: SpotDraft) => SpotDraft) => edit(orgId, spot.id, c);
+  if (!spot || !shownDraft) return null;
+  const draft = shownDraft;
+  const version = versionsById(templates).get(draft.templateVersionId ?? '');
+  const place = spot.kind === 'template' ? versionPlace(templates, spot.templateVersionId) : undefined;
+  const change = (c: (d: SpotDraft) => SpotDraft) => (moving ? editMove(spot.id, c) : edit(orgId, spot.id, c));
   const set = (patch: Partial<SpotDraft>) => change((d) => ({ ...d, ...patch }));
   const range = version?.manifest.duration;
   const durationBad = range ? draft.durationMs < range.minMs || draft.durationMs > range.maxMs : draft.durationMs < 1000;
@@ -151,6 +158,17 @@ function SpotEditor() {
         )}
         {canManage && <EditorMoreMenu onDelete={() => askDelete(true)} />}
       </EditorHeader>
+      {place && (
+        <VersionBanner
+          orgId={orgId}
+          spotId={spotId}
+          template={place.template}
+          current={place.current}
+          newer={place.newer}
+          moving={moving && version ? { to: version, dropped: moving.dropped, asks: movingAsks(moving.edit, version), saving: status === 'saving' } : null}
+          canManage={canManage}
+        />
+      )}
       <SaveAlert error={saveError} stale={stale} onReload={() => void reload(orgId, spotId)} onRetry={() => void save(spotId)} />
       {/* An agent's edit is its proposal (#116): who, what it changes, Keep or Reject. */}
       <ProposalPanel

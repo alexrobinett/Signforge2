@@ -246,7 +246,7 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
     if (!d.name.trim()) return true;
     if (spot.kind === 'url') return !safeUrl(d.url);
     if (spot.kind !== 'template') return false;
-    const v = versionsById(queryClient.getQueryData(templatesQuery(orgId).queryKey)?.templates ?? []).get(spot.templateVersionId ?? '');
+    const v = versionsById(queryClient.getQueryData(templatesQuery(orgId).queryKey)?.templates ?? []).get(d.templateVersionId ?? '');
     if (!v) return false;
     const { minMs, maxMs } = v.manifest.duration;
     if (d.durationMs < minMs || d.durationMs > maxMs) return true;
@@ -263,7 +263,9 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
     const templates = queryClient.getQueryData(templatesQuery(t.orgId).queryKey)?.templates;
     const assets = queryClient.getQueryData(assetsQuery(t.orgId).queryKey)?.assets;
     if (!spot || !preview || !templates || !assets) return undefined;
-    const edited = spotShown(get().spotEditor, t.orgId, spot) ?? draftOf(spot);
+    // A Version move being chosen (#451) plays as it would be, before it is saved.
+    const moving = get().versionMove.moving[t.spotId];
+    const edited = (moving?.orgId === t.orgId ? moving.edit : null) ?? spotShown(get().spotEditor, t.orgId, spot) ?? draftOf(spot);
     // An update the agent would make (#264) plays while its review is open, before anything is kept.
     const review = get().agent.reviews[t.spotId];
     const draft = review ? { ...edited, data: review.data } : edited;
@@ -287,7 +289,7 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
       return table ? [{ id, version: 0, fetchedAt: now, checkedAt: now, data: table }] : [];
     };
     // The stage shows one spot: its reasons need no "spot <id>:" before them, and its fields' are said by their labels (#359).
-    const fields = versionsById(templates).get(spot.templateVersionId ?? '')?.manifest.fields ?? {};
+    const fields = versionsById(templates).get(draft.templateVersionId ?? '')?.manifest.fields ?? {};
     const refusals = result.manifest ? [] : result.problems.map((p) => problemWords(p.replace(`spot ${spot.id}: `, ''), fields));
     return { ...result, refusals, data: (await Promise.all(sources.map(latest))).flat() };
   }
@@ -346,7 +348,13 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
       if (!spot) throw new Refusal('not_found', 'This spot was deleted.');
       const kindFields =
         spot.kind === 'template'
-          ? { data: d.data, assets: d.assets, bindings: d.bindings }
+          ? {
+              data: d.data,
+              assets: d.assets,
+              bindings: d.bindings,
+              // A Version move (#451) goes in the same save as the content it planned.
+              ...(d.templateVersionId && d.templateVersionId !== spot.templateVersionId && { templateVersionId: d.templateVersionId }),
+            }
           : spot.kind === 'url'
             ? { url: d.url }
             : { fit: d.fit, ...(d.assetId ? { assetId: d.assetId } : {}) };
