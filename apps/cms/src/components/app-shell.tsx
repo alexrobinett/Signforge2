@@ -221,7 +221,7 @@ export function AppShell({ shell, children }: { shell: Shell; children: ReactNod
                   <MenuIcon className="size-5" aria-hidden />
                 </Button>
               </SheetTrigger>
-              <SheetContent>
+              <SheetContent closeLabel="Close navigation">
                 <SheetTitle className="sr-only">Navigation</SheetTitle>
                 <SheetDescription className="sr-only">Organization, sections and account</SheetDescription>
                 <Sidebar shell={shell} hues={hues} />

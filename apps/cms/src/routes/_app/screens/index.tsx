@@ -16,10 +16,12 @@ import {
   ArrowUpIcon,
   ChevronDownIcon,
   LayoutGridIcon,
+  ListFilterIcon,
   LoaderCircleIcon,
   MoreHorizontalIcon,
   PlusIcon,
   SearchIcon,
+  SlidersHorizontalIcon,
   TableIcon,
   TriangleAlertIcon,
   XIcon,
@@ -38,7 +40,17 @@ import { Button } from '~/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '~/components/ui/dialog';
 import { Label } from '~/components/ui/label';
 import { LabelChips } from '~/components/screens/labels';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '~/components/ui/dropdown-menu';
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '~/components/ui/sheet';
 import { Input } from '~/components/ui/input';
 import { NativeSelect } from '~/components/ui/select';
 import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group';
@@ -128,11 +140,9 @@ function ScreensPage() {
   const retired = search.status === 'retired';
   const terms = termsOf(search.l);
   const keys = useQuery(labelKeysQuery(orgId)).data?.keys ?? [];
-  const setTerms = (next: LabelTerm[]) => set({ l: termsParam(next) });
   // The box's value is the store's as typed, so the caret stays where it is while the URL catches up (review of #601).
   const searchBox = useAppStore((s) => searchText(s.screens, search.q));
   const searchScreens = useAppStore((s) => s.searchScreens);
-  const openLabelFilter = useAppStore((s) => s.openLabelFilter);
   const sort = search.sort ?? 'name';
   const matching = (retired ? screens.filter(isRetired) : active).filter((s) => {
     if (search.group && !groupsOf.get(s.id)?.some((g) => g.id === search.group)) return false;
@@ -152,6 +162,36 @@ function ScreensPage() {
       void navigate({ search: (prev) => ({ ...prev, pair: undefined }), replace: true });
     },
     [search.pair, navigate],
+  );
+
+  const controls = (
+    <>
+      <NativeSelect label="Status" value={search.status ?? ''} onChange={(e) => set({ status: isStatusFilter(e.target.value) ? e.target.value : undefined })}>
+        <option value="">Any</option>
+        {STATE_KINDS.map((k) => (
+          <option key={k} value={k}>
+            {KIND_WORD[k]}
+          </option>
+        ))}
+        <option value="retired">Retired</option>
+      </NativeSelect>
+      <FilterMenu groups={groups} activeIds={activeIds} group={search.group} hasKeys={keys.length > 0} onGroup={(group) => set({ group })} />
+      <ToggleGroup
+        type="single"
+        aria-label="View"
+        value={view}
+        onValueChange={(v) => v && set({ view: v === 'table' ? 'table' : undefined })}
+        className="sm:ml-auto"
+      >
+        <ToggleGroupItem value="tiles">
+          <LayoutGridIcon aria-hidden /> Tiles
+        </ToggleGroupItem>
+        <ToggleGroupItem value="table">
+          <TableIcon aria-hidden /> Table
+        </ToggleGroupItem>
+      </ToggleGroup>
+      <MoreMenu screens={active} keys={keys} by={search.by} canManage={canManage} onBy={(by) => set({ by })} />
+    </>
   );
 
   if (!screens.length) {
@@ -175,10 +215,12 @@ function ScreensPage() {
 
       <NeedsAttention groups={groups} screens={screens} onPick={(group) => set({ group })} />
 
-      {/* The search and filters navigate, so they wait for the page to hydrate (#140). */}
-      <div className="flex flex-wrap items-center gap-3">
+      {/* The search and filters navigate, so they wait for the page to hydrate (#140). One row: the search, Status, the
+          Filter menu, the view and More. On a phone, the search and a Filters button whose sheet holds the rest, so the
+          first screen is in the first view (#672). */}
+      <div className="flex items-center gap-3">
         <EditorFields>
-          <div className="relative max-w-sm flex-[1_1_16rem]">
+          <div className="relative min-w-0 flex-1 sm:max-w-md">
             <label htmlFor="screen-search" className="sr-only">
               Search screens
             </label>
@@ -205,66 +247,23 @@ function ScreensPage() {
               Type key=value and press Enter to filter by a label.
             </p>
           </div>
-          <div className="flex items-center gap-2 text-sm sm:ml-auto">
-            <NativeSelect id="screen-group" label="Group" value={search.group ?? ''} onChange={(e) => set({ group: e.target.value || undefined })}>
-              <option value="">All groups</option>
-              {[...groups].sort(byName).map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name} ({g.screenIds.filter((id) => activeIds.has(id)).length})
-                </option>
-              ))}
-            </NativeSelect>
-            <Link to="/settings/screens" hash="groups" className="flex min-h-10 items-center text-primary underline-offset-4 hover:underline">
-              Manage groups
-            </Link>
-          </div>
-          {/* Group by and Status share a line on a phone, so the first screen stays in the first view. */}
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 text-sm">
-              <NativeSelect id="screen-by" label="Group by" value={search.by ?? ''} onChange={(e) => set({ by: e.target.value || undefined })}>
-                <option value="">Nothing</option>
-                {keys.map((k) => (
-                  <option key={k.key} value={k.key}>
-                    {k.key}
-                  </option>
-                ))}
-                {search.by && !keys.some((k) => k.key === search.by) && <option value={search.by}>{search.by}</option>}
-              </NativeSelect>
-            </div>
-            <div className="flex items-center gap-2 text-sm">
-              <NativeSelect
-                id="screen-status"
-                label="Status"
-                value={search.status ?? ''}
-                onChange={(e) => set({ status: isStatusFilter(e.target.value) ? e.target.value : undefined })}
-              >
-                <option value="">Any</option>
-                {STATE_KINDS.map((k) => (
-                  <option key={k} value={k}>
-                    {KIND_WORD[k]}
-                  </option>
-                ))}
-                <option value="retired">Retired</option>
-              </NativeSelect>
-            </div>
-          </div>
-          <ToggleGroup type="single" aria-label="View" value={view} onValueChange={(v) => v && set({ view: v === 'table' ? 'table' : undefined })}>
-            <ToggleGroupItem value="tiles">
-              <LayoutGridIcon aria-hidden /> Tiles
-            </ToggleGroupItem>
-            <ToggleGroupItem value="table">
-              <TableIcon aria-hidden /> Table
-            </ToggleGroupItem>
-          </ToggleGroup>
-          <Button variant="outline" className="h-10" onClick={() => openLabelFilter()} disabled={!keys.length}>
-            <PlusIcon aria-hidden /> Filter
-          </Button>
-          <LabelFileMenu screens={active} canManage={canManage} />
+          <div className="hidden flex-1 items-center gap-3 sm:flex">{controls}</div>
+          <Sheet>
+            <SheetTrigger asChild>
+              <Button variant="outline" className="sm:hidden">
+                <SlidersHorizontalIcon aria-hidden /> Filters
+              </Button>
+            </SheetTrigger>
+            <SheetContent side="bottom" closeLabel="Close filters" aria-describedby={undefined}>
+              <SheetTitle className="text-base font-semibold">Filters</SheetTitle>
+              <div className="flex flex-wrap items-center gap-3">{controls}</div>
+            </SheetContent>
+          </Sheet>
         </EditorFields>
       </div>
       <LabelImportDialog screens={active} />
 
-      <LabelFilterRow terms={terms} keys={keys} canManage={canManage} onChange={setTerms} />
+      <LabelFilterRow terms={terms} group={groups.find((g) => g.id === search.group)} keys={keys} canManage={canManage} set={set} />
       <SaveAsGroupDialog screens={active} others={Boolean(search.q || search.group || search.status)} />
 
       {shown.length === 0 ? (
@@ -443,19 +442,22 @@ function Section({ by, section, children }: { by: string; section: LabelSection<
 }
 
 /**
- * The label chips in the URL, each removable, and the dialog the toolbar's "+ Filter" opens, which adds one from the
- * keys and values the org's screens have (`list_label_keys`). A chip on a key replaces that key's chip: a screen has one value of a key.
+ * The filters in the URL as chips, each removable: the group's, then the labels'. And the dialog the Filter menu's
+ * "Label…" opens, which adds a label's from the keys and values the org's screens have (`list_label_keys`). A chip on a
+ * key replaces that key's chip: a screen has one value of a key.
  */
 function LabelFilterRow({
   terms,
+  group,
   keys,
   canManage,
-  onChange,
+  set,
 }: {
   terms: LabelTerm[];
+  group: GroupView | undefined;
   keys: LabelKey[];
   canManage: boolean;
-  onChange: (terms: LabelTerm[]) => void;
+  set: (next: Partial<Search>) => void;
 }) {
   const orgId = useOrgId();
   const openSaveAsGroup = useAppStore((s) => s.openSaveAsGroup);
@@ -466,17 +468,45 @@ function LabelFilterRow({
   const close = useAppStore((s) => s.closeLabelFilter);
   const id = useId();
   const values = keys.find((k) => k.key === open?.key)?.values ?? [];
+  const setTerms = (next: LabelTerm[]) => set({ l: termsParam(next) });
+  // Focus goes on to the next chip, else the one before, else the search box: never lost to the page.
+  const remove = (chip: HTMLElement, then: () => void) => {
+    const all = [...document.querySelectorAll<HTMLElement>('[data-chip-remove]')];
+    const at = all.indexOf(chip);
+    (all[at + 1] ?? all[at - 1] ?? document.getElementById('screen-search'))?.focus();
+    then();
+  };
+  const chip = 'inline-flex items-center gap-1 rounded-full border border-border-strong bg-card py-0.5 pr-1 pl-3 text-sm';
   return (
     <>
       {/* A box of its own, only with chips in it: EditorFields draws none, so the page's spacing would fall on nothing. */}
-      {terms.length > 0 && (
+      {(terms.length > 0 || group) && (
         <div>
           <EditorFields>
             <div className="flex flex-wrap items-center gap-2">
-              <ul aria-label="Label filters" className="flex flex-wrap gap-2">
+              <ul aria-label="Filters" className="flex flex-wrap gap-2">
+                {group && (
+                  <li>
+                    <span className={chip}>
+                      <span>
+                        <span className="text-muted-foreground">Group:</span> {group.name}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7 rounded-full"
+                        aria-label="Remove filter group"
+                        data-chip-remove
+                        onClick={(e) => remove(e.currentTarget, () => set({ group: undefined }))}
+                      >
+                        <XIcon aria-hidden />
+                      </Button>
+                    </span>
+                  </li>
+                )}
                 {terms.map((t) => (
                   <li key={t.key}>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-border-strong bg-card py-0.5 pr-1 pl-3 text-sm">
+                    <span className={chip}>
                       <button
                         type="button"
                         className="rounded outline-hidden hover:underline focus-visible:ring-3 focus-visible:ring-ring"
@@ -490,13 +520,7 @@ function LabelFilterRow({
                         className="size-7 rounded-full"
                         aria-label={`Remove filter ${t.key}`}
                         data-chip-remove
-                        onClick={(e) => {
-                          // Focus goes on to the next chip, else the one before, else the search box: never lost to the page.
-                          const all = [...document.querySelectorAll<HTMLElement>('[data-chip-remove]')];
-                          const at = all.indexOf(e.currentTarget);
-                          (all[at + 1] ?? all[at - 1] ?? document.getElementById('screen-search'))?.focus();
-                          onChange(terms.filter((x) => x.key !== t.key));
-                        }}
+                        onClick={(e) => remove(e.currentTarget, () => setTerms(terms.filter((x) => x.key !== t.key)))}
                       >
                         <XIcon aria-hidden />
                       </Button>
@@ -509,12 +533,12 @@ function LabelFilterRow({
                 size="sm"
                 onClick={() => {
                   document.getElementById('screen-search')?.focus();
-                  onChange([]);
+                  set({ l: undefined, group: undefined });
                 }}
               >
                 Clear filters
               </Button>
-              {canManage && (
+              {canManage && terms.length > 0 && (
                 <>
                   <Button variant="outline" size="sm" onClick={() => openSaveAsGroup(orgId, terms, 'done')}>
                     Save as group…
@@ -541,7 +565,7 @@ function LabelFilterRow({
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!open.key || !open.values.length) return;
-                  onChange(withTerm(terms, { key: open.key, values: open.values }));
+                  setTerms(withTerm(terms, { key: open.key, values: open.values }));
                   close();
                 }}
               >
@@ -801,10 +825,71 @@ function BulkLabelsDialog({ screens }: { screens: ScreenView[] }) {
 }
 
 /**
- * Labels as a CSV file (#188): every screen's labels downloaded, edited anywhere, and read back with a preview first.
- * In a menu beside "+ Filter", so a phone's toolbar keeps the first screen in view.
+ * The toolbar's Filter menu (#672): a group to show the screens of, which then shows as a chip, and a label, by the
+ * dialog that adds one. Group is a filter, so it is here and not beside Group by.
  */
-function LabelFileMenu({ screens, canManage }: { screens: ScreenView[]; canManage: boolean }) {
+function FilterMenu({
+  groups,
+  activeIds,
+  group,
+  hasKeys,
+  onGroup,
+}: {
+  groups: GroupView[];
+  activeIds: Set<string>;
+  group: string | undefined;
+  hasKeys: boolean;
+  onGroup: (group: string | undefined) => void;
+}) {
+  const openLabelFilter = useAppStore((s) => s.openLabelFilter);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline">
+          <ListFilterIcon aria-hidden /> Filter
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuLabel>Group</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={group ?? ''} onValueChange={(v) => onGroup(v || undefined)}>
+          <DropdownMenuRadioItem value="">All groups</DropdownMenuRadioItem>
+          {groups.toSorted(byName).map((g) => (
+            <DropdownMenuRadioItem key={g.id} value={g.id}>
+              {g.name} ({g.screenIds.filter((id) => activeIds.has(id)).length})
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem disabled={!hasKeys} onSelect={() => openLabelFilter()}>
+          Label…
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link to="/settings/screens" hash="groups">
+            Manage groups
+          </Link>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * The toolbar's More menu: Group by, a layout and rarely changed, and labels as a CSV file (#188), every screen's
+ * labels downloaded, edited anywhere, and read back with a preview first.
+ */
+function MoreMenu({
+  screens,
+  keys,
+  by,
+  canManage,
+  onBy,
+}: {
+  screens: ScreenView[];
+  keys: LabelKey[];
+  by: string | undefined;
+  canManage: boolean;
+  onBy: (by: string | undefined) => void;
+}) {
   const orgId = useOrgId();
   const openLabelImport = useAppStore((s) => s.openLabelImport);
   const download = () => {
@@ -816,11 +901,22 @@ function LabelFileMenu({ screens, canManage }: { screens: ScreenView[]; canManag
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="icon" className="size-10" aria-label="Labels as a file">
+        <Button variant="outline" size="icon" aria-label="More">
           <MoreHorizontalIcon aria-hidden />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        <DropdownMenuLabel>Group by</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={by ?? ''} onValueChange={(v) => onBy(v || undefined)}>
+          <DropdownMenuRadioItem value="">Nothing</DropdownMenuRadioItem>
+          {keys.map((k) => (
+            <DropdownMenuRadioItem key={k.key} value={k.key}>
+              {k.key}
+            </DropdownMenuRadioItem>
+          ))}
+          {by && !keys.some((k) => k.key === by) && <DropdownMenuRadioItem value={by}>{by}</DropdownMenuRadioItem>}
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={download}>Download labels (CSV)</DropdownMenuItem>
         {canManage && <DropdownMenuItem onSelect={() => openLabelImport(orgId)}>Import labels…</DropdownMenuItem>}
       </DropdownMenuContent>
