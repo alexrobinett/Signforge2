@@ -48,6 +48,41 @@ beforeEach(() => {
   });
 });
 
+/**
+ * Groups as dispatch keeps keys: a key's first call and output; the same call gets that output again, and another under
+ * the key is refused as reused. A rename at an old version is refused as stale. The calls numbered in `lose` are made,
+ * and their answers lost on the way back.
+ */
+function keepingGroupKeys(lose: number[]) {
+  const made = new Map<string, { name: unknown; version: number }>();
+  type Output = { group: { id: string; version: number } };
+  const keys = new Map<string, { call: string; output: Output }>();
+  const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+  vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {
+    const input: Record<string, unknown> = JSON.parse(init.body);
+    const n = calls.push({ name: url.split('/').at(-1) ?? '', input }) - 1;
+    const { idempotencyKey, groupId, ifVersion, ...rest } = input;
+    let output: Output;
+    if (typeof idempotencyKey === 'string') {
+      const prior = keys.get(idempotencyKey);
+      if (prior && prior.call !== JSON.stringify(rest)) return answer(409, { error: 'conflict', message: 'key reused', details: { idempotencyKey: true } });
+      if (!prior) {
+        made.set(`grp_${made.size + 1}`, { name: rest.name, version: 1 });
+        keys.set(idempotencyKey, { call: JSON.stringify(rest), output: { group: { id: `grp_${made.size}`, version: 1 } } });
+      }
+      output = keys.get(idempotencyKey)!.output;
+    } else {
+      const group = made.get(String(groupId))!;
+      if (group.version !== ifVersion) return answer(409, { error: 'conflict', message: 'stale', details: { id: groupId, version: group.version } });
+      made.set(String(groupId), { name: rest.name, version: group.version + 1 });
+      output = { group: { id: String(groupId), version: group.version + 1 } };
+    }
+    if (lose.includes(n)) throw new TypeError('Failed to fetch');
+    return answer(200, output);
+  });
+  return made;
+}
+
 describe('the settings editor (versioned draft)', () => {
   it('a retry after the rename went through and a later step got no answer sends the version the rename made, and the same group key', async () => {
     const store = screensStore();
@@ -76,33 +111,7 @@ describe('the settings editor (versioned draft)', () => {
   });
 
   it('a new group whose answer was lost, then renamed, is made once with the new name (#689)', async () => {
-    // Groups as dispatch keeps keys: a key's first call and output; another call under it is refused as reused.
-    const made = new Map<string, { name: unknown; version: number }>();
-    type Output = { group: { id: string; version: number } };
-    const keys = new Map<string, { call: string; output: Output }>();
-    vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {
-      const input: Record<string, unknown> = JSON.parse(init.body);
-      const n = calls.push({ name: url.split('/').at(-1) ?? '', input }) - 1;
-      const { idempotencyKey, groupId, ifVersion, ...rest } = input;
-      let output: Output;
-      if (typeof idempotencyKey === 'string') {
-        const prior = keys.get(idempotencyKey);
-        if (prior && prior.call !== JSON.stringify(rest))
-          return new Response(JSON.stringify({ error: 'conflict', message: 'key reused', details: { idempotencyKey: true } }), { status: 409 });
-        if (!prior) {
-          made.set(`grp_${made.size + 1}`, { name: rest.name, version: 1 });
-          keys.set(idempotencyKey, { call: JSON.stringify(rest), output: { group: { id: `grp_${made.size}`, version: 1 } } });
-        }
-        output = keys.get(idempotencyKey)!.output;
-      } else {
-        const group = made.get(String(groupId))!;
-        if (group.version !== ifVersion) return new Response(JSON.stringify({ error: 'conflict', message: 'stale' }), { status: 409 });
-        made.set(String(groupId), { name: rest.name, version: group.version + 1 });
-        output = { group: { id: String(groupId), version: group.version + 1 } };
-      }
-      if (n === 0) throw new TypeError('Failed to fetch');
-      return new Response(JSON.stringify(output), { status: 200 });
-    });
+    const made = keepingGroupKeys([0]);
     const store = screensStore();
     store.getState().openScreenSettings(ORG, screen, []);
     store.getState().nameNewGroup('Front');
@@ -119,6 +128,23 @@ describe('the settings editor (versioned draft)', () => {
     ]);
     expect([...made]).toEqual([['grp_1', { name: 'Front desk', version: 2 }]]);
     expect(store.getState().screens.page.editing).toBeNull();
+  });
+
+  it("a new group's create and then its rename both lost: the retry renames the group the replay found, and conflicts on it (#696)", async () => {
+    // Lost: the first create, and the rename sent after the replay (the fourth call).
+    const made = keepingGroupKeys([0, 3]);
+    const store = screensStore();
+    store.getState().openScreenSettings(ORG, screen, []);
+    store.getState().nameNewGroup('Front');
+    await store.getState().saveScreenSettings(screen, groups);
+    store.getState().nameNewGroup('Front desk');
+    await store.getState().saveScreenSettings(screen, groups);
+    expect(editorDraft(store.getState().screens)).toMatchObject({ state: { kind: 'refused' } });
+
+    await store.getState().saveScreenSettings(screen, groups);
+    expect(calls.at(-1)).toMatchObject({ name: 'save_group', input: { groupId: 'grp_1', name: 'Front desk', ifVersion: 1 } });
+    expect(editorDraft(store.getState().screens)).toMatchObject({ state: { kind: 'stale' } });
+    expect([...made]).toEqual([['grp_1', { name: 'Front desk', version: 2 }]]);
   });
 
   it('a conflict keeps the hours edited, marks them stale, and saves nothing more until Reload', async () => {
