@@ -40,7 +40,7 @@ type SelectProps = Pick<AriaAttributes, 'aria-label' | 'aria-describedby' | 'ari
   ref?: RefCallback<HTMLElement>;
 };
 
-const box = 'relative h-10 min-w-0 items-center rounded-lg border border-input bg-card shadow-xs';
+const box = 'relative h-10 min-w-0 items-center rounded-lg border border-input bg-card';
 const chevron = 'pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground';
 const labelText = 'shrink-0 pl-3 text-sm whitespace-nowrap text-muted-foreground';
 // An item's corner fits inside the menu's: its radius less its padding (#383), as the dropdown menu's.

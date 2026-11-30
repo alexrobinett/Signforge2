@@ -4,7 +4,8 @@ import { cn } from '~/lib/utils';
 
 /**
  * The one segmented control (#672): "pick one of a few", or with `type="multiple"` some of a few. shadcn's
- * toggle-group on the CMS tokens: one edge around it, 40 px tall as a button or a field beside it, and borderless
+ * toggle-group on the CMS tokens: one edge around it, a field's edge and depth as every control beside it (UX audit B5),
+ * 40 px tall as a button or a field beside it, and borderless
  * segments, the chosen one a filled tint. Radix gives it arrow keys and, for `single`, a radio group's roles.
  *
  * The segments sit 3 px inside the edge (its 1 px and 2 px of padding), so their corner is the edge's less 3 px (#454).
@@ -15,7 +16,7 @@ export function ToggleGroup({ className, ...props }: ComponentProps<typeof Toggl
   return (
     <ToggleGroupPrimitive.Root
       data-slot="toggle-group"
-      className={cn('inline-flex h-10 w-fit items-stretch gap-0.5 rounded-lg border border-border-strong bg-card p-0.5 shadow-xs', className)}
+      className={cn('inline-flex h-10 w-fit items-stretch gap-0.5 rounded-lg border border-input bg-card p-0.5', className)}
       {...props}
     />
   );

@@ -92,3 +92,24 @@ test("a screen's page: its title, state and facts, then why it needs you, then i
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 1440, height: 900 });
 });
+
+test("the Screens toolbar's controls share one edge and one depth: none (B5)", async () => {
+  await page.goto('/screens');
+  await hydrated(page);
+  const controls = [
+    page.getByRole('searchbox', { name: 'Search screens' }),
+    page.getByRole('combobox', { name: 'Status' }),
+    page.getByRole('button', { name: 'Filter', exact: true }),
+    page.getByRole('radiogroup', { name: 'View' }),
+    page.getByRole('button', { name: 'More', exact: true }),
+  ];
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((t) => document.documentElement.classList.toggle('dark', t === 'dark'), theme);
+    const looks = await Promise.all(
+      controls.map((c) => c.evaluate((el) => ({ edge: getComputedStyle(el).borderTopColor, depth: getComputedStyle(el).boxShadow }))),
+    );
+    expect(new Set(looks.map((l) => l.edge)).size, theme).toBe(1);
+    expect(looks.map((l) => l.depth)).toEqual(looks.map(() => 'none'));
+  }
+  await page.evaluate(() => document.documentElement.classList.remove('dark'));
+});
