@@ -57,7 +57,7 @@ import {
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '~/components/ui/sheet';
 import { Input } from '~/components/ui/input';
 import { Select } from '~/components/ui/select';
-import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group';
+import { Segment, SegmentedControl } from '~/components/ui/toggle-group';
 import { describeHours } from '~/components/screens/display-hours-editor';
 import { needingAttention } from '~/lib/groups';
 import { foldValue } from '@signforge/compiler/selector';
@@ -197,20 +197,14 @@ function ScreensPage() {
         onGroup={(group) => set({ group })}
         onTerms={(next) => set({ l: termsParam(next) })}
       />
-      <ToggleGroup
-        type="single"
-        aria-label="View"
-        value={view}
-        onValueChange={(v) => v && set({ view: v === 'table' ? 'table' : undefined })}
-        className="sm:ml-auto"
-      >
-        <ToggleGroupItem value="tiles">
+      <SegmentedControl aria-label="View" value={view} onValueChange={(v) => set({ view: v === 'table' ? 'table' : undefined })} className="sm:ml-auto">
+        <Segment value="tiles">
           <LayoutGridIcon aria-hidden /> Tiles
-        </ToggleGroupItem>
-        <ToggleGroupItem value="table">
+        </Segment>
+        <Segment value="table">
           <TableIcon aria-hidden /> Table
-        </ToggleGroupItem>
-      </ToggleGroup>
+        </Segment>
+      </SegmentedControl>
       <MoreMenu screens={active} keys={keys} by={search.by} canManage={canManage} onBy={(by) => set({ by })} />
     </>
   );

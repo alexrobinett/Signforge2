@@ -286,11 +286,12 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
     expect(segment.radius, size).toBeCloseTo(segment.fits - 1, 5);
   }
   await page.evaluate(() => void (document.documentElement.style.fontSize = ''));
-  // The arrow keys move along it, and Space chooses.
+  // An arrow key moves along it and chooses, as in any radio group (#674). Held as a person holds it: Radix chooses the
+  // segment focus moves to while the key is down.
   await tiles.focus();
-  await page.keyboard.press('ArrowRight');
+  await page.keyboard.down('ArrowRight');
   await expect(table).toBeFocused();
-  await page.keyboard.press('Space');
+  await page.keyboard.up('ArrowRight');
   await expect(page).toHaveURL(/view=table/);
   await expect(table).toBeChecked();
   await expect(tiles).not.toBeChecked();
