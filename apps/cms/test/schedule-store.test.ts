@@ -458,13 +458,19 @@ describe('the entry dialog saves itself (#366)', () => {
     expect(closeLoses(store.getState().schedule.entries[DIALOG]!)).toBe(true);
   });
 
-  it('an edit made while a save is on its way is kept and sent after it, one save at a time', async () => {
+  /** The entry opened and its priority set to 5, autosaved and on its way: `first` answers that save; the next reply is version 4. */
+  async function savingFive() {
     const { store } = scheduleStore();
     const first = held();
     replies.push(first.promise, { status: 200, body: { entry: { id: 'sch_1', version: 4 } } });
     store.getState().openEditEntry(ORG, entry);
     store.getState().editEntry({ priority: 5 });
     await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    return { store, first };
+  }
+
+  it('an edit made while a save is on its way is kept and sent after it, one save at a time', async () => {
+    const { store, first } = await savingFive();
     store.getState().editEntry({ priority: 7 });
     await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
     expect(calls).toHaveLength(1);
@@ -473,6 +479,32 @@ describe('the entry dialog saves itself (#366)', () => {
     await settle();
     expect(calls.map((c) => c.input)).toEqual([expect.objectContaining({ priority: 5, ifVersion: 2 }), expect.objectContaining({ priority: 7, ifVersion: 3 })]);
     expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ edit: { priority: 7 }, version: 4, state: { kind: 'saved' } });
+  });
+
+  it('Done while a save is on its way that is then refused stays open with the refusal; the edit is kept', async () => {
+    const { store, first } = await savingFive();
+    const closing = store.getState().closeEntry(ORG);
+    first.give({ status: 400, body: { error: 'invalid_input', message: 'Refused' } });
+    await closing;
+    expect(calls).toHaveLength(1);
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ edit: { priority: 5 }, state: { kind: 'refused', error: 'Refused' } });
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('Done while a save is on its way, then an edit before it is answered: it stays open, and the edit is saved after', async () => {
+    const { store, first } = await savingFive();
+    const closing = store.getState().closeEntry(ORG);
+    store.getState().editEntry({ priority: 7 });
+    first.give({ status: 200, body: { entry: { id: 'sch_1', version: 3 } } });
+    await closing;
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ edit: { priority: 7 }, version: 3, state: { kind: 'editing' } });
+    expect(toast.success).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(calls.map((c) => c.input)).toEqual([expect.objectContaining({ priority: 5, ifVersion: 2 }), expect.objectContaining({ priority: 7, ifVersion: 3 })]);
+    await store.getState().closeEntry(ORG);
+    expect(store.getState().schedule.entries).toEqual({});
+    expect(calls).toHaveLength(2);
   });
 
   it("a save still waiting when its dialog was discarded never sends the next dialog's entry", async () => {
