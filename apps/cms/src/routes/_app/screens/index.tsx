@@ -1068,11 +1068,13 @@ function SortHeader({
   column,
   sort,
   align = 'left',
+  className,
   children,
 }: {
   column: 'name' | 'status' | 'heard';
   sort: ScreenSort;
   align?: 'left' | 'right';
+  className?: string;
   children: string;
 }) {
   const desc: ScreenSort = `-${column}`;
@@ -1080,7 +1082,7 @@ function SortHeader({
   const Arrow = on === 'descending' ? ArrowDownIcon : ArrowUpIcon;
   const next = on === 'ascending' ? desc : column;
   return (
-    <th scope="col" aria-sort={on} className={cn('px-3 py-2.5 font-semibold', align === 'right' ? 'text-right' : 'text-left')}>
+    <th scope="col" aria-sort={on} className={cn('px-2 py-2.5 font-semibold', align === 'right' ? 'text-right' : 'text-left', className)}>
       <Link
         to="/screens"
         search={(prev) => ({ ...prev, sort: next === 'name' ? undefined : next })}
@@ -1152,7 +1154,7 @@ function ScreenTable({
           <SelectionBar orgId={orgId} selected={selected} groups={groups} screens={screens.filter((s) => selected.includes(s.id))} />
         )}
         <div className="relative overflow-x-auto rounded-xl border bg-card">
-          <table className="w-full min-w-[68rem] border-collapse text-sm">
+          <table className="w-full min-w-[56rem] border-collapse text-sm">
             <thead className="bg-muted text-xs tracking-wide text-muted-foreground uppercase">
               <tr>
                 {canManage && (
@@ -1169,31 +1171,31 @@ function ScreenTable({
                     />
                   </th>
                 )}
-                <th scope="col" className="px-3 py-2.5 pl-4 text-left font-semibold">
+                <th scope="col" className="px-2 py-2.5 pl-4 text-left font-semibold">
                   Should be showing
                 </th>
-                <SortHeader column="name" sort={sort}>
+                <SortHeader column="name" sort={sort} className="sticky left-0 z-10 bg-muted">
                   Screen
                 </SortHeader>
-                <th scope="col" className="px-3 py-2.5 text-left font-semibold">
+                <th scope="col" className="px-2 py-2.5 text-left font-semibold">
                   Labels
                 </th>
                 <SortHeader column="status" sort={sort}>
                   Status
                 </SortHeader>
-                <th scope="col" className="px-3 py-2.5 text-left font-semibold">
+                <th scope="col" className="px-2 py-2.5 text-left font-semibold">
                   What it is doing
                 </th>
-                <th scope="col" className="px-3 py-2.5 text-left font-semibold">
+                <th scope="col" className="px-2 py-2.5 text-left font-semibold">
                   Display hours
                 </th>
-                <th scope="col" className="px-3 py-2.5 text-right font-semibold">
+                <th scope="col" className="px-2 py-2.5 text-right font-semibold">
                   Version
                 </th>
                 <SortHeader column="heard" sort={sort} align="right">
                   Last heard
                 </SortHeader>
-                <th scope="col" className="px-3 py-2.5 pr-4">
+                <th scope="col" className="px-2 py-2.5 pr-4">
                   <span className="sr-only">Action</span>
                 </th>
               </tr>
@@ -1211,7 +1213,7 @@ function ScreenTable({
                   const d = describeScreen(s, now);
                   const v = versionText(s);
                   return (
-                    <tr key={s.id} className="h-9 border-t hover:bg-muted/50">
+                    <tr key={s.id} className="group h-9 border-t hover:bg-muted">
                       {canManage && (
                         <td className="py-1.5 pl-4">
                           <input
@@ -1223,10 +1225,10 @@ function ScreenTable({
                           />
                         </td>
                       )}
-                      <td className="py-1.5 pr-3 pl-4">
-                        <ScreenThumb screen={s} size="row" className="w-24 rounded" />
+                      <td className="py-1.5 pr-2 pl-4">
+                        <ScreenThumb screen={s} size="row" className="w-16 rounded" />
                       </td>
-                      <th scope="row" className="px-3 py-1.5 text-left font-semibold whitespace-nowrap">
+                      <th scope="row" className="sticky left-0 z-10 bg-card px-2 py-1.5 text-left font-semibold whitespace-nowrap group-hover:bg-muted">
                         <Link to="/screens/$screenId" params={{ screenId: s.id }} className="hover:underline">
                           {s.name}
                         </Link>
@@ -1238,29 +1240,29 @@ function ScreenTable({
                             .join(', ') || 'No group'}
                         </div>
                       </th>
-                      <td className="w-60 min-w-60 px-3 py-1.5">
+                      <td className="px-2 py-1.5">
                         <LabelChips labels={s.labels} max={3} />
                       </td>
-                      <td className="px-3 py-1.5">
+                      <td className="px-2 py-1.5">
                         <ScreenStatus screen={s} now={now} />
                       </td>
-                      <td className="max-w-[28rem] min-w-48 px-3 py-1.5 leading-snug text-foreground/85 tabular-nums">{d.line}</td>
-                      <td className="px-3 py-1.5 whitespace-nowrap text-muted-foreground">{describeHours(s.displayHours)}</td>
+                      <td className="max-w-[28rem] min-w-32 px-2 py-1.5 leading-snug text-foreground/85 tabular-nums">{d.line}</td>
+                      <td className="min-w-24 px-2 py-1.5 leading-snug text-muted-foreground">{describeHours(s.displayHours)}</td>
                       <td
                         className={cn(
-                          'px-3 py-1.5 text-right font-mono text-meta whitespace-nowrap tabular-nums',
+                          'px-2 py-1.5 text-right font-mono text-meta whitespace-nowrap tabular-nums',
                           v.behind ? 'text-status-updating-foreground' : 'text-muted-foreground',
                         )}
                       >
                         {v.text}
                       </td>
                       <td
-                        className="px-3 py-1.5 text-right text-meta whitespace-nowrap text-muted-foreground tabular-nums"
+                        className="px-2 py-1.5 text-right text-meta whitespace-nowrap text-muted-foreground tabular-nums"
                         title={s.lastSeenAt ? new Date(s.lastSeenAt).toLocaleString() : undefined}
                       >
                         {s.lastSeenAt ? `${ago(now - s.lastSeenAt)} ago` : 'never'}
                       </td>
-                      <td className="px-3 py-1.5 pr-4 text-right whitespace-nowrap">
+                      <td className="px-2 py-1.5 pr-4 text-right whitespace-nowrap">
                         {s.state.kind === 'needs_you' && (
                           <Button asChild variant="outline" size="sm">
                             <Link to="/screens/$screenId" params={{ screenId: s.id }} aria-label={`Troubleshoot ${s.name}`}>

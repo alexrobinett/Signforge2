@@ -42,8 +42,9 @@ export function ScreenThumb({
     <div className={cn('relative flex aspect-video justify-center overflow-hidden bg-stage text-stage-foreground', className)} role="img" aria-label={label}>
       <div className={cn('flex h-full items-center justify-center', portrait ? 'aspect-[9/16]' : 'w-full', dim)}>
         {!s ? (
-          <span className={cn('px-3 text-center text-stage-muted-foreground', size === 'row' ? 'text-2xs' : 'text-sm')}>
-            {retired ? 'Revoked' : 'Nothing published yet'}
+          // A row's frame is 64 px wide (#672): the word alone, as its label and the row's line say the rest.
+          <span className={cn('text-center text-stage-muted-foreground', size === 'row' ? 'px-1 text-2xs' : 'px-3 text-sm')}>
+            {retired ? 'Revoked' : size === 'row' ? 'Nothing' : 'Nothing published yet'}
           </span>
         ) : s.asleep ? (
           <span className={cn('flex items-center gap-1.5 font-semibold text-stage-asleep', size === 'row' ? 'text-2xs' : 'text-sm')}>
@@ -54,7 +55,7 @@ export function ScreenThumb({
         ) : drawn ? (
           <img src={drawn} alt="" className="size-full object-cover" loading="lazy" />
         ) : (
-          <span className={cn('flex flex-col items-center gap-1 px-3 text-center', size === 'row' && 'gap-0')}>
+          <span className={cn('flex flex-col items-center text-center', size === 'row' ? 'px-1' : 'gap-1 px-3')}>
             <span className={cn('font-semibold', size === 'row' ? 'line-clamp-2 text-2xs leading-tight' : 'text-lg leading-snug')}>
               {s.spot?.name ?? 'Nothing to show'}
             </span>
