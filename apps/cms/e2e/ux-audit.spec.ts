@@ -251,4 +251,18 @@ test.describe('ten screens that start alike', () => {
       );
     expect(ends).toEqual(FERRY.toSorted((x, y) => x.localeCompare(y, undefined, { numeric: true })).map((n) => ({ word: n.split(' ').at(-1), inside: true })));
   });
+
+  test("unticking a chip's last value in its own menu moves focus to the next chip, as its × does, else to the search", async () => {
+    await ferry.goto('/screens?l=region:north;aisle:A1');
+    await hydrated(ferry);
+    const chips = ferry.getByRole('list', { name: 'Filters' });
+    await chips.getByRole('button', { name: 'region: north' }).click();
+    await ferry.getByRole('menuitemcheckbox', { name: /^north/ }).click();
+    await expect(chips.getByText('region: north')).toHaveCount(0);
+    await expect(chips.getByRole('button', { name: 'Remove filter aisle' })).toBeFocused();
+    await chips.getByRole('button', { name: 'aisle: A1' }).click();
+    await ferry.getByRole('menuitemcheckbox', { name: /^A1 / }).click();
+    await expect(ferry.getByRole('list', { name: 'Filters' })).toHaveCount(0);
+    await expect(ferry.getByRole('searchbox', { name: 'Search screens' })).toBeFocused();
+  });
 });

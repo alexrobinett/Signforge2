@@ -477,10 +477,10 @@ function LabelFilterRow({
   const orgId = useOrgId();
   const openSaveAsGroup = useAppStore((s) => s.openSaveAsGroup);
   const setTerms = (next: LabelTerm[]) => set({ l: termsParam(next) });
-  // Focus goes on to the next chip, else the one before, else the search box: never lost to the page.
-  const remove = (chip: HTMLElement, then: () => void) => {
+  // Focus goes on to the next chip, else the one before, else the search box: never lost to the page. `at` is the
+  // chip's place in the row, the group's first.
+  const remove = (at: number, then: () => void) => {
     const all = [...document.querySelectorAll<HTMLElement>('[data-chip-remove]')];
-    const at = all.indexOf(chip);
     (all[at + 1] ?? all[at - 1] ?? document.getElementById('screen-search'))?.focus();
     then();
   };
@@ -505,15 +505,16 @@ function LabelFilterRow({
                         className="size-7 rounded-full"
                         aria-label="Remove filter group"
                         data-chip-remove
-                        onClick={(e) => remove(e.currentTarget, () => set({ group: undefined }))}
+                        onClick={() => remove(0, () => set({ group: undefined }))}
                       >
                         <XIcon aria-hidden />
                       </Button>
                     </span>
                   </li>
                 )}
-                {terms.map((t) => {
+                {terms.map((t, i) => {
                   const known = keys.find((k) => k.key === t.key);
+                  const at = group ? i + 1 : i;
                   const words = (
                     <>
                       <span className="text-muted-foreground">{t.key}:</span> {t.values.join(', ')}
@@ -524,7 +525,9 @@ function LabelFilterRow({
                       <span className={chip}>
                         {/* A key no screen has now (a stale link) has no values to tick: its chip is only removed. */}
                         {known ? (
-                          <DropdownMenu>
+                          // Not modal: its last value unticked takes the chip, its menu and its trigger away, and focus moves
+                          // on as the chip's × moves it, which a modal menu would hold inside itself and lose to the page.
+                          <DropdownMenu modal={false}>
                             <DropdownMenuTrigger asChild>
                               <button
                                 type="button"
@@ -534,7 +537,11 @@ function LabelFilterRow({
                               </button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="start">
-                              <LabelValueItems labelKey={known} terms={terms} onTerms={setTerms} />
+                              <LabelValueItems
+                                labelKey={known}
+                                terms={terms}
+                                onTerms={(next) => (next.some((x) => x.key === t.key) ? setTerms(next) : remove(at, () => setTerms(next)))}
+                              />
                             </DropdownMenuContent>
                           </DropdownMenu>
                         ) : (
@@ -546,7 +553,7 @@ function LabelFilterRow({
                           className="size-7 rounded-full"
                           aria-label={`Remove filter ${t.key}`}
                           data-chip-remove
-                          onClick={(e) => remove(e.currentTarget, () => setTerms(terms.filter((x) => x.key !== t.key)))}
+                          onClick={() => remove(at, () => setTerms(terms.filter((x) => x.key !== t.key)))}
                         >
                           <XIcon aria-hidden />
                         </Button>
