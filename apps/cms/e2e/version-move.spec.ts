@@ -162,6 +162,7 @@ test('a spot on the newest version can move back to an older approved one (#667)
   await page.setViewportSize({ width: 1280, height: 720 });
 
   await picker.selectOption({ label: '1.0.0' });
-  await banner.getByRole('button', { name: 'Use version 1.0.0' }).click();
+  // A move being chosen renames the banner.
+  await page.getByRole('region', { name: 'Another version of Version card (test)' }).getByRole('button', { name: 'Use version 1.0.0' }).click();
   await expect.poll(async () => (await spot('Breakfast')).templateVersionId).toBe(v1);
 });
