@@ -203,6 +203,23 @@ it('no class names a colour or a text size that is not a token', () => {
     });
   expect(found).toEqual([]);
 });
+// The focus ring is 3:1 only drawn opaque (#672): a class that draws it translucent, shadcn's `ring-ring/50`, undoes the
+// check above on every button that has it. Stylesheets too, where the default outline is set.
+const TRANSLUCENT_RING = /\b(?:ring|outline)-(?:stage-)?ring\/\d+/g;
+it('no focus ring or outline is drawn translucent', () => {
+  const root = fileURLToPath(new URL('../src', import.meta.url));
+  const found = readdirSync(root, { recursive: true, encoding: 'utf8' })
+    .filter((f) => f.endsWith('.tsx') || f.endsWith('.ts') || f.endsWith('.css'))
+    .flatMap((f) => [...readFileSync(join(root, f), 'utf8').matchAll(TRANSLUCENT_RING)].map((m) => `${f}: ${m[0]}`));
+  expect(found).toEqual([]);
+});
+it.each(['focus-visible:ring-ring/50', 'has-focus-visible:ring-ring/40', 'outline-ring/50', 'ring-stage-ring/60'])('takes %s for a translucent ring', (cls) => {
+  expect(new RegExp(TRANSLUCENT_RING.source).test(` ${cls} `)).toBe(true);
+});
+it.each(['focus-visible:ring-ring', 'ring-3', 'aria-invalid:ring-destructive/30', 'aria-pressed:bg-stage-ring/20'])('leaves %s be', (cls) => {
+  expect(new RegExp(TRANSLUCENT_RING.source).test(` ${cls} `)).toBe(false);
+});
+
 it.each([
   'stroke-[oklch(0.3_0.12_272)]',
   'bg-[rgb(0_0_0)]',
