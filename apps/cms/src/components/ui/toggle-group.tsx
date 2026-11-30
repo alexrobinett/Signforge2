@@ -26,7 +26,7 @@ export function ToggleGroupItem({ className, ...props }: ComponentProps<typeof T
     <ToggleGroupPrimitive.Item
       data-slot="toggle-group-item"
       className={cn(
-        'inline-flex items-center justify-center gap-1.5 rounded-[calc(var(--radius-lg)-(--spacing(0.5))-1px)] px-3 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors outline-hidden',
+        'inline-flex items-center justify-center gap-1.5 rounded-[calc(var(--radius-lg)-(--spacing(0.5))-1px)] px-3 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors focus-visible:outline-hidden',
         'hover:not-disabled:not-data-[state=on]:bg-muted hover:not-disabled:text-foreground disabled:opacity-60',
         'focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring',
         'data-[state=on]:bg-accent data-[state=on]:text-accent-foreground forced-colors:data-[state=on]:border-2',

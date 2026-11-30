@@ -91,7 +91,7 @@ function Gallery({ templates }: { templates: TemplateView[] }) {
             <button
               type="button"
               onClick={(e) => start(version.id, e.currentTarget)}
-              className="flex w-full flex-col gap-2 rounded-xl border bg-card p-2 text-left text-sm font-medium outline-hidden hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring"
+              className="flex w-full flex-col gap-2 rounded-xl border bg-card p-2 text-left text-sm font-medium focus-visible:outline-hidden hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring"
             >
               {/* Its corner inside the card's (#383): the card's radius less its padding, in one unit. */}
               <TemplateThumb version={version} className="rounded-[calc(var(--radius-xl)-(--spacing(2)))]" />

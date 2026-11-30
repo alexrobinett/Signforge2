@@ -215,7 +215,7 @@ function PlayingNow({ rows, anyScreen }: { rows: Playing[]; anyScreen: boolean }
               <Link
                 to="/spots/$spotId"
                 params={{ spotId: r.spot.id }}
-                className="group flex h-full flex-col overflow-hidden rounded-xl border bg-card outline-hidden hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring"
+                className="group flex h-full flex-col overflow-hidden rounded-xl border bg-card focus-visible:outline-hidden hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring"
               >
                 <SpotThumb spot={r.spot} />
                 <span className="space-y-0.5 px-4 py-3">

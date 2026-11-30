@@ -16,7 +16,7 @@ export function NativeSelect({ className, children, label, id, ...props }: Compo
     <span
       className={cn(
         'relative inline-flex h-10 min-w-0 items-center rounded-lg border border-input bg-card shadow-xs',
-        'has-focus-visible:border-ring has-focus-visible:ring-3 has-focus-visible:ring-ring has-disabled:opacity-60 has-aria-disabled:opacity-60 has-aria-invalid:border-destructive',
+        'has-focus-visible:border-ring has-focus-visible:ring-3 has-focus-visible:ring-ring has-[select:disabled]:opacity-60 has-[select[aria-disabled=true]]:opacity-60 has-aria-invalid:border-destructive',
         className,
       )}
     >
@@ -29,7 +29,7 @@ export function NativeSelect({ className, children, label, id, ...props }: Compo
         id={selectId}
         data-slot="select"
         className={cn(
-          'h-full w-full min-w-0 appearance-none rounded-lg border-0 bg-transparent py-2 pr-9 text-base outline-hidden md:text-sm',
+          'h-full w-full min-w-0 appearance-none rounded-lg border-0 bg-transparent py-2 pr-9 text-base focus-visible:outline-hidden md:text-sm',
           label ? 'pl-1.5 font-medium' : 'pl-3',
         )}
         {...props}

@@ -35,7 +35,7 @@ export function EmptyState({ icon: Icon, title, children, action }: { icon: Sect
 
 /** A list row that is all one link: put on the `Link`, around `RowText`. */
 export const ROW_LINK =
-  'flex items-center gap-3 px-4 py-3 outline-hidden hover:bg-accent focus-visible:bg-accent focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset';
+  'flex items-center gap-3 px-4 py-3 focus-visible:outline-hidden hover:bg-accent focus-visible:bg-accent focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset';
 
 /** A list row's name, a line about it (wrapping on a phone), and the chevron that says it opens. */
 export function RowText({ title, children }: { title: string; children: ReactNode }) {

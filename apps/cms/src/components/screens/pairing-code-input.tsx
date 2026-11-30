@@ -81,7 +81,7 @@ export function PairingCodeInput({
             }}
             className={cn(
               // Each box shares the row, up to its own width: at a phone's width six of them fit the card, none clipped.
-              'h-15 max-w-11 min-w-0 flex-1 rounded-lg border border-input bg-card text-center font-mono text-2xl font-semibold uppercase shadow-xs outline-hidden sm:max-w-13',
+              'h-15 max-w-11 min-w-0 flex-1 rounded-lg border border-input bg-card text-center font-mono text-2xl font-semibold uppercase shadow-xs focus-visible:outline-hidden sm:max-w-13',
               'focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring aria-invalid:border-destructive',
             )}
           />

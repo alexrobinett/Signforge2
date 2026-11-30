@@ -70,7 +70,7 @@ export function AssetPicker({
                     onPick(a);
                     openChanged(false);
                   }}
-                  className="flex w-full flex-col overflow-hidden rounded-xl border bg-card outline-hidden hover:border-border-strong focus-visible:ring-3 focus-visible:ring-ring"
+                  className="flex w-full flex-col overflow-hidden rounded-xl border bg-card focus-visible:outline-hidden hover:border-border-strong focus-visible:ring-3 focus-visible:ring-ring"
                 >
                   <AssetCard asset={a} />
                 </button>

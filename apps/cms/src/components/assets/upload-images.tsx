@@ -61,7 +61,7 @@ export function UploadProgress() {
                   type="button"
                   onClick={() => dismiss(u.key)}
                   aria-label={`Dismiss ${u.name}`}
-                  className="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground outline-hidden hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring"
+                  className="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground focus-visible:outline-hidden hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring"
                 >
                   <XIcon className="size-4" aria-hidden />
                 </button>
