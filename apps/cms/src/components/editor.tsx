@@ -28,9 +28,11 @@ export function saveWord(state: DraftState | undefined) {
       return 'Not saved: changed since you opened it';
     case 'saved':
       return `Saved ${new Date(state.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    // Nothing more is saved: the page says the record was deleted.
+    case 'gone':
+      return 'Not saved: deleted';
     case 'editing':
     case 'refused':
-    case 'gone':
       return 'Unsaved changes';
   }
 }
