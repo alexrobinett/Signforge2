@@ -44,6 +44,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -86,7 +87,7 @@ import { useAppStore } from '~/state/provider';
 import { NEXT_PUBLISH } from '~/state/labels';
 import { ID_COLUMN, importPlan, labelsCsv, NAME_COLUMN } from '~/lib/label-csv';
 import { tooManyFilters } from '~/state/save-as-group';
-import { searchText, selectedIn } from '~/state/screens';
+import { searchText, selectedIn, valueSearchOf } from '~/state/screens';
 
 type View = 'tiles' | 'table';
 /** A state, or `retired`: the revoked screens, which no other filter shows. */
@@ -180,7 +181,8 @@ function ScreensPage() {
     [search.pair, navigate],
   );
 
-  const controls = (
+  // Drawn twice: in the toolbar, and in the phone's sheet, where a label key's values open in place (#702).
+  const controls = (inSheet: boolean) => (
     <>
       <Select
         label="Status"
@@ -194,6 +196,7 @@ function ScreensPage() {
         group={search.group}
         keys={keys}
         terms={terms}
+        inPlace={inSheet}
         onGroup={(group) => set({ group })}
         onTerms={(next) => set({ l: termsParam(next) })}
       />
@@ -262,7 +265,7 @@ function ScreensPage() {
               Type key=value and press Enter to filter by a label.
             </p>
           </div>
-          <div className="hidden flex-1 items-center gap-3 sm:flex">{controls}</div>
+          <div className="hidden flex-1 items-center gap-3 sm:flex">{controls(false)}</div>
           <Sheet>
             <SheetTrigger asChild>
               <Button variant="outline" className="sm:hidden">
@@ -271,7 +274,7 @@ function ScreensPage() {
             </SheetTrigger>
             <SheetContent side="bottom" closeLabel="Close filters" aria-describedby={undefined}>
               <SheetTitle className="text-base font-semibold">Filters</SheetTitle>
-              <div className="flex flex-wrap items-center gap-3">{controls}</div>
+              <div className="flex flex-wrap items-center gap-3">{controls(true)}</div>
             </SheetContent>
           </Sheet>
         </EditorFields>
@@ -477,10 +480,11 @@ function LabelFilterRow({
   const orgId = useOrgId();
   const openSaveAsGroup = useAppStore((s) => s.openSaveAsGroup);
   const setTerms = (next: LabelTerm[]) => set({ l: termsParam(next) });
-  // Focus goes on to the next chip, else the one before, else the search box: never lost to the page.
-  const remove = (chip: HTMLElement, then: () => void) => {
+  const searchValues = useAppStore((s) => s.searchLabelValues);
+  // Focus goes on to the next chip, else the one before, else the search box: never lost to the page. `at` is the
+  // chip's place in the row, the group's first.
+  const remove = (at: number, then: () => void) => {
     const all = [...document.querySelectorAll<HTMLElement>('[data-chip-remove]')];
-    const at = all.indexOf(chip);
     (all[at + 1] ?? all[at - 1] ?? document.getElementById('screen-search'))?.focus();
     then();
   };
@@ -505,15 +509,16 @@ function LabelFilterRow({
                         className="size-7 rounded-full"
                         aria-label="Remove filter group"
                         data-chip-remove
-                        onClick={(e) => remove(e.currentTarget, () => set({ group: undefined }))}
+                        onClick={() => remove(0, () => set({ group: undefined }))}
                       >
                         <XIcon aria-hidden />
                       </Button>
                     </span>
                   </li>
                 )}
-                {terms.map((t) => {
+                {terms.map((t, i) => {
                   const known = keys.find((k) => k.key === t.key);
+                  const at = group ? i + 1 : i;
                   const words = (
                     <>
                       <span className="text-muted-foreground">{t.key}:</span> {t.values.join(', ')}
@@ -524,7 +529,9 @@ function LabelFilterRow({
                       <span className={chip}>
                         {/* A key no screen has now (a stale link) has no values to tick: its chip is only removed. */}
                         {known ? (
-                          <DropdownMenu>
+                          // Not modal: its last value unticked takes the chip, its menu and its trigger away, and focus moves
+                          // on as the chip's × moves it, which a modal menu would hold inside itself and lose to the page.
+                          <DropdownMenu modal={false} onOpenChange={(open) => open && searchValues(t.key, '')}>
                             <DropdownMenuTrigger asChild>
                               <button
                                 type="button"
@@ -534,7 +541,11 @@ function LabelFilterRow({
                               </button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="start">
-                              <LabelValueItems labelKey={known} terms={terms} onTerms={setTerms} />
+                              <LabelValueItems
+                                labelKey={known}
+                                terms={terms}
+                                onTerms={(next) => (next.some((x) => x.key === t.key) ? setTerms(next) : remove(at, () => setTerms(next)))}
+                              />
                             </DropdownMenuContent>
                           </DropdownMenu>
                         ) : (
@@ -546,7 +557,7 @@ function LabelFilterRow({
                           className="size-7 rounded-full"
                           aria-label={`Remove filter ${t.key}`}
                           data-chip-remove
-                          onClick={(e) => remove(e.currentTarget, () => setTerms(terms.filter((x) => x.key !== t.key)))}
+                          onClick={() => remove(at, () => setTerms(terms.filter((x) => x.key !== t.key)))}
                         >
                           <XIcon aria-hidden />
                         </Button>
@@ -796,7 +807,7 @@ function BulkLabelsDialog({ screens }: { screens: ScreenView[] }) {
 /**
  * The toolbar's Filter menu (#672): a group to show the screens of, and labels, each key's values ticked in a menu of its
  * own, applied as they are ticked (UX audit B4). Either then shows as a chip. Group is a filter, so it is here and not
- * beside Group by.
+ * beside Group by. In the phone's sheet (`inPlace`) a key's values open under it: a menu beside it ran off the screen (#702).
  */
 function FilterMenu({
   groups,
@@ -804,6 +815,7 @@ function FilterMenu({
   group,
   keys,
   terms,
+  inPlace,
   onGroup,
   onTerms,
 }: {
@@ -812,11 +824,21 @@ function FilterMenu({
   group: string | undefined;
   keys: LabelKey[];
   terms: LabelTerm[];
+  inPlace: boolean;
   onGroup: (group: string | undefined) => void;
   onTerms: (next: LabelTerm[]) => void;
 }) {
+  const open = useAppStore((s) => s.screens.filterMenu.open);
+  const openKey = useAppStore((s) => s.openFilterKey);
+  const searchValues = useAppStore((s) => s.searchLabelValues);
+  const keyWords = (k: LabelKey) => (
+    <>
+      {k.key}
+      {k.system && <span className="text-muted-foreground">from settings</span>}
+    </>
+  );
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={(opened) => opened && openKey(null)}>
       <DropdownMenuTrigger asChild>
         <Button variant="outline">
           <ListFilterIcon aria-hidden /> Filter
@@ -835,17 +857,34 @@ function FilterMenu({
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Label</DropdownMenuLabel>
         {keys.length ? (
-          keys.map((k) => (
-            <DropdownMenuSub key={k.key}>
-              <DropdownMenuSubTrigger>
-                {k.key}
-                {k.system && <span className="text-muted-foreground">from settings</span>}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto">
-                <LabelValueItems labelKey={k} terms={terms} onTerms={onTerms} />
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-          ))
+          keys.map((k) =>
+            inPlace ? (
+              <DropdownMenuGroup key={k.key}>
+                <DropdownMenuItem
+                  aria-expanded={open === k.key}
+                  onSelect={(e) => {
+                    e.preventDefault();
+                    openKey(open === k.key ? null : k.key);
+                  }}
+                >
+                  {keyWords(k)}
+                  <ChevronDownIcon className={cn('ml-auto transition-transform', open === k.key && 'rotate-180')} aria-hidden />
+                </DropdownMenuItem>
+                {open === k.key && (
+                  <div className="ml-3 border-l pl-1">
+                    <LabelValueItems labelKey={k} terms={terms} onTerms={onTerms} />
+                  </div>
+                )}
+              </DropdownMenuGroup>
+            ) : (
+              <DropdownMenuSub key={k.key} onOpenChange={(opened) => opened && searchValues(k.key, '')}>
+                <DropdownMenuSubTrigger>{keyWords(k)}</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto">
+                  <LabelValueItems labelKey={k} terms={terms} onTerms={onTerms} />
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            ),
+          )
         ) : (
           <DropdownMenuItem disabled>No labels yet</DropdownMenuItem>
         )}
@@ -860,10 +899,21 @@ function FilterMenu({
   );
 }
 
-/** A key's values to tick, each applied as it is ticked, the menu kept open for the next. */
+/** A key with this many values or more has a search over them: about what a phone's menu shows without scrolling (#702). */
+const SEARCH_VALUES_FROM = 10;
+
+/**
+ * A key's values to tick, each applied as it is ticked, the menu kept open for the next; with many, a search over them,
+ * which a letter typed on a value goes to.
+ */
 function LabelValueItems({ labelKey, terms, onTerms }: { labelKey: LabelKey; terms: LabelTerm[]; onTerms: (next: LabelTerm[]) => void }) {
+  const searchId = useId();
+  const text = useAppStore((s) => valueSearchOf(s.screens, labelKey.key));
+  const search = useAppStore((s) => s.searchLabelValues);
   const chosen = terms.find((t) => t.key === labelKey.key)?.values ?? [];
-  return labelKey.values.map((v) => (
+  const searchable = labelKey.values.length >= SEARCH_VALUES_FROM;
+  const shown = labelKey.values.filter((v) => foldValue(v.value).includes(foldValue(text)));
+  const items = shown.map((v) => (
     <DropdownMenuCheckboxItem
       key={v.value}
       checked={chosen.some((x) => foldValue(x) === foldValue(v.value))}
@@ -873,6 +923,41 @@ function LabelValueItems({ labelKey, terms, onTerms }: { labelKey: LabelKey; ter
       {v.value} <span className="text-muted-foreground tabular-nums">({v.screens})</span>
     </DropdownMenuCheckboxItem>
   ));
+  if (!searchable) return items;
+  return (
+    // The menu reads a letter as a jump to the value it starts and ← as closing a submenu: here a letter is a search.
+    <div
+      role="none"
+      onKeyDown={(e) => {
+        const box = document.getElementById(searchId);
+        if (e.target === box) {
+          if (e.key === 'Escape') return;
+          e.stopPropagation();
+          if (e.key !== 'ArrowDown') return;
+          e.preventDefault();
+          e.currentTarget.querySelector<HTMLElement>('[role="menuitemcheckbox"]')?.focus();
+        } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          box?.focus();
+          search(labelKey.key, text + e.key);
+        }
+      }}
+    >
+      <div className="p-1">
+        <Input
+          id={searchId}
+          type="search"
+          aria-label={`Search ${labelKey.key} values`}
+          placeholder="Search values"
+          value={text}
+          onChange={(e) => search(labelKey.key, e.target.value)}
+          className="h-9"
+        />
+      </div>
+      {items.length ? items : <p className="px-2 py-2 text-sm text-muted-foreground">No value matches.</p>}
+    </div>
+  );
 }
 
 /**
@@ -1101,6 +1186,13 @@ function SortHeader({
   );
 }
 
+/** A name's start and its last word, kept whole beside the start's cut; a long last word stays in the start, and can wrap. */
+function nameEnds(name: string): [string, string | null] {
+  const at = name.trimEnd().lastIndexOf(' ');
+  const end = name.slice(at + 1).trim();
+  return at > 0 && end.length <= 10 ? [name.slice(0, at), end] : [name, null];
+}
+
 /** A row's actions (#181): the schedule's dialogs, aimed at the screen. */
 function RowMenu({ orgId, screen }: { orgId: string; screen: ScreenView }) {
   const canPublish = useCanPublish();
@@ -1215,6 +1307,7 @@ function ScreenTable({
                 {sec.screens.map((s) => {
                   const d = describeScreen(s, now);
                   const v = versionText(s);
+                  const [start, end] = nameEnds(s.name);
                   return (
                     <tr key={s.id} className="group h-9 border-t hover:bg-muted">
                       {canManage && (
@@ -1232,10 +1325,12 @@ function ScreenTable({
                         <ScreenThumb screen={s} size="row" className="w-16 rounded" />
                       </td>
                       {/* A long name wraps to two lines in a column of its own width, then is cut, whole in its title: on
-                          one line it pushed the table past 1440 px (#674, review of #687). */}
+                          one line it pushed the table past 1440 px (#674, review of #687). Its last word stays after the
+                          cut, so names that start alike still differ (#702). */}
                       <th scope="row" className="sticky left-0 z-10 w-52 min-w-40 bg-card px-2 py-1.5 text-left font-semibold group-hover:bg-muted">
-                        <Link to="/screens/$screenId" params={{ screenId: s.id }} title={s.name} className="line-clamp-2 wrap-anywhere hover:underline">
-                          {s.name}
+                        <Link to="/screens/$screenId" params={{ screenId: s.id }} title={s.name} className="flex gap-1 hover:underline">
+                          <span className="line-clamp-2 min-w-0 wrap-anywhere">{start}</span>
+                          {end && <span className="shrink-0 self-end">{end}</span>}
                         </Link>
                         <div className="text-meta font-normal text-muted-foreground">
                           {s.kind === 'browser' && 'Test screen · '}

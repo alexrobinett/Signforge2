@@ -231,7 +231,7 @@ function SpotEditor() {
         >
           <EditorFields disabled={!canManage}>
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="spot-name" className="font-medium">
+              <label htmlFor="spot-name" className="text-sm font-medium">
                 Name
               </label>
               <Input
@@ -294,7 +294,7 @@ function SpotEditor() {
                 </div>
                 <AssetPicker assets={assets} open={picking} onOpenChange={(o) => pick(o ? 'assetId' : null)} onPick={(a) => set({ assetId: a.id })} />
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="spot-fit" className="font-medium">
+                  <label htmlFor="spot-fit" className="text-sm font-medium">
                     Fit
                   </label>
                   <Select
@@ -312,7 +312,7 @@ function SpotEditor() {
             {spot.kind === 'url' && (
               <EditorSection title="Web page">
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="spot-url" className="font-medium">
+                  <label htmlFor="spot-url" className="text-sm font-medium">
                     Address
                   </label>
                   <Input
@@ -332,7 +332,7 @@ function SpotEditor() {
             )}
             <EditorSection title="Timing">
               <div className="flex items-center justify-between gap-3">
-                <label htmlFor="spot-duration" className="font-medium">
+                <label htmlFor="spot-duration" className="text-sm font-medium">
                   Duration
                 </label>
                 <span className="flex items-center gap-2">

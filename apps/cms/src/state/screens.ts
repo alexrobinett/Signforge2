@@ -95,6 +95,11 @@ interface ScreensState {
    */
   search: { text: string; writes: number };
   placeSearch: PlaceSearch;
+  /**
+   * The Filter menu's label keys (#702): the key whose values are open in place, as the phone's sheet shows them, and
+   * the search typed over one key's values. A search belongs to its key: another key's list opens unsearched.
+   */
+  filterMenu: { open: string | null; search: { key: string; text: string } };
 }
 
 /** A command or change sent from a screen's page, with what to say when it worked. */
@@ -147,6 +152,10 @@ export interface ScreensSlice {
   removeScreensFromGroup: (orgId: string, group: GroupView, screenIds: string[]) => Promise<void>;
   /** The Screens page's search as typed: the box shows it at once, and the URL's `q` follows. */
   searchScreens: (text: string) => Promise<void>;
+  /** Opens a label key's values in place in the Filter menu, closing the one open; null closes it. Its search starts empty. */
+  openFilterKey: (key: string | null) => void;
+  /** Types over a label key's values, in the Filter menu or a chip's. */
+  searchLabelValues: (key: string, text: string) => void;
 }
 
 const newPairing = (): PairingDraft => ({
@@ -189,10 +198,14 @@ const initialScreens: ScreensState = {
   bulkPending: false,
   search: { text: '', writes: 0 },
   placeSearch: noSearch,
+  filterMenu: { open: null, search: { key: '', text: '' } },
 };
 
 /** What the Screens page's search box shows: as typed while its URL writes are on their way, else the URL's `q`. */
 export const searchText = (s: ScreensState, q: string | undefined) => (s.search.writes > 0 ? s.search.text : (q ?? ''));
+
+/** What is typed over `key`'s values: nothing, when the search was over another key's. */
+export const valueSearchOf = (s: ScreensState, key: string) => (s.filterMenu.search.key === key ? s.filterMenu.search.text : '');
 
 const NONE: string[] = [];
 
@@ -450,6 +463,8 @@ export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { route
         screens((s) => ({ ...s, search: { ...s.search, writes: s.search.writes - 1 } }));
       }
     },
+    openFilterKey: (key) => screens((s) => ({ ...s, filterMenu: { open: key, search: { key: key ?? '', text: '' } } })),
+    searchLabelValues: (key, text) => screens((s) => ({ ...s, filterMenu: { ...s.filterMenu, search: { key, text } } })),
     addScreensToGroup: (orgId, group, screenIds) => changeMembers(orgId, group, screenIds, true),
     removeScreensFromGroup: (orgId, group, screenIds) => changeMembers(orgId, group, screenIds, false),
   };

@@ -60,7 +60,7 @@ export function SourceChoice({
   const choice = st.feedChoice ?? boundId;
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="font-medium">
+      <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>
       <Select

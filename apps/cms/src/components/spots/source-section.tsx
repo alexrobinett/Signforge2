@@ -236,7 +236,7 @@ function PlacePicker({ target, ids, draft, bound }: { target: SourceTarget; ids:
     if (def?.type !== 'select') return null;
     return (
       <div className="flex flex-col gap-1.5">
-        <label htmlFor={`${ids}.${kind}`} className="font-medium">
+        <label htmlFor={`${ids}.${kind}`} className="text-sm font-medium">
           {label}
         </label>
         <Select

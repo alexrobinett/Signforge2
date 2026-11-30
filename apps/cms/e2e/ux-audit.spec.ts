@@ -101,9 +101,9 @@ test("the Screens toolbar's controls share one edge and one depth: none (B5)", a
   await page.evaluate(() => document.documentElement.classList.remove('dark'));
 });
 
-test("a spot's form gives every field one label style, a list's rows' too, and its sections sentence-case headings (B7)", async () => {
+test("a spot's form gives every label one style, its name's, duration's and a list's rows' too, and its sections sentence-case headings (B7, #702)", async () => {
   await newSpot(page, 'Menu Board', 'Lunch specials');
-  const labels = page.locator('main label[for^="field-"]');
+  const labels = page.getByRole('form', { name: 'Spot fields' }).locator('label');
   // The form's own fields and a list row's.
   await page.getByRole('button', { name: 'Add a row' }).click();
   await expect(page.getByRole('button', { name: 'Remove row 1 of Items' })).toBeVisible();
@@ -201,4 +201,123 @@ test('at 1440 px with the sidebar open, the Screens table fits long names, each 
     .evaluateAll((links) => links.map((a) => Math.round(a.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(a).lineHeight))));
   expect(lines).toHaveLength(NAMES.length);
   for (const n of lines) expect(n).toBeLessThanOrEqual(2);
+});
+
+// Follow-ups from #700's review (#702), on an org of ten screens whose names differ only at the end, and a label with ten
+// values, so the Filter menu's values have a search.
+test.describe('ten screens that start alike', () => {
+  let ferry: Page;
+  const FERRY = Array.from({ length: 10 }, (_, i) => `Ferry Terminal Departures Hall Screen East Wing Number ${i + 1}`);
+
+  test.beforeAll(async ({ browser }) => {
+    ferry = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+    await signInAs(ferry, `e2e-ux-audit-ferry-${Date.now()}@example.com`, '192.0.2.92');
+    await createOrg(ferry, 'Breakwater Ferries', '192.0.2.92');
+    for (const [i, name] of FERRY.entries()) {
+      const start = await ferry.request.post(`${DEVICE}/pair/start`, { headers: { 'cf-connecting-ip': '192.0.2.93' } });
+      expect(start.status()).toBe(200);
+      const { code } = (await start.json()) as { code: string };
+      const labels = { region: i % 2 ? 'south' : 'north', aisle: `A${i + 1}` };
+      await tool(ferry, 'claim_screen', { code, name, timezone: 'America/New_York', orientation: 'landscape', labels });
+    }
+  });
+
+  test.afterAll(() => ferry.context().close());
+
+  test("the Screens table keeps each name's last word in sight, and still fits at 1440 px with the sidebar open", async () => {
+    await ferry.goto('/screens?view=table');
+    await hydrated(ferry);
+    const frame = ferry.getByRole('table').locator('xpath=..');
+    await expect.poll(() => frame.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+    await expect(ferry.getByRole('columnheader', { name: 'Last heard' })).toBeInViewport({ ratio: 1 });
+    for (const name of FERRY) await expect(ferry.getByRole('rowheader').getByRole('link', { name, exact: true })).toBeVisible();
+    // Where each name's last word is drawn: inside its link's box, not on a line the cut hides.
+    const ends = await ferry
+      .getByRole('rowheader')
+      .getByRole('link')
+      .evaluateAll((links) =>
+        links.map((a) => {
+          const walker = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+          let last: Text | null = null;
+          while (walker.nextNode()) if (walker.currentNode instanceof Text && walker.currentNode.data.trim()) last = walker.currentNode;
+          const text = last!.data.trimEnd();
+          const range = document.createRange();
+          range.setStart(last!, text.lastIndexOf(' ') + 1);
+          range.setEnd(last!, text.length);
+          const word = range.getBoundingClientRect();
+          const box = a.getBoundingClientRect();
+          return { word: range.toString(), inside: word.bottom <= box.bottom + 0.5 && word.right <= box.right + 0.5 && word.width > 0 };
+        }),
+      );
+    expect(ends).toEqual(FERRY.toSorted((x, y) => x.localeCompare(y, undefined, { numeric: true })).map((n) => ({ word: n.split(' ').at(-1), inside: true })));
+  });
+
+  test("unticking a chip's last value in its own menu moves focus to the next chip, as its × does, else to the search", async () => {
+    await ferry.goto('/screens?l=region:north;aisle:A1');
+    await hydrated(ferry);
+    const chips = ferry.getByRole('list', { name: 'Filters' });
+    await chips.getByRole('button', { name: 'region: north' }).click();
+    await ferry.getByRole('menuitemcheckbox', { name: /^north/ }).click();
+    await expect(chips.getByText('region: north')).toHaveCount(0);
+    await expect(chips.getByRole('button', { name: 'Remove filter aisle' })).toBeFocused();
+    await chips.getByRole('button', { name: 'aisle: A1' }).click();
+    await ferry.getByRole('menuitemcheckbox', { name: /^A1 / }).click();
+    await expect(ferry.getByRole('list', { name: 'Filters' })).toHaveCount(0);
+    await expect(ferry.getByRole('searchbox', { name: 'Search screens' })).toBeFocused();
+  });
+
+  test("at 390 px a key's values open in the Filters sheet, under the key, on the screen, with a search over ten values", async () => {
+    // Each layer once the one above it has gone: the menu while it fades still takes an Escape.
+    const closeSheet = async () => {
+      await ferry.keyboard.press('Escape');
+      await expect(ferry.getByRole('menu')).toHaveCount(0);
+      await ferry.keyboard.press('Escape');
+      await expect(ferry.getByRole('dialog')).toHaveCount(0);
+    };
+    await ferry.setViewportSize({ width: 390, height: 844 });
+    await ferry.goto('/screens');
+    await hydrated(ferry);
+    await ferry.getByRole('button', { name: 'Filters', exact: true }).click();
+    await ferry.getByRole('dialog', { name: 'Filters' }).getByRole('button', { name: 'Filter', exact: true }).click();
+    await ferry.getByRole('menuitem', { name: 'aisle' }).click();
+    await expect(ferry.getByRole('menuitem', { name: 'aisle' })).toHaveAttribute('aria-expanded', 'true');
+    const values = ferry.getByRole('menuitemcheckbox');
+    await expect(values).toHaveCount(10);
+    // Under the key and inside the screen: a menu beside it ran 16 px off the left edge.
+    const key = (await ferry.getByRole('menuitem', { name: 'aisle' }).boundingBox())!;
+    const boxes = await values.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
+    for (const box of boxes) expect([box.top >= key.y + key.height, box.left >= key.x, box.right <= 390], JSON.stringify(box)).toEqual([true, true, true]);
+    // Ten values have a search; ticking from it keeps one chip per key, a value added to it.
+    await ferry.getByRole('searchbox', { name: 'Search aisle values' }).fill('1');
+    await expect(values).toHaveText([/^A1 /, /^A10 /]);
+    await values.first().click();
+    await values.last().click();
+    await expect(values.last()).toBeChecked();
+    await closeSheet();
+    await expect(ferry.getByRole('list', { name: 'Filters' }).getByRole('listitem')).toHaveText([/^aisle: A1, A10/]);
+    // A key with two values has none.
+    await ferry.getByRole('button', { name: 'Filters', exact: true }).click();
+    await ferry.getByRole('dialog', { name: 'Filters' }).getByRole('button', { name: 'Filter', exact: true }).click();
+    await ferry.getByRole('menuitem', { name: 'region' }).click();
+    await expect(values).toHaveCount(2);
+    await expect(ferry.getByRole('searchbox', { name: 'Search region values' })).toHaveCount(0);
+    await closeSheet();
+    await ferry.setViewportSize({ width: 1440, height: 900 });
+  });
+
+  test("on a desktop a key's menu of ten values has the search too, and a letter typed on a value goes to it", async () => {
+    await ferry.goto('/screens');
+    await hydrated(ferry);
+    await ferry.getByRole('button', { name: 'Filter', exact: true }).click();
+    await ferry.getByRole('menuitem', { name: 'aisle' }).press('ArrowRight');
+    const values = ferry.getByRole('menuitemcheckbox');
+    await expect(values.first()).toBeFocused();
+    await ferry.keyboard.press('9');
+    const search = ferry.getByRole('searchbox', { name: 'Search aisle values' });
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue('9');
+    await expect(values).toHaveText([/^A9 /]);
+    await ferry.keyboard.press('Escape');
+    await expect(ferry.getByRole('menu')).toHaveCount(0);
+  });
 });
