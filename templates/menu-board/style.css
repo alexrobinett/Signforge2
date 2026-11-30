@@ -176,13 +176,16 @@ h1 {
 .subtitle:empty {
   display: none;
 }
+/* main.ts sets --fit below 1 where the rows need more height than the screen has. */
 .items {
+  --u: calc(1vmin * var(--fit, 1));
   list-style: none;
   flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   grid-auto-rows: min-content;
-  align-content: center;
+  align-content: safe center;
   column-gap: calc(var(--u) * 7);
   row-gap: calc(var(--u) * 2.4);
 }
@@ -209,9 +212,10 @@ h1 {
   font-size: calc(var(--u) * 3.7);
   font-weight: 750;
 }
-/* A tag is a word in the accent, the one place it is used. */
+/* A tag is a word in the accent, the one place it is used. It keeps its size when the rows step down, as large text,
+   where the accent needs only 3:1. */
 .tag {
-  font-size: calc(var(--u) * 2.6);
+  font-size: 2.6vmin;
   font-weight: 600;
   color: var(--accent-text);
 }
