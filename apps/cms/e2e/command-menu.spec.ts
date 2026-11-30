@@ -277,7 +277,7 @@ test("the command menu, keyboard only: the page's own actions, each its page's d
   await expect(selected).toHaveText('Show its screens');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new RegExp(`/screens\\?group=${group.id}$`));
-  await expect(page.getByLabel('Group', { exact: true })).toHaveValue(group.id);
+  await expect(page.getByRole('list', { name: 'Filters' }).getByText('Group: Front of house')).toBeVisible();
   await expect(menu).toBeHidden();
 
   // The list's read failing, with no retry left: a cached screen's commands are off, and the list and the screen

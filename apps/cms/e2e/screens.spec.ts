@@ -300,7 +300,10 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
 
   await page.setViewportSize({ width: 412, height: 915 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.getByRole('radio', { name: 'Tiles' }).click();
+  // On a phone the view is in the Filters sheet (#672).
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Filters' }).getByRole('radio', { name: 'Tiles' }).click();
+  await page.keyboard.press('Escape');
   await axe(page);
   await shots(page, '16-phone-screens');
   await page.getByRole('link', { name: 'Lobby' }).click();
@@ -591,12 +594,12 @@ test("the Screens page's pairing form, and its search and filters, are disabled 
   const { screen } = await tool(page, 'claim_screen', { code, name: 'Front window', timezone: 'UTC', orientation: 'landscape' });
   // In a group, so the Group filter has it.
   await tool(page, 'save_group', { name: 'Windows', screenIds: [screen.id] });
-  const filters = ['Search screens', 'Group', 'Status', 'Tiles', 'Table'];
+  const filters = ['Search screens', 'Status', 'Filter', 'Tiles', 'Table', 'Filters'];
   expect(await disabledOnServer(page, '/screens', filters)).toEqual(Object.fromEntries(filters.map((n) => [n, [true]])));
   await page.goto('/screens');
   await hydrated(page);
   await expect(page.getByLabel('Status', { exact: true })).toBeEnabled();
-  await expect(page.getByLabel('Group', { exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeEnabled();
 });
 
 test("at a phone's width, a new org's pairing code takes all six characters in view, none clipped (review of #491)", async ({ page }) => {

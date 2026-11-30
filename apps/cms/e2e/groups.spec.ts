@@ -64,7 +64,11 @@ test('add three selected screens to a group at once, rename a group, refuse to d
   await expect(page.getByText('Added 3 screens to Drive')).toBeVisible();
   expect(adds).toHaveLength(1);
   expect((JSON.parse(adds[0]!) as { screenIds: string[] }).screenIds).toHaveLength(3);
-  await expect(page.getByLabel('Group', { exact: true })).toContainText('Drive (3)');
+  // The Filter menu lists each group with its screens (#672).
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Drive (3)' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
 
   // Needs attention names the group with a screen that needs you, and filters to it.
   const attention = page.getByRole('region', { name: 'Needs attention' });
@@ -73,9 +77,12 @@ test('add three selected screens to a group at once, rename a group, refuse to d
   await attention.getByRole('button').click();
   await expect(page).toHaveURL(new RegExp(`group=${drive.id}`));
   await expect(page.getByRole('rowheader')).toHaveCount(3);
+  // The group filter is a chip, as a label's is (#672).
+  await expect(page.getByRole('list', { name: 'Filters' }).getByText('Group: Drive')).toBeVisible();
 
-  // The Group filter links to the Groups list.
-  await page.getByRole('link', { name: 'Manage groups' }).click();
+  // The Filter menu links to the Groups list.
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Manage groups' }).click();
   await expect(page).toHaveURL(/\/settings\/screens#groups$/);
   await hydrated(page);
   const groups = page.getByRole('region', { name: 'Groups' });
@@ -139,7 +146,11 @@ test('add three selected screens to a group at once, rename a group, refuse to d
   await expect(page.getByRole('link', { name: 'Drive-thru R' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Lobby' })).toBeHidden();
   await expect(page.getByRole('status').filter({ hasText: '3 screens' })).toBeVisible();
-  await expect(page.getByLabel('Group', { exact: true })).toContainText('North (1)');
+  // The Filter menu lists each group with its screens (#672).
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'North (1)' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
   await page.getByLabel('Status', { exact: true }).selectOption('Retired');
   await expect(page.getByRole('link', { name: 'Lobby' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Drive-thru R' })).toBeHidden();
@@ -150,12 +161,21 @@ test('add three selected screens to a group at once, rename a group, refuse to d
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const card = page.getByRole('region', { name: 'Needs attention' }).getByRole('button');
   expect((await card.boundingBox())?.height).toBeLessThan(50);
-  await expect(
-    page
-      .getByRole('main')
-      .getByRole('link', { name: /^Drive-thru|^Menu board/ })
-      .first(),
-  ).toBeInViewport();
+  // The toolbar is the search and one Filters button, so the first screen is in the first view whole (#672).
+  const firstTile = page
+    .getByRole('main')
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('link', { name: /^Drive-thru|^Menu board/ }) })
+    .first();
+  await expect(firstTile).toBeInViewport({ ratio: 1 });
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Filters' });
+  await expect(sheet.getByLabel('Status', { exact: true })).toBeVisible();
+  await expect(sheet.getByRole('radiogroup', { name: 'View' })).toBeVisible();
+  await axe(page);
+  await shots(page, '94-phone-screens-filters');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
   await axe(page);
   await shots(page, '93-phone-screens-needs-attention');
 });
