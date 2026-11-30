@@ -10,7 +10,8 @@
  * entry with the contract's `scheduleEntryProblems`, so the CMS refuses what a screen would.
  *
  * Each dialog's draft is a versioned draft (./versioned-draft.ts): a change sends the entry's
- * version as `ifVersion` (the one the last autosave left) and offers Reload on a conflict, and a create (a new entry, a takeover)
+ * version as `ifVersion` (the one the last autosave left) and offers Reload on a conflict (for a takeover, only its own
+ * lost change makes one, and Reload opens the takeover that change made), and a create (a new entry, a takeover)
  * keeps one idempotency key until it is answered, so a retry after a lost answer makes no second; a retry with changed
  * fields learns the entry the lost one made and changes it (`put`).
  */
@@ -95,6 +96,11 @@ export interface ScheduleSlice {
   removeEntry: (orgId: string, entry: ScheduleEntryView) => Promise<void>;
   openTakeover: (orgId: string, preset?: Partial<TakeoverDraft>) => void;
   editTakeover: (patch: Partial<TakeoverDraft>) => void;
+  /**
+   * After a conflict, which only the person's own lost change makes (a takeover is new when its dialog opens): reads the
+   * schedule again and opens the takeover the lost answers made, as it is now, to start it.
+   */
+  reloadTakeover: (orgId: string) => Promise<void>;
   /** Starts the takeover and publishes it, so screens cut in at once. */
   startTakeover: (orgId: string) => Promise<void>;
   /** Closes either dialog, dropping an edit not saved: Cancel, Discard changes. */
@@ -104,10 +110,9 @@ export interface ScheduleSlice {
 
 const EVERY_DAY = [1, 2, 3, 4, 5, 6, 0];
 
-/** An hour from now, to the minute, as a `datetime-local` value in the browser's time zone. */
-function inAnHour(): string {
-  const d = new Date(Date.now() + 3_600_000);
-  d.setSeconds(0, 0);
+/** `ms`, to the minute, as a `datetime-local` value in the browser's time zone. */
+function localMinute(ms: number): string {
+  const d = new Date(ms);
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
@@ -349,11 +354,31 @@ export const createScheduleSlice: SliceCreator<ScheduleSlice> = (set, get, { rou
         orgId,
         record: null,
         version: null,
-        edit: { playlistId: '', target: 'org', groupId: '', screenId: '', until: inAnHour(), ...preset },
+        edit: { playlistId: '', target: 'org', groupId: '', screenId: '', until: localMinute(Date.now() + 3_600_000), ...preset },
       });
     },
 
     editTakeover: (change) => takeovers.update(DIALOG, (d) => ({ ...d, ...change })),
+
+    async reloadTakeover(orgId) {
+      const id = get().schedule.takeovers[DIALOG]?.record;
+      takeovers.drop(DIALOG);
+      await refresh(orgId);
+      const now = queryClient.getQueryData(scheduleQuery(orgId).queryKey)?.entries.find((e) => e.id === id);
+      if (!now?.endsAt) return;
+      takeovers.open(DIALOG, {
+        orgId,
+        record: now.id,
+        version: now.version,
+        edit: {
+          playlistId: now.playlistId,
+          target: now.target,
+          groupId: now.groupId ?? '',
+          screenId: now.screenId ?? '',
+          until: localMinute(Date.parse(now.endsAt)),
+        },
+      });
+    },
 
     async startTakeover(orgId) {
       const draft = get().schedule.takeovers[DIALOG];
