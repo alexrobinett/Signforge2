@@ -185,7 +185,8 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await hours.getByText('Set hours', { exact: true }).click();
   // Each window is a named group, so its times say whose they are (#377).
   await expect(hours.getByRole('group', { name: 'Window 1' }).getByLabel('On at')).toBeVisible();
-  await expect(hours.getByRole('radio', { name: 'Set hours' })).toBeChecked();
+  // Always on or Set hours is the one segmented control (#672).
+  await expect(hours.getByRole('radiogroup', { name: 'When it is on' }).getByRole('radio', { name: 'Set hours' })).toBeChecked();
   await hours.getByRole('button', { name: 'Sunday' }).click();
   await hours.getByRole('button', { name: 'Saturday' }).click();
   await hours.getByLabel('On at').fill('07:00');
@@ -243,15 +244,28 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await shots(page, '14-screens-tiles');
   // A landscape tile does not say 16:9: only a portrait one says its ratio (#374).
   await expect(page.getByRole('main').getByText('16:9', { exact: true })).toHaveCount(0);
-  // The view toggle's segments fit its frame, at a 20 px default text size too, where rem and px drift apart (#454).
+  // The view is the one segmented control (#672): a radio group saying which is chosen, 40 px tall as the buttons
+  // beside it, its segments' corners inside its frame and its 1 px edge, at a 20 px text size too (#454).
+  const views = page.getByRole('radiogroup', { name: 'View' });
+  const tiles = views.getByRole('radio', { name: 'Tiles' });
+  const table = views.getByRole('radio', { name: 'Table' });
+  await expect(tiles).toBeChecked();
+  await expect(table).not.toBeChecked();
+  expect((await views.boundingBox())?.height).toBe(40);
   for (const size of ['', '20px']) {
     await page.evaluate((s) => void (document.documentElement.style.fontSize = s), size);
-    const segment = await innerCorner(page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Tiles' }));
-    expect(segment.radius, size).toBeCloseTo(segment.fits, 5);
+    const segment = await innerCorner(tiles);
+    expect(segment.radius, size).toBeCloseTo(segment.fits - 1, 5);
   }
   await page.evaluate(() => void (document.documentElement.style.fontSize = ''));
-  await page.getByRole('button', { name: 'Table' }).click();
+  // The arrow keys move along it, and Space chooses.
+  await tiles.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(table).toBeFocused();
+  await page.keyboard.press('Space');
   await expect(page).toHaveURL(/view=table/);
+  await expect(table).toBeChecked();
+  await expect(tiles).not.toBeChecked();
   await expect(page.getByRole('rowheader', { name: /Lobby/ })).toBeVisible();
   // By name unless a column says otherwise; a column's header sorts by it, and again the other way (#180).
   const heard = page.getByRole('columnheader', { name: 'Last heard' });
@@ -275,7 +289,7 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
 
   await page.setViewportSize({ width: 412, height: 915 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.getByRole('button', { name: 'Tiles' }).click();
+  await page.getByRole('radio', { name: 'Tiles' }).click();
   await axe(page);
   await shots(page, '16-phone-screens');
   await page.getByRole('link', { name: 'Lobby' }).click();
