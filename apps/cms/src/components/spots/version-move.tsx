@@ -1,9 +1,19 @@
 /**
  * Version moves (#451): the spot editor's banner, shown when a newer approved version of the spot's template
  * exists or a move is being chosen, with its picker (every approved version, newest first, a new major marked),
- * what the move would drop and ask for, and Use version; and the Spots list's bulk move with what it left.
+ * what the move would drop and ask for, Use version, and Cancel's question when the move was edited; and the
+ * Spots list's bulk move with what it left.
  */
 import { Link } from '@tanstack/react-router';
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '~/components/ui/alert-dialog';
 import { Button } from '~/components/ui/button';
 import { NativeSelect } from '~/components/ui/select';
 import { approvedVersions, newMajor, type TemplateView, type TemplateVersionView } from '~/lib/spots';
@@ -26,12 +36,15 @@ export function VersionBanner({
   current: TemplateVersionView;
   newer: TemplateVersionView | undefined;
   /** The move being chosen: the version picked, and what it drops and asks for, by label. */
-  moving: { to: TemplateVersionView; dropped: string[]; asks: string[]; saving: boolean } | null;
+  moving: { to: TemplateVersionView; dropped: string[]; asks: string[]; saving: boolean; asking: boolean } | null;
   canManage: boolean;
 }) {
   const pick = useAppStore((s) => s.pickSpotVersion);
   const cancel = useAppStore((s) => s.cancelSpotMove);
   const use = useAppStore((s) => s.useSpotVersion);
+  const keep = useAppStore((s) => s.keepSpotMove);
+  const discard = useAppStore((s) => s.discardSpotMove);
+  const versions = approvedVersions(template);
   if (!newer && !moving) return null;
   const name = current.manifest.name;
   return (
@@ -56,7 +69,7 @@ export function VersionBanner({
               onChange={(e) => pick(orgId, spotId, e.target.value)}
               className="w-full sm:min-w-44"
             >
-              {approvedVersions(template).map((v) => (
+              {versions.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.version}
                   {v.id === current.id ? ' (this spot’s)' : newMajor(v, current) ? ' · new major' : ''}
@@ -89,6 +102,30 @@ export function VersionBanner({
             </Button>
           </div>
         </div>
+      )}
+      {moving && (
+        <AlertDialog open={moving.asking} onOpenChange={(open) => !open && keep(spotId)}>
+          {/* Cancel, which asked, is gone once the move is: focus goes to the picker, there either way. */}
+          <AlertDialogContent
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              document.getElementById('spot-version')?.focus();
+            }}
+          >
+            <AlertDialogHeader>
+              <AlertDialogTitle>Discard your edits?</AlertDialogTitle>
+              <AlertDialogDescription>
+                You changed fields while choosing {moving.to.version}. Cancel discards them with the move; the draft stays as it was, on {current.version}.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep editing</AlertDialogCancel>
+              <Button variant="destructive" onClick={() => discard(spotId)}>
+                Discard edits
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       )}
     </section>
   );

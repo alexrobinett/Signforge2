@@ -135,6 +135,27 @@ describe('a Version move in the spot editor', () => {
     const s = queryClient.getQueryData<SpotView>(spotKeys.one(ORG, 'spt_a'))!;
     expect(spotShown(store.getState().spotEditor, ORG, s)).toBeNull();
   });
+  it('asks before Cancel discards edits made during the move: keep editing keeps them, discard drops them (#667)', () => {
+    const { store } = setup([spot('spt_a', { headline: 'Hi' })]);
+    store.getState().pickSpotVersion(ORG, 'spt_a', 'tv_2');
+    store.getState().editSpotMove('spt_a', (d) => ({ ...d, data: { ...d.data, count: 4 } }));
+    store.getState().cancelSpotMove('spt_a');
+    expect(store.getState().versionMove.moving.spt_a).toMatchObject({ asking: true, edit: { data: { count: 4 } } });
+    store.getState().keepSpotMove('spt_a');
+    expect(store.getState().versionMove.moving.spt_a).toMatchObject({ asking: false, edit: { data: { count: 4 } } });
+    // Picking the spot's own version is a Cancel too.
+    store.getState().pickSpotVersion(ORG, 'spt_a', 'tv_1');
+    expect(store.getState().versionMove.moving.spt_a).toMatchObject({ asking: true });
+    store.getState().discardSpotMove('spt_a');
+    expect(store.getState().versionMove.moving.spt_a).toBeUndefined();
+  });
+
+  it('cancels a move with no edits without asking', () => {
+    const { store } = setup([spot('spt_a', { headline: 'Hi' })]);
+    store.getState().pickSpotVersion(ORG, 'spt_a', 'tv_2');
+    store.getState().cancelSpotMove('spt_a');
+    expect(store.getState().versionMove.moving.spt_a).toBeUndefined();
+  });
 });
 
 describe('the bulk move', () => {

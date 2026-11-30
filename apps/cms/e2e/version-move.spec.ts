@@ -1,7 +1,8 @@
 // Version moves (#451): the Spots list badges a spot whose template has a newer approved version and moves every
 // spot on one version that fits, listing the one that does not with the field it needs; its editor's banner picks
 // the version, says what the move drops and asks for before anything is saved, and Use version saves it. The card
-// fixture's 2.0.0 drops its note and shortens its headline (e2e/fixtures/version-card-2).
+// fixture's 2.0.0 drops its note and shortens its headline (e2e/fixtures/version-card-2). Cancel asks before it
+// discards edits made during a move (#667).
 import { expect, test, type Page } from '@playwright/test';
 import { axe, createOrg, hydrated, shots, signInAs, tool } from './helpers';
 
@@ -117,5 +118,31 @@ test('Cancel puts the form back on the spot’s version and saves nothing', asyn
   await expect(page.getByRole('textbox', { name: 'Note' })).toHaveCount(0);
   await banner.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('textbox', { name: 'Note' })).toHaveValue('Late');
+  expect((await tool(page, 'get_spot', { spotId: before.spot.id })).spot).toMatchObject({ templateVersionId: v1, version: before.spot.version });
+});
+
+test('Cancel asks before it discards edits made during the move: Keep editing keeps them (#667)', async () => {
+  const before = await tool(page, 'save_spot', { name: 'Brunch', kind: 'template', templateVersionId: v1, data: { headline: 'Waffles', note: 'Sundays' } });
+  await page.goto(`/spots/${before.spot.id}`);
+  await hydrated(page);
+  const banner = page.getByRole('region', { name: /is available$/ });
+  await banner.getByLabel('Version').selectOption({ label: '2.0.0 · new major' });
+  await page.getByRole('textbox', { name: 'Headline' }).fill('Toast');
+  await banner.getByRole('button', { name: 'Cancel' }).click();
+  const question = page.getByRole('alertdialog', { name: 'Discard your edits?' });
+  await expect(question).toContainText('the draft stays as it was, on 1.0.0');
+  await axe(page);
+  await shots(page, '667-editor-cancel-question');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shots(page, '667-editor-cancel-question-phone');
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  await question.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(page.getByRole('textbox', { name: 'Headline' })).toHaveValue('Toast');
+  await banner.getByRole('button', { name: 'Cancel' }).click();
+  await question.getByRole('button', { name: 'Discard edits' }).click();
+  await expect(question).toBeHidden();
+  await expect(page.getByRole('textbox', { name: 'Headline' })).toHaveValue('Waffles');
+  await expect(banner.getByLabel('Version')).toBeFocused();
   expect((await tool(page, 'get_spot', { spotId: before.spot.id })).spot).toMatchObject({ templateVersionId: v1, version: before.spot.version });
 });

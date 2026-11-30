@@ -5,7 +5,7 @@
  * show the draft on that version, as the server's `save_spot` would make it (`movePreview`, the compiler's
  * `planMove`), with what it drops and what the version still asks for. Fields edited meanwhile edit the move.
  * Use version puts it in the spot's versioned draft and saves it now, version and content in one save; Cancel
- * leaves the draft as it was.
+ * leaves the draft as it was, asking first when the move was edited, since those edits go with it (#667).
  *
  * On the Spots list, a bulk move takes every spot on one version to another: each whose move fits is moved, one
  * `save_spot` at the version read, each a draft change; the others are listed with the fields each needs.
@@ -21,7 +21,11 @@ import type { SliceCreator } from './store';
 interface Moving {
   orgId: string;
   edit: SpotDraft;
+  /** The edit as the move made it: another is the person's, which Cancel asks before discarding. */
+  planned: SpotDraft;
   dropped: string[];
+  /** Cancel's question is open. */
+  asking: boolean;
 }
 
 /** A bulk move from one version to another, and how it went: the spots that could not move, with why. */
@@ -45,7 +49,11 @@ export interface VersionMoveSlice {
   pickSpotVersion: (orgId: string, spotId: string, templateVersionId: string) => void;
   /** An edit of the draft while its move is being chosen. */
   editSpotMove: (spotId: string, change: (d: SpotDraft) => SpotDraft) => void;
+  /** Cancel: ends the move, or, when it was edited, asks first. */
   cancelSpotMove: (spotId: string) => void;
+  /** The answer to Cancel's question: keep editing the move, or discard it and its edits. */
+  keepSpotMove: (spotId: string) => void;
+  discardSpotMove: (spotId: string) => void;
   /** Use version: the move goes into the spot's draft and is saved now. */
   useSpotVersion: (orgId: string, spotId: string) => Promise<void>;
   /** Moves every spot on version `from` to `to` whose move fits; lists the rest. */
@@ -65,7 +73,7 @@ export const createVersionMoveSlice: SliceCreator<VersionMoveSlice> = (set, get,
       const spot = queryClient.getQueryData(spotQuery(orgId, spotId).queryKey);
       if (!spot) return;
       if (templateVersionId === spot.templateVersionId) {
-        moves((m) => ({ ...m, moving: without(m.moving, spotId) }));
+        get().cancelSpotMove(spotId);
         return;
       }
       const all = versions(orgId);
@@ -74,7 +82,7 @@ export const createVersionMoveSlice: SliceCreator<VersionMoveSlice> = (set, get,
       if (!from || !to) return;
       // From the draft as the page shows it, its unsaved edit included: the move keeps it.
       const { edit, dropped } = movePreview(spotShown(get().spotEditor, orgId, spot) ?? draftOf(spot), spot.sampleFields, from, to);
-      moves((m) => ({ ...m, moving: { ...m.moving, [spotId]: { orgId, edit, dropped } } }));
+      moves((m) => ({ ...m, moving: { ...m.moving, [spotId]: { orgId, edit, planned: edit, dropped, asking: false } } }));
       get().redrawStage();
     },
 
@@ -86,6 +94,17 @@ export const createVersionMoveSlice: SliceCreator<VersionMoveSlice> = (set, get,
     },
 
     cancelSpotMove(spotId) {
+      const was = get().versionMove.moving[spotId];
+      if (was && was.edit !== was.planned) moves((m) => ({ ...m, moving: { ...m.moving, [spotId]: { ...was, asking: true } } }));
+      else get().discardSpotMove(spotId);
+    },
+
+    keepSpotMove(spotId) {
+      const was = get().versionMove.moving[spotId];
+      if (was) moves((m) => ({ ...m, moving: { ...m.moving, [spotId]: { ...was, asking: false } } }));
+    },
+
+    discardSpotMove(spotId) {
       moves((m) => ({ ...m, moving: without(m.moving, spotId) }));
       get().redrawStage();
     },
