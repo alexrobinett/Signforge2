@@ -591,6 +591,25 @@ export interface SampleAck {
   fields: string[];
 }
 
+/** What a publish is asked to do: every changed draft, without `pins`. */
+export interface PublishAsk {
+  /**
+   * Only these drafts are promoted, and only at the version pinned: one that changed or was deleted since is refused
+   * (`conflict`, details `{ id, version }`, the version now, 0 if gone).
+   */
+  pins?: readonly DraftPin[];
+  /** Schedule entries this publish deletes, whatever the pins (`takeover`'s end). */
+  end?: readonly string[];
+  /** An approved request's: nothing removed that it does not pin, and its pins' guards go with its decision. */
+  exact?: boolean;
+  /** The sample text a person was shown and published anyway (#360). */
+  allowSample?: readonly SampleAck[];
+  /** Schedule entries the caller staged before these writes in its batch, read as if they were there (`takeover`'s publish). */
+  added?: readonly ScheduleEntryRow[];
+  /** The org as the caller read it (`loadOrg`), for a caller that needs it twice; else read here. */
+  loaded?: OrgGraph;
+}
+
 /** What a publish refused for sample text names (#360): each spot, at its version, and its fields still holding the sample. */
 const sampleRefusal = z.object({ spots: z.array(z.object({ id: z.string(), name: z.string(), version: z.number(), fields: z.array(z.string()) })) });
 
@@ -600,10 +619,10 @@ const sampleRefusal = z.object({ spots: z.array(z.object({ id: z.string(), name:
  * for their template's sample text are named, and it is worked out again acknowledging exactly those,
  * as the person's press does. Any other refusal is thrown.
  */
-export async function dryPublish(org: OrgScope, opts: CompileOptions, pins?: readonly DraftPin[], exact = false, loaded?: OrgGraph) {
+export async function dryPublish(org: OrgScope, opts: CompileOptions, ask: Pick<PublishAsk, 'pins' | 'exact' | 'loaded'> = {}) {
   // The org read once, for the first run and the one acknowledging sample text alike: nothing is written between them.
-  const graph = loaded ?? (await loadOrg(org));
-  const run = (allow: SampleAck[]) => publishOrg(org, opts, pins, [], exact, allow, [], graph);
+  const graph = ask.loaded ?? (await loadOrg(org));
+  const run = (allowSample: SampleAck[]) => publishOrg(org, opts, { ...ask, allowSample, loaded: graph });
   try {
     return { result: await run([]), samples: [] };
   } catch (err) {
@@ -620,26 +639,15 @@ export async function dryPublish(org: OrgScope, opts: CompileOptions, pins?: rea
  * (`publishes.stage.advance`) and each promotion is guarded by its draft's version, so a batch
  * that lost to another publish or to an edit fails with `StaleVersionError` and writes nothing.
  *
- * With `pins`, only those drafts are promoted, and only at the version pinned: one that changed or
- * was deleted since is refused (`conflict`, details `{ id, version }`, the version now, 0 if gone).
- * `end` names schedule entries this publish deletes, whatever the pins (`takeover`'s end). A takeover
- * that has ended is in no screen's manifest, and goes with the publish; with `exact` (an approved
- * request) only if it is pinned, as nothing else is touched. `revision` is the org's publish revision as read; the
- * publish moves it to the next. `read` is the org as read, and `graph` as it will be once the
- * writes commit, its drafts promoted. `removals` delete schedule entries: commit them with the
- * rest, and also when no draft was promoted and no screen changed, which makes no publish. `added`:
- * schedule entries the caller staged before these writes in its batch, read as if they were there.
- * `loaded`: the org as the caller read it (`loadOrg`), for a dry run that needs it twice; else read here.
+ * A takeover that has ended is in no screen's manifest, and goes with the publish; with `exact` only if it is pinned.
+ * `revision` is the org's publish revision as read; the publish moves it to the next. `read` is the org as read, and
+ * `graph` as it will be once the writes commit, its drafts promoted. `removals` delete schedule entries: commit them
+ * with the rest, and also when no draft was promoted and no screen changed, which makes no publish.
  */
 export async function publishOrg(
   org: OrgScope,
   opts: CompileOptions,
-  pins?: readonly DraftPin[],
-  end: readonly string[] = [],
-  exact = false,
-  allowSample: readonly SampleAck[] = [],
-  added: readonly ScheduleEntryRow[] = [],
-  loaded?: OrgGraph,
+  { pins, end = [], exact = false, allowSample = [], added = [], loaded }: PublishAsk = {},
 ): Promise<{
   writes: Write[];
   removals: Write[];

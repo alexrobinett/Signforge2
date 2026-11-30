@@ -126,7 +126,7 @@ async function spotsLive(org: OrgScope, playlist: PlaylistRow): Promise<Record<s
  * still holding its template's sample text (#360, #392) is named, exactly as the publish would refuse it (`dryPublish`).
  */
 async function publishSees(org: OrgScope, pins: DraftPin[], now: number) {
-  const { result: dry, samples } = await dryPublish(org, { hash: sha256Hex, now: new Date(now) }, pins, false);
+  const { result: dry, samples } = await dryPublish(org, { hash: sha256Hex, now: new Date(now) }, { pins });
   return {
     dry,
     samples,

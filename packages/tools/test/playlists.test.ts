@@ -359,7 +359,7 @@ describe('ifDefault on set_default_playlist and publish (#393)', () => {
       { kind: 'playlist' as const, id: playlist.id, version: playlist.rowVersion },
     ];
     // What the drawer's card reads and binds (apps/api/src/agent/confirm.ts): the screens it switches, the default, the brand state.
-    const dry = await publishOrg(org, { hash: sha256Hex, now: new Date() }, drafts);
+    const dry = await publishOrg(org, { hash: sha256Hex, now: new Date() }, { pins: drafts });
     const ifScreens = dry.screens.flatMap((x) => (x.manifest && x.manifest.id !== x.current ? [x.screenId] : []));
     expect(ifScreens).toEqual([o.screen]);
     const input = { drafts, ifDefault: o.playlist, ifBrand: dry.brand, ifScreens };
@@ -390,7 +390,7 @@ describe('ifDefault on set_default_playlist and publish (#393)', () => {
       { brand: true },
     );
     // A screen added: it would switch that one too.
-    const fresh = await publishOrg(org, { hash: sha256Hex, now: new Date() }, drafts);
+    const fresh = await publishOrg(org, { hash: sha256Hex, now: new Date() }, { pins: drafts });
     const now = { ...input, ifBrand: fresh.brand };
     const added = await (async () => {
       const revision = (await org.publishes.history({ limit: 1 }))[0]?.revision;
@@ -405,7 +405,7 @@ describe('ifDefault on set_default_playlist and publish (#393)', () => {
     })();
     expect(added.out).toMatchObject({ ok: false, error: 'conflict', details: { screens: [o.screen, added.made].sort() } });
     // As shown, with nothing changed: published.
-    const shown = await publishOrg(org, { hash: sha256Hex, now: new Date() }, drafts);
+    const shown = await publishOrg(org, { hash: sha256Hex, now: new Date() }, { pins: drafts });
     const switches = shown.screens.flatMap((x) => (x.manifest && x.manifest.id !== x.current ? [x.screenId] : []));
     expect(await ok(owner(org)('publish', { ...input, ifBrand: shown.brand, ifScreens: switches }))).toMatchObject({
       promoted: expect.arrayContaining([{ kind: 'spot', id: spot.id }]),

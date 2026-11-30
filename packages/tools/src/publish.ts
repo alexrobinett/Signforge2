@@ -18,7 +18,7 @@ import { SYSTEM_KEYS } from '@signforge/compiler/selector';
 import { ruleOf } from './memberships';
 import { reaches, targetIdOf } from '@signforge/compiler/schedule';
 import type { ScreenManifest } from '@signforge/contract';
-import { published, rollbackOpen, STORAGE_GRACE_MS, type OrgScope, type ScheduleEntryRow, type StoredManifest } from '@signforge/db';
+import { published, rollbackOpen, STORAGE_GRACE_MS, type OrgScope, type StoredManifest } from '@signforge/db';
 import { manifestPhotoSources } from '@signforge/player-core';
 import { z } from 'zod';
 import { clearOfSweep } from './assets';
@@ -27,7 +27,7 @@ import { sha256Hex } from './dispatch';
 import { parseHeartbeat } from './heartbeat';
 import { defaultConflict } from './playlists';
 import { keysetPage } from './paging';
-import { groupMoves, loadOrg, publishOrg, readTargets, recordTargets, type DraftKind, type DraftPin, type OrgGraph, type SampleAck } from './publishing';
+import { groupMoves, loadOrg, publishOrg, readTargets, recordTargets, type DraftKind, type PublishAsk, type SampleAck } from './publishing';
 import { entryView, missingAim, takeoverOf } from './schedule';
 import { manifestKey } from './r2';
 import { outcomeOf, tally } from './rollout';
@@ -138,8 +138,6 @@ async function switchScreens(
 
 /** What a publish is held to, each checked against what it compiled and guarded in its batch. */
 interface HeldTo {
-  /** An approved request's: nothing removed that it does not pin. */
-  exact?: boolean;
   /** The brand state (`brandKits.state`) the manifests must be compiled with. */
   brand?: string;
   /** The default playlist the manifests must be compiled with; null: none. */
@@ -149,24 +147,13 @@ interface HeldTo {
 }
 
 /**
- * A publish: promote the chosen drafts (all with `drafts` undefined), delete the `end` entries,
- * compile every screen, store and switch the changed ones. `publish`, `takeover`, and an
- * approved request. `held`: what it may publish only while it is still so (`HeldTo`), each held to
- * the commit. `added`: entries staged before this in the call's batch (`takeover`'s publish).
- * `loaded`: the org as the caller read it to check what it holds the publish to (`takeover`'s card guards).
+ * A publish: promote what `ask` chooses, compile every screen, store and switch the changed ones. `publish`, `takeover`,
+ * and an approved request. `held`: what it may publish only while it is still so (`HeldTo`), each held to the commit.
  */
-export async function runPublish(
-  ctx: ToolContext<unknown>,
-  drafts: readonly DraftPin[] | undefined,
-  end: readonly string[] = [],
-  held: HeldTo = {},
-  allowSample: readonly SampleAck[] = [],
-  added: readonly ScheduleEntryRow[] = [],
-  loaded?: OrgGraph,
-): Promise<ToolOutput<'publish'>> {
+export async function runPublish(ctx: ToolContext<unknown>, ask: PublishAsk, held: HeldTo = {}): Promise<ToolOutput<'publish'>> {
   const { org, blobs, write } = ctx;
   const { brand, ifDefault, screens: switching } = held;
-  const result = await publishOrg(org, { hash: sha256Hex, now: new Date() }, drafts, end, held.exact ?? false, allowSample, added, loaded);
+  const result = await publishOrg(org, { hash: sha256Hex, now: new Date() }, ask);
   // The brand kits as compiled, not as read again: a kit changed and changed back while it compiled
   // would pass a second read, and its batch then guards the very rows the manifests were made from.
   if (brand !== undefined && result.brand !== brand)
@@ -202,7 +189,7 @@ export async function runPublish(
   const pinGuards = { row: undefined, writes: result.pinGuards };
   if (!result.drafts.promoted.length && !changed.length) {
     write(removals);
-    if (held.exact || result.removals.length || result.keptCleared.length) write(pinGuards);
+    if (ask.exact || result.removals.length || result.keptCleared.length) write(pinGuards);
     return { publish: null, ...report, removedDataSources: [] };
   }
   write({ row: undefined, writes: result.writes });
@@ -312,7 +299,11 @@ const publish = defineTool({
   auditDetail: (output) => (output.madeDefault ? { madeDefault: output.madeDefault } : undefined),
   handler: async (ctx) => {
     const { input } = ctx;
-    return runPublish(ctx, input.drafts, [], { ifDefault: input.ifDefault, brand: input.ifBrand, screens: input.ifScreens }, peopleAllowSample(ctx));
+    return runPublish(
+      ctx,
+      { pins: input.drafts, allowSample: peopleAllowSample(ctx) },
+      { ifDefault: input.ifDefault, brand: input.ifBrand, screens: input.ifScreens },
+    );
   },
 });
 
@@ -355,7 +346,7 @@ const takeover = defineTool({
         }
         write(org.scheduleEntries.stage.unchanged(row));
       }
-      return runPublish(ctx, [], [row.id]);
+      return runPublish(ctx, { pins: [], end: [row.id] });
     }
     // Given with publish: the input refuses it otherwise.
     const fields = { ...input, playlistId: input.playlistId!, target: input.target!, endsAt: input.endsAt! };
@@ -397,7 +388,11 @@ const takeover = defineTool({
     }
     // The takeover staged first in the batch, then published with what it needs: the publish reads it as there.
     const made = write(await org.scheduleEntries.stage.insert(await takeoverOf(org, fields, Date.now())));
-    const out = await runPublish(ctx, [{ kind: 'schedule_entry', id: made.id, version: made.rowVersion }, ...(input.with ?? [])], [], {}, [], [made], read);
+    const out = await runPublish(ctx, {
+      pins: [{ kind: 'schedule_entry', id: made.id, version: made.rowVersion }, ...(input.with ?? [])],
+      added: [made],
+      loaded: read,
+    });
     // Held (its playlist not published, a check it fails): nothing is written, not even the draft.
     const held = out.held.find((h) => h.kind === 'schedule_entry' && h.id === made.id);
     if (held || !out.promoted.some((p) => p.kind === 'schedule_entry' && p.id === made.id))
