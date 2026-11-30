@@ -265,4 +265,59 @@ test.describe('ten screens that start alike', () => {
     await expect(ferry.getByRole('list', { name: 'Filters' })).toHaveCount(0);
     await expect(ferry.getByRole('searchbox', { name: 'Search screens' })).toBeFocused();
   });
+
+  test("at 390 px a key's values open in the Filters sheet, under the key, on the screen, with a search over ten values", async () => {
+    // Each layer once the one above it has gone: the menu while it fades still takes an Escape.
+    const closeSheet = async () => {
+      await ferry.keyboard.press('Escape');
+      await expect(ferry.getByRole('menu')).toHaveCount(0);
+      await ferry.keyboard.press('Escape');
+      await expect(ferry.getByRole('dialog')).toHaveCount(0);
+    };
+    await ferry.setViewportSize({ width: 390, height: 844 });
+    await ferry.goto('/screens');
+    await hydrated(ferry);
+    await ferry.getByRole('button', { name: 'Filters', exact: true }).click();
+    await ferry.getByRole('dialog', { name: 'Filters' }).getByRole('button', { name: 'Filter', exact: true }).click();
+    await ferry.getByRole('menuitem', { name: 'aisle' }).click();
+    await expect(ferry.getByRole('menuitem', { name: 'aisle' })).toHaveAttribute('aria-expanded', 'true');
+    const values = ferry.getByRole('menuitemcheckbox');
+    await expect(values).toHaveCount(10);
+    // Under the key and inside the screen: a menu beside it ran 16 px off the left edge.
+    const key = (await ferry.getByRole('menuitem', { name: 'aisle' }).boundingBox())!;
+    const boxes = await values.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
+    for (const box of boxes) expect([box.top >= key.y + key.height, box.left >= key.x, box.right <= 390], JSON.stringify(box)).toEqual([true, true, true]);
+    // Ten values have a search; ticking from it keeps one chip per key, a value added to it.
+    await ferry.getByRole('searchbox', { name: 'Search aisle values' }).fill('1');
+    await expect(values).toHaveText([/^A1 /, /^A10 /]);
+    await values.first().click();
+    await values.last().click();
+    await expect(values.last()).toBeChecked();
+    await closeSheet();
+    await expect(ferry.getByRole('list', { name: 'Filters' }).getByRole('listitem')).toHaveText([/^aisle: A1, A10/]);
+    // A key with two values has none.
+    await ferry.getByRole('button', { name: 'Filters', exact: true }).click();
+    await ferry.getByRole('dialog', { name: 'Filters' }).getByRole('button', { name: 'Filter', exact: true }).click();
+    await ferry.getByRole('menuitem', { name: 'region' }).click();
+    await expect(values).toHaveCount(2);
+    await expect(ferry.getByRole('searchbox', { name: 'Search region values' })).toHaveCount(0);
+    await closeSheet();
+    await ferry.setViewportSize({ width: 1440, height: 900 });
+  });
+
+  test("on a desktop a key's menu of ten values has the search too, and a letter typed on a value goes to it", async () => {
+    await ferry.goto('/screens');
+    await hydrated(ferry);
+    await ferry.getByRole('button', { name: 'Filter', exact: true }).click();
+    await ferry.getByRole('menuitem', { name: 'aisle' }).press('ArrowRight');
+    const values = ferry.getByRole('menuitemcheckbox');
+    await expect(values.first()).toBeFocused();
+    await ferry.keyboard.press('9');
+    const search = ferry.getByRole('searchbox', { name: 'Search aisle values' });
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue('9');
+    await expect(values).toHaveText([/^A9 /]);
+    await ferry.keyboard.press('Escape');
+    await expect(ferry.getByRole('menu')).toHaveCount(0);
+  });
 });
