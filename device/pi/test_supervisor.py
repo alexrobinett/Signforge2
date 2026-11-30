@@ -32,10 +32,10 @@ with mock.patch.dict(os.environ, {"HOME": HOME}):
 
 
 class Panel:
-    """wlr-randr on one output: `takes` says whether a set of the mode sticks."""
+    """wlr-randr on one output: `takes` says whether a set of the mode sticks; `says`, when given, is the set's error."""
 
-    def __init__(self, mode, takes=True):
-        self.mode, self.takes, self.sets = mode, takes, 0
+    def __init__(self, mode, takes=True, says=None):
+        self.mode, self.takes, self.says, self.sets = mode, takes, says, 0
 
     def run(self, *cmd, timeout=10, env=None):
         if cmd == ("wlr-randr",):
@@ -48,7 +48,7 @@ class Panel:
             self.sets += 1
             if self.takes:
                 self.mode = cmd[4]
-            return 0, ""
+            return (1, self.says) if self.says else (0, "")
         raise AssertionError(f"unexpected command {cmd}")
 
 
@@ -73,8 +73,8 @@ class ModeWatch(unittest.TestCase):
         self.log = io.StringIO()
         self.addCleanup(lambda: [p.stop() for p in self.patches])
 
-    def check(self, panel, now):
-        with mock.patch.object(supervisor, "run", panel.run), contextlib.redirect_stdout(self.log):
+    def check(self, panel, now, run=None):
+        with mock.patch.object(supervisor, "run", run or panel.run), contextlib.redirect_stdout(self.log):
             supervisor.check_mode(now)
         return supervisor.state.get("output")
 
@@ -131,6 +131,93 @@ class ModeWatch(unittest.TestCase):
         last = self.stuck(panel)
         self.check(panel, last + 60)
         self.assertEqual(panel.sets, supervisor.MODE_TRIES)
+
+    def refuse(self, panel, start, count):
+        """`count` checks a minute apart from `start`, each setting `panel`, which refuses: the time of the next."""
+        for minute in range(count):
+            sets = panel.sets
+            self.check(panel, start + minute * 60)
+            self.assertEqual(panel.sets, sets + 1)
+        return start + count * 60
+
+    def test_a_reading_at_the_mode_ends_a_run_of_refused_sets(self):
+        panel = Panel("3840x2160@30", takes=False)
+        now = self.refuse(panel, 0, supervisor.MODE_TRIES - 1)
+        panel.mode = "1920x1080@60"
+        self.assertEqual(self.check(panel, now), {"mode": "1920x1080@60", "resets": 0})
+        panel.mode = "3840x2160@30"
+        now = self.refuse(panel, now + 60, supervisor.MODE_TRIES - 1)
+        self.assertNotIn("stuck", self.log.getvalue())
+        self.refuse(panel, now, 1)
+        self.assertIn("stuck at 3840x2160@30", self.log.getvalue())
+
+    def test_no_reading_ends_a_run_of_refused_sets(self):
+        panel = Panel("3840x2160@30", takes=False)
+        now = self.refuse(panel, 0, supervisor.MODE_TRIES - 1)
+        panel.mode = None
+        self.check(panel, now)
+        panel.mode = "3840x2160@30"
+        self.refuse(panel, now + 60, supervisor.MODE_TRIES - 1)
+        self.assertNotIn("stuck", self.log.getvalue())
+
+    def test_another_mode_while_sets_are_refused_goes_on_counting(self):
+        panel = Panel("3840x2160@30", takes=False)
+        now = self.refuse(panel, 0, supervisor.MODE_TRIES - 1)
+        panel.mode = "3840x2160@60"
+        self.refuse(panel, now, 1)
+        self.assertIn("stuck at 3840x2160@60, next try in 60 min", self.log.getvalue())
+        self.check(panel, now + 60)
+        self.assertEqual(panel.sets, supervisor.MODE_TRIES)
+
+    def test_a_reading_at_the_mode_ends_the_wait(self):
+        panel = Panel("3840x2160@30", takes=False)
+        last = self.stuck(panel)
+        panel.mode = "1920x1080@60"
+        self.assertEqual(self.check(panel, last + 60), {"mode": "1920x1080@60", "resets": 0})
+        panel.mode = "3840x2160@30"
+        self.refuse(panel, last + 120, 1)
+
+    def test_a_try_after_the_hour_that_is_refused_waits_another_hour(self):
+        panel = Panel("3840x2160@30", takes=False)
+        last = self.stuck(panel)
+        self.refuse(panel, last + supervisor.MODE_RETRY_S, 1)
+        self.assertEqual(self.log.getvalue().count("stuck at 3840x2160@30, next try in 60 min"), 2)
+        for minute in range(1, 60):
+            self.check(panel, last + supervisor.MODE_RETRY_S + minute * 60)
+        self.assertEqual(panel.sets, supervisor.MODE_TRIES + 1)
+        self.refuse(panel, last + 2 * supervisor.MODE_RETRY_S, 1)
+
+    def test_a_set_that_leaves_no_reading_is_refused_and_reports_the_mode_before_it(self):
+        panel = Panel("3840x2160@30")
+
+        def unplugged_by_the_set(*cmd, timeout=10, env=None):
+            rc, out = panel.run(*cmd, timeout=timeout, env=env)
+            if "--mode" in cmd:
+                panel.mode = None
+            return rc, out
+
+        self.assertEqual(self.check(panel, 0, unplugged_by_the_set), {"mode": "3840x2160@30", "resets": 0})
+        self.assertEqual(self.log.getvalue(), "output at 3840x2160@30, not 1920x1080@60: set back, still 3840x2160@30\n")
+
+    def test_a_set_that_fails_logs_why(self):
+        panel = Panel("3840x2160@30", takes=False, says="  no such mode \n")
+        self.assertEqual(self.check(panel, 0), {"mode": "3840x2160@30", "resets": 0})
+        self.assertEqual(self.log.getvalue(), "output at 3840x2160@30, not 1920x1080@60: set back, still 3840x2160@30 (no such mode)\n")
+
+    def test_a_set_that_reports_an_error_but_takes_is_counted(self):
+        panel = Panel("3840x2160@30", says="slow to answer")
+        self.assertEqual(self.check(panel, 0), {"mode": "1920x1080@60", "resets": 1})
+        self.assertEqual(self.log.getvalue(), "output at 3840x2160@30, not 1920x1080@60: set back (slow to answer)\n")
+
+    def test_no_reading_leaves_the_last_one_reported(self):
+        panel = Panel("1920x1080@60")
+        self.check(panel, 0)
+        panel.mode = None
+        self.assertEqual(self.check(panel, 60), {"mode": "1920x1080@60", "resets": 0})
+
+    def test_reads_and_sets_nothing_while_the_panel_is_off(self):
+        supervisor.state["on"] = False
+        self.assertIsNone(self.check(Panel("3840x2160@30"), 0, lambda *cmd, **kw: self.fail(f"ran {cmd}")))
 
     def test_sf_mode_preferred_holds_no_mode(self):
         spec = importlib.util.spec_from_file_location("supervisor_preferred", supervisor.__file__)
