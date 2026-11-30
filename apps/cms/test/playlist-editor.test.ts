@@ -5,6 +5,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStore } from 'zustand/vanilla';
 import type { PlaylistView } from '../src/lib/playlists';
+import { saveWord } from '../src/components/editor';
 import { playlistKeys } from '../src/queries/playlists';
 import { createPlaylistEditorSlice, type PlaylistEditorSlice } from '../src/state/playlist-editor';
 
@@ -175,6 +176,8 @@ describe('saves belong to the playlist they were made for (review 2)', () => {
     store.getState().editPlaylist(ORG, a.id, (d) => ({ ...d, name: 'Again' }));
     await vi.advanceTimersByTimeAsync(5000);
     expect(calls).toHaveLength(1);
+    // The header never promises a save that cannot come (#680).
+    expect(saveWord(editor().drafts.pls_a?.state)).toBe('Not saved: deleted');
   });
 });
 
