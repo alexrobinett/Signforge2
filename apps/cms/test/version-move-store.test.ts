@@ -94,7 +94,8 @@ beforeEach(() => {
     const name = url.split('/').at(-1) ?? '';
     const input = JSON.parse(init.body);
     calls.push({ name, input });
-    return new Response(JSON.stringify(answer(name, input)), { status: 200 });
+    const out = answer(name, input);
+    return out instanceof Response ? out : new Response(JSON.stringify(out), { status: 200 });
   });
 });
 afterEach(() => {
@@ -155,5 +156,20 @@ describe('newer versions', () => {
     const t = [{ id: 'tpl_card', versions: [v1, ten, later] }] as unknown as TemplateView[];
     expect(versionPlace(t, 'tv_1')?.newer?.id).toBe('tv_1_10');
     expect(versionPlace(t, 'tv_1_10')?.newer).toBeUndefined();
+  });
+
+  it('lists a spot edited since the list was read, with the refusal, and moves the rest', async () => {
+    const { store } = setup([spot('spt_a', { headline: 'Hi' }), spot('spt_b', { headline: 'Yo' })]);
+    const fits = answer;
+    // Someone saved spt_b after the bulk move read the list: its save at version 3 is refused.
+    answer = (name, input) =>
+      input.spotId === 'spt_b' ? Response.json({ error: 'conflict', message: 'spot spt_b changed since version 3', details: { version: 4 } }, { status: 409 }) : fits(name, input);
+    await store.getState().moveSpots(ORG, 'tv_1', 'tv_2');
+    expect(calls.map((c) => c.input.spotId)).toEqual(['spt_a', 'spt_b']);
+    expect(store.getState().versionMove.bulk).toMatchObject({
+      pending: false,
+      moved: 1,
+      left: [{ spotId: 'spt_b', name: 'spt_b', needs: [], error: 'spot spt_b changed since version 3' }],
+    });
   });
 });
