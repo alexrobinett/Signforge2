@@ -271,9 +271,66 @@ def read_mode():
     return (out, mode, wenv) if mode else None
 
 
-# The mode watch's own counts: sets that took, failed sets in a row, the monotonic time before which none is tried,
-# and the mode it is stuck at while it waits.
-mode_watch = {"resets": 0, "failed": 0, "next_try": 0.0, "stuck_at": None}
+@dataclass(frozen=True)
+class Holding:
+    """At MODE, or set back to it at every check."""
+
+
+@dataclass(frozen=True)
+class Refusing:
+    """The panel refused `failed` sets in a row, fewer than MODE_TRIES: it is still set at every check."""
+
+    failed: int
+
+
+@dataclass(frozen=True)
+class Stuck:
+    """The panel refused MODE_TRIES sets in a row and is at `at`: not set again before `until`, on the monotonic clock,
+    while it stays there (#558)."""
+
+    at: str
+    until: float
+
+
+class ModeWatch:
+    """The mode watch's state, one of the three above, and `resets`, the sets that took (#671). `step` does no I/O; the
+    caller holds `lock` from a reading through its set's outcome."""
+
+    def __init__(self):
+        self.state = Holding()
+        self.resets = 0
+
+    def step(self, event, mode, now):
+        """Move on `event` with the output at `mode`, at `now` on the monotonic clock: "set" when the output is to be set
+        to MODE, else None. The events are "read" (`mode` None for no reading), "set_ok" and "set_failed"."""
+        match event, self.state:
+            case "read", _ if mode is None or MODE is None or mode == MODE:
+                # Back at MODE; or no reading (unplugged, its input switched away), so whatever comes back is set at
+                # once (review of #560); or no mode held (MODE None), so the one read stands: reported, never set.
+                self.state = Holding()
+            case "read", Stuck(at=at, until=until):
+                if mode == at:
+                    return "set" if now >= until else None
+                # Now at another mode (a hotplug, an input switch): no wait.
+                self.state = Holding()
+                return "set"
+            case "read", Holding() | Refusing():
+                return "set"
+            case "set_ok", _:
+                self.state = Holding()
+                self.resets += 1
+            case "set_failed", Holding():
+                self.state = Refusing(1)
+            case "set_failed", Refusing(failed=failed) if failed + 1 < MODE_TRIES:
+                self.state = Refusing(failed + 1)
+            case "set_failed", Refusing() | Stuck():
+                self.state = Stuck(mode, now + MODE_RETRY_S)
+            case _:
+                raise ValueError(f"no mode watch event {event!r}")
+        return None
+
+
+mode_watch = ModeWatch()
 # Checks that failed in a row, and the monotonic time before which another failure is not logged (review of #560).
 mode_errors = {"count": 0, "next_log": 0.0}
 
@@ -286,30 +343,21 @@ def check_mode(now):
             return
         found = read_mode()
         if not found:
-            # Unplugged, or its input switched away: whatever comes back is set at once (review of #560).
-            mode_watch.update(failed=0, next_try=0.0, stuck_at=None)
+            mode_watch.step("read", None, now)
             return
         out, mode, wenv = found
-        if mode == MODE or mode_watch["stuck_at"] not in (None, mode):
-            # Back at MODE, or stuck and now at another mode (a hotplug, an input switch): no wait.
-            mode_watch.update(failed=0, next_try=0.0, stuck_at=None)
-        # With no mode held (MODE None), the one read stands: reported, never set.
-        if MODE and mode != MODE and now >= mode_watch["next_try"]:
+        if mode_watch.step("read", mode, now) == "set":
             rc, msg = run("wlr-randr", "--output", out, "--mode", MODE, env=wenv)
             after = read_mode()
             was, mode = mode, after[1] if after else mode
             why = "" if rc == 0 else " (" + msg.strip()[:120] + ")"
+            mode_watch.step("set_ok" if mode == MODE else "set_failed", mode, now)
             if mode == MODE:
-                mode_watch.update(resets=mode_watch["resets"] + 1, failed=0, next_try=0.0)
                 print(f"output at {was}, not {MODE}: set back{why}", flush=True)
             else:
-                mode_watch["failed"] += 1
-                stuck = mode_watch["failed"] >= MODE_TRIES
-                if stuck:
-                    mode_watch.update(next_try=now + MODE_RETRY_S, stuck_at=mode)
-                then = f"; stuck at {mode}, next try in {MODE_RETRY_S // 60} min" if stuck else ""
+                then = f"; stuck at {mode}, next try in {MODE_RETRY_S // 60} min" if isinstance(mode_watch.state, Stuck) else ""
                 print(f"output at {was}, not {MODE}: set back, still {mode}{why}{then}", flush=True)
-        state["output"] = {"mode": mode, "resets": mode_watch["resets"]}
+        state["output"] = {"mode": mode, "resets": mode_watch.resets}
 
 
 def watch_mode():
