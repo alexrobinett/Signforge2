@@ -82,6 +82,10 @@ test('schedule a playlist for a group, see its week, and publish it to the scree
   await hydrated(page);
   await expect(page.getByRole('heading', { name: 'Nothing scheduled' })).toBeVisible();
   await expect(page.getByText('Where no entry applies, every screen plays All day')).toBeVisible();
+  // A page header's buttons sit on its title's line, not on its description's last (#674 C2).
+  const title = await page.getByRole('heading', { level: 1 }).boundingBox();
+  const action = await page.getByRole('button', { name: 'Schedule a playlist' }).boundingBox();
+  expect(Math.abs(action!.y + action!.height / 2 - (title!.y + title!.height / 2))).toBeLessThanOrEqual(4);
   await axe(page);
   await shots(page, '50-schedule-empty');
 
