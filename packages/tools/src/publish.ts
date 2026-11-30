@@ -27,7 +27,7 @@ import { sha256Hex } from './dispatch';
 import { parseHeartbeat } from './heartbeat';
 import { defaultConflict } from './playlists';
 import { keysetPage } from './paging';
-import { groupMoves, loadOrg, publishOrg, readTargets, recordTargets, type DraftKind, type PublishAsk, type SampleAck } from './publishing';
+import { groupMoves, loadOrg, publishOrg, readTargets, recordTargets, type DraftKind, type PublishAsk, type PublishHolds, type SampleAck } from './publishing';
 import { entryView, missingAim, takeoverOf } from './schedule';
 import { manifestKey } from './r2';
 import { outcomeOf, tally } from './rollout';
@@ -136,48 +136,38 @@ async function switchScreens(
   return { id: made.id, revision, screens: rows.length, previousId: previous?.id ?? null };
 }
 
-/** What a publish is held to, each checked against what it compiled and guarded in its batch. */
-interface HeldTo {
-  /** The brand state (`brandKits.state`) the manifests must be compiled with. */
-  brand?: string;
-  /** The default playlist the manifests must be compiled with; null: none. */
-  ifDefault?: string | null;
-  /** The screens it must switch, exactly, by id. */
-  screens?: readonly string[];
-}
-
 /**
  * A publish: promote what `ask` chooses, compile every screen, store and switch the changed ones. `publish`, `takeover`,
- * and an approved request. `held`: what it may publish only while it is still so (`HeldTo`), each held to the commit.
+ * and an approved request. `held`: what it may publish only while it is still so, each checked against what it compiled
+ * (`holds`), not as read again, and held to the commit by its batch.
  */
-export async function runPublish(ctx: ToolContext<unknown>, ask: PublishAsk, held: HeldTo = {}): Promise<ToolOutput<'publish'>> {
+export async function runPublish(ctx: ToolContext<unknown>, ask: PublishAsk, held: Partial<PublishHolds> = {}): Promise<ToolOutput<'publish'>> {
   const { org, blobs, write } = ctx;
-  const { brand, ifDefault, screens: switching } = held;
   const result = await publishOrg(org, { hash: sha256Hex, now: new Date() }, ask);
-  // The brand kits as compiled, not as read again: a kit changed and changed back while it compiled
-  // would pass a second read, and its batch then guards the very rows the manifests were made from.
-  if (brand !== undefined && result.brand !== brand)
+  const { holds } = result;
+  // A kit changed and changed back while it compiled would pass a second read, and its batch then guards the very rows
+  // the manifests were made from.
+  if (held.brand !== undefined && holds.brand !== held.brand)
     throw new ToolError('conflict', 'the brand kits have changed since this was asked for, and would go live with it: ask again', { brand: true });
-  // `ifDefault` against the default as compiled, not as read before: one switched and switched back
-  // while it compiled would pass a check made first, and its manifests fall back to the other.
-  const moved = ifDefault === undefined ? undefined : defaultConflict(result.read.defaultPlaylist, ifDefault);
+  // A default switched and switched back while it compiled would pass a check made first, and its manifests fall back to the other.
+  const moved = held.defaultPlaylist === undefined ? undefined : defaultConflict(holds.defaultPlaylist, held.defaultPlaylist);
   if (moved) throw moved;
-  const switches = result.screens.flatMap((s) => (s.manifest && s.manifest.id !== s.current ? [s.screenId] : [])).sort();
-  if (switching !== undefined && switches.join(',') !== [...switching].sort().join(','))
-    throw new ToolError('conflict', 'the screens this publish would switch have changed since they were shown: ask again', { screens: switches });
+  if (held.screens !== undefined && holds.screens.join(',') !== [...held.screens].sort().join(','))
+    throw new ToolError('conflict', 'the screens this publish would switch have changed since they were shown: ask again', { screens: holds.screens });
   // The brand state's, the default's and the screens' guards go with the batch whether or not anything else is written.
   write({ row: undefined, writes: result.keptCleared });
-  if (brand !== undefined) write(org.brandKits.stage.unchanged(result.brand));
-  if (ifDefault !== undefined) write(org.settings.stage.defaultIs(ifDefault));
+  if (held.brand !== undefined) write(org.brandKits.stage.unchanged(holds.brand));
+  if (held.defaultPlaylist !== undefined) write(org.settings.stage.defaultIs(held.defaultPlaylist));
   // The screens as compiled: one added or deleted before the batch fails it, and the publish runs again from a fresh read.
-  if (switching !== undefined) write(org.screens.stage.are(result.read.screens.map((s) => s.id)));
+  if (held.screens !== undefined) write(org.screens.stage.are(result.read.screens.map((s) => s.id)));
+  const switched = new Set(holds.screens);
   const screens = result.screens.map((s) => ({
     screenId: s.screenId,
-    outcome: !s.manifest ? ('failed' as const) : s.manifest.id === s.current ? ('unchanged' as const) : ('updated' as const),
+    outcome: !s.manifest ? ('failed' as const) : switched.has(s.screenId) ? ('updated' as const) : ('unchanged' as const),
     problems: s.problems,
   }));
   const report = { promoted: result.drafts.promoted, held: result.drafts.held, removed: result.drafts.removed, madeDefault: result.madeDefault, screens };
-  const changed = result.screens.flatMap((s) => (s.manifest && s.manifest.id !== s.current ? [s.manifest] : []));
+  const changed = result.switching.map((s) => s.manifest);
   // Stored again below: refused while the storage sweep deletes one of them, or if it deleted one after now (#235).
   const since = Date.now();
   const stored = changed.map((m) => ({ screenId: m.screen.id, manifestId: m.id }));
@@ -302,7 +292,7 @@ const publish = defineTool({
     return runPublish(
       ctx,
       { pins: input.drafts, allowSample: peopleAllowSample(ctx) },
-      { ifDefault: input.ifDefault, brand: input.ifBrand, screens: input.ifScreens },
+      { defaultPlaylist: input.ifDefault, brand: input.ifBrand, screens: input.ifScreens },
     );
   },
 });

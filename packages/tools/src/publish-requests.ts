@@ -286,7 +286,7 @@ const approvePublishRequest = defineTool({
     const published = await runPublish(
       ctx,
       { pins, exact: true, allowSample: peopleAllowSample(ctx) },
-      { brand: row.brandState, ifDefault: input.ifDefault, screens: input.ifScreens },
+      { brand: row.brandState, defaultPlaylist: input.ifDefault, screens: input.ifScreens },
     );
     // All or nothing: a pin held by its checks publishes none of them (the batch is not committed).
     const pinned = new Set(pins.map((p) => `${p.kind}:${p.id}`));
@@ -494,10 +494,8 @@ const checkPublishRequest = defineTool({
     return {
       request,
       refused: held.length ? { error: 'conflict', message: 'not every draft it asks for can be published' } : null,
-      screens: result.screens.flatMap((x) =>
-        x.manifest && x.manifest.id !== x.current ? [{ id: x.screenId, name: names.get(x.screenId) ?? x.screenId }] : [],
-      ),
-      defaultPlaylistId: result.read.defaultPlaylist,
+      screens: result.switching.map((x) => ({ id: x.screenId, name: names.get(x.screenId) ?? x.screenId })),
+      defaultPlaylistId: result.holds.defaultPlaylist,
       madeDefault: result.madeDefault,
       held,
       samples: samples.map((x) => ({ spotId: x.id, name: x.name, version: x.version, fields: x.fields })),

@@ -59,7 +59,7 @@ export const previewPublish = defineTool({
     const spotNames = new Map(read.spots.map((x) => [x.id, x.name]));
     const then = publishedOf(read);
     const after = publishedOf(graph);
-    const changed = result.screens.filter((s) => s.manifest && s.manifest.id !== s.current);
+    const changed = result.switching;
     // What each changed screen has now, for its kit: one not stored any more says nothing of kits.
     const onScreen = new Map(
       await Promise.all(
@@ -124,7 +124,7 @@ export const previewPublish = defineTool({
     const groups = before === null ? [] : groupMoves(before, graph, new Set(changed.map((s) => s.screenId)));
     return {
       screens: screens.toSorted((a, b) => a.name.localeCompare(b.name) || (a.screenId < b.screenId ? -1 : 1)),
-      unchanged: result.screens.filter((s) => s.manifest && s.manifest.id === s.current).length,
+      unchanged: result.screens.filter((s) => s.manifest).length - changed.length,
       failed: result.screens.flatMap((s) => (s.manifest ? [] : [{ screenId: s.screenId, name: names.get(s.screenId) ?? s.screenId, problems: s.problems }])),
       groups,
       samples: samples.map((x) => ({ spotId: x.id, name: x.name, fields: x.fields })),

@@ -572,6 +572,19 @@ export interface ScreenPublish {
   problems: string[];
 }
 
+/** A screen a publish switches, with the manifest it switches to. */
+export type SwitchingScreen = ScreenPublish & { manifest: NonNullable<ScreenPublish['manifest']> };
+
+/**
+ * What a publish was compiled with, as a person is shown it, and what a press holds it to through its commit (#386,
+ * #115): the screens it switches, by id, sorted; the default playlist, null for none; and the brand state.
+ */
+export interface PublishHolds {
+  screens: string[];
+  defaultPlaylist: string | null;
+  brand: string;
+}
+
 /** A draft chosen for a publish, at the version it was chosen at. */
 export interface DraftPin {
   kind: DraftKind;
@@ -658,10 +671,11 @@ export async function publishOrg(
    * with no pins every one, changed or not, but those it held back. Commit them whatever else is, as `removals`.
    */
   keptCleared: Write[];
-  /** The org's brand state as this publish read it (`brandStateOf`): what its manifests were compiled with. */
-  brand: string;
   drafts: DraftReport;
   screens: ScreenPublish[];
+  /** The screens whose manifest changes, by id. */
+  switching: SwitchingScreen[];
+  holds: PublishHolds;
   /** The place sources the manifests it compiled name (#241): what its batch makes if new. */
   places: PlaceSources;
   revision: number;
@@ -771,7 +785,10 @@ export async function publishOrg(
     const guard = guarded.has(key) ? [] : spot ? org.spots.stage.unchanged(spot).writes : playlist ? org.playlists.stage.unchanged(playlist).writes : [];
     return [...guard, ...org.draftSnapshots.stage.clear(k.kind, k.id).writes];
   });
-  return { writes, removals, pinGuards, keptCleared, brand, drafts, screens, places, revision: read.publishRevision, read, graph, madeDefault };
+  // A screen compiled to the manifest it has is not switched.
+  const switching = screens.flatMap((s) => (s.manifest && s.manifest.id !== s.current ? [{ ...s, manifest: s.manifest }] : []));
+  const holds = { screens: switching.map((s) => s.screenId), defaultPlaylist: read.defaultPlaylist, brand };
+  return { writes, removals, pinGuards, keptCleared, drafts, screens, switching, holds, places, revision: read.publishRevision, read, graph, madeDefault };
 }
 
 /** Whether an entry plays on every screen at all hours, always: what a default playlist does. */

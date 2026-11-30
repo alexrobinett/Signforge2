@@ -121,24 +121,6 @@ async function spotsLive(org: OrgScope, playlist: PlaylistRow): Promise<Record<s
   return Object.fromEntries(rows.flatMap((s) => (s ? [[s.id, s.publishedVersion]] : [])));
 }
 
-/**
- * What a publish would do, worked out as it would, writing nothing: what a publish card shows and a press is held to. A spot
- * still holding its template's sample text (#360, #392) is named, exactly as the publish would refuse it (`dryPublish`).
- */
-async function publishSees(org: OrgScope, pins: DraftPin[], now: number) {
-  const { result: dry, samples } = await dryPublish(org, { hash: sha256Hex, now: new Date(now) }, { pins });
-  return {
-    dry,
-    samples,
-    // The screens it would switch, the default and the brand kits their manifests are compiled with: the publish's guards.
-    held: {
-      ifScreens: dry.screens.flatMap((x) => (x.manifest && x.manifest.id !== x.current ? [x.screenId] : [])).sort(),
-      ifDefault: dry.read.defaultPlaylist,
-      ifBrand: dry.brand,
-    },
-  };
-}
-
 /** Each draft pinned, at the version read now, by its name: what the card shows is what a press publishes. */
 async function pinsOf(org: OrgScope, drafts: unknown): Promise<{ pins: DraftPin[]; names: string[] }> {
   if (!Array.isArray(drafts) || !drafts.length) throw new CardProblem('name the drafts to publish (drafts), each { kind, id }: a publish from here is pinned');
@@ -183,15 +165,16 @@ export const CONFIRMABLE: Readonly<Record<string, Confirmable>> = {
       // What it would change, worked out as the publish would, writing nothing: the screens it reaches, and what it holds
       // back. A spot still holding its template's sample text (#360, #392) is listed on the card, exactly as the publish
       // would refuse it, and acknowledged by the press: the model's own allowSample, which an agent may not give, is never taken.
-      let seen: Awaited<ReturnType<typeof publishSees>>;
+      let seen: Awaited<ReturnType<typeof dryPublish>>;
       try {
-        seen = await publishSees(org, pins, at.now);
+        seen = await dryPublish(org, { hash: sha256Hex, now: new Date(at.now) }, { pins });
       } catch (err) {
         if (err instanceof ToolError) throw new CardProblem(err.message, { cause: err });
         throw err;
       }
-      const { dry, held, samples } = seen;
-      const reach = held.ifScreens.length;
+      const { result: dry, samples } = seen;
+      const { holds } = dry;
+      const reach = holds.screens.length;
       const { allowSample: _theirs, ...asked } = called;
       return {
         // Every constraint the model gave, as it gave them (its ifDefault, #393, else the default now), with the pins at the
@@ -199,7 +182,9 @@ export const CONFIRMABLE: Readonly<Record<string, Confirmable>> = {
         // commit: the screens it switches, the default and the brand kits (#386's guards). Any changed since refuses the press.
         input: {
           ...asked,
-          ...held,
+          ifScreens: holds.screens,
+          ifDefault: holds.defaultPlaylist,
+          ifBrand: holds.brand,
           ...(called.ifDefault !== undefined ? { ifDefault: called.ifDefault } : {}),
           drafts: pins,
           ...(samples.length ? { allowSample: samples.map((x) => ({ spotId: x.id, version: x.version, fields: x.fields })) } : {}),
