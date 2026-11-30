@@ -13,7 +13,7 @@
  * tab has left that org changes nothing there. A create's idempotency key is made with the draft
  * and kept for every retry until a save is answered, so a retry after a lost answer makes no
  * second one; a retry with changed fields after a lost answer learns the record the lost one made
- * and changes it (`put`). A save belongs to the draft it was asked for: a draft dropped and started again at
+ * and changes it (`put`), unless the tab has left the org; `create` does the same for a record the draft does not edit. A save belongs to the draft it was asked for: a draft dropped and started again at
  * the same key (a dialog closed and opened) is another, with saves and outcomes of its own.
  * Autosave is a debounce on top (`autosave`).
  *
@@ -172,6 +172,11 @@ interface SaveCall<E, C> {
    * finds, and the change goes to it.
    */
   put: <I>(input: I, writes: Writes<I>) => Promise<Made>;
+  /**
+   * Makes a record the draft does not edit (a screen's new group) under the draft's idempotency key, recovering a lost
+   * answer as `put` does: the replay finds what the lost create made, and the change goes to it.
+   */
+  create: <I>(input: I, writes: Writes<I>) => Promise<Made>;
 }
 
 /** Time, for when a draft was saved and for autosave: the real clock in the app, a fake one in tests. */
@@ -331,9 +336,8 @@ export function createVersionedDrafts<E, C = void>(options: DraftsOptions<E, C>)
       at = version;
       flight.result = { ...flight.result, version };
     };
-    const put = async <I>(input: I, { create, change }: Writes<I>): Promise<Made> => {
-      // A held record: its version is known.
-      if (d.record !== null) return change({ record: d.record, version: d.version! }, input);
+    /** Creates under the draft's idempotency key, never twice; `found` takes on the record a replay finds, before `change` goes to it. */
+    const create = async <I>(input: I, { create, change }: Writes<I>, found: (made: Made) => void = () => {}): Promise<Made> => {
       const key = d.idempotencyKey;
       try {
         const made = await create(input, key);
@@ -352,17 +356,24 @@ export function createVersionedDrafts<E, C = void>(options: DraftsOptions<E, C>)
             throw again;
           }
           unanswered.delete(key);
-          if (here(orgId)) {
-            settle((x) => ({ ...x, record: made.record, version: made.version }));
-            at = made.version;
-          }
+          // The tab has left the org: the change would go to the new one, where nothing was made.
+          if (!here(orgId)) throw err;
+          found(made);
           return change(made, input);
         }
         throw err;
       }
     };
+    const put = <I>(input: I, writes: Writes<I>): Promise<Made> =>
+      // A held record: its version is known.
+      d.record !== null
+        ? writes.change({ record: d.record, version: d.version! }, input)
+        : create(input, writes, (made) => {
+            settle((x) => ({ ...x, record: made.record, version: made.version }));
+            at = made.version;
+          });
     try {
-      const answer = await options.save({ key, draft: d, context: flight.context, moved, put });
+      const answer = await options.save({ key, draft: d, context: flight.context, moved, put, create });
       if (!here(orgId)) return (on({ type: 'orgLeft' }), end());
       if (answer.version !== undefined) moved(answer.version);
       settle((x) => ({

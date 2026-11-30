@@ -70,7 +70,7 @@ const made = { status: 200, body: { entry: { id: 'sch_1', version: 1 } } };
  * again, and another under the key is refused as reused (#685). The calls numbered in `lose` are made, and their answers
  * lost on the way back.
  */
-function keepingKeys(lose: number[]) {
+function keepingKeys(lose: number[], onCall: (n: number) => void = () => {}) {
   const rows = new Map<string, { version: number; input: Record<string, unknown> }>();
   const keys = new Map<string, { call: string; output: unknown }>();
   const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
@@ -78,6 +78,7 @@ function keepingKeys(lose: number[]) {
     const name = url.split('/').at(-1) ?? '';
     const input: Record<string, unknown> = JSON.parse(init.body);
     const n = calls.push({ name, input }) - 1;
+    onCall(n);
     const { idempotencyKey, scheduleEntryId, ifVersion, ...rest } = input;
     let output: unknown;
     if (typeof idempotencyKey === 'string') {
@@ -230,6 +231,25 @@ describe('a retried create (#149)', () => {
     await store.getState().reloadEntry(ORG);
     expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ record: 'sch_1', version: 2, state: { kind: 'opened' }, edit: { priority: 3 } });
     expect(server.rows.size).toBe(1);
+  });
+
+  it('a replay answered after the tab left the org sends no change, and the draft is not saved (#689)', async () => {
+    const organization = router.state.matches[0]!.loaderData.organization;
+    // The replay of the lost create (the third call) is answered with the tab on another org.
+    keepingKeys([0], (n) => {
+      if (n === 2) organization.id = 'org_2';
+    });
+    const { store } = scheduleStore();
+    try {
+      store.getState().openNewEntry(ORG, { playlistId: 'pls_breakfast' });
+      await store.getState().saveEntry(ORG);
+      store.getState().editEntry({ priority: 3 });
+      await store.getState().saveEntry(ORG);
+      expect(calls.map((c) => c.input.scheduleEntryId)).toEqual([undefined, undefined, undefined]);
+      expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ record: null, state: { kind: 'editing' } });
+    } finally {
+      organization.id = ORG;
+    }
   });
 
   it('the next new entry is a new creation, with a new key', async () => {
