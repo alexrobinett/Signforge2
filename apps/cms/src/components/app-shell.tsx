@@ -101,9 +101,11 @@ function Sidebar({ shell, hues, folded = false }: { shell: Shell; hues: Map<stri
         </div>
       ) : (
         <div className="flex gap-2">
-          <Button variant="outline" className="flex-1 justify-start gap-2.5 text-muted-foreground" onClick={openCommandMenu}>
+          {/* One word and its keys, shrinking with the column, so the agent's button stays inside the sidebar's padding (UX audit
+              B1); folded, its tooltip says it in full. */}
+          <Button variant="outline" className="min-w-0 flex-1 justify-start gap-2.5 text-muted-foreground" onClick={openCommandMenu}>
             <SearchIcon className="size-4" aria-hidden />
-            <span className="flex-1 text-left">Search and actions</span>
+            <span className="flex-1 truncate text-left">Search</span>
             <kbd className="font-mono text-xs" aria-label="Command K, or Control K">
               ⌘K
             </kbd>

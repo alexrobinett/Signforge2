@@ -59,7 +59,7 @@ test('sign in with an email code, create two orgs and switch between them', asyn
   // No org yet: only the logo and the account menu, no sections to go to or search (#379).
   await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
   await expect(page.getByRole('complementary', { name: 'Sidebar' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /Search and actions/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Search/ })).toHaveCount(0);
   await expect(accountMenu(page)).toBeVisible();
   await axe(page);
   await shots(page, '03-first-org');
