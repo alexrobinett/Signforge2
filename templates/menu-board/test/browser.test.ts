@@ -66,3 +66,9 @@ for (const orientation of ['landscape', 'portrait'] as const)
     expect(seen).toEqual({ rows: 10, off: 0 });
     expect(await layoutFaults(f)).toEqual([]);
   });
+
+it('plays a board with no rows yet, as a spot the agent made starts', async () => {
+  const k = await screenFrame(t(), 'portrait', {});
+  const f = await k.play({ items: [] });
+  expect(await f.evaluate(() => document.querySelectorAll('.item').length)).toBe(0);
+});

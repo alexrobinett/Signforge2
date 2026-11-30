@@ -39,10 +39,10 @@ defineTemplate({
     if (document.body !== page) throw new Error('new data replaced this prepare');
     // Long names wrap, and ten or twelve rows of them run past the screen's foot (#616): the rows' type steps down, to
     // 70% at least, then the rows that still do not fit go from the end.
-    // By layout, not painted boxes, so the rows' intros do not count.
+    // By layout, not painted boxes, so the rows' intros do not count. A board with no rows yet has none to fit.
     const over = () => {
-      const last = list.querySelector<HTMLElement>('.item:last-child')!;
-      return last.offsetTop + last.offsetHeight > list.offsetTop + list.clientHeight + 1;
+      const last = list.querySelector<HTMLElement>('.item:last-child');
+      return last !== null && last.offsetTop + last.offsetHeight > list.offsetTop + list.clientHeight + 1;
     };
     for (let fit = 95; fit >= 70 && over(); fit -= 5) list.style.setProperty('--fit', String(fit / 100));
     while (list.children.length > 1 && over()) list.lastElementChild!.remove();
