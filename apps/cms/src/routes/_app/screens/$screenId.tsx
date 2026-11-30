@@ -408,8 +408,18 @@ function ScreenPage() {
               ) : undefined
             }
           >
-            {Object.keys(screen.labels).length === 0 && <p className="text-sm text-muted-foreground">No labels yet.</p>}
-            <LabelChips labels={screen.labels} system={screen.systemLabels} />
+            {/* The person's labels, then those the screen's settings set, apart: "none yet" is about the first alone (UX audit B2). */}
+            {Object.keys(screen.labels).length === 0 ? (
+              <p className="text-sm text-muted-foreground">No labels of your own yet.</p>
+            ) : (
+              <LabelChips labels={screen.labels} />
+            )}
+            {Object.keys(screen.systemLabels).length > 0 && (
+              <div className="space-y-1.5 border-t pt-2.5">
+                <h3 className="text-sm font-medium text-muted-foreground">Automatic</h3>
+                <LabelChips labels={{}} system={screen.systemLabels} name="Automatic labels" />
+              </div>
+            )}
           </Section>
 
           <Section title="Offline cache">

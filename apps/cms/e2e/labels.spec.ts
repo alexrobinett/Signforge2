@@ -41,9 +41,9 @@ test('label a screen on its page, see a lonely value flagged, and pair a new scr
   await page.goto(`/screens/${first.id}`);
   await hydrated(page);
   const labels = page.getByRole('region', { name: 'Labels' });
-  await expect(labels.getByText('No labels yet.')).toBeVisible();
-  // System labels are shown, read-only, from its settings.
-  await expect(labels.getByText('orientation: landscape')).toBeVisible();
+  // With none of the person's own, it says so, and the labels its settings set are apart, under their own heading (UX audit B2).
+  await expect(labels.getByText('No labels of your own yet.')).toBeVisible();
+  await expect(labels.getByRole('list', { name: 'Automatic labels' }).getByText('orientation: landscape')).toBeVisible();
   await labels.getByRole('button', { name: 'Edit labels' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Labels' });
