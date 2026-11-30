@@ -174,8 +174,8 @@ export interface SettingsSlice {
   reloadSettings: (orgId: string | null, at: string) => Promise<void>;
   /** After a switch: the old org's edits and confirmations go. Its running actions finish, and change nothing here. */
   forgetOrgSettings: () => void;
-  /** True once every invite is sent, so the form can clear. */
   chooseInviteRole: (role: Role) => void;
+  /** True once every invite is sent, so the form can clear. */
   inviteMembers: (orgId: string, emails: string[], role: Role) => Promise<boolean>;
   resendInvitation: (orgId: string, email: string, role: Role) => Promise<void>;
   cancelInvitation: (orgId: string, invitationId: string) => Promise<void>;
