@@ -101,9 +101,9 @@ test("the Screens toolbar's controls share one edge and one depth: none (B5)", a
   await page.evaluate(() => document.documentElement.classList.remove('dark'));
 });
 
-test("a spot's form gives every field one label style, a list's rows' too, and its sections sentence-case headings (B7)", async () => {
+test("a spot's form gives every label one style, its name's, duration's and a list's rows' too, and its sections sentence-case headings (B7, #702)", async () => {
   await newSpot(page, 'Menu Board', 'Lunch specials');
-  const labels = page.locator('main label[for^="field-"]');
+  const labels = page.getByRole('form', { name: 'Spot fields' }).locator('label');
   // The form's own fields and a list row's.
   await page.getByRole('button', { name: 'Add a row' }).click();
   await expect(page.getByRole('button', { name: 'Remove row 1 of Items' })).toBeVisible();
