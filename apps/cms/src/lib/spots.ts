@@ -119,7 +119,7 @@ export function movingAsks(edit: SpotDraft, to: TemplateVersionView): string[] {
 }
 
 /** A field's label, `list.item` as "List: Item". */
-function fieldLabel(fields: Record<string, FieldDef>, name: string): string {
+export function fieldLabel(fields: Record<string, FieldDef>, name: string): string {
   const [top = name, cell] = name.split('.');
   const def = fields[top];
   if (!cell) return def?.label ?? top;

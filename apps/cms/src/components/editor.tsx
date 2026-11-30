@@ -5,7 +5,7 @@
  */
 import { Link } from '@tanstack/react-router';
 import { ChevronLeftIcon, MoreHorizontalIcon } from 'lucide-react';
-import { type ReactNode, useCallback } from 'react';
+import { type ReactNode, useCallback, useRef } from 'react';
 import { Alert, AlertDescription } from '~/components/ui/alert';
 import { AlertDialog, AlertDialogContent } from '~/components/ui/alert-dialog';
 import { Button } from '~/components/ui/button';
@@ -144,16 +144,38 @@ const MORE_ID = 'editor-more';
 /**
  * The editor's ⋯ menu (#378), after Publish: Delete is in it, away from Publish, where
  * a slip would hit it. It asks first (`EditorDeleteQuestion`), which gives focus back to ⋯.
+ * A spot's menu has Change version… (#667) when its template has another approved version: focus goes to
+ * the picker it opens, whose id is `changeVersion.focus`.
  */
-export function EditorMoreMenu({ onDelete }: { onDelete: () => void }) {
+export function EditorMoreMenu({ onDelete, changeVersion }: { onDelete: () => void; changeVersion?: { onSelect: () => void; focus: string } }) {
+  // Read as the menu closes, which would give focus back to ⋯.
+  const chose = useRef(false);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button id={MORE_ID} variant="outline" size="icon" aria-label="More actions: delete">
+        <Button id={MORE_ID} variant="outline" size="icon" aria-label={changeVersion ? 'More actions: change version, delete' : 'More actions: delete'}>
           <MoreHorizontalIcon aria-hidden />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent
+        align="end"
+        onCloseAutoFocus={(e) => {
+          if (!chose.current || !changeVersion) return;
+          chose.current = false;
+          e.preventDefault();
+          document.getElementById(changeVersion.focus)?.focus();
+        }}
+      >
+        {changeVersion && (
+          <DropdownMenuItem
+            onSelect={() => {
+              chose.current = true;
+              changeVersion.onSelect();
+            }}
+          >
+            Change version…
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={onDelete}>
           Delete…
         </DropdownMenuItem>

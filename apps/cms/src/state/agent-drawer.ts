@@ -356,10 +356,7 @@ export const createAgentDrawerSlice: SliceCreator<AgentDrawerSlice> = (set, get,
         entries: schedule.entries,
         playlists: playlists.playlists,
         spots: spots.spots,
-        versionOf: (id: string) => {
-          const v = versions.get(id);
-          return v && { version: v.version, fields: v.manifest.fields };
-        },
+        versionOf: (id: string) => versions.get(id),
         at: new Date(),
       };
       const summaries = calls.map((call) => summarize(call, context));
