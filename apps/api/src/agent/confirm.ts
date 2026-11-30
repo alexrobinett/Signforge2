@@ -99,7 +99,6 @@ async function screenNamed(org: OrgScope, id: unknown) {
 const screensWord = (n: number) => (n === 1 ? '1 screen' : `${n} screens`);
 const screensPlay = (n: number) => (n === 1 ? '1 screen plays' : `${n} screens play`);
 
-/** Where an entry plays, in words, and the screens it reaches now (`screensReached`): what a takeover's card binds. */
 async function reachOf(org: OrgScope, v: Row): Promise<{ words: string; screens: string[] }> {
   if (v.target === 'group') {
     const [group, read] = await Promise.all([org.screenGroups.get(str(v.groupId)), orgGroups(org)]);

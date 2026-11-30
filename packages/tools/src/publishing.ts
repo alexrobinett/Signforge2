@@ -573,12 +573,11 @@ export interface ScreenPublish {
   problems: string[];
 }
 
-/** A screen a publish switches, with the manifest it switches to. */
 export type SwitchingScreen = ScreenPublish & { manifest: NonNullable<ScreenPublish['manifest']> };
 
 /**
- * What a publish was compiled with, as a person is shown it, and what a press holds it to through its commit (#386,
- * #115): the screens it switches, by id, sorted; the default playlist, null for none; and the brand state.
+ * What a publish was compiled with: the screens it switches, by id, sorted; the default playlist, null for none; and the
+ * brand state.
  */
 export interface PublishHolds {
   screens: string[];
@@ -674,7 +673,6 @@ export async function publishOrg(
   keptCleared: Write[];
   drafts: DraftReport;
   screens: ScreenPublish[];
-  /** The screens whose manifest changes, by id. */
   switching: SwitchingScreen[];
   holds: PublishHolds;
   /** The place sources the manifests it compiled name (#241): what its batch makes if new. */
@@ -786,15 +784,13 @@ export async function publishOrg(
     const guard = guarded.has(key) ? [] : spot ? org.spots.stage.unchanged(spot).writes : playlist ? org.playlists.stage.unchanged(playlist).writes : [];
     return [...guard, ...org.draftSnapshots.stage.clear(k.kind, k.id).writes];
   });
-  // A screen compiled to the manifest it has is not switched.
   const switching = screens.flatMap((s) => (s.manifest && s.manifest.id !== s.current ? [{ ...s, manifest: s.manifest }] : []));
   const holds = { screens: switching.map((s) => s.screenId), defaultPlaylist: read.defaultPlaylist, brand };
   return { writes, removals, pinGuards, keptCleared, drafts, screens, switching, holds, places, revision: read.publishRevision, read, graph, madeDefault };
 }
 
 /**
- * The screens an entry aimed at `aim` reaches now, by id, sorted: a smart group's as its rule matches them. What a
- * takeover's card says and binds, and its press is held to through its commit (#408).
+ * The screens an entry aimed at `aim` reaches now, by id, sorted: a smart group's as its rule matches them.
  */
 export function screensReached(read: Pick<OrgGraph, 'screens' | 'groupsOf'>, aim: Parameters<typeof targetIdOf>[0]): string[] {
   const at = { target: aim.target, targetId: targetIdOf(aim) };
@@ -804,7 +800,7 @@ export function screensReached(read: Pick<OrgGraph, 'screens' | 'groupsOf'>, aim
     .toSorted();
 }
 
-/** What a takeover of `playlist` plays, each at the version screens have of it (null: never published), as its card binds it (#408). */
+/** What a takeover of `playlist` plays, each at the version screens have of it (null: never published). */
 export interface TakeoverPlays {
   playlist: number | null;
   /** Its published items' spots, or its draft's if it was never published. */

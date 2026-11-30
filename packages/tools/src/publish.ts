@@ -147,30 +147,22 @@ async function switchScreens(
   return { id: made.id, revision, screens: rows.length, previousId: previous?.id ?? null };
 }
 
-/**
- * A publish: promote what `ask` chooses, compile every screen, store and switch the changed ones. `publish`, `takeover`,
- * and an approved request. `held`: what it may publish only while it is still so, each checked against what it compiled
- * (`holds`), not as read again, and held to the commit by its batch.
- */
-export async function runPublish(ctx: ToolContext<unknown>, ask: PublishAsk, held: Partial<PublishHolds> = {}): Promise<ToolOutput<'publish'>> {
+export async function runPublish(ctx: ToolContext<unknown>, ask: PublishAsk, shown: Partial<PublishHolds> = {}): Promise<ToolOutput<'publish'>> {
   const { org, blobs, write } = ctx;
   const result = await publishOrg(org, { hash: sha256Hex, now: new Date() }, ask);
   const { holds } = result;
-  // A kit changed and changed back while it compiled would pass a second read, and its batch then guards the very rows
-  // the manifests were made from.
-  if (held.brand !== undefined && holds.brand !== held.brand)
+  if (shown.brand !== undefined && holds.brand !== shown.brand)
     throw new ToolError('conflict', 'the brand kits have changed since this was asked for, and would go live with it: ask again', { brand: true });
-  // A default switched and switched back while it compiled would pass a check made first, and its manifests fall back to the other.
-  const moved = held.defaultPlaylist === undefined ? undefined : defaultConflict(holds.defaultPlaylist, held.defaultPlaylist);
+  const moved = shown.defaultPlaylist === undefined ? undefined : defaultConflict(holds.defaultPlaylist, shown.defaultPlaylist);
   if (moved) throw moved;
-  if (held.screens !== undefined && holds.screens.join(',') !== [...held.screens].sort().join(','))
+  if (shown.screens !== undefined && holds.screens.join(',') !== [...shown.screens].sort().join(','))
     throw new ToolError('conflict', 'the screens this publish would switch have changed since they were shown: ask again', { screens: holds.screens });
   // The brand state's, the default's and the screens' guards go with the batch whether or not anything else is written.
   write({ row: undefined, writes: result.keptCleared });
-  if (held.brand !== undefined) write(org.brandKits.stage.unchanged(holds.brand));
-  if (held.defaultPlaylist !== undefined) write(org.settings.stage.defaultIs(held.defaultPlaylist));
+  if (shown.brand !== undefined) write(org.brandKits.stage.unchanged(holds.brand));
+  if (shown.defaultPlaylist !== undefined) write(org.settings.stage.defaultIs(shown.defaultPlaylist));
   // The screens as compiled: one added or deleted before the batch fails it, and the publish runs again from a fresh read.
-  if (held.screens !== undefined) write(org.screens.stage.are(result.read.screens.map((s) => s.id)));
+  if (shown.screens !== undefined) write(org.screens.stage.are(result.read.screens.map((s) => s.id)));
   const switched = new Set(holds.screens);
   const screens = result.screens.map((s) => ({
     screenId: s.screenId,
