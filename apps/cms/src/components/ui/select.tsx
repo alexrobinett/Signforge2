@@ -71,7 +71,6 @@ export function Select({ options, value, onValueChange, label, native, id, name,
   const own = useId();
   // `id` is the native select's, so a `<label for>` names it and a tap on the label focuses it, as on any select.
   const nativeId = id ?? `${own}-native`;
-  const triggerId = `${own}-trigger`;
   const labelId = `${own}-label`;
   const keys = optionList(options);
 
@@ -104,7 +103,7 @@ export function Select({ options, value, onValueChange, label, native, id, name,
         )}
         aria-label={ariaLabel}
         // A click on its label reaches it hidden too: then the menu's trigger, the one shown, takes the focus.
-        onClick={(e) => !e.currentTarget.checkVisibility() && document.getElementById(triggerId)?.focus()}
+        onClick={(e) => !e.currentTarget.checkVisibility() && focusSelect(nativeId)}
         {...aria}
       >
         {/* A value no option has (a kit since deleted, a stale filter in the URL) shows as nothing, as the menu's trigger
@@ -129,7 +128,7 @@ export function Select({ options, value, onValueChange, label, native, id, name,
     <>
       <SelectPrimitive.Root value={keys.keyOf(value)} onValueChange={(key) => onValueChange(keys.valueOf(key))} disabled={disabled}>
         <SelectPrimitive.Trigger
-          id={triggerId}
+          data-select-for={nativeId}
           ref={(trigger) => {
             ref?.(trigger);
             if (trigger && !label && !ariaLabel) nameLikeNative(trigger, nativeId);
@@ -200,6 +199,12 @@ export function Select({ options, value, onValueChange, label, native, id, name,
       {nativeSelect}
     </>
   );
+}
+
+/** Focuses the select with this `id`, the rendering shown: the id is the native select's, hidden with a fine pointer. */
+export function focusSelect(id: string) {
+  const native = document.getElementById(id);
+  (native?.checkVisibility() ? native : document.querySelector<HTMLElement>(`[data-select-for="${id}"]`))?.focus();
 }
 
 /**

@@ -16,7 +16,7 @@ import {
   AlertDialogTitle,
 } from '~/components/ui/alert-dialog';
 import { Button } from '~/components/ui/button';
-import { Select } from '~/components/ui/select';
+import { focusSelect, Select } from '~/components/ui/select';
 import { approvedVersions, newMajor, type TemplateView, type TemplateVersionView } from '~/lib/spots';
 import { useAppStore } from '~/state/provider';
 
@@ -115,7 +115,7 @@ export function VersionBanner({
           <AlertDialogContent
             onCloseAutoFocus={(e) => {
               e.preventDefault();
-              document.getElementById('spot-version')?.focus();
+              focusSelect('spot-version');
             }}
           >
             <AlertDialogHeader>
