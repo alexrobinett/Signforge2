@@ -12,7 +12,8 @@
  * merged or overwritten. A draft is saved only in its own org, and an answer that comes after the
  * tab has left that org changes nothing there. A create's idempotency key is made with the draft
  * and kept for every retry until a save is answered, so a retry after a lost answer makes no
- * second one. A save belongs to the draft it was asked for: a draft dropped and started again at
+ * second one; a retry with changed fields after a lost answer learns the record the lost one made
+ * and changes it (`put`). A save belongs to the draft it was asked for: a draft dropped and started again at
  * the same key (a dialog closed and opened) is another, with saves and outcomes of its own.
  * Autosave is a debounce on top (`autosave`).
  *
@@ -25,7 +26,7 @@
  * edit starts from it. `shown` and `edit` decide this the same way, so what a page shows is what
  * its next save sends.
  */
-import { isStale, Refusal, toolMessage } from '~/lib/tools';
+import { isKeyReused, isStale, Refusal, toolMessage } from '~/lib/tools';
 
 /**
  * Where a draft's save stands, one of:
@@ -144,6 +145,18 @@ export interface Saved<E> {
   edit?: E;
 }
 
+/** A record as a create or change answers it. */
+export interface Made {
+  record: string;
+  version: number;
+}
+
+/** How `put` makes the draft's record with `input`, and changes it once made. */
+interface Writes<I> {
+  create: (input: I, idempotencyKey: string) => Promise<Made>;
+  change: (made: Made, input: I) => Promise<Made>;
+}
+
 /** One save to send: the draft as it stands, what the page gave with the save, and `moved` for a save made of several writes. */
 interface SaveCall<E, C> {
   key: string;
@@ -151,6 +164,14 @@ interface SaveCall<E, C> {
   context: C;
   /** The record is at `version` now, part-way through the save: a later step that fails keeps it. */
   moved: (version: number) => void;
+  /**
+   * Saves `input` as the draft's record: changes it once the draft has one, else creates it under the draft's
+   * idempotency key, never twice. A create whose answer was lost may have made the record, and then the server refuses
+   * other input under the key: each input sent under it unanswered is sent again, which answers with the record it
+   * made; the draft takes that record on at once, so a change whose answer is lost too conflicts on a record Reload
+   * finds, and the change goes to it.
+   */
+  put: <I>(input: I, writes: Writes<I>) => Promise<Made>;
 }
 
 /** Time, for when a draft was saved and for autosave: the real clock in the app, a fake one in tests. */
@@ -246,6 +267,8 @@ export function createVersionedDrafts<E, C = void>(options: DraftsOptions<E, C>)
   const flights = new Map<string, Flight<E, C>>();
   /** The last save queued on each record that is still to finish, by org and record: the next one waits for it. */
   const lanes = new Map<string, Promise<unknown>>();
+  /** By idempotency key, each create sent under it that got no answer, to send again: one of them may have made the record. */
+  const unanswered = new Map<string, (() => Promise<Made>)[]>();
 
   /** Changes the draft `id` at `key`, if it is still there. */
   const change = (key: string, id: string, f: (d: Draft<E>) => Draft<E>) =>
@@ -308,8 +331,38 @@ export function createVersionedDrafts<E, C = void>(options: DraftsOptions<E, C>)
       at = version;
       flight.result = { ...flight.result, version };
     };
+    const put = async <I>(input: I, { create, change }: Writes<I>): Promise<Made> => {
+      // A held record: its version is known.
+      if (d.record !== null) return change({ record: d.record, version: d.version! }, input);
+      const key = d.idempotencyKey;
+      try {
+        const made = await create(input, key);
+        unanswered.delete(key);
+        return made;
+      } catch (err) {
+        if (err instanceof Refusal && (err.code === 'network' || err.code === 'error'))
+          unanswered.set(key, [...(unanswered.get(key) ?? []), () => create(input, key)]);
+        if (!isKeyReused(err)) throw err;
+        for (const replay of unanswered.get(key) ?? []) {
+          let made: Made;
+          try {
+            made = await replay();
+          } catch (again) {
+            if (isKeyReused(again)) continue;
+            throw again;
+          }
+          unanswered.delete(key);
+          if (here(orgId)) {
+            settle((x) => ({ ...x, record: made.record, version: made.version }));
+            at = made.version;
+          }
+          return change(made, input);
+        }
+        throw err;
+      }
+    };
     try {
-      const answer = await options.save({ key, draft: d, context: flight.context, moved });
+      const answer = await options.save({ key, draft: d, context: flight.context, moved, put });
       if (!here(orgId)) return (on({ type: 'orgLeft' }), end());
       if (answer.version !== undefined) moved(answer.version);
       settle((x) => ({
