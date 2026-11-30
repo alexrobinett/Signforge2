@@ -18,21 +18,21 @@ const hello = (role: Role): Task => ({ id: 'catalogue', prompt: 'Hello', role, s
  */
 const MODEL_FACING: Record<Arm, Record<Role, Size>> = {
   mcp: {
-    owner: { tools: 30, bytes: 54_802, tokens: 13_076 },
-    editor: { tools: 27, bytes: 48_864, tokens: 11_656 },
+    owner: { tools: 30, bytes: 54_741, tokens: 13_065 },
+    editor: { tools: 27, bytes: 48_803, tokens: 11_645 },
     viewer: { tools: 6, bytes: 7564, tokens: 1732 },
   },
   drawer: {
-    owner: { tools: 18, bytes: 26_014, tokens: 6040 },
-    editor: { tools: 16, bytes: 24_595, tokens: 5738 },
-    viewer: { tools: 10, bytes: 14_720, tokens: 3453 },
+    owner: { tools: 18, bytes: 25_929, tokens: 6025 },
+    editor: { tools: 16, bytes: 24_510, tokens: 5723 },
+    viewer: { tools: 10, bytes: 14_635, tokens: 3438 },
   },
 };
 
 /** /mcp's tools/list, with PR 1's trims, each tool's title, each type's own read listed as `read` (#345 PR 2), PR 3's screen writes, PR 4's content saves and PR 5's merges. */
 const DISCOVERY: Record<Role, Size> = {
-  owner: { tools: 30, bytes: 58_026, tokens: 13_866 },
-  editor: { tools: 27, bytes: 51_748, tokens: 12_365 },
+  owner: { tools: 30, bytes: 57_965, tokens: 13_855 },
+  editor: { tools: 27, bytes: 51_687, tokens: 12_354 },
   viewer: { tools: 6, bytes: 8192, tokens: 1888 },
 };
 

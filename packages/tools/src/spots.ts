@@ -259,7 +259,7 @@ const getSpot = defineTool({
 const saveSpot = defineTool({
   name: 'save_spot',
   description:
-    "Create a spot as a draft, or change one's draft. Without spotId, a name, a kind and an idempotencyKey: kind template, a templateVersionId (an approved version from read) with optional data and assets; kind image or video, an assetId and a fit; kind url, an https url. With spotId and the ifVersion you read, the fields you give change, each of data, assets and bindings as a whole set; templateVersionId moves a template spot to another approved version of its template. describe(spot) has the rules: defaults, the template's checks, version moves, what is fixed once made, sample copy and bindings. Returns { spot, dropped }.",
+    "Create a spot as a draft, or change one's draft. Without spotId, a name, a kind and an idempotencyKey: kind template, a templateVersionId (an approved version from read) with optional data and assets; kind image or video, an assetId and a fit; kind url, an https url. With spotId and the ifVersion you read, the fields you give change, each of data, assets and bindings as a whole set. describe(spot) has the rules: defaults, the template's checks, version moves, what is fixed once made, sample copy and bindings. Returns { spot, dropped }.",
   scope: 'content:draft',
   minRole: 'editor',
   mutates: true,

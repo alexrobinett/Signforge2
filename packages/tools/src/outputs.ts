@@ -1167,7 +1167,7 @@ export const outputs = {
   save_spot: spotResult.extend({
     dropped: z
       .array(z.string())
-      .describe('The fields a Version move discarded, top level and list.item, whose values the new version has no field for; empty when nothing moved'),
+      .describe('Fields a Version move discarded, top level and list.item; empty when nothing moved'),
   }),
   delete_spot: z.object({ deleted: z.string().describe("The deleted spot's id") }),
   revert_spot_draft: spotResult.extend({ rejected }),
