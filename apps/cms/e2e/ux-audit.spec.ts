@@ -189,3 +189,16 @@ test('Settings, General: two cards, not one per field, and how changes save said
   const note = (await page.getByText('Changes save as you make them.').boundingBox())!;
   expect(note.y + note.height).toBeLessThanOrEqual((await cards.first().boundingBox())!.y);
 });
+
+test("a screen's Versions: every value at its name's size, words in sans and the version alone in mono (C4)", async () => {
+  await page.goto(`/screens/${first}`);
+  await hydrated(page);
+  const versions = page.getByRole('region', { name: 'Versions' });
+  const look = (el: Element) => ({ size: getComputedStyle(el).fontSize, mono: /mono/i.test(getComputedStyle(el).fontFamily) });
+  const names = await versions.locator('dt').evaluateAll((els) => els.map((el) => getComputedStyle(el).fontSize));
+  const values = await versions.locator('dd').evaluateAll((els) => els.map((el) => getComputedStyle(el).fontSize));
+  expect(new Set([...names, ...values]).size).toBe(1);
+  expect(await versions.locator('dd').first().evaluate(look)).toEqual({ size: names[0], mono: false });
+  await expect(versions.locator('dd').first()).toHaveText('none');
+  expect(await versions.getByText('0.0.0-e2e', { exact: true }).evaluate(look)).toEqual({ size: names[0], mono: true });
+});

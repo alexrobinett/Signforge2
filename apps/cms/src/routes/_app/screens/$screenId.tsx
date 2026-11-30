@@ -460,15 +460,16 @@ function ScreenPage() {
           </Section>
 
           <Section title="Versions">
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-md">
+            {/* One size and baseline for every value; mono only for an id or a version, words in sans (UX audit C4, #375). */}
+            <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1.5 text-md">
               <dt className="text-muted-foreground">Published</dt>
-              <dd className="text-meta">{short(screen.desiredManifestId)}</dd>
+              <dd>{short(screen.desiredManifestId)}</dd>
               <dt className="text-muted-foreground">Playing</dt>
-              <dd className="text-meta">{short(screen.reportedManifestId ?? screen.heartbeat?.activeManifestId ?? null)}</dd>
+              <dd>{short(screen.reportedManifestId ?? screen.heartbeat?.activeManifestId ?? null)}</dd>
               <dt className="text-muted-foreground">Kept</dt>
-              <dd className="text-meta">{short(screen.previousManifestId)}</dd>
+              <dd>{short(screen.previousManifestId)}</dd>
               <dt className="text-muted-foreground">Player</dt>
-              <dd className="text-meta">
+              <dd>
                 {(screen.heartbeat?.playerVersion ?? screen.playerVersion) ? (
                   <>
                     <span className="font-mono">{screen.heartbeat?.playerVersion ?? screen.playerVersion}</span>
