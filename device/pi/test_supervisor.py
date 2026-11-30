@@ -509,6 +509,32 @@ class Updates(unittest.TestCase):
             supervisor.check_player(100.0 + supervisor.START_GRACE_S + 1)
         self.assertEqual(run.call_count, 2)
 
+    def test_an_update_s_kiosk_restart_during_a_retry_still_gives_the_new_player_its_grace(self):
+        # #668: a watchdog restart fails at 31, so one is due again at 61; an update restarts the kiosk at 40.
+        self.watchdog()
+        answers = [(0, ""), (1, "Failed to restart: busy"), (0, ""), (0, "")]
+        start = 31.0 - supervisor.START_GRACE_S - 1
+        clock = {"now": start}
+        restarted = []
+
+        def run(*cmd, timeout=10):
+            restarted.append(clock["now"])
+            return answers.pop(0)
+
+        with (
+            mock.patch.object(supervisor, "run", run),
+            mock.patch.object(supervisor.time, "monotonic", lambda: clock["now"]),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            supervisor.kiosk_restart()
+            for clock["now"] in (31.0, 40.0, 61.0, 40.0 + supervisor.START_GRACE_S, 41.0 + supervisor.START_GRACE_S):
+                if clock["now"] == 40.0:
+                    supervisor.kiosk_restart()
+                else:
+                    supervisor.check_player(clock["now"])
+        # The retry due at 61 is gone: the new player is restarted only once its own grace has passed.
+        self.assertEqual(restarted, [start, 31.0, 40.0, 41.0 + supervisor.START_GRACE_S])
+
     def test_the_gate_is_checked_on_every_watch_beside_restarts_of_a_new_player_that_hangs(self):
         import updater
 
