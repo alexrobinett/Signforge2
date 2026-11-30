@@ -32,7 +32,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import { useHydrated } from '~/lib/hydrated';
 import { useCanManage, useCanPublish, useNow, useOrgId, useRole } from '~/lib/live';
 import { versionName } from '~/lib/publishes';
@@ -664,26 +664,27 @@ function SettingsDialog({ screen, groups: all }: { screen: ScreenView; groups: G
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor={`${id}-tz`}>Time zone</Label>
-            <NativeSelect id={`${id}-tz`} value={draft.timezone} onChange={(e) => chooseDraftZone(e.target.value)}>
-              {zones.map((z) => (
-                <option key={z} value={z}>
-                  {z.replaceAll('_', ' ')}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select
+              id={`${id}-tz`}
+              value={draft.timezone}
+              onValueChange={chooseDraftZone}
+              native
+              options={zones.map((z) => ({ value: z, label: z.replaceAll('_', ' ') }))}
+            />
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor={`${id}-o`}>Orientation</Label>
-            <NativeSelect
+            <Select
               id={`${id}-o`}
               value={draft.orientation}
-              onChange={(e) => {
-                if (isOrientation(e.target.value)) chooseDraftOrientation(e.target.value);
+              onValueChange={(chosen) => {
+                if (isOrientation(chosen)) chooseDraftOrientation(chosen);
               }}
-            >
-              <option value="landscape">Landscape (16:9)</option>
-              <option value="portrait">Portrait (9:16)</option>
-            </NativeSelect>
+              options={[
+                { value: 'landscape', label: 'Landscape (16:9)' },
+                { value: 'portrait', label: 'Portrait (9:16)' },
+              ]}
+            />
           </div>
           <PlaceField form="settings" id={id} place={draft.place} timezone={draft.timezone} onUseZone={chooseDraftZone} />
           <fieldset className="grid gap-2">

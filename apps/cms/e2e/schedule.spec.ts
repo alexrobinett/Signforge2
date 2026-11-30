@@ -4,7 +4,7 @@
 // so nothing depends on the hour the test runs at. What the screen's page says it plays is what
 // was published, not the draft; a takeover's publish offers no Undo, and a removal waits for Publish.
 import { expect, test, type Page } from '@playwright/test';
-import { axe, createOrg, disabledOnServer, hydrated, shots, signInAs, testScreenToPair, tool } from './helpers';
+import { axe, choose, createOrg, disabledOnServer, hydrated, shots, signInAs, testScreenToPair, tool } from './helpers';
 
 /** This spec's own client address, so its sign-in has its own rate limit and leaves the other specs theirs. */
 const ADDRESS = '192.0.2.137';
@@ -87,7 +87,7 @@ test('schedule a playlist for a group, see its week, and publish it to the scree
 
   await page.getByRole('button', { name: 'Schedule a playlist' }).click();
   const dialog = page.getByRole('dialog', { name: 'Schedule a playlist' });
-  await dialog.getByLabel('Playlist').selectOption({ label: 'Breakfast' });
+  await choose(dialog.getByRole('combobox', { name: 'Playlist' }), 'Breakfast');
   // Whom it plays on: found by typing part of a group's name, picked with Enter; it says whom the group reaches.
   await dialog.getByRole('combobox', { name: 'Plays on' }).click();
   const picker = page.getByRole('dialog', { name: 'Plays on' });
@@ -144,7 +144,7 @@ test('schedule a playlist for a group, see its week, and publish it to the scree
 test('take the screens over: the screen cuts in at once, and goes back when it ends', async () => {
   await page.getByRole('button', { name: 'Take over screens' }).click();
   const dialog = page.getByRole('dialog', { name: 'Take over screens' });
-  await dialog.getByLabel('Playlist').selectOption({ label: 'Flash sale' });
+  await choose(dialog.getByRole('combobox', { name: 'Playlist' }), 'Flash sale');
   await axe(page);
   await shots(page, '53-schedule-takeover-dialog');
   await dialog.getByRole('button', { name: 'Take over now' }).click();
@@ -208,7 +208,7 @@ test('a create whose answer was lost, saved again, makes one entry, and a takeov
   await loseFirstAnswer('save_schedule_entry');
   await page.getByRole('button', { name: 'Schedule a playlist' }).click();
   const dialog = page.getByRole('dialog', { name: 'Schedule a playlist' });
-  await dialog.getByLabel('Playlist').selectOption({ label: 'Breakfast' });
+  await choose(dialog.getByRole('combobox', { name: 'Playlist' }), 'Breakfast');
   // Its autosave's answer is lost: the dialog says so, keeps the edit, and Try again sends it with the same key.
   await expect(dialog.getByRole('alert')).toContainText('Could not reach SignForge');
   await dialog.getByRole('button', { name: 'Try again' }).click();
@@ -221,7 +221,7 @@ test('a create whose answer was lost, saved again, makes one entry, and a takeov
   await loseFirstAnswer('start_takeover');
   await page.getByRole('button', { name: 'Take over screens' }).click();
   const takeover = page.getByRole('dialog', { name: 'Take over screens' });
-  await takeover.getByLabel('Playlist').selectOption({ label: 'Flash sale' });
+  await choose(takeover.getByRole('combobox', { name: 'Playlist' }), 'Flash sale');
   await takeover.getByRole('button', { name: 'Take over now' }).click();
   await expect(takeover.getByRole('alert')).toContainText('Could not reach SignForge');
   await takeover.getByRole('button', { name: 'Take over now' }).click();
@@ -238,7 +238,7 @@ test('pick one screen by typing part of its name, keyboard only; the picker fill
   await hydrated(page);
   await page.getByRole('button', { name: 'Schedule a playlist' }).click();
   const dialog = page.getByRole('dialog', { name: 'Schedule a playlist' });
-  await dialog.getByLabel('Playlist').selectOption({ label: 'Breakfast' });
+  await choose(dialog.getByRole('combobox', { name: 'Playlist' }), 'Breakfast');
   await dialog.getByRole('combobox', { name: 'Plays on' }).focus();
   await page.keyboard.press('Enter');
   const picker = page.getByRole('dialog', { name: 'Plays on' });
@@ -350,7 +350,7 @@ test('play a new playlist on this screen from its page, see what it will play, r
   await page.getByRole('button', { name: 'Play on this screen…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Schedule a playlist' });
   await expect(dialog.getByRole('combobox', { name: 'Plays on' })).toHaveText('Front window');
-  await dialog.getByLabel('Playlist').selectOption({ label: 'Holiday promo' });
+  await choose(dialog.getByRole('combobox', { name: 'Playlist' }), 'Holiday promo');
   // As drafted, Flash sale's noon wins too; after Save and publish, with screens' schedule, only Breakfast's morning does.
   const will = dialog.getByRole('region', { name: 'What this screen will play' });
   await expect(will.getByRole('status')).toHaveText([
@@ -396,7 +396,7 @@ test('play a new playlist on this screen from its page, see what it will play, r
   await expect(page.getByText('On 1 screen now')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Entries that play it' }).getByRole('listitem')).toHaveText([/^Front window · Always\s*Published$/]);
   await page.getByRole('button', { name: 'Schedule on screens…' }).click();
-  await expect(page.getByRole('dialog', { name: 'Schedule a playlist' }).getByLabel('Playlist')).toHaveValue(holiday);
+  await expect(page.getByRole('dialog', { name: 'Schedule a playlist' }).getByRole('combobox', { name: 'Playlist' })).toHaveText('Holiday promo');
   await axe(page);
   await shots(page, '59-where-it-plays');
   // Done makes the entry it opened with, filled in whole: no edit is needed to save it (#366).

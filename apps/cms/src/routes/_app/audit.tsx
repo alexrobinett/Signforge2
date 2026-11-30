@@ -16,7 +16,7 @@ import { SettingsNav } from '~/components/settings/parts';
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import {
   ACTION_GROUPS,
   auditInput,
@@ -304,60 +304,50 @@ function Filters({ members }: { members: { id: string; name: string }[] }) {
         <EditorFields>
           <div className="grid w-full gap-1.5 sm:w-52">
             <Label htmlFor={`${id}-who`}>Who</Label>
-            <NativeSelect className="w-full" id={`${id}-who`} value={search.who ?? ''} onChange={(e) => set('who', e.target.value)}>
-              <option value="">Everyone</option>
-              {WHO_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-              {members.length > 0 && (
-                <optgroup label="Members">
-                  {members.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </NativeSelect>
+            <Select
+              className="w-full"
+              id={`${id}-who`}
+              value={search.who ?? ''}
+              onValueChange={(chosen) => set('who', chosen)}
+              options={[
+                { value: '', label: 'Everyone' },
+                ...WHO_OPTIONS,
+                ...(members.length > 0 ? [{ group: 'Members', options: members.map((m) => ({ value: m.id, label: m.name })) }] : []),
+              ]}
+            />
           </div>
           <div className="grid w-full gap-1.5 sm:w-52">
             <Label htmlFor={`${id}-what`}>What</Label>
-            <NativeSelect className="w-full" id={`${id}-what`} value={search.what ?? ''} onChange={(e) => set('what', e.target.value)}>
-              <option value="">All changes</option>
-              {ACTION_GROUPS.map((g) => (
-                <optgroup key={g.group} label={g.group}>
-                  {g.actions.map((a) => (
-                    <option key={a.value} value={a.value}>
-                      {g.group}: {a.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </NativeSelect>
+            <Select
+              className="w-full"
+              id={`${id}-what`}
+              value={search.what ?? ''}
+              onValueChange={(chosen) => set('what', chosen)}
+              options={[
+                { value: '', label: 'All changes' },
+                ...ACTION_GROUPS.map((g) => ({ group: g.group, options: g.actions.map((a) => ({ value: a.value, label: `${g.group}: ${a.label}` })) })),
+              ]}
+            />
           </div>
           <div className="grid w-[calc(50%-0.375rem)] gap-1.5 sm:w-40">
             <Label htmlFor={`${id}-target`}>Target</Label>
-            <NativeSelect className="w-full" id={`${id}-target`} value={search.target ?? ''} onChange={(e) => set('target', e.target.value)}>
-              <option value="">Everything</option>
-              {TARGET_KINDS.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select
+              className="w-full"
+              id={`${id}-target`}
+              value={search.target ?? ''}
+              onValueChange={(chosen) => set('target', chosen)}
+              options={[{ value: '', label: 'Everything' }, ...TARGET_KINDS]}
+            />
           </div>
           <div className="grid w-[calc(50%-0.375rem)] gap-1.5 sm:w-40">
             <Label htmlFor={`${id}-when`}>When</Label>
-            <NativeSelect className="w-full" id={`${id}-when`} value={search.when ?? ''} onChange={(e) => set('when', e.target.value)}>
-              <option value="">Any time</option>
-              {WHENS.map((w) => (
-                <option key={w.value} value={w.value}>
-                  {w.label}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select
+              className="w-full"
+              id={`${id}-when`}
+              value={search.when ?? ''}
+              onValueChange={(chosen) => set('when', chosen)}
+              options={[{ value: '', label: 'Any time' }, ...WHENS]}
+            />
           </div>
           <div className="grid min-w-48 flex-1 gap-1.5">
             <Label htmlFor={`${id}-q`}>Search</Label>

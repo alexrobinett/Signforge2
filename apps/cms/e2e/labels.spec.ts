@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { axe, createOrg, hydrated, shots, signInAs, tool } from './helpers';
+import { axe, choose, createOrg, hydrated, shots, signInAs, tool } from './helpers';
 import { API_PORT } from './servers';
 
 // Screen labels in the CMS (#185): a screen labelled on its page, with the typo guard, and a new screen paired with
@@ -78,7 +78,7 @@ test('label a screen on its page, see a lonely value flagged, and pair a new scr
   await page.goto('/screens?pair=true');
   await hydrated(page);
   const pair = page.getByRole('dialog', { name: 'Pair a screen' });
-  await pair.getByLabel('Copy labels from…').selectOption({ label: 'Lobby' });
+  await choose(pair.getByRole('combobox', { name: 'Copy labels from…' }), 'Lobby');
   // Choosing copies nothing: only the button does, so arrowing through the list never replaces typed labels.
   await expect(pair.getByLabel('Label 1 key')).toHaveCount(0);
   await pair.getByRole('button', { name: 'Copy its labels' }).click();
@@ -89,7 +89,7 @@ test('label a screen on its page, see a lonely value flagged, and pair a new scr
     .first()
     .fill(await pairingCode(request));
   await pair.getByLabel('Name it').fill('Drive 2');
-  await shotsBoth(page, '185-pair-labels', pair.getByLabel('Copy labels from…'));
+  await shotsBoth(page, '185-pair-labels', pair.getByRole('combobox', { name: 'Copy labels from…' }));
   await pair.getByRole('button', { name: 'Pair' }).click();
   await expect(page.getByRole('heading', { name: 'Drive 2', level: 1 })).toBeVisible();
   const paired = page.getByRole('region', { name: 'Labels' });
@@ -139,7 +139,7 @@ test('find screens by label: a typed chip kept in the URL across a reload, "+ Fi
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Label…' }).click();
   const filter = page.getByRole('dialog', { name: 'Filter by a label' });
-  await filter.getByLabel('Label', { exact: true }).selectOption('type');
+  await choose(filter.getByRole('combobox', { name: 'Label', exact: true }), 'type');
   await filter.getByLabel('drive-thru').check();
   await axe(page);
   await filter.getByRole('button', { name: 'Apply' }).click();
@@ -193,7 +193,7 @@ test('#185 done when: label 3 selected screens in bulk, filter by a chip and kee
   // What the selection has now, by key, with the case exactly as shown: "north" and "North" are counted as one value.
   await expect(dialog.getByText('North (2), south (1)', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Takes effect at the next publish.')).toBeVisible();
-  await dialog.getByLabel('Label', { exact: true }).fill('store');
+  await dialog.getByRole('combobox', { name: 'Label', exact: true }).fill('store');
   await dialog.getByLabel('Value').fill('0142');
   await expect(dialog.getByText('0142: no screen has this value yet')).toBeVisible();
   await shotsBoth(page, '185-bulk-labels');

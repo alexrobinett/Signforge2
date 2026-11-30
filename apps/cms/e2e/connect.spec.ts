@@ -6,7 +6,7 @@
 import { randomBytes } from 'node:crypto';
 import { expect, request as playwrightRequest, test } from '@playwright/test';
 import { base64url, callbackOf, challengeOf, RESOURCE, stubClient } from './agent-stub';
-import { axe, createOrg, disabledOnServer, fromAddress, hydrated, joinAsEditor, shots, signIn, signInAs, tool } from './helpers';
+import { axe, choose, createOrg, disabledOnServer, fromAddress, hydrated, joinAsEditor, shots, signIn, signInAs, tool } from './helpers';
 import { CMS_URL } from './servers';
 
 /** This spec's own client addresses, so its sign-ins have their own rate limits. */
@@ -86,7 +86,7 @@ test('an agent connects: sign in and back, pick an org and scopes, Allow gives t
   await shots(page, '30-connect-agent');
 
   // Publishing on: the warning names the org.
-  await page.getByLabel('Organisation', { exact: true }).selectOption({ label: 'Quayside Market' });
+  await choose(page.getByRole('combobox', { name: 'Organisation', exact: true }), 'Quayside Market');
   await page.getByRole('checkbox', { name: /Publish to live screens/ }).check();
   const publishing = page.getByRole('status').filter({ hasText: 'Publishing lets' });
   await expect(publishing).toContainText('Publishing lets “Test agent” change what every screen in Quayside Market shows without asking.');
@@ -148,7 +148,7 @@ test('an editor in an org where only owners publish is not offered publishing', 
   await page.goto(stub.authorizeUrl);
   await expect(page.getByRole('heading', { name: '“Editor agent” wants to work in SignForge' })).toBeVisible();
   await hydrated(page);
-  await expect(page.getByLabel('Organisation', { exact: true })).toHaveValue(/.+/);
+  await expect(page.getByRole('combobox', { name: 'Organisation', exact: true })).toHaveText(/.+/);
   await expect(page.getByText('Signed in as')).toContainText('Editor');
   await expect(page.getByRole('checkbox', { name: /Make and edit drafts/ })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: /Publish to live screens/ })).toHaveCount(0);

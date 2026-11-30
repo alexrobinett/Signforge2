@@ -34,7 +34,7 @@ import { Button } from '~/components/ui/button';
 import { templateThumbnail } from '~/lib/template-thumbnail';
 import { cn } from '~/lib/utils';
 import { Input } from '~/components/ui/input';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import { useCanManage, useCanPublish, useOrgId } from '~/lib/live';
 import { boundSource, typedFields } from '~/lib/live-data';
 import { approvedVersions, draftOf, movingAsks, publishWord, seconds, versionPlace, versionsById, type SpotDraft, type SpotView } from '~/lib/spots';
@@ -297,10 +297,15 @@ function SpotEditor() {
                   <label htmlFor="spot-fit" className="font-medium">
                     Fit
                   </label>
-                  <NativeSelect id="spot-fit" value={draft.fit} onChange={(e) => set({ fit: e.target.value === 'contain' ? 'contain' : 'cover' })}>
-                    <option value="cover">Fill the screen (crops the edges)</option>
-                    <option value="contain">Show it whole (bars at the sides)</option>
-                  </NativeSelect>
+                  <Select
+                    id="spot-fit"
+                    value={draft.fit}
+                    onValueChange={(chosen) => set({ fit: chosen === 'contain' ? 'contain' : 'cover' })}
+                    options={[
+                      { value: 'cover', label: 'Fill the screen (crops the edges)' },
+                      { value: 'contain', label: 'Show it whole (bars at the sides)' },
+                    ]}
+                  />
                 </div>
               </EditorSection>
             )}

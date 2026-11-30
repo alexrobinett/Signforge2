@@ -10,7 +10,7 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { KeepSource, LiveCard, SourceChoice } from '~/components/spots/source-parts';
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import { useNow } from '~/lib/live';
 import { type BindingInput, type DataSourceView, freshness, isFresh, isTableFormat, tableRows } from '~/lib/live-data';
 import type { SpotDraft } from '~/lib/spots';
@@ -85,45 +85,34 @@ function Mapping({ field, def, binding, columns, onChange }: { field: string; de
               <label htmlFor={id} className="text-sm">
                 {d.label}
               </label>
-              <NativeSelect
+              <Select
                 id={id}
                 value={current ?? ''}
                 aria-invalid={(current !== undefined && !columns.includes(current)) || (current === undefined && d.default === undefined) || undefined}
-                onChange={(e) => {
+                onValueChange={(chosen) => {
                   const { [prop]: _, ...rest } = table.columns;
-                  set({ ...table, columns: e.target.value ? { ...rest, [prop]: e.target.value } : rest });
+                  set({ ...table, columns: chosen ? { ...rest, [prop]: chosen } : rest });
                 }}
-              >
-                <option value="" disabled={d.default === undefined}>
-                  {d.default === undefined ? 'Choose a column' : 'Not used'}
-                </option>
-                {options(current).map((c) => (
-                  <option key={c} value={c}>
-                    {columnWord(c)}
-                  </option>
-                ))}
-              </NativeSelect>
+                options={[
+                  { value: '', label: d.default === undefined ? 'Choose a column' : 'Not used', disabled: d.default === undefined },
+                  ...options(current).map((c) => ({ value: c, label: columnWord(c) })),
+                ]}
+              />
             </div>
           );
         })}
         <label htmlFor={`filter-${field}`} className="text-sm">
           Only rows where
         </label>
-        <NativeSelect
+        <Select
           id={`filter-${field}`}
           value={table.filter?.column ?? ''}
-          onChange={(e) => {
+          onValueChange={(chosen) => {
             const { filter: _, ...rest } = table;
-            set(e.target.value ? { ...rest, filter: { column: e.target.value, equals: table.filter?.equals ?? '' } } : rest);
+            set(chosen ? { ...rest, filter: { column: chosen, equals: table.filter?.equals ?? '' } } : rest);
           }}
-        >
-          <option value="">Every row</option>
-          {options(table.filter?.column).map((c) => (
-            <option key={c} value={c}>
-              {columnWord(c)}
-            </option>
-          ))}
-        </NativeSelect>
+          options={[{ value: '', label: 'Every row' }, ...options(table.filter?.column).map((c) => ({ value: c, label: columnWord(c) }))]}
+        />
         {table.filter && (
           <>
             <label htmlFor={`filter-${field}-equals`} className="text-sm">
@@ -140,21 +129,15 @@ function Mapping({ field, def, binding, columns, onChange }: { field: string; de
         <label htmlFor={`sort-${field}`} className="text-sm">
           Order
         </label>
-        <NativeSelect
+        <Select
           id={`sort-${field}`}
           value={table.sort?.column ?? ''}
-          onChange={(e) => {
+          onValueChange={(chosen) => {
             const { sort: _, ...rest } = table;
-            set(e.target.value ? { ...rest, sort: { column: e.target.value, ...(table.sort?.descending ? { descending: true } : {}) } } : rest);
+            set(chosen ? { ...rest, sort: { column: chosen, ...(table.sort?.descending ? { descending: true } : {}) } } : rest);
           }}
-        >
-          <option value="">As in the file</option>
-          {options(table.sort?.column).map((c) => (
-            <option key={c} value={c}>
-              By {columnWord(c)}
-            </option>
-          ))}
-        </NativeSelect>
+          options={[{ value: '', label: 'As in the file' }, ...options(table.sort?.column).map((c) => ({ value: c, label: `By ${columnWord(c)}` }))]}
+        />
       </div>
       {table.sort && (
         <label className="flex items-center gap-2 text-sm">
@@ -312,14 +295,15 @@ function TablePicker({ target, ids, sources, boundId }: { target: SourceTarget; 
                 <label htmlFor={`${ids}.table-format`} className="text-sm font-medium">
                   The file is
                 </label>
-                <NativeSelect
+                <Select
                   id={`${ids}.table-format`}
                   value={st.tableFormat}
-                  onChange={(e) => editTable(target, { tableFormat: e.target.value === 'json-table' ? 'json-table' : 'csv' })}
-                >
-                  <option value="csv">CSV</option>
-                  <option value="json-table">JSON</option>
-                </NativeSelect>
+                  onValueChange={(chosen) => editTable(target, { tableFormat: chosen === 'json-table' ? 'json-table' : 'csv' })}
+                  options={[
+                    { value: 'csv', label: 'CSV' },
+                    { value: 'json-table', label: 'JSON' },
+                  ]}
+                />
               </div>
               {st.tableFormat === 'json-table' && (
                 <div className="flex min-w-40 flex-1 flex-col gap-1.5">

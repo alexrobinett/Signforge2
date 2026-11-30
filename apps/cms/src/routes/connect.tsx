@@ -15,7 +15,7 @@ import { EditorFields } from '~/components/editor';
 import { Logo } from '~/components/logo';
 import { Alert, AlertDescription } from '~/components/ui/alert';
 import { Button } from '~/components/ui/button';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import { CONNECT_SCOPES, type ConnectRequest, type ConnectScope, NOT_FRAMED, SCOPE_WORDS, startsOn } from '~/lib/connect';
 import { getConnectRequest, getSignedQuery } from '~/server/connect.functions';
 import { useAppStore } from '~/state/provider';
@@ -129,13 +129,13 @@ function Consent({ request, oauthQuery }: { request: ConnectRequest; oauthQuery:
               <label htmlFor={orgFieldId} className="font-semibold">
                 Organisation
               </label>
-              <NativeSelect id={orgFieldId} className="w-full" value={org.orgId} onChange={(e) => pickConnectOrg(e.target.value)}>
-                {orgs.map((o) => (
-                  <option key={o.orgId} value={o.orgId}>
-                    {o.role === 'owner' ? o.name : `${o.name} (${ROLE_NAMES[o.role]})`}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select
+                id={orgFieldId}
+                className="w-full"
+                value={org.orgId}
+                onValueChange={pickConnectOrg}
+                options={orgs.map((o) => ({ value: o.orgId, label: o.role === 'owner' ? o.name : `${o.name} (${ROLE_NAMES[o.role]})` }))}
+              />
               <span className="text-meta text-muted-foreground">The connection works in this organisation only. Connect again for another.</span>
             </div>
 

@@ -8,7 +8,7 @@ import { PlusIcon, TriangleAlertIcon, XIcon } from 'lucide-react';
 import { useId } from 'react';
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import type { LabelKey } from '~/lib/labels';
 import { matching, OP_WORDS, ruleProblem, termWords, unmet, valuesOf, withOp, type RuleTerm } from '~/lib/rules';
 import type { ScreenView } from '~/lib/screen-types';
@@ -43,33 +43,24 @@ export function RuleBuilder({ screens, keys }: { screens: ScreenView[]; keys: La
             // biome-ignore lint/suspicious/noArrayIndexKey: a condition has no id of its own; its place is what it is.
             <fieldset key={i} className="grid gap-2 rounded-lg border p-2.5 sm:grid-cols-[1fr_1fr_1.4fr_auto] sm:items-start">
               <legend className="sr-only">Condition {i + 1}</legend>
-              <NativeSelect
+              <Select
                 aria-label="Label"
                 value={t.key}
-                onChange={(e) => change(i, { ...t, key: e.target.value, values: [] })}
+                onValueChange={(chosen) => change(i, { ...t, key: chosen, values: [] })}
                 aria-disabled={pending || undefined}
-              >
-                <option value="">Choose a label</option>
-                {t.key && !keys.some((k) => k.key === t.key) && <option value={t.key}>{t.key} (no screen has it)</option>}
-                {keys.map((k) => (
-                  <option key={k.key} value={k.key}>
-                    {k.key}
-                    {k.system ? ' (system)' : ''}
-                  </option>
-                ))}
-              </NativeSelect>
-              <NativeSelect
+                options={[
+                  { value: '', label: 'Choose a label' },
+                  ...(t.key && !keys.some((k) => k.key === t.key) ? [{ value: t.key, label: `${t.key} (no screen has it)` }] : []),
+                  ...keys.map((k) => ({ value: k.key, label: `${k.key}${k.system ? ' (system)' : ''}` })),
+                ]}
+              />
+              <Select
                 aria-label="Compared"
                 value={t.op}
-                onChange={(e) => isOp(e.target.value) && change(i, withOp(t, e.target.value))}
+                onValueChange={(chosen) => isOp(chosen) && change(i, withOp(t, chosen))}
                 aria-disabled={pending || undefined}
-              >
-                {SELECTOR_OPS.map((op) => (
-                  <option key={op} value={op}>
-                    {OP_WORDS[op]}
-                  </option>
-                ))}
-              </NativeSelect>
+                options={SELECTOR_OPS.map((op) => ({ value: op, label: OP_WORDS[op] }))}
+              />
               {kind === 'one' && (
                 <>
                   <Input

@@ -10,6 +10,7 @@ import { Alert, AlertDescription } from '~/components/ui/alert';
 import { AlertDialog, AlertDialogContent } from '~/components/ui/alert-dialog';
 import { Button } from '~/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
+import { focusSelect } from '~/components/ui/select';
 import { useHydrated } from '~/lib/hydrated';
 import type { DraftState } from '~/state/versioned-draft';
 
@@ -163,7 +164,7 @@ export function EditorMoreMenu({ onDelete, changeVersion }: { onDelete: () => vo
           if (!chose.current || !changeVersion) return;
           chose.current = false;
           e.preventDefault();
-          document.getElementById(changeVersion.focus)?.focus();
+          focusSelect(changeVersion.focus);
         }}
       >
         {changeVersion && (
