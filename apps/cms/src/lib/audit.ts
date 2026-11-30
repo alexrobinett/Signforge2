@@ -341,7 +341,8 @@ function short(v: unknown): string {
  * by their user id (`knownNames`), and an org's creation names the org, not the member it made.
  */
 function ownName(e: AuditEntry): string | undefined {
-  if (!e.target || e.target.kind === 'member') return undefined;
+  // A refused call changed nothing: the name it asked for never took effect.
+  if (!e.target || e.target.kind === 'member' || e.detail.refused) return undefined;
   const input = inputOf(e);
   return e.target.kind === 'invitation' ? text(input.email) : text(input.name);
 }
@@ -349,9 +350,21 @@ function ownName(e: AuditEntry): string | undefined {
 /** What the log's entries say each thing is called, newest first so a rename wins, and each member's name by user id. */
 export function knownNames(entries: readonly AuditEntry[], people: ReadonlyMap<string, string>): Map<string, string> {
   const known = new Map(people);
+  // A draft put back drops what agents proposed since a person last saved it (#116), so their names never took effect.
+  const putBack = new Set<string>();
   for (const e of entries) {
+    if (!e.target) continue;
+    const id = e.target.id;
+    if (e.action === 'revert_spot_draft' || e.action === 'revert_playlist_draft') {
+      putBack.add(id);
+      continue;
+    }
+    if (putBack.has(id)) {
+      if (e.actor.kind === 'agent') continue;
+      putBack.delete(id);
+    }
     const name = ownName(e);
-    if (name && e.target && !known.has(e.target.id)) known.set(e.target.id, name);
+    if (name && !known.has(id)) known.set(id, name);
   }
   return known;
 }

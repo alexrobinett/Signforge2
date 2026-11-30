@@ -146,6 +146,25 @@ describe('the audit page in words (#673)', () => {
   ];
   const MEMBERS: Record<string, string> = { invite_member: 'invitation', cancel_invitation: 'invitation', reject_invitation: 'invitation' };
 
+  it("never names a record by a name that did not take effect: a refused rename, or an agent's draft put back", () => {
+    const lobby = entry({ at: 1, detail: { input: { screenId: 'scr_1', name: 'Lobby' } } });
+    const refused = entry({ at: 2, detail: { input: { screenId: 'scr_1', name: 'Typo name' }, refused: { error: 'conflict', message: 'changed since' } } });
+    const restart = entry({ at: 3, action: 'screen_command', detail: { input: { screenId: 'scr_1', command: 'restart' } } });
+    expect(targetName(restart, knownNames([restart, refused, lobby], new Map()))).toBe('Lobby');
+    expect(targetName(refused, knownNames([restart, refused, lobby], new Map()))).toBe('Lobby');
+
+    const spot = { kind: 'spot' as const, id: 'spt_1' };
+    const agent = { kind: 'agent' as const, id: 'agt_1', clientId: 'cms-agent' };
+    const made = entry({ at: 1, action: 'save_spot', target: spot, detail: { input: { name: 'Menu' } } });
+    const proposed = entry({ at: 2, action: 'save_spot', target: spot, actor: agent, detail: { input: { spotId: 'spt_1', name: 'AGENT PROPOSAL' } } });
+    const putBack = entry({ at: 3, action: 'revert_spot_draft', target: spot, detail: { input: { spotId: 'spt_1' } } });
+    const deleted = entry({ at: 4, action: 'delete', target: spot, detail: { input: { type: 'spot', id: 'spt_1' } } });
+    const log = [deleted, putBack, proposed, made];
+    expect([targetName(putBack, knownNames(log, new Map())), targetName(deleted, knownNames(log, new Map()))]).toEqual(['Menu', 'Menu']);
+    // An agent's proposal that stands names the spot, as any rename does.
+    expect(targetName(deleted, knownNames([deleted, proposed, made], new Map()))).toBe('AGENT PROPOSAL');
+  });
+
   // Each action as the log records it, with every kind of noise a tool's input carries.
   it.each(Object.keys(ACTIONS))('%s: its detail holds no raw key or id, and the row names the record', (action) => {
     const kind = MEMBERS[action] ?? (ACTIONS[action]!.group === 'Members' || action === 'create_organization' ? 'member' : 'spot');
