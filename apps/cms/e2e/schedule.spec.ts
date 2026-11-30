@@ -106,12 +106,15 @@ test('schedule a playlist for a group, see its week, and publish it to the scree
   await dialog.getByLabel('First date').fill('2030-02-01');
   await dialog.getByLabel('Last date').fill('2030-01-01');
   await expect(dialog.getByRole('alert')).toHaveText('The last date is before the first.');
-  await expect(dialog.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+  // Not sent, so Done would lose it: only Discard changes closes the dialog now (#366).
+  await expect(dialog.getByRole('button', { name: 'Discard changes' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Done' })).toHaveCount(0);
   await dialog.getByLabel('First date').fill('');
   await dialog.getByLabel('Last date').fill('');
   await axe(page);
   await shots(page, '51-schedule-entry-dialog');
-  await dialog.getByRole('button', { name: 'Save draft' }).click();
+  // It saves itself (#366); Done sends what is still waiting and closes once it is saved.
+  await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(toastSays('Scheduled, as a draft')).toBeVisible();
 
   const entries = page.getByRole('region', { name: 'Entries' }).getByRole('listitem');
@@ -206,9 +209,11 @@ test('a create whose answer was lost, saved again, makes one entry, and a takeov
   await page.getByRole('button', { name: 'Schedule a playlist' }).click();
   const dialog = page.getByRole('dialog', { name: 'Schedule a playlist' });
   await dialog.getByLabel('Playlist').selectOption({ label: 'Breakfast' });
-  await dialog.getByRole('button', { name: 'Save draft' }).click();
+  // Its autosave's answer is lost: the dialog says so, keeps the edit, and Try again sends it with the same key.
   await expect(dialog.getByRole('alert')).toContainText('Could not reach SignForge');
-  await dialog.getByRole('button', { name: 'Save draft' }).click();
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(dialog.getByRole('status')).toContainText('Saved');
+  await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(toastSays('Scheduled, as a draft')).toBeVisible();
   await expect(dialog).toBeHidden();
   expect(await count('entries')).toBe(entriesBefore + 1);
@@ -274,19 +279,19 @@ test('pick one screen by typing part of its name, keyboard only; the picker fill
   await expect(picker).toBeHidden();
   await expect(plays).toHaveText('Front window');
   // The dialog is taller than a phone: its actions stay in view as its fields scroll (#253).
-  for (const name of ['Cancel', 'Save draft']) await expect(dialog.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole('button', { name: 'Done' })).toBeInViewport({ ratio: 1 });
   // And a field focused under them scrolls clear of them, not behind (WCAG 2.4.11).
   const priority = dialog.getByLabel('Priority');
   await priority.focus();
   await expect(priority).toBeFocused();
-  const footerTop = async () => await dialog.getByRole('button', { name: 'Cancel' }).evaluate((b) => b.parentElement!.getBoundingClientRect().top);
+  const footerTop = async () => await dialog.getByRole('button', { name: 'Done' }).evaluate((b) => b.parentElement!.getBoundingClientRect().top);
   await expect
     .poll(async () => ((await priority.boundingBox())?.y ?? Infinity) + ((await priority.boundingBox())?.height ?? 0) <= (await footerTop()))
     .toBe(true);
   await shots(page, '57-schedule-dialog-phone');
   await page.setViewportSize({ width: 1280, height: 720 });
 
-  await dialog.getByRole('button', { name: 'Save draft' }).click();
+  await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(toastSays('Scheduled, as a draft')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Entries' }).getByRole('listitem').filter({ hasText: 'Front window · Always' })).toHaveCount(1);
 });
@@ -394,5 +399,11 @@ test('play a new playlist on this screen from its page, see what it will play, r
   await expect(page.getByRole('dialog', { name: 'Schedule a playlist' }).getByLabel('Playlist')).toHaveValue(holiday);
   await axe(page);
   await shots(page, '59-where-it-plays');
-  await page.getByRole('dialog', { name: 'Schedule a playlist' }).getByRole('button', { name: 'Cancel' }).click();
+  // Done makes the entry it opened with, filled in whole: no edit is needed to save it (#366).
+  await page.getByRole('dialog', { name: 'Schedule a playlist' }).getByRole('button', { name: 'Done' }).click();
+  await expect(toastSays('Scheduled, as a draft')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Entries that play it' }).getByRole('listitem').filter({ hasText: 'Every screen' })).toHaveText(
+    /^Every screen · Always\s*Draft, not published$/,
+  );
 });

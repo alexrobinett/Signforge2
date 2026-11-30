@@ -211,9 +211,10 @@ test("the command menu, keyboard only: the page's own actions, each its page's d
   await expect(menu).toBeHidden();
 
   // Play a playlist here… and Take over… open the schedule's dialogs aimed at the screen (#181).
-  for (const [action, title] of [
-    ['Play a playlist here…', 'Schedule a playlist'],
-    ['Take over…', 'Take over screens'],
+  // The entry dialog saves itself, so it closes with Done (#366); the takeover, sent only when started, with Cancel.
+  for (const [action, title, close] of [
+    ['Play a playlist here…', 'Schedule a playlist', 'Done'],
+    ['Take over…', 'Take over screens', 'Cancel'],
   ] as const) {
     await page.keyboard.press('ControlOrMeta+k');
     await expect(search).toBeFocused();
@@ -227,7 +228,7 @@ test("the command menu, keyboard only: the page's own actions, each its page's d
     const dialog = page.getByRole('dialog', { name: title });
     await expect(dialog.getByRole('combobox', { name: 'Plays on' })).toHaveText('Deli counter');
     await expect(menu).toBeHidden();
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.getByRole('button', { name: close }).click();
     await expect(dialog).toBeHidden();
     // ⌘K closed as it opened: focus goes to the page's main region, not nowhere.
     await expect(page.locator('#main')).toBeFocused();
