@@ -11,7 +11,7 @@
  * a list row by row; a sample text is selected when focused, so typing replaces it.
  */
 import type { FieldMark } from '@signforge/api/agent-inline';
-import { BRAND_COLORS, type FieldDef, type SampleFields, type ScalarFieldDef, sessionBlobPath } from '@signforge/contract';
+import { BRAND_COLORS, type BrandColor, type FieldDef, type SampleFields, type ScalarFieldDef, sessionBlobPath } from '@signforge/contract';
 import { startValue } from '@signforge/compiler/draft';
 import { PlusIcon, Trash2Icon } from 'lucide-react';
 import { AssetPicker } from '~/components/assets/asset-picker';
@@ -19,7 +19,7 @@ import { MarkNote, MarkPill } from '~/components/spots/fill-marks';
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import type { AssetView } from '~/lib/assets';
 import { isEmptyProblem, optionLabel, problemCell, problemWords } from '~/lib/field-words';
 import { fieldProblems, type SpotDraft } from '~/lib/spots';
@@ -36,7 +36,7 @@ interface Flyer {
   error: string | null;
 }
 
-const BRAND_WORD: Record<string, string> = {
+const BRAND_WORD: Record<BrandColor, string> = {
   primary: 'Brand primary',
   onPrimary: 'Brand on primary',
   accent: 'Brand accent',
@@ -155,33 +155,28 @@ function ScalarInput({
       );
     case 'select':
       return (
-        <NativeSelect id={id} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} className="w-full" {...aria}>
-          {def.options.map((o) => (
-            <option key={o} value={o}>
-              {optionLabel(o)}
-            </option>
-          ))}
-        </NativeSelect>
+        <Select
+          id={id}
+          value={typeof value === 'string' ? value : ''}
+          onValueChange={onChange}
+          className="w-full"
+          {...aria}
+          options={def.options.map((o) => ({ value: o, label: optionLabel(o) }))}
+        />
       );
     case 'color': {
       const text = typeof value === 'string' ? value : '';
       const brand = text.startsWith('$brand.') ? text : '';
       return (
         <span className="flex flex-wrap items-center gap-2">
-          <NativeSelect
+          <Select
             id={id}
             value={brand}
-            onChange={(e) => onChange(e.target.value || (/^#[0-9a-f]{6}$/i.test(text) ? text : '#ffffff'))}
+            onValueChange={(chosen) => onChange(chosen || (/^#[0-9a-f]{6}$/i.test(text) ? text : '#ffffff'))}
             className="min-w-44 flex-1"
             {...aria}
-          >
-            {BRAND_COLORS.map((c) => (
-              <option key={c} value={`$brand.${c}`}>
-                {BRAND_WORD[c]}
-              </option>
-            ))}
-            <option value="">Custom colour</option>
-          </NativeSelect>
+            options={[...BRAND_COLORS.map((c) => ({ value: `$brand.${c}`, label: BRAND_WORD[c] })), { value: '', label: 'Custom colour' }]}
+          />
           {!brand && (
             <input
               type="color"

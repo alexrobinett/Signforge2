@@ -10,7 +10,7 @@ import { Choice } from '~/components/ui/choice';
 import { SCREEN_BOX } from '@signforge/contract';
 import { TriangleAlertIcon } from 'lucide-react';
 import { useCallback } from 'react';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import { useHydrated } from '~/lib/hydrated';
 import { PLAYER_URL } from '~/lib/preview';
 import type { BrandKitView } from '~/lib/brand-kits';
@@ -200,14 +200,13 @@ export function PlayerStage({
         {kits.length > 0 && (
           <span className="flex items-center gap-2 text-sm text-stage-muted-foreground">
             <label htmlFor="stage-kit">Brand kit</label>
-            <NativeSelect id="stage-kit" value={kitId ?? ''} onChange={(e) => onSearch({ kit: e.target.value })} className="min-w-40 text-foreground">
-              {kits.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.name}
-                  {k.isDefault ? ' (default)' : ''}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select
+              id="stage-kit"
+              value={kitId ?? ''}
+              onValueChange={(chosen) => onSearch({ kit: chosen })}
+              className="min-w-40 text-foreground"
+              options={kits.map((k) => ({ value: k.id, label: `${k.name}${k.isDefault ? ' (default)' : ''}` }))}
+            />
           </span>
         )}
         <span className="ml-auto text-sm text-stage-muted-foreground tabular-nums">

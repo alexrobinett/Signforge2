@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { axe, createOrg, d1, disabledOnServer, hydrated, innerCorner, joinAsEditor, publishImage, shots, signInAs, tool, toolResponse } from './helpers';
+import { axe, choose, createOrg, d1, disabledOnServer, hydrated, innerCorner, joinAsEditor, publishImage, shots, signInAs, tool, toolResponse } from './helpers';
 import { API_PORT } from './servers';
 
 /** This spec's own client address, so its sign-in has its own rate limit and leaves the other specs theirs. */
@@ -573,7 +573,7 @@ test("Take over's notice keeps a name with no break inside the dialog at a phone
   await hydrated(page);
   await page.getByRole('button', { name: 'Take over this screen…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Take over screens' });
-  await dialog.getByLabel('Playlist', { exact: true }).selectOption({ label: unbroken });
+  await choose(dialog.getByLabel('Playlist', { exact: true }), unbroken);
   const notice = dialog.getByText('also becomes the default playlist', { exact: false });
   await expect(notice).toBeVisible();
   const [box, frame] = await Promise.all([notice.boundingBox(), dialog.boundingBox()]);

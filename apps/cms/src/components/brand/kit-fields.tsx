@@ -11,7 +11,7 @@ import { WandSparklesIcon } from 'lucide-react';
 import { AssetPicker } from '~/components/assets/asset-picker';
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import type { AssetView } from '~/lib/assets';
 import { kitPairs, pairFix, type KitDraft } from '~/lib/brand-kits';
 import { cn } from '~/lib/utils';
@@ -215,14 +215,13 @@ export function FontField({
       >
         {SAMPLE[role]}
       </span>
-      <NativeSelect id={id} value={value ?? ''} disabled={disabled} onChange={(e) => onChange(e.target.value || null)}>
-        <option value="">The template's own</option>
-        {FONTS.filter((f) => f.roles.includes(role)).map((f) => (
-          <option key={f.id} value={f.id}>
-            {f.family}
-          </option>
-        ))}
-      </NativeSelect>
+      <Select
+        id={id}
+        value={value ?? ''}
+        disabled={disabled}
+        onValueChange={(chosen) => onChange(chosen || null)}
+        options={[{ value: '', label: "The template's own" }, ...FONTS.filter((f) => f.roles.includes(role)).map((f) => ({ value: f.id, label: f.family }))]}
+      />
     </div>
   );
 }

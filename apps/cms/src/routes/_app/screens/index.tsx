@@ -52,7 +52,7 @@ import {
 } from '~/components/ui/dropdown-menu';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '~/components/ui/sheet';
 import { Input } from '~/components/ui/input';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group';
 import { describeHours } from '~/components/screens/display-hours-editor';
 import { needingAttention } from '~/lib/groups';
@@ -166,15 +166,12 @@ function ScreensPage() {
 
   const controls = (
     <>
-      <NativeSelect label="Status" value={search.status ?? ''} onChange={(e) => set({ status: isStatusFilter(e.target.value) ? e.target.value : undefined })}>
-        <option value="">Any</option>
-        {STATE_KINDS.map((k) => (
-          <option key={k} value={k}>
-            {KIND_WORD[k]}
-          </option>
-        ))}
-        <option value="retired">Retired</option>
-      </NativeSelect>
+      <Select
+        label="Status"
+        value={search.status ?? ''}
+        onValueChange={(chosen) => set({ status: isStatusFilter(chosen) ? chosen : undefined })}
+        options={[{ value: '', label: 'Any' }, ...STATE_KINDS.map((k) => ({ value: k, label: KIND_WORD[k] })), { value: 'retired', label: 'Retired' }]}
+      />
       <FilterMenu groups={groups} activeIds={activeIds} group={search.group} hasKeys={keys.length > 0} onGroup={(group) => set({ group })} />
       <ToggleGroup
         type="single"
@@ -571,15 +568,15 @@ function LabelFilterRow({
               >
                 <div className="grid gap-1.5">
                   <Label htmlFor={`${id}-key`}>Label</Label>
-                  <NativeSelect id={`${id}-key`} value={open.key} onChange={(e) => chooseFilterKey(e.target.value)}>
-                    <option value="">Choose a label</option>
-                    {keys.map((k) => (
-                      <option key={k.key} value={k.key}>
-                        {k.key}
-                        {k.system ? ' (from settings)' : ''}
-                      </option>
-                    ))}
-                  </NativeSelect>
+                  <Select
+                    id={`${id}-key`}
+                    value={open.key}
+                    onValueChange={chooseFilterKey}
+                    options={[
+                      { value: '', label: 'Choose a label' },
+                      ...keys.map((k) => ({ value: k.key, label: `${k.key}${k.system ? ' (from settings)' : ''}` })),
+                    ]}
+                  />
                 </div>
                 {values.length > 0 && (
                   <fieldset className="grid max-h-64 gap-2 overflow-y-auto">

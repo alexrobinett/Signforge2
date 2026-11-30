@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { png } from '@signforge/media/testing';
-import { axe, createOrg, deleteQuestionGivesFocusBack, hydrated, innerCorner, shots, signInAs, stageShows, tool } from './helpers';
+import { axe, choose, createOrg, deleteQuestionGivesFocusBack, hydrated, innerCorner, shots, signInAs, stageShows, tool } from './helpers';
 
 /** This spec's own client address, so its sign-in has its own rate limit and leaves the other specs theirs. */
 const ADDRESS = '192.0.2.130';
@@ -413,7 +413,7 @@ test('make an Announcement in a look, with a QR code, and see both on the real p
   const stage = page.getByRole('region', { name: 'Live preview' });
   await expect(stage.getByRole('status')).toHaveText('Preview ready', { timeout: 30_000 });
 
-  await page.getByLabel('Look').selectOption('night');
+  await choose(page.getByLabel('Look'), 'Night');
   await page.getByLabel('Headline').fill('Pier 9 opens Monday');
   await expect(page.getByLabel('Headline')).not.toHaveAccessibleDescription(/Sample text/);
   await expect.poll(() => stageShows(page, 'Pier 9 opens Monday'), { timeout: 10_000 }).toBe(true);

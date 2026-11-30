@@ -4,7 +4,7 @@
 // stage after the next poll. How a screen's sync carries it is apps/api/test/table-sources.test.ts.
 import { writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { axe, createOrg, d1, disabledOnServer, hydrated, newSpot, orgOf, shots, signInAs, stageShows, tool } from './helpers';
+import { axe, choose, createOrg, d1, disabledOnServer, hydrated, newSpot, orgOf, shots, signInAs, stageShows, tool } from './helpers';
 import { API_PORT, FEEDS_DIR } from './servers';
 
 /** This spec's own client address, so its sign-in has its own rate limit. */
@@ -110,15 +110,15 @@ test('a menu board fed by a CSV link: read it, map its columns, see its rows; th
   // Bound, with the columns guessed by name: 12 of its 24 rows, on the stage before the first poll.
   await expect(form.getByText('24 rows in the file; screens show 12 items, at most 12.')).toBeVisible();
   await expect(form.getByText('Read just now. Screens get it after the first check, within a minute.')).toBeVisible();
-  await expect(form.getByRole('combobox', { name: 'Price' })).toHaveValue('Price');
+  await expect(form.getByRole('combobox', { name: 'Price' })).toHaveText('Price');
   await expect(form.getByRole('button', { name: 'Add a row' })).toBeHidden();
   await expect.poll(() => stageShows(page, 'Dish 12'), { timeout: 15_000 }).toBe(true);
   expect(await stageShows(page, 'Dish 13')).toBe(false);
 
   // Mains only, dearest first.
-  await form.getByRole('combobox', { name: 'Only rows where' }).selectOption('Section');
+  await choose(form.getByRole('combobox', { name: 'Only rows where' }), 'Section');
   await form.getByLabel('is', { exact: true }).fill('mains');
-  await form.getByRole('combobox', { name: 'Order' }).selectOption('Price');
+  await choose(form.getByRole('combobox', { name: 'Order' }), 'By Price');
   await form.getByLabel('Highest or last first').check();
   await expect(form.getByRole('list', { name: 'First items' }).getByRole('listitem')).toHaveText(['Dish 24', 'Dish 22', 'Dish 20']);
   await expect.poll(() => stageShows(page, 'Dish 24'), { timeout: 15_000 }).toBe(true);
@@ -150,7 +150,7 @@ test('a menu board fed by a CSV link: read it, map its columns, see its rows; th
   await hydrated(page);
   await expect(form.getByRole('list', { name: 'First items' }).getByRole('listitem').last()).toHaveText('Dish 20');
   // Waits for the editor to hydrate, after the page: until then the fields are disabled, as a change there would be lost.
-  await form.getByRole('combobox', { name: 'Order' }).selectOption('');
+  await choose(form.getByRole('combobox', { name: 'Order' }), 'As in the file');
   await expect(form.getByRole('list', { name: 'First items' }).getByRole('listitem').first()).toHaveText('Harvest bowl');
   await expect.poll(() => stageShows(page, 'Harvest bowl'), { timeout: 15_000 }).toBe(true);
   // Saved before the next reload: the file's order again.
@@ -162,9 +162,9 @@ test('a menu board fed by a CSV link: read it, map its columns, see its rows; th
   await page.reload();
   await hydrated(page);
   await expect(form.getByText('No items: the table has no column "Item"')).toBeVisible();
-  await expect(form.getByRole('combobox', { name: 'Name' })).toHaveValue('Item');
+  await expect(form.getByRole('combobox', { name: 'Name' })).toHaveText('Item');
   await expect(form.getByRole('option', { name: 'Item (not in the file)' })).toBeAttached();
-  await form.getByRole('combobox', { name: 'Name' }).selectOption('Dish');
+  await choose(form.getByRole('combobox', { name: 'Name' }), 'Dish');
   await expect(form.getByRole('list', { name: 'First items' }).getByRole('listitem').first()).toHaveText('Dish 2');
 
   // Typed again: the link the person added stays, for this spot or another to use.
@@ -195,9 +195,9 @@ test('the table source on a phone: no sideways scroll, light and dark', async ()
   const spotId = await newSpot(page, 'Menu Board', 'Phone menu');
   const { dataSources } = await tool(page, 'list_data_sources', {});
   const form = page.getByRole('form', { name: 'Spot fields' });
-  await form.getByRole('combobox', { name: 'Table' }).selectOption({ label: 'Lunch menu file' });
+  await choose(form.getByRole('combobox', { name: 'Table' }), 'Lunch menu file');
   await form.getByRole('button', { name: 'Use this table' }).click();
-  await expect(form.getByRole('combobox', { name: 'Price' })).toHaveValue('Price');
+  await expect(form.getByRole('combobox', { name: 'Price' })).toHaveText('Price');
   await page.setViewportSize({ width: 412, height: 915 });
   await form.getByRole('combobox', { name: 'Only rows where' }).scrollIntoViewIfNeeded();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

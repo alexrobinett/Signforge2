@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { axe, createOrg, disabledOnServer, hydrated, shots, signInAs, tool } from './helpers';
+import { axe, choose, createOrg, disabledOnServer, hydrated, shots, signInAs, tool } from './helpers';
 import { API_PORT, CMS_URL } from './servers';
 
 /** This spec's own client addresses, so its sign-in and pairing have their own rate limits. */
@@ -58,14 +58,14 @@ test('a change shows in the audit log, filters to it, pages and exports, with th
 
   // Filter to the CMS change. The filters' labels are matched exactly: a random id in a row's
   // "Only member <id>" link can contain "who" (#178's e2e run met mem_…kwhoy).
-  await page.getByLabel('What', { exact: true }).selectOption('update_org_settings');
+  await choose(page.getByLabel('What', { exact: true }), 'Organization: Settings changed');
   await expect(page).toHaveURL(/what=update_org_settings/);
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Settings changed');
   await expect(rows.first()).toContainText('time zone Europe/London');
 
   // Search, then clear.
-  await page.getByLabel('What', { exact: true }).selectOption('');
+  await choose(page.getByLabel('What', { exact: true }), 'All changes');
   await page.getByLabel('Search', { exact: true }).fill('Lobby 12');
   await page.getByLabel('Search', { exact: true }).press('Enter');
   await expect(rows).toHaveCount(1);
@@ -76,12 +76,12 @@ test('a change shows in the audit log, filters to it, pages and exports, with th
   await expect(page.getByLabel('Search', { exact: true })).toHaveValue('');
 
   // One target: the screen's own history.
-  await page.getByLabel('Who', { exact: true }).selectOption('people');
+  await choose(page.getByLabel('Who', { exact: true }), 'People');
   await onlyTheScreen();
 
   // Export what the filters match: the screen's 56 entries, its code still redacted.
   await page.getByRole('link', { name: 'Show every screen' }).click();
-  await page.getByLabel('Target', { exact: true }).selectOption('screen');
+  await choose(page.getByLabel('Target', { exact: true }), 'Screen');
   await expect(rows).toHaveCount(50);
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export CSV' }).click();
@@ -145,14 +145,14 @@ test("the What filter's create and change find a content save's rows, which list
   await hydrated(page);
   const rows = page.locator('tbody tr');
   const what = page.getByLabel('What', { exact: true });
-  await expect(what.locator('option[value="save_playlist"]')).toHaveCount(0);
-  await what.selectOption('create_playlist');
+  await expect(page.locator('option[value="save_playlist"]')).toHaveCount(0);
+  await choose(what, 'Playlists: Created');
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Created');
   // Each row names the playlist as it named it then; neither shows the idempotency key or ifVersion (#673).
   await expect(rows.first().getByRole('link', { name: 'Only playlist Breakfast', exact: true })).toBeVisible();
   await expect(rows.first()).not.toContainText('idempotencyKey');
-  await what.selectOption('update_playlist');
+  await choose(what, 'Playlists: Draft changed');
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Draft changed');
   await expect(rows.first().getByRole('link', { name: 'Only playlist Breakfast menu', exact: true })).toBeVisible();

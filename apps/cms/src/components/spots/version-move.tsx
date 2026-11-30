@@ -16,7 +16,7 @@ import {
   AlertDialogTitle,
 } from '~/components/ui/alert-dialog';
 import { Button } from '~/components/ui/button';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import { approvedVersions, newMajor, type TemplateView, type TemplateVersionView } from '~/lib/spots';
 import { useAppStore } from '~/state/provider';
 
@@ -67,19 +67,16 @@ export function VersionBanner({
             <label htmlFor="spot-version" className="text-sm font-medium">
               Version
             </label>
-            <NativeSelect
+            <Select
               id="spot-version"
               value={moving?.to.id ?? current.id}
-              onChange={(e) => pick(orgId, spotId, e.target.value)}
+              onValueChange={(chosen) => pick(orgId, spotId, chosen)}
               className="w-full sm:min-w-44"
-            >
-              {versions.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.version}
-                  {v.id === current.id ? ' (this spot’s)' : newMajor(v, current) ? ' · new major' : ''}
-                </option>
-              ))}
-            </NativeSelect>
+              options={versions.map((v) => ({
+                value: v.id,
+                label: `${v.version}${v.id === current.id ? ' (this spot’s)' : newMajor(v, current) ? ' · new major' : ''}`,
+              }))}
+            />
           </div>
         )}
         {choosing && !moving && (

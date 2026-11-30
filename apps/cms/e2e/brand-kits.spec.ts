@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { axe, createOrg, disabledOnServer, holdFirst, hydrated, shots, signInAs, titleLayout, tool } from './helpers';
+import { axe, choose, createOrg, disabledOnServer, holdFirst, hydrated, shots, signInAs, titleLayout, tool } from './helpers';
 import { API_PORT } from './servers';
 
 /** This spec's own client address, so its sign-in has its own rate limit and leaves the other specs theirs. */
@@ -88,10 +88,10 @@ test('make a kit, see it on the real player as you pick colours, fix a pair that
   await expect.poll(() => themed(page, 'on-accent'), { timeout: 5_000 }).toEqual(['#000000']);
 
   // A font from the catalogue, drawn in its sample. A choice says so, with Undo, as the editors' do (#366).
-  await page.getByLabel('Display font').selectOption({ label: 'Archivo' });
+  await choose(page.getByLabel('Display font'), 'Archivo');
   await page.locator('[data-sonner-toast]').filter({ hasText: 'Display font changed' }).getByRole('button', { name: 'Undo' }).click();
-  await expect(page.getByLabel('Display font')).toHaveValue('');
-  await page.getByLabel('Display font').selectOption({ label: 'Montserrat' });
+  await expect(page.getByLabel('Display font')).toHaveText("The template's own");
+  await choose(page.getByLabel('Display font'), 'Montserrat');
   // It saves itself a second after the last edit, as the editors do (#366): no Save kit, no Discard.
   await expect(page.getByText(/Default kit · Saved \d/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save kit' })).toHaveCount(0);
@@ -103,7 +103,7 @@ test('make a kit, see it on the real player as you pick colours, fix a pair that
   await page.reload();
   await hydrated(page);
   await expect(page.getByLabel('Primary', { exact: true })).toHaveValue('#7a3e1d');
-  await expect(page.getByLabel('Display font')).toHaveValue('base/montserrat');
+  await expect(page.getByLabel('Display font')).toHaveText('Montserrat');
   await expect(page.getByText('Text on accent. Derived for 4.5:1 contrast')).toBeVisible();
 });
 
