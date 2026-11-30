@@ -13,10 +13,10 @@
  * tab has left that org changes nothing there. A create's idempotency key is made with the draft
  * and kept for every retry until a save is answered, so a retry after a lost answer makes no
  * second one; a retry with changed fields after a lost answer learns the record the lost one made
- * and changes it (`put`), unless the tab has left the org; `create` does the same for a record the
- * draft does not edit. A save belongs to the draft it was asked for: a draft dropped and started
- * again at the same key (a dialog closed and opened) is another, with saves and outcomes of its own.
- * Autosave is a debounce on top (`autosave`).
+ * and changes it (`put`), unless the tab has left the org, as does a retry after a later step of
+ * a save failed; `create` does the same for a record the draft does not edit. A save belongs to
+ * the draft it was asked for: a draft dropped and started again at the same key (a dialog closed
+ * and opened) is another, with saves and outcomes of its own. Autosave is a debounce on top (`autosave`).
  *
  * A draft's save stands in one `DraftState`, and `step` makes every change to it: what a page shows,
  * and whether closing the tab could lose an edit (`savesWaiting`), are read from that state alone.
@@ -170,7 +170,8 @@ interface SaveCall<E, C> {
    * idempotency key, never twice. A create whose answer was lost may have made the record, and then the server refuses
    * other input under the key: each input sent under it unanswered is sent again, which answers with the record it
    * made; the draft takes that record on at once, so a change whose answer is lost too conflicts on a record Reload
-   * finds, and the change goes to it.
+   * finds, and the change goes to it. A create answered takes its record on at once too, so a retry after a later step
+   * of the save failed changes it.
    */
   put: <I>(input: I, writes: Writes<I>) => Promise<Made>;
   /**
@@ -340,12 +341,16 @@ export function createVersionedDrafts<E, C = void>(options: DraftsOptions<E, C>)
       at = version;
       flight.result = { ...flight.result, version };
     };
-    /** Creates under the draft's idempotency key, never twice; `found` takes on the record a replay finds, before `change` goes to it. */
+    /**
+     * Creates under the draft's idempotency key, never twice; `found` takes on the record made, as its answer or a replay
+     * finds it, before anything else goes: a later step of the save that fails leaves it held, and the retry changes it.
+     */
     const create = async <I>(input: I, { create, change }: Writes<I>, found: (made: Made) => void): Promise<Made> => {
       const key = d.idempotencyKey;
       try {
         const made = await create(input, key);
         unanswered.delete(key);
+        found(made);
         return made;
       } catch (err) {
         if (err instanceof Refusal && (err.code === 'network' || err.code === 'error'))

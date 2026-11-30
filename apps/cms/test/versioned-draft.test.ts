@@ -14,6 +14,7 @@ import {
   type DraftEvent,
   type DraftState,
   type Drafts,
+  type Made,
   type Saved,
 } from '../src/state/versioned-draft';
 
@@ -512,6 +513,56 @@ describe('a create', () => {
     await settle();
     expect(draft('dialog')).toMatchObject({ state: { kind: 'opened' }, record: null, edit: { name: 'Second' } });
     expect(draft('dialog')?.idempotencyKey).not.toBe(sent[0]!.draft.idempotencyKey);
+  });
+
+  it('a create answered whose save then fails at a later step: the retry with an edit changes the record made, never makes a second (#698)', async () => {
+    // A server that keeps idempotency keys as dispatch does: the same call under a key answers with its first output
+    // again, another call under it is refused as reused; a change at an old version is refused as stale.
+    const rows = new Map<string, { version: number; name: string }>();
+    const keys = new Map<string, { call: string; made: Made }>();
+    const writes = {
+      create: async (input: Edit, key: string): Promise<Made> => {
+        const call = JSON.stringify(input);
+        const prior = keys.get(key);
+        if (prior && prior.call !== call) throw new Refusal('conflict', 'idempotency key was used for a different call', { idempotencyKey: true });
+        if (prior) return prior.made;
+        const made = { record: `rec_${rows.size + 1}`, version: 1 };
+        rows.set(made.record, { version: 1, name: input.name });
+        keys.set(key, { call, made });
+        return made;
+      },
+      change: async ({ record, version }: Made, input: Edit): Promise<Made> => {
+        const row = rows.get(record);
+        if (row?.version !== version) throw stale();
+        rows.set(record, { version: version + 1, name: input.name });
+        return { record, version: version + 1 };
+      },
+    };
+    /** The save's step after the create (a read of what it made, say): refused while this holds a refusal. */
+    let later: Refusal | null = new Refusal('error', 'Could not read the Schedule.');
+    let drafts: Drafts<Edit> = {};
+    let ids = 0;
+    const module = createVersionedDrafts<Edit>({
+      state: { read: () => drafts, write: (change) => (drafts = change(drafts)) },
+      async save({ draft, put }) {
+        const made = await put(draft.edit, writes);
+        if (later) throw later;
+        return made;
+      },
+      makeId: () => `key_${++ids}`,
+      currentOrg: () => A,
+      clock: fakeClock().clock,
+    });
+
+    module.open('dialog', start(null, null, 'Lunch'));
+    await module.save('dialog');
+    expect(drafts.dialog).toMatchObject({ record: 'rec_1', version: 1, state: { kind: 'refused', error: 'Could not read the Schedule.' } });
+
+    module.update('dialog', named('Brunch'));
+    later = null;
+    await module.save('dialog');
+    expect(drafts.dialog).toMatchObject({ record: 'rec_1', version: 2, state: { kind: 'saved' } });
+    expect([...rows]).toEqual([['rec_1', { version: 2, name: 'Brunch' }]]);
   });
 });
 
