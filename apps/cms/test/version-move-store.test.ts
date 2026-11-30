@@ -172,6 +172,26 @@ describe('a Version move in the spot editor', () => {
     expect(store.getState().versionMove.moving.spt_a).toMatchObject({ asking: null, edit: { templateVersionId: 'tv_2' } });
   });
 
+  it('Change version… opens the picker with no move picked; Cancel and Use version close it (#667)', async () => {
+    const { store } = setup([spot('spt_a', { headline: 'Hi' })]);
+    store.getState().chooseSpotVersion('spt_a');
+    expect(store.getState().versionMove).toMatchObject({ choosing: 'spt_a', moving: {} });
+    store.getState().cancelSpotMove('spt_a');
+    expect(store.getState().versionMove.choosing).toBeNull();
+
+    store.getState().chooseSpotVersion('spt_a');
+    store.getState().pickSpotVersion(ORG, 'spt_a', 'tv_2');
+    // Back to its own version, the move ends but the picker stays open.
+    store.getState().pickSpotVersion(ORG, 'spt_a', 'tv_1');
+    expect(store.getState().versionMove).toMatchObject({ choosing: 'spt_a', moving: {} });
+    store.getState().cancelSpotMove('spt_a');
+
+    store.getState().chooseSpotVersion('spt_a');
+    store.getState().pickSpotVersion(ORG, 'spt_a', 'tv_2');
+    await store.getState().useSpotVersion(ORG, 'spt_a');
+    expect(store.getState().versionMove).toMatchObject({ choosing: null, moving: {} });
+  });
+
   it('cancels a move with no edits without asking', () => {
     const { store } = setup([spot('spt_a', { headline: 'Hi' })]);
     store.getState().pickSpotVersion(ORG, 'spt_a', 'tv_2');

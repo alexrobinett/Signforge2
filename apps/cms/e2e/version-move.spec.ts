@@ -2,7 +2,7 @@
 // spot on one version that fits, listing the one that does not with the field it needs; its editor's banner picks
 // the version, says what the move drops and asks for before anything is saved, and Use version saves it. The card
 // fixture's 2.0.0 drops its note and shortens its headline (e2e/fixtures/version-card-2). Cancel asks before it
-// discards edits made during a move, and a spot on the newest version can move back to an older one (#667).
+// discards edits made during a move, and Change version… in ⋯ moves a spot on the newest version back to an older one (#667).
 import { expect, test, type Page } from '@playwright/test';
 import { axe, createOrg, hydrated, shots, signInAs, tool } from './helpers';
 
@@ -147,22 +147,30 @@ test('Cancel asks before it discards edits made during the move: Keep editing ke
   expect((await tool(page, 'get_spot', { spotId: before.spot.id })).spot).toMatchObject({ templateVersionId: v1, version: before.spot.version });
 });
 
-test('a spot on the newest version can move back to an older approved one (#667)', async () => {
+test('a spot on the newest version shows no banner, and Change version… in ⋯ moves it back to an older approved one (#667)', async () => {
   await page.goto(`/spots/${ids.Breakfast}`);
   await hydrated(page);
-  const banner = page.getByRole('region', { name: 'Version card (test) 2.0.0, the newest version' });
-  await expect(banner).toContainText('You can move this spot back to an older approved version.');
+  await expect(page.getByRole('heading', { name: 'Breakfast', level: 1 })).toBeVisible();
+  await expect(page.getByRole('region', { name: /Version card \(test\)/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'More actions: change version, delete' }).click();
+  await page.getByRole('menuitem', { name: 'Change version…' }).click();
+  const banner = page.getByRole('region', { name: 'Another version of Version card (test)' });
   const picker = banner.getByLabel('Version');
+  await expect(picker).toBeFocused();
   await expect(picker.getByRole('option')).toHaveText(['2.0.0 (this spot’s)', '1.0.0']);
   await axe(page);
-  await shots(page, '667-editor-newest');
+  await shots(page, '667-editor-change-version');
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await shots(page, '667-editor-newest-phone');
+  await shots(page, '667-editor-change-version-phone');
   await page.setViewportSize({ width: 1280, height: 720 });
+  // Cancel before a version is picked closes it.
+  await banner.getByRole('button', { name: 'Cancel' }).click();
+  await expect(banner).toHaveCount(0);
 
+  await page.getByRole('button', { name: 'More actions: change version, delete' }).click();
+  await page.getByRole('menuitem', { name: 'Change version…' }).click();
   await picker.selectOption({ label: '1.0.0' });
-  // A move being chosen renames the banner.
-  await page.getByRole('region', { name: 'Another version of Version card (test)' }).getByRole('button', { name: 'Use version 1.0.0' }).click();
+  await banner.getByRole('button', { name: 'Use version 1.0.0' }).click();
   await expect.poll(async () => (await spot('Breakfast')).templateVersionId).toBe(v1);
 });

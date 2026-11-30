@@ -41,11 +41,15 @@ interface BulkMove {
 interface VersionMoveState {
   /** By spot id. */
   moving: Record<string, Moving>;
+  /** The spot whose picker Change version… opened, a move not yet picked: the banner shows for it with no newer version. */
+  choosing: string | null;
   bulk: BulkMove | null;
 }
 
 export interface VersionMoveSlice {
   versionMove: VersionMoveState;
+  /** Change version…: the banner's picker, for a move to any approved version, an older one too (#667). */
+  chooseSpotVersion: (spotId: string) => void;
   /** Picks a version for the spot's draft: a move to choose, or, at its own version, none. */
   pickSpotVersion: (orgId: string, spotId: string, templateVersionId: string) => void;
   /** An edit of the draft while its move is being chosen. */
@@ -66,9 +70,13 @@ export const createVersionMoveSlice: SliceCreator<VersionMoveSlice> = (set, get,
   const moves = (change: (m: VersionMoveState) => VersionMoveState) => set((s) => ({ versionMove: change(s.versionMove) }));
   const versions = (orgId: string) => versionsById(queryClient.getQueryData(templatesQuery(orgId).queryKey)?.templates ?? []);
   const without = (moving: Record<string, Moving>, spotId: string) => Object.fromEntries(Object.entries(moving).filter(([id]) => id !== spotId));
+  // A move ended, or Cancel before one was picked: the picker Change version… opened closes too.
+  const end = (m: VersionMoveState, spotId: string) => ({ ...m, moving: without(m.moving, spotId), choosing: m.choosing === spotId ? null : m.choosing });
 
   return {
-    versionMove: { moving: {}, bulk: null },
+    versionMove: { moving: {}, choosing: null, bulk: null },
+
+    chooseSpotVersion: (spotId) => moves((m) => ({ ...m, choosing: spotId })),
 
     pickSpotVersion(orgId, spotId, templateVersionId) {
       const spot = queryClient.getQueryData(spotQuery(orgId, spotId).queryKey);
@@ -80,8 +88,10 @@ export const createVersionMoveSlice: SliceCreator<VersionMoveSlice> = (set, get,
         moves((m) => ({ ...m, moving: { ...m.moving, [spotId]: { ...was, asking: templateVersionId } } }));
         return;
       }
+      // Its own version: no move, the picker still open.
       if (templateVersionId === spot.templateVersionId) {
-        get().discardSpotMove(spotId);
+        moves((m) => ({ ...m, moving: without(m.moving, spotId) }));
+        get().redrawStage();
         return;
       }
       const all = versions(orgId);
@@ -104,7 +114,7 @@ export const createVersionMoveSlice: SliceCreator<VersionMoveSlice> = (set, get,
     cancelSpotMove(spotId) {
       const was = get().versionMove.moving[spotId];
       const own = was && queryClient.getQueryData(spotQuery(was.orgId, spotId).queryKey)?.templateVersionId;
-      if (was && own) get().pickSpotVersion(was.orgId, spotId, own);
+      if (was && own && was.edit !== was.planned) moves((m) => ({ ...m, moving: { ...m.moving, [spotId]: { ...was, asking: own } } }));
       else get().discardSpotMove(spotId);
     },
 
@@ -115,9 +125,11 @@ export const createVersionMoveSlice: SliceCreator<VersionMoveSlice> = (set, get,
 
     discardSpotMove(spotId) {
       const was = get().versionMove.moving[spotId];
-      moves((m) => ({ ...m, moving: without(m.moving, spotId) }));
+      const own = was && queryClient.getQueryData(spotQuery(was.orgId, spotId).queryKey)?.templateVersionId;
+      const next = was?.asking && was.asking !== own ? was.asking : null;
+      moves((m) => (next ? { ...m, moving: without(m.moving, spotId) } : end(m, spotId)));
       // The question was asked for another version: its move starts from the draft.
-      if (was?.asking) get().pickSpotVersion(was.orgId, spotId, was.asking);
+      if (was && next) get().pickSpotVersion(was.orgId, spotId, next);
       else get().redrawStage();
     },
 
@@ -125,7 +137,7 @@ export const createVersionMoveSlice: SliceCreator<VersionMoveSlice> = (set, get,
       const was = get().versionMove.moving[spotId];
       if (!was || was.orgId !== orgId) return;
       get().editSpot(orgId, spotId, () => was.edit);
-      moves((m) => ({ ...m, moving: without(m.moving, spotId) }));
+      moves((m) => end(m, spotId));
       await get().saveSpotDraft(spotId);
     },
 

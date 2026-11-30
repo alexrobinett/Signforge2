@@ -7,8 +7,9 @@
  * Fill from a flyer updates a template spot (#264): its review takes the form's place, with the stage
  * first on a phone, until it is kept or let go (src/components/spots/fill-review.tsx).
  * A newer approved version of its template shows a banner whose picker moves the draft to another version (#451,
- * src/components/spots/version-move.tsx), and on the newest, an older one (#667): the form and stage show the move
- * until Use version saves it or Cancel, which asks first when the move was edited (#667).
+ * src/components/spots/version-move.tsx); Change version… in the ⋯ menu opens it for any other approved version, an
+ * older one too (#667). The form and stage show the move until Use version saves it or Cancel, which asks first when
+ * the move was edited (#667).
  * Delete (#242) asks first; a spot a playlist plays is refused, and the dialog links those playlists.
  * The stage's orientation, scale, brand kit and data are in the URL:
  * `?o=portrait&scale=actual&kit=<id>&data=fallback`.
@@ -36,7 +37,7 @@ import { Input } from '~/components/ui/input';
 import { NativeSelect } from '~/components/ui/select';
 import { useCanManage, useCanPublish, useOrgId } from '~/lib/live';
 import { boundSource, typedFields } from '~/lib/live-data';
-import { draftOf, movingAsks, publishWord, seconds, versionPlace, versionsById, type SpotDraft, type SpotView } from '~/lib/spots';
+import { approvedVersions, draftOf, movingAsks, publishWord, seconds, versionPlace, versionsById, type SpotDraft, type SpotView } from '~/lib/spots';
 import { assetsQuery, brandKitsQuery, dataSourceQuery, dataSourcesQuery, spotPreviewQuery, spotQuery, templatesQuery } from '~/queries/spots';
 import { useAppStore } from '~/state/provider';
 import { spotShown } from '~/state/spot-editor';
@@ -120,6 +121,8 @@ function SpotEditor() {
   const deleting = useAppStore((s) => s.spotEditor.deleting);
   const askDelete = useAppStore((s) => s.askDeleteSpot);
   const deleteSpot = useAppStore((s) => s.deleteSpot);
+  const choosing = useAppStore((s) => s.versionMove.choosing === spotId);
+  const chooseVersion = useAppStore((s) => s.chooseSpotVersion);
 
   if (!spot || !shownDraft) return null;
   const draft = shownDraft;
@@ -153,7 +156,16 @@ function SpotEditor() {
             }}
           />
         )}
-        {canManage && <EditorMoreMenu onDelete={() => askDelete(true)} />}
+        {canManage && (
+          <EditorMoreMenu
+            onDelete={() => askDelete(true)}
+            changeVersion={
+              place && approvedVersions(place.template).some((v) => v.id !== place.current.id)
+                ? { onSelect: () => chooseVersion(spotId), focus: 'spot-version' }
+                : undefined
+            }
+          />
+        )}
       </EditorHeader>
       {place && (
         <VersionBanner
@@ -167,6 +179,7 @@ function SpotEditor() {
               ? { to: version, dropped: moving.dropped, asks: movingAsks(moving.edit, version), saving: state?.kind === 'saving', asking: moving.asking }
               : null
           }
+          choosing={choosing}
           canManage={canManage}
         />
       )}
