@@ -1,0 +1,14 @@
+{
+  "id": "version-card",
+  "version": "1.0.0",
+  "name": "Version card (test)",
+  "description": "Test fixture: version 1.0.0 of a card that 2.0.0 (../version-card-2) changes in breaking ways, for Version moves (#451).",
+  "fields": {
+    "headline": { "type": "text", "label": "Headline", "default": "Hello", "maxLength": 40 },
+    "note": { "type": "text", "label": "Note", "default": "A note" }
+  },
+  "duration": { "defaultMs": 10000, "minMs": 4000, "maxMs": 60000 },
+  "orientations": ["landscape", "portrait"],
+  "uses": [],
+  "background": "#000"
+}

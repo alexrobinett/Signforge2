@@ -346,7 +346,9 @@ export const createAgentDrawerSlice: SliceCreator<AgentDrawerSlice> = (set, get,
       ]);
       let versions = versionsById(templates.templates);
       // A spot on a template version added since the templates were read: read them again.
-      const wanted = calls.flatMap((c) => (c.tool === 'save_spot' && typeof c.before?.templateVersionId === 'string' ? [c.before.templateVersionId] : []));
+      const wanted = calls.flatMap((c) =>
+        c.tool === 'save_spot' ? [c.before?.templateVersionId, c.input.templateVersionId].filter((id) => typeof id === 'string') : [],
+      );
       if (wanted.some((id) => !versions.has(id))) versions = versionsById((await queryClient.query({ ...templatesQuery(orgId), staleTime: 0 })).templates);
       const context = {
         screens: fleet.screens,
@@ -354,7 +356,10 @@ export const createAgentDrawerSlice: SliceCreator<AgentDrawerSlice> = (set, get,
         entries: schedule.entries,
         playlists: playlists.playlists,
         spots: spots.spots,
-        fieldsOf: (id: string) => versions.get(id)?.manifest.fields,
+        versionOf: (id: string) => {
+          const v = versions.get(id);
+          return v && { version: v.version, fields: v.manifest.fields };
+        },
         at: new Date(),
       };
       const summaries = calls.map((call) => summarize(call, context));
@@ -372,7 +377,8 @@ export const createAgentDrawerSlice: SliceCreator<AgentDrawerSlice> = (set, get,
     const orgId = orgOnScreen(router);
     if (call.tool !== 'save_spot' || !spot || !orgId || !isRow(call.before)) return;
     const versions = versionsById(queryClient.getQueryData(templatesQuery(orgId).queryKey)?.templates ?? []);
-    const fields = versions.get(String(call.before.templateVersionId))?.manifest.fields ?? {};
+    // A Version move's fields are the version's it moved to (#451).
+    const fields = versions.get(String(call.input.templateVersionId ?? call.before.templateVersionId))?.manifest.fields ?? {};
     const was = isRow(call.before.data) ? call.before.data : {};
     const now = isRow(call.input.data) ? call.input.data : was;
     // Each field whose value the save changed: by the template's fields, or by the data's own keys while they are not read.

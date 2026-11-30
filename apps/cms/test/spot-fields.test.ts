@@ -68,6 +68,7 @@ describe('a photo with its toggle in the spot editor (#252)', () => {
   it('asks for a photo when its toggle is bound to live data, even with a static false, as a publish does (#285)', () => {
     const draft: SpotDraft = {
       name: 'Welcome',
+      templateVersionId: null,
       durationMs: 10_000,
       data: { showPhoto: false },
       assets: {},
@@ -91,6 +92,7 @@ describe('a photo whose toggle is a live field (#304)', () => {
   it('says nothing about the photo while the unbound toggle is off, as a publish does', () => {
     const draft: SpotDraft = {
       name: 'Welcome',
+      templateVersionId: null,
       durationMs: 10_000,
       data: { showPhoto: false },
       assets: {},
@@ -116,7 +118,17 @@ describe('date and datetime fields in the spot editor', () => {
   };
   /** The `<input>` the form draws for a field, from the spot editor's markup with `data`. */
   const input = (data: Record<string, unknown>, id: string) => {
-    const draft: SpotDraft = { name: 'Launch', durationMs: 10_000, data, assets: {}, bindings: {}, assetId: null, fit: 'cover', url: '' };
+    const draft: SpotDraft = {
+      name: 'Launch',
+      templateVersionId: null,
+      durationMs: 10_000,
+      data,
+      assets: {},
+      bindings: {},
+      assetId: null,
+      fit: 'cover',
+      url: '',
+    };
     const html = formHtml({ fields, shown: fields, draft, assets: [] });
     return new RegExp(`<input[^>]*id="${id}"[^>]*>`).exec(html)?.[0] ?? '';
   };
@@ -178,6 +190,7 @@ describe('a new spot in the editor (#359)', () => {
   };
   const draft = (data: Record<string, unknown>): SpotDraft => ({
     name: 'Promo',
+    templateVersionId: null,
     durationMs: 8000,
     data,
     assets: {},
@@ -248,7 +261,17 @@ describe('a spot’s sample text in the editor (#360)', () => {
   const data = sampleData({ fields });
   /** The editor's form over the saved spot's `sampleFields`, as the server answers them: on a reload, or in another tab, as here. */
   const html = (sampleFields: SampleFields | null) => {
-    const draft: SpotDraft = { name: 'Pier', durationMs: 10_000, data, assets: {}, bindings: {}, assetId: null, fit: 'cover', url: '' };
+    const draft: SpotDraft = {
+      name: 'Pier',
+      templateVersionId: null,
+      durationMs: 10_000,
+      data,
+      assets: {},
+      bindings: {},
+      assetId: null,
+      fit: 'cover',
+      url: '',
+    };
     return formHtml({ fields, shown: fields, draft, assets: [], sampleFields });
   };
   const input = (markup: string, id: string) => new RegExp(`<input[^>]*id="${id}"[^>]*>`).exec(markup)?.[0] ?? '';

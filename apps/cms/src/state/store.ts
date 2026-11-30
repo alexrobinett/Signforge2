@@ -33,6 +33,7 @@ import { createSignInSlice, type SignInSlice } from './sign-in';
 import { createSpotEditorSlice, type SpotEditorSlice } from './spot-editor';
 import { createSpotSourceSlice, type SpotSourceSlice } from './spot-source';
 import { createTargetPickerSlice, type TargetPickerSlice } from './target-picker';
+import { createVersionMoveSlice, type VersionMoveSlice } from './version-move';
 
 export type AppState = UiSlice &
   SignInSlice &
@@ -43,6 +44,7 @@ export type AppState = UiSlice &
   CommandMenuSlice &
   SettingsSlice &
   SpotEditorSlice &
+  VersionMoveSlice &
   PlaylistEditorSlice &
   SpotSourceSlice &
   IntegrationsSlice &
@@ -81,6 +83,7 @@ export function createAppStore(deps: StoreDeps): AppStore {
     ...createCommandMenuSlice(set, get, deps),
     ...createSettingsSlice(set, get, deps),
     ...createSpotEditorSlice(set, get, deps),
+    ...createVersionMoveSlice(set, get, deps),
     ...createSpotSourceSlice(set, get, deps),
     ...createPlaylistEditorSlice(set, get, deps),
     ...createBrandKitsSlice(set, get, deps),

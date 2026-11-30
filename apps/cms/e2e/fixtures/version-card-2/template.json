@@ -1,0 +1,14 @@
+{
+  "id": "version-card",
+  "version": "2.0.0",
+  "name": "Version card (test)",
+  "description": "Test fixture: version 2.0.0 of ../version-card, a new major: the note is gone, the headline is shorter, and a badge is new (#451).",
+  "fields": {
+    "headline": { "type": "text", "label": "Headline", "default": "Hello", "maxLength": 12 },
+    "badge": { "type": "text", "label": "Badge", "default": "New" }
+  },
+  "duration": { "defaultMs": 10000, "minMs": 4000, "maxMs": 60000 },
+  "orientations": ["landscape", "portrait"],
+  "uses": [],
+  "background": "#000"
+}

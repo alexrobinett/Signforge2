@@ -13,6 +13,13 @@ const FIELDS: Record<string, FieldDef> = {
   qrUrl: { type: 'url', label: 'QR code link', default: '' },
 };
 
+/** Card 1.1.0 (#451): no QR link, and a new badge with a default. */
+const FIELDS2: Record<string, FieldDef> = {
+  headline: FIELDS.headline!,
+  look: FIELDS.look!,
+  badge: { type: 'text', label: 'Badge', default: 'New' },
+};
+
 const screen = (id: string, name: string) => ({ id, name, timezone: 'UTC' });
 const CONTEXT: DraftContext = {
   screens: [screen('scr_lobby', 'Lobby'), screen('scr_dt1', 'Drive-thru 1'), screen('scr_dt2', 'Drive-thru 2')],
@@ -25,7 +32,7 @@ const CONTEXT: DraftContext = {
     { id: 'pls_breakfast', name: 'Breakfast', spotIds: [], isDefault: false },
   ],
   spots: [{ id: 'spt_promo', name: 'Promo' }],
-  fieldsOf: (id) => (id === 'tpv_card' ? FIELDS : undefined),
+  versionOf: (id) => (id === 'tpv_card' ? { version: '1.0.0', fields: FIELDS } : id === 'tpv_card2' ? { version: '1.1.0', fields: FIELDS2 } : undefined),
   // A Monday at noon.
   at: new Date('2026-11-23T12:00:00Z'),
 };
@@ -65,6 +72,31 @@ describe('summarize', () => {
       ],
       reach: 'Reaches 2 screens at the next publish',
     });
+  });
+
+  it('says a Version move: the versions, the new fields as the version moved to names them, and what it drops (#451)', () => {
+    const s = summarize(
+      {
+        token: 'tok',
+        tool: 'save_spot',
+        input: { spotId: 'spt_promo', templateVersionId: 'tpv_card2', data: { headline: 'Breakfast served', look: 'day', badge: 'Hot' }, ifVersion: 3 },
+        target: { kind: 'spot', id: 'spt_promo' },
+        before: {
+          id: 'spt_promo',
+          name: 'Promo',
+          durationMs: 8000,
+          templateVersionId: 'tpv_card',
+          data: { headline: 'Breakfast served', look: 'day', qrUrl: 'https://order.example' },
+          version: 3,
+        },
+      },
+      CONTEXT,
+    );
+    expect(s.lines).toEqual([
+      { label: 'Template version', before: '1.0.0', after: '1.1.0', check: false },
+      { label: 'QR code link, which 1.1.0 does not have', before: 'https://order.example', after: '(empty)', check: false },
+      { label: 'Badge', before: '(empty)', after: 'Hot', check: false },
+    ]);
   });
 
   it('says where a new entry wins: breakfast weekdays 6-11 on the drive-thrus, above their entry', () => {

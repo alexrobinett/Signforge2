@@ -8,7 +8,7 @@
  * holds it back until then.
  */
 import { spotProblems } from '@signforge/compiler';
-import { DEFAULT_FIT, draftCheck, sampleAfterEdit, sampleData, sampleFieldsOf, unverified } from '@signforge/compiler/draft';
+import { DEFAULT_FIT, draftCheck, planMove, sampleAfterEdit, sampleData, sampleFieldsOf, unverified } from '@signforge/compiler/draft';
 import {
   liveSources,
   missingColumns,
@@ -61,7 +61,16 @@ async function requireVersion(org: OrgScope, templateVersionId: string) {
   if (!v) throw notFound('template version', templateVersionId);
   // Registering checked it (register_template_version).
   const manifest: TemplateManifest = JSON.parse(v.manifestJson);
-  return { key: templateKey(manifest, v.orgId ?? 'base'), manifest, html: v.bundleSha256 };
+  return { key: templateKey(manifest, v.orgId ?? 'base'), manifest, html: v.bundleSha256, templateId: v.templateId, status: v.status };
+}
+
+/** Where a Version move (#451) may go: an approved version of the spot's own template, newer or older. */
+async function moveTarget(org: OrgScope, from: Awaited<ReturnType<typeof requireVersion>>, templateVersionId: string) {
+  const to = await requireVersion(org, templateVersionId);
+  if (to.templateId !== from.templateId)
+    throw invalid('templateVersionId', [`${to.key} is another template's version: a spot moves only between versions of its own (${from.key})`]);
+  if (to.status !== 'approved') throw invalid('templateVersionId', [`${to.key} is ${to.status}: a spot moves only to an approved version`]);
+  return to;
 }
 
 const invalid = (path: string, problems: string[]) =>
@@ -250,7 +259,7 @@ const getSpot = defineTool({
 const saveSpot = defineTool({
   name: 'save_spot',
   description:
-    "Create a spot as a draft, or change one's draft. Without spotId, a name, a kind and an idempotencyKey: kind template, a templateVersionId (an approved version from read) with optional data and assets; kind image or video, an assetId and a fit; kind url, an https url. With spotId and the ifVersion you read, the fields you give change, each of data, assets and bindings as a whole set. describe(spot) has the rules: defaults, the template's checks, what is fixed once made, sample copy and bindings. Returns { spot }.",
+    "Create a spot as a draft, or change one's draft. Without spotId, a name, a kind and an idempotencyKey: kind template, a templateVersionId (an approved version from read) with optional data and assets; kind image or video, an assetId and a fit; kind url, an https url. With spotId and the ifVersion you read, the fields you give change, each of data, assets and bindings as a whole set. describe(spot) has the rules: defaults, the template's checks, version moves, what is fixed once made, sample copy and bindings. Returns { spot, dropped }.",
   scope: 'content:draft',
   minRole: 'editor',
   mutates: true,
@@ -293,62 +302,70 @@ const saveSpot = defineTool({
             sampleFieldsJson: sample && JSON.stringify(sample),
           }),
         );
-        return { spot: spotView(row) };
+        return { spot: spotView(row), dropped: [] };
       }
       if (input.templateVersionId) throw invalid('templateVersionId', [`a ${kind} spot has no template`]);
       const durationMs = input.durationMs ?? DEFAULT_MEDIA_MS;
       if (kind === 'url') {
         if (!input.url) throw invalid('url', ['a url spot needs a url']);
-        return { spot: spotView(write(await org.spots.stage.insert({ name, kind: 'url', durationMs, url: input.url }))) };
+        return { spot: spotView(write(await org.spots.stage.insert({ name, kind: 'url', durationMs, url: input.url }))), dropped: [] };
       }
       if (!input.assetId) throw invalid('assetId', [`a ${kind} spot needs an assetId`]);
       await checkMedia(org, kind, input.assetId);
       return {
         spot: spotView(write(await org.spots.stage.insert({ name, kind, durationMs, assetId: input.assetId, fit: input.fit ?? DEFAULT_FIT }))),
+        dropped: [],
       };
     }
-    for (const fixed of ['kind', 'templateVersionId', 'sample'] as const)
+    for (const fixed of ['kind', 'sample'] as const)
       if (input[fixed] !== undefined) throw invalid(fixed, [`a spot's ${fixed} is fixed once made: create another spot for another`]);
     // An edit that changes nothing writes nothing to guard it, so it is refused, as save_playlist's is (review of #410).
-    if (![name, input.durationMs, input.data, input.assets, input.bindings, input.assetId, input.fit, input.url].some((x) => x !== undefined))
+    if (
+      ![name, input.durationMs, input.templateVersionId, input.data, input.assets, input.bindings, input.assetId, input.fit, input.url].some(
+        (x) => x !== undefined,
+      )
+    )
       throw invalid('spotId', ['nothing to change']);
     const row = await requireSpot(org, spotId);
     refuseOtherKinds(row.kind, input);
+    if (input.templateVersionId !== undefined && row.kind !== 'template') throw invalid('templateVersionId', [`a ${row.kind} spot has no template`]);
     const bound = await bindingsOf(org, input.bindings);
-    const t = row.kind === 'template' && row.templateVersionId ? await requireVersion(org, row.templateVersionId) : null;
-    if (t) {
-      checkTemplateDraft(t, {
-        durationMs: input.durationMs ?? row.durationMs,
-        data: input.data ?? parsed(row.dataJson) ?? {},
-        assets: input.assets ?? parsed(row.assetMapJson) ?? {},
-        bindings: bound ?? parsed(row.bindingsJson) ?? {},
-      });
-    }
+    const from = row.kind === 'template' && row.templateVersionId ? await requireVersion(org, row.templateVersionId) : null;
+    // A Version move (#451): to the same version is none.
+    const to =
+      from && input.templateVersionId && input.templateVersionId !== row.templateVersionId ? await moveTarget(org, from, input.templateVersionId) : null;
+    const was = {
+      data: parsed<Record<string, unknown>>(row.dataJson) ?? {},
+      assets: parsed<Record<string, string>>(row.assetMapJson) ?? {},
+      bindings: parsed<Record<string, StoredBinding>>(row.bindingsJson) ?? {},
+      sample: parsed<SampleFields>(row.sampleFieldsJson),
+    };
+    const moved = from && to ? planMove(was, from.manifest, to.manifest) : { ...was, dropped: [] };
+    const t = to ?? from;
+    const content = { data: input.data ?? moved.data, assets: input.assets ?? moved.assets, bindings: bound ?? moved.bindings };
+    if (t) checkTemplateDraft(t, { durationMs: input.durationMs ?? row.durationMs, ...content });
     if ((row.kind === 'image' || row.kind === 'video') && input.assetId) await checkMedia(org, row.kind, input.assetId);
     // A sample field this edit changes, or binds, is the person's now (#360).
-    const sample = parsed<SampleFields>(row.sampleFieldsJson);
-    const left =
-      sample &&
-      sampleAfterEdit(
-        sample,
-        t?.manifest.fields ?? {},
-        { data: parsed(row.dataJson) ?? {} },
-        { data: input.data ?? parsed(row.dataJson) ?? {}, bindings: bound ?? parsed(row.bindingsJson) ?? {} },
-      );
+    const left = moved.sample && sampleAfterEdit(moved.sample, t?.manifest.fields ?? {}, { data: moved.data }, content);
     const patch = {
       name: input.name,
       durationMs: input.durationMs,
-      dataJson: input.data && JSON.stringify(input.data),
-      assetMapJson: input.assets && JSON.stringify(input.assets),
-      bindingsJson: bound && bindingsJson(bound),
+      // A move writes the content it planned, whatever the input left out.
+      templateVersionId: to ? input.templateVersionId : undefined,
+      dataJson: input.data || to ? JSON.stringify(content.data) : undefined,
+      assetMapJson: input.assets || to ? JSON.stringify(content.assets) : undefined,
+      bindingsJson: bound || to ? bindingsJson(content.bindings) : undefined,
       assetId: input.assetId,
       fit: input.fit,
       url: input.url,
-      ...(sample && { sampleFieldsJson: left && JSON.stringify(left) }),
+      ...(was.sample && { sampleFieldsJson: left && JSON.stringify(left) }),
     };
     // An agent's edit is its proposal (#116): the draft it replaces is kept beside it, so it is held to the version read.
     write(await keptFor(org, actor, 'spot', row));
-    return { spot: spotView(write(await org.spots.stage.update(row, patch, input.ifVersion ?? (isAgent(actor) ? row.rowVersion : undefined)))) };
+    return {
+      spot: spotView(write(await org.spots.stage.update(row, patch, input.ifVersion ?? (isAgent(actor) ? row.rowVersion : undefined)))),
+      dropped: moved.dropped,
+    };
   },
 });
 

@@ -4,7 +4,8 @@
  *
  * A keystroke changes the spot's draft here. The stage gets it 40 ms later: the draft is compiled
  * in the browser (`compilePreview`) and posted to the player, so nothing on that path waits on the
- * network. A draft the compiler refuses is not posted, so the stage keeps the last valid frame.
+ * network. A draft the compiler refuses is not posted, so the stage keeps the last valid frame, unless that frame
+ * is another version's (a Version move being chosen): then the stage says the draft is not shown yet, and why.
  * Each spot's draft is a versioned draft (./versioned-draft.ts): its save to the server
  * (`save_spot`) waits a second after the last edit, sends the version the editor opened with as
  * `ifVersion`, chains the version each save returns, and writes the saved spot into the Query
@@ -91,6 +92,11 @@ interface SpotEditorState {
    * empty one too, before its field is marked), an image still being checked, a template version not approved.
    */
   refusals: string[];
+  /**
+   * While holding, the version the draft is on when the frame held is another version's (a Version move being chosen,
+   * #451): the stage says the draft is not shown, rather than show a frame of a version the form is not on.
+   */
+  holdingVersion: string | null;
   /** Whether the player has said it plays the draft. */
   playing: boolean;
   /** The spot the player last said is on screen. */
@@ -182,6 +188,7 @@ const initial: SpotEditorState = {
   picking: null,
   holding: false,
   refusals: [],
+  holdingVersion: null,
   playing: false,
   playingSpot: null,
   stageError: null,
@@ -201,6 +208,8 @@ interface StageLink {
   inView: boolean;
   /** A draw to make once the stage is back in view: asked for out of view, or failed there. */
   owed: boolean;
+  /** The template version of the spot draft the frame last drew, or null: a playlist, or nothing drawn yet. */
+  drawn: string | null;
 }
 
 /** The draft the spot's page shows and edits in `orgId`, or null for the spot as read (`shown`). */
@@ -246,7 +255,7 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
     if (!d.name.trim()) return true;
     if (spot.kind === 'url') return !safeUrl(d.url);
     if (spot.kind !== 'template') return false;
-    const v = versionsById(queryClient.getQueryData(templatesQuery(orgId).queryKey)?.templates ?? []).get(spot.templateVersionId ?? '');
+    const v = versionsById(queryClient.getQueryData(templatesQuery(orgId).queryKey)?.templates ?? []).get(d.templateVersionId ?? '');
     if (!v) return false;
     const { minMs, maxMs } = v.manifest.duration;
     if (d.durationMs < minMs || d.durationMs > maxMs) return true;
@@ -257,13 +266,17 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
   /** The spot target's draft, compiled; undefined while what it needs is not loaded. */
   async function spotDraft(
     t: StageTarget & { spotId: string; fallback?: boolean },
-  ): Promise<{ manifest?: ScreenManifest; problems: string[]; refusals?: string[]; data?: DataSnapshot[] } | undefined> {
+  ): Promise<
+    { manifest?: ScreenManifest; problems: string[]; refusals?: string[]; data?: DataSnapshot[]; version?: { id: string; version: string } } | undefined
+  > {
     const spot = savedSpot(t.orgId, t.spotId);
     const preview = queryClient.getQueryData(spotPreviewQuery(t.orgId, t).queryKey);
     const templates = queryClient.getQueryData(templatesQuery(t.orgId).queryKey)?.templates;
     const assets = queryClient.getQueryData(assetsQuery(t.orgId).queryKey)?.assets;
     if (!spot || !preview || !templates || !assets) return undefined;
-    const edited = spotShown(get().spotEditor, t.orgId, spot) ?? draftOf(spot);
+    // A Version move being chosen (#451) plays as it would be, before it is saved.
+    const moving = get().versionMove.moving[t.spotId];
+    const edited = (moving?.orgId === t.orgId ? moving.edit : null) ?? spotShown(get().spotEditor, t.orgId, spot) ?? draftOf(spot);
     // An update the agent would make (#264) plays while its review is open, before anything is kept.
     const review = get().agent.reviews[t.spotId];
     const draft = review ? { ...edited, data: review.data } : edited;
@@ -287,9 +300,9 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
       return table ? [{ id, version: 0, fetchedAt: now, checkedAt: now, data: table }] : [];
     };
     // The stage shows one spot: its reasons need no "spot <id>:" before them, and its fields' are said by their labels (#359).
-    const fields = versionsById(templates).get(spot.templateVersionId ?? '')?.manifest.fields ?? {};
-    const refusals = result.manifest ? [] : result.problems.map((p) => problemWords(p.replace(`spot ${spot.id}: `, ''), fields));
-    return { ...result, refusals, data: (await Promise.all(sources.map(latest))).flat() };
+    const version = versionsById(templates).get(draft.templateVersionId ?? '');
+    const refusals = result.manifest ? [] : result.problems.map((p) => problemWords(p.replace(`spot ${spot.id}: `, ''), version?.manifest.fields ?? {}));
+    return { ...result, refusals, data: (await Promise.all(sources.map(latest))).flat(), version };
   }
 
   async function redraw() {
@@ -306,7 +319,8 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
     }
     if (!result || seq !== stage.seq || stage.target?.frame !== t.frame) return;
     if (!result.manifest) {
-      editor((x) => ({ ...x, holding: true, refusals: result.refusals ?? [] }));
+      const other = result.version && result.version.id !== stage.drawn ? result.version.version : null;
+      editor((x) => ({ ...x, holding: true, refusals: result.refusals ?? [], holdingVersion: other }));
       return;
     }
     // Compiled whatever is in view, so what the draft leaves out (a playlist's row warnings) stays current; posted only to a frame in view,
@@ -316,10 +330,11 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
       return;
     }
     t.frame.postMessage({ sfPreview: PREVIEW_PROTOCOL, type: 'draft', manifest: result.manifest, data: result.data ?? [] }, location.origin);
-    editor((x) => ({ ...x, holding: false, refusals: [] }));
+    stage.drawn = result.version?.id ?? null;
+    editor((x) => ({ ...x, holding: false, refusals: [], holdingVersion: null }));
   }
 
-  const stage: StageLink = { target: null, listening: null, seq: 0, inView: true, owed: false };
+  const stage: StageLink = { target: null, listening: null, seq: 0, inView: true, owed: false, drawn: null };
 
   /** What the stage's player says. Only the attached frame, on this origin, is listened to. */
   const hear = (e: MessageEvent) => {
@@ -346,7 +361,13 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
       if (!spot) throw new Refusal('not_found', 'This spot was deleted.');
       const kindFields =
         spot.kind === 'template'
-          ? { data: d.data, assets: d.assets, bindings: d.bindings }
+          ? {
+              data: d.data,
+              assets: d.assets,
+              bindings: d.bindings,
+              // A Version move (#451) goes in the same save as the content it planned.
+              ...(d.templateVersionId && d.templateVersionId !== spot.templateVersionId && { templateVersionId: d.templateVersionId }),
+            }
           : spot.kind === 'url'
             ? { url: d.url }
             : { fit: d.fit, ...(d.assetId ? { assetId: d.assetId } : {}) };
@@ -407,7 +428,10 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
       }
       const changed = stage.target?.frame !== target?.frame;
       stage.target = target;
-      if (changed) editor((e) => ({ ...e, holding: false, refusals: [], playing: false, playingSpot: null, stageError: null }));
+      if (changed) {
+        stage.drawn = null;
+        editor((e) => ({ ...e, holding: false, refusals: [], holdingVersion: null, playing: false, playingSpot: null, stageError: null }));
+      }
       void redraw();
     },
 
