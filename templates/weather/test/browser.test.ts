@@ -270,5 +270,5 @@ for (const orientation of ['landscape', 'portrait'] as const)
     expect(found).toEqual([]);
     // At 1080p, 1vmin is 10.8px: 40vmin in portrait, 34vmin in landscape.
     const size = orientation === 'portrait' ? 432 : 367;
-    expect([sizes['72°F'], sizes['-8°C']].map(Math.round)).toEqual([size, size]);
+    expect([Math.round(sizes['72°F']!), Math.round(sizes['-8°C']!)]).toEqual([size, size]);
   });
