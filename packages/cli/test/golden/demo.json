@@ -101,12 +101,12 @@
     }
   },
   "files": {
-    "fb212e5d07825051ca185a49e65aa979503628144fada2caa9c44b12cc282e68": {
-      "size": 399909,
+    "c442fbd3cca4a510ff6c12b220f5f58f84028dc61d5a4224dfafba6c38a1faba": {
+      "size": 400274,
       "type": "text/html"
     },
-    "2991bdec140b5f8187bcad78707d4a4c8c51568329319c8c6f9130eb0fdf0a5f": {
-      "size": 393933,
+    "2ffa7c82392a4a8b95ab82800945f21401b69b33ac662b9339900f912db274a3": {
+      "size": 394298,
       "type": "text/html"
     },
     "3280490f2c962ba8e241b1b6593a3b400df88a2f9f1d0b50fc7442d9029d4a04": {
@@ -121,16 +121,16 @@
       "size": 1042,
       "type": "image/svg+xml"
     },
-    "4ffbf3c61194060f103b63a6a8c7c2b310c949dc87bce1d3ba9697d9acb9978e": {
-      "size": 125411,
+    "b3c8563e0bf3b90cdd020dd05f2d84b2a3be01d0e16ea13a86a42da41ba7f4e1": {
+      "size": 125777,
       "type": "text/html"
     },
     "541b12882301dc44b73eaaed9e230709df1d299379c3594695870fc2f9e3ff0a": {
       "size": 12704,
       "type": "font/woff2"
     },
-    "6bcd4825d33a5ace4f02834dee50a5230e7560b61e4fac8933067e3babee0b5b": {
-      "size": 395173,
+    "1b8267f55f580d18ee409740034794bcc47360d92b4f7851dacc37797779afbe": {
+      "size": 395541,
       "type": "text/html"
     },
     "8117fc0a9d2206bd96f80e2d51bfd660dbb9502496f7c90b9ea9098e956bc6e9": {
@@ -145,8 +145,8 @@
       "size": 639,
       "type": "image/svg+xml"
     },
-    "9f552bd465aae774f17d500819a28ef6c94521a01160e9aac448b71ed8b30ea6": {
-      "size": 80449,
+    "b33bb1ea1e44f38fa50b79d3faec6eaf57a966bd295f19057355589ff18ec0c1": {
+      "size": 80811,
       "type": "text/html"
     },
     "a7d0a50f15d389cad679238466bdb5fc9787aa0715719064ce25abaff042820d": {
@@ -165,24 +165,24 @@
       "size": 639,
       "type": "image/svg+xml"
     },
-    "254dbf40cb559042c5ffe9e5444de4f77faab75e9788cac0e7bf2f1fb5f80973": {
-      "size": 400517,
+    "d97c0d8d9469f4578d476c2ebd31056efcae10ac66157c9c1efdd3e953c7851f": {
+      "size": 400881,
       "type": "text/html"
     },
     "f9a06e79cd3a2a20951c0f0e28f66dd0e6d3fda73911d640a2125c8fcb78f21a": {
       "size": 24452,
       "type": "font/woff2"
     },
-    "fec736de4497f3e58e35bf9c17a8e65450a9beb5d5bd42d73a7e65770762e63a": {
-      "size": 383739,
+    "ded90a7d6f9c3af43636b4a649dc6e3e7ad36dd25cbb9804a0a0e4cbcd1f0b58": {
+      "size": 384103,
       "type": "text/html"
     }
   },
   "templates": {
-    "base/announcement@1.2.1": {
+    "base/announcement@1.2.2": {
       "manifest": {
         "id": "announcement",
-        "version": "1.2.1",
+        "version": "1.2.2",
         "name": "Announcement",
         "description": "Company news: a headline and body, a photo, up to three facts and a QR code, in four looks.",
         "fields": {
@@ -308,12 +308,12 @@
         "background": "#000000",
         "protocol": 2
       },
-      "html": "6bcd4825d33a5ace4f02834dee50a5230e7560b61e4fac8933067e3babee0b5b"
+      "html": "1b8267f55f580d18ee409740034794bcc47360d92b4f7851dacc37797779afbe"
     },
-    "base/countdown@1.2.1": {
+    "base/countdown@1.2.2": {
       "manifest": {
         "id": "countdown",
-        "version": "1.2.1",
+        "version": "1.2.2",
         "name": "Countdown",
         "description": "The days to go to a date and time, or the days since one (a safety record), in four looks.",
         "fields": {
@@ -436,12 +436,12 @@
         "background": "#000000",
         "protocol": 2
       },
-      "html": "2991bdec140b5f8187bcad78707d4a4c8c51568329319c8c6f9130eb0fdf0a5f"
+      "html": "2ffa7c82392a4a8b95ab82800945f21401b69b33ac662b9339900f912db274a3"
     },
-    "base/cstore-promo@1.4.1": {
+    "base/cstore-promo@1.4.2": {
       "manifest": {
         "id": "cstore-promo",
-        "version": "1.4.1",
+        "version": "1.4.2",
         "name": "C-Store Promo",
         "description": "Multi-buy price promotion with three product shots and a loyalty points badge.",
         "fields": {
@@ -525,12 +525,12 @@
         "background": "#06122b",
         "protocol": 2
       },
-      "html": "9f552bd465aae774f17d500819a28ef6c94521a01160e9aac448b71ed8b30ea6"
+      "html": "b33bb1ea1e44f38fa50b79d3faec6eaf57a966bd295f19057355589ff18ec0c1"
     },
-    "base/alert@1.3.1": {
+    "base/alert@1.3.2": {
       "manifest": {
         "id": "alert",
-        "version": "1.3.1",
+        "version": "1.3.2",
         "name": "Alert",
         "description": "A takeover for emergencies and notices: the severity in a band, a headline, what to do, who issued it, when it ends and a QR code for updates.",
         "fields": {
@@ -615,12 +615,12 @@
         "background": "#111827",
         "protocol": 2
       },
-      "html": "4ffbf3c61194060f103b63a6a8c7c2b310c949dc87bce1d3ba9697d9acb9978e"
+      "html": "b3c8563e0bf3b90cdd020dd05f2d84b2a3be01d0e16ea13a86a42da41ba7f4e1"
     },
-    "base/info-frame@1.4.1": {
+    "base/info-frame@1.4.2": {
       "manifest": {
         "id": "info-frame",
-        "version": "1.4.1",
+        "version": "1.4.2",
         "name": "Info frame",
         "description": "A main photo with a caption, framed by a clock, the weather with a three-day forecast, the logo and a news crawl. Bind the weather to a place and the crawl to an RSS feed; the rail and the crawl go where you put them, and each part can be switched off.",
         "fields": {
@@ -905,12 +905,12 @@
           }
         }
       },
-      "html": "fb212e5d07825051ca185a49e65aa979503628144fada2caa9c44b12cc282e68"
+      "html": "c442fbd3cca4a510ff6c12b220f5f58f84028dc61d5a4224dfafba6c38a1faba"
     },
-    "base/news@2.2.0": {
+    "base/news@2.2.1": {
       "manifest": {
         "id": "news",
-        "version": "2.2.0",
+        "version": "2.2.1",
         "name": "News",
         "description": "The lead story large, its headline in a fixed column beside its photo (above it in portrait), turning through the latest stories, with a strip along the foot that marks the one on screen. Bind the headlines to an RSS data source.",
         "fields": {
@@ -1024,12 +1024,12 @@
           }
         }
       },
-      "html": "fec736de4497f3e58e35bf9c17a8e65450a9beb5d5bd42d73a7e65770762e63a"
+      "html": "ded90a7d6f9c3af43636b4a649dc6e3e7ad36dd25cbb9804a0a0e4cbcd1f0b58"
     },
-    "base/room-status@1.3.2": {
+    "base/room-status@1.3.3": {
       "manifest": {
         "id": "room-status",
-        "version": "1.3.2",
+        "version": "1.3.3",
         "name": "Room status",
         "description": "Whether a meeting room or class is free or busy now, until when, and the rest of its day. Bind the events field to the room's iCal calendar.",
         "fields": {
@@ -1150,7 +1150,7 @@
           }
         }
       },
-      "html": "254dbf40cb559042c5ffe9e5444de4f77faab75e9788cac0e7bf2f1fb5f80973"
+      "html": "d97c0d8d9469f4578d476c2ebd31056efcae10ac66157c9c1efdd3e953c7851f"
     }
   },
   "spots": {
@@ -1158,7 +1158,7 @@
       "id": "announcement",
       "name": "Announcement",
       "kind": "template",
-      "template": "base/announcement@1.2.1",
+      "template": "base/announcement@1.2.2",
       "data": {
         "look": "pop",
         "eyebrow": "Company news",
@@ -1193,7 +1193,7 @@
       "id": "countdown",
       "name": "Days without an accident",
       "kind": "template",
-      "template": "base/countdown@1.2.1",
+      "template": "base/countdown@1.2.2",
       "data": {
         "look": "poster",
         "mode": "up",
@@ -1221,7 +1221,7 @@
       "id": "energy",
       "name": "Energy drinks 3 for $7",
       "kind": "template",
-      "template": "base/cstore-promo@1.4.1",
+      "template": "base/cstore-promo@1.4.2",
       "data": {
         "quantity": "3",
         "price": "7",
@@ -1242,7 +1242,7 @@
       "id": "fire-drill",
       "name": "Fire drill notice",
       "kind": "template",
-      "template": "base/alert@1.3.1",
+      "template": "base/alert@1.3.2",
       "data": {
         "severity": "notice",
         "headline": "Fire drill at 2 PM today",
@@ -1262,7 +1262,7 @@
       "id": "info-frame",
       "name": "Coffee info frame",
       "kind": "template",
-      "template": "base/info-frame@1.4.1",
+      "template": "base/info-frame@1.4.2",
       "data": {
         "captionTitle": "Large coffee and a pastry",
         "captionLine": "Every weekday until 11 am",
@@ -1325,7 +1325,7 @@
       "id": "news-guardian",
       "name": "The Guardian (live)",
       "kind": "template",
-      "template": "base/news@2.2.0",
+      "template": "base/news@2.2.1",
       "data": {
         "title": "Latest news",
         "source": "The Guardian",
@@ -1355,7 +1355,7 @@
       "id": "news-nyt",
       "name": "New York Times (live)",
       "kind": "template",
-      "template": "base/news@2.2.0",
+      "template": "base/news@2.2.1",
       "data": {
         "title": "Latest news",
         "source": "The New York Times",
@@ -1385,7 +1385,7 @@
       "id": "news-verge",
       "name": "The Verge (live)",
       "kind": "template",
-      "template": "base/news@2.2.0",
+      "template": "base/news@2.2.1",
       "data": {
         "title": "Latest news",
         "source": "The Verge",
@@ -1415,7 +1415,7 @@
       "id": "room-status",
       "name": "Harbour Room status",
       "kind": "template",
-      "template": "base/room-status@1.3.2",
+      "template": "base/room-status@1.3.3",
       "data": {
         "room": "Harbour Room",
         "seats": 8,
@@ -1437,7 +1437,7 @@
       "id": "sport-drinks",
       "name": "Sport drinks 2 for $4",
       "kind": "template",
-      "template": "base/cstore-promo@1.4.1",
+      "template": "base/cstore-promo@1.4.2",
       "data": {
         "quantity": "2",
         "price": "4",
@@ -1540,5 +1540,5 @@
     }
   ],
   "defaultPlaylist": "all-day",
-  "id": "cd9af9643b8328cc065927e6b016f4a7f8b574363bd466fd70e4a71cd20d17dc"
+  "id": "79580b8125efe197157114baf065fa8f31701b71b02e852ccf4aa18cbca6ca59"
 }

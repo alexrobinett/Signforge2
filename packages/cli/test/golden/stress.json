@@ -12,56 +12,56 @@
       "type": "image/jpeg",
       "sample": "de29f63a8d1386d966af4f67750a68a3498ec14b44d005facc2144f63162c937"
     },
-    "fb212e5d07825051ca185a49e65aa979503628144fada2caa9c44b12cc282e68": {
-      "size": 399909,
+    "c442fbd3cca4a510ff6c12b220f5f58f84028dc61d5a4224dfafba6c38a1faba": {
+      "size": 400274,
       "type": "text/html"
     },
     "13e5b4d30ef207fd89c1cc9f8ce8f23781e9a6d71deb9f0dacf8550ce315a17b": {
       "size": 320263,
       "type": "image/jpeg"
     },
-    "276cab1e680a64e1d00ce0f8436a6f34be81f18320c81ac198fbfadaf61eaf47": {
-      "size": 90436,
+    "9175c3fd0bcfaccfa3caa38f6cbffc2a2c544afad77dad7916e6729eb0caf241": {
+      "size": 90800,
       "type": "text/html"
     },
-    "2991bdec140b5f8187bcad78707d4a4c8c51568329319c8c6f9130eb0fdf0a5f": {
-      "size": 393933,
+    "2ffa7c82392a4a8b95ab82800945f21401b69b33ac662b9339900f912db274a3": {
+      "size": 394298,
       "type": "text/html"
     },
     "3280490f2c962ba8e241b1b6593a3b400df88a2f9f1d0b50fc7442d9029d4a04": {
       "size": 639,
       "type": "image/svg+xml"
     },
-    "462f1fee741850bbb6c3655d8b86d2cb0c9e4f63b0fa4d9cce4078eb79127816": {
-      "size": 81062,
+    "fcbdae6d6a903ccfb8ce09ccb90cf83c34ba47678f305ec431954ab4a823c82e": {
+      "size": 81426,
       "type": "text/html"
     },
-    "4ffbf3c61194060f103b63a6a8c7c2b310c949dc87bce1d3ba9697d9acb9978e": {
-      "size": 125411,
+    "b3c8563e0bf3b90cdd020dd05f2d84b2a3be01d0e16ea13a86a42da41ba7f4e1": {
+      "size": 125777,
       "type": "text/html"
     },
     "57d1fcbf6149a0587639284f9baa739df2efe86f6124933537618ea6884273f8": {
       "size": 360551,
       "type": "image/jpeg"
     },
-    "6bcd4825d33a5ace4f02834dee50a5230e7560b61e4fac8933067e3babee0b5b": {
-      "size": 395173,
+    "1b8267f55f580d18ee409740034794bcc47360d92b4f7851dacc37797779afbe": {
+      "size": 395541,
       "type": "text/html"
     },
     "72a7e93fdfee4006c751a14960c506a5a33650cf13b947b86d8b672de5dbf30f": {
       "size": 44306,
       "type": "image/png"
     },
-    "786019703eb4df09a791a15ad85d8bd64a111f2b1124b631b97ae12dd941d749": {
-      "size": 80588,
+    "bb096a97cff1757c37882043ee36dd7fb978d812a2b34ffef37c8e2dd4341d6b": {
+      "size": 80950,
       "type": "text/html"
     },
     "8117fc0a9d2206bd96f80e2d51bfd660dbb9502496f7c90b9ea9098e956bc6e9": {
       "size": 639,
       "type": "image/svg+xml"
     },
-    "8dfbe6788918a2b52f417c90dd840bf742d2952a5da6ca2982e28bb8fab6c5f3": {
-      "size": 79127,
+    "438915a248525bd7b98ac761942a07b934678bd0637f39c717221e512e064a18": {
+      "size": 79489,
       "type": "text/html"
     },
     "8e2718f87b448dbedf268356aaabe3ba109b4efcdfc0f4266f4ce0b52e32c169": {
@@ -72,8 +72,8 @@
       "size": 639,
       "type": "image/svg+xml"
     },
-    "9f552bd465aae774f17d500819a28ef6c94521a01160e9aac448b71ed8b30ea6": {
-      "size": 80449,
+    "b33bb1ea1e44f38fa50b79d3faec6eaf57a966bd295f19057355589ff18ec0c1": {
+      "size": 80811,
       "type": "text/html"
     },
     "a9defea4aba454adb5e2a881bcfa1099c4142ffcf40af87e2ab47ce9a6d268d2": {
@@ -84,8 +84,8 @@
       "size": 639,
       "type": "image/svg+xml"
     },
-    "254dbf40cb559042c5ffe9e5444de4f77faab75e9788cac0e7bf2f1fb5f80973": {
-      "size": 400517,
+    "d97c0d8d9469f4578d476c2ebd31056efcae10ac66157c9c1efdd3e953c7851f": {
+      "size": 400881,
       "type": "text/html"
     },
     "ccb7f55cbea7ce67423de4c695b4a936eddb4be60f923ebd42bdad82628286e8": {
@@ -101,8 +101,8 @@
       "size": 46747,
       "type": "image/png"
     },
-    "e88ea0b68c6ac4825ad980171fd47dc5c1d4c65a220b4e41782b0254fa65f6ad": {
-      "size": 77973,
+    "e00cb5681f4a5aef6c3ee019e965a771b9896bb90f2560dc40dd1f8d24e75816": {
+      "size": 78335,
       "type": "text/html"
     },
     "eb0966d962b46dc427ebcebc346328f8d802233feb83d52e9ea5338377b9f688": {
@@ -110,16 +110,16 @@
       "type": "image/jpeg",
       "sample": "72a7e93fdfee4006c751a14960c506a5a33650cf13b947b86d8b672de5dbf30f"
     },
-    "fec736de4497f3e58e35bf9c17a8e65450a9beb5d5bd42d73a7e65770762e63a": {
-      "size": 383739,
+    "ded90a7d6f9c3af43636b4a649dc6e3e7ad36dd25cbb9804a0a0e4cbcd1f0b58": {
+      "size": 384103,
       "type": "text/html"
     }
   },
   "templates": {
-    "base/alert@1.3.1": {
+    "base/alert@1.3.2": {
       "manifest": {
         "id": "alert",
-        "version": "1.3.1",
+        "version": "1.3.2",
         "name": "Alert",
         "description": "A takeover for emergencies and notices: the severity in a band, a headline, what to do, who issued it, when it ends and a QR code for updates.",
         "fields": {
@@ -204,12 +204,12 @@
         "background": "#111827",
         "protocol": 2
       },
-      "html": "4ffbf3c61194060f103b63a6a8c7c2b310c949dc87bce1d3ba9697d9acb9978e"
+      "html": "b3c8563e0bf3b90cdd020dd05f2d84b2a3be01d0e16ea13a86a42da41ba7f4e1"
     },
-    "base/announcement@1.2.1": {
+    "base/announcement@1.2.2": {
       "manifest": {
         "id": "announcement",
-        "version": "1.2.1",
+        "version": "1.2.2",
         "name": "Announcement",
         "description": "Company news: a headline and body, a photo, up to three facts and a QR code, in four looks.",
         "fields": {
@@ -335,12 +335,12 @@
         "background": "#000000",
         "protocol": 2
       },
-      "html": "6bcd4825d33a5ace4f02834dee50a5230e7560b61e4fac8933067e3babee0b5b"
+      "html": "1b8267f55f580d18ee409740034794bcc47360d92b4f7851dacc37797779afbe"
     },
-    "base/clock@1.4.1": {
+    "base/clock@1.4.2": {
       "manifest": {
         "id": "clock",
-        "version": "1.4.1",
+        "version": "1.4.2",
         "name": "Clock",
         "description": "Large live clock and date with a greeting. Good as a welcome screen or a break between ads.",
         "fields": {
@@ -385,12 +385,12 @@
         "background": "#05070d",
         "protocol": 2
       },
-      "html": "e88ea0b68c6ac4825ad980171fd47dc5c1d4c65a220b4e41782b0254fa65f6ad"
+      "html": "e00cb5681f4a5aef6c3ee019e965a771b9896bb90f2560dc40dd1f8d24e75816"
     },
-    "base/countdown@1.2.1": {
+    "base/countdown@1.2.2": {
       "manifest": {
         "id": "countdown",
-        "version": "1.2.1",
+        "version": "1.2.2",
         "name": "Countdown",
         "description": "The days to go to a date and time, or the days since one (a safety record), in four looks.",
         "fields": {
@@ -513,12 +513,12 @@
         "background": "#000000",
         "protocol": 2
       },
-      "html": "2991bdec140b5f8187bcad78707d4a4c8c51568329319c8c6f9130eb0fdf0a5f"
+      "html": "2ffa7c82392a4a8b95ab82800945f21401b69b33ac662b9339900f912db274a3"
     },
-    "base/cstore-promo@1.4.1": {
+    "base/cstore-promo@1.4.2": {
       "manifest": {
         "id": "cstore-promo",
-        "version": "1.4.1",
+        "version": "1.4.2",
         "name": "C-Store Promo",
         "description": "Multi-buy price promotion with three product shots and a loyalty points badge.",
         "fields": {
@@ -602,12 +602,12 @@
         "background": "#06122b",
         "protocol": 2
       },
-      "html": "9f552bd465aae774f17d500819a28ef6c94521a01160e9aac448b71ed8b30ea6"
+      "html": "b33bb1ea1e44f38fa50b79d3faec6eaf57a966bd295f19057355589ff18ec0c1"
     },
-    "base/agenda@1.5.1": {
+    "base/agenda@1.5.2": {
       "manifest": {
         "id": "agenda",
-        "version": "1.5.1",
+        "version": "1.5.2",
         "name": "Agenda",
         "description": "Upcoming events from a calendar. Bind the events field to an iCal data source (Google Calendar, Outlook, and others).",
         "fields": {
@@ -693,12 +693,12 @@
           }
         }
       },
-      "html": "786019703eb4df09a791a15ad85d8bd64a111f2b1124b631b97ae12dd941d749"
+      "html": "bb096a97cff1757c37882043ee36dd7fb978d812a2b34ffef37c8e2dd4341d6b"
     },
-    "base/info-frame@1.4.1": {
+    "base/info-frame@1.4.2": {
       "manifest": {
         "id": "info-frame",
-        "version": "1.4.1",
+        "version": "1.4.2",
         "name": "Info frame",
         "description": "A main photo with a caption, framed by a clock, the weather with a three-day forecast, the logo and a news crawl. Bind the weather to a place and the crawl to an RSS feed; the rail and the crawl go where you put them, and each part can be switched off.",
         "fields": {
@@ -983,12 +983,12 @@
           }
         }
       },
-      "html": "fb212e5d07825051ca185a49e65aa979503628144fada2caa9c44b12cc282e68"
+      "html": "c442fbd3cca4a510ff6c12b220f5f58f84028dc61d5a4224dfafba6c38a1faba"
     },
-    "base/menu-board@1.5.2": {
+    "base/menu-board@1.5.3": {
       "manifest": {
         "id": "menu-board",
-        "version": "1.5.2",
+        "version": "1.5.3",
         "name": "Menu Board",
         "description": "A priced list in one or two columns with optional tags. For menus, service lists and price lists.",
         "fields": {
@@ -1080,12 +1080,12 @@
           }
         }
       },
-      "html": "8dfbe6788918a2b52f417c90dd840bf742d2952a5da6ca2982e28bb8fab6c5f3"
+      "html": "438915a248525bd7b98ac761942a07b934678bd0637f39c717221e512e064a18"
     },
-    "base/news@2.2.0": {
+    "base/news@2.2.1": {
       "manifest": {
         "id": "news",
-        "version": "2.2.0",
+        "version": "2.2.1",
         "name": "News",
         "description": "The lead story large, its headline in a fixed column beside its photo (above it in portrait), turning through the latest stories, with a strip along the foot that marks the one on screen. Bind the headlines to an RSS data source.",
         "fields": {
@@ -1199,12 +1199,12 @@
           }
         }
       },
-      "html": "fec736de4497f3e58e35bf9c17a8e65450a9beb5d5bd42d73a7e65770762e63a"
+      "html": "ded90a7d6f9c3af43636b4a649dc6e3e7ad36dd25cbb9804a0a0e4cbcd1f0b58"
     },
-    "base/photo-promo@1.6.1": {
+    "base/photo-promo@1.6.2": {
       "manifest": {
         "id": "photo-promo",
-        "version": "1.6.1",
+        "version": "1.6.2",
         "name": "Photo Promo",
         "description": "Full-screen photograph with a slow push-in, a headline and a price tag.",
         "fields": {
@@ -1250,12 +1250,12 @@
         "background": "#000000",
         "protocol": 2
       },
-      "html": "462f1fee741850bbb6c3655d8b86d2cb0c9e4f63b0fa4d9cce4078eb79127816"
+      "html": "fcbdae6d6a903ccfb8ce09ccb90cf83c34ba47678f305ec431954ab4a823c82e"
     },
-    "base/room-status@1.3.2": {
+    "base/room-status@1.3.3": {
       "manifest": {
         "id": "room-status",
-        "version": "1.3.2",
+        "version": "1.3.3",
         "name": "Room status",
         "description": "Whether a meeting room or class is free or busy now, until when, and the rest of its day. Bind the events field to the room's iCal calendar.",
         "fields": {
@@ -1376,12 +1376,12 @@
           }
         }
       },
-      "html": "254dbf40cb559042c5ffe9e5444de4f77faab75e9788cac0e7bf2f1fb5f80973"
+      "html": "d97c0d8d9469f4578d476c2ebd31056efcae10ac66157c9c1efdd3e953c7851f"
     },
-    "base/weather@1.7.2": {
+    "base/weather@1.7.3": {
       "manifest": {
         "id": "weather",
-        "version": "1.7.2",
+        "version": "1.7.3",
         "name": "Weather Now",
         "description": "Current conditions with today's high and low. Bind the numeric fields to a weather data source. Bind sunrise and sunset too, and the sun and moon cross the sky with the screen's clock.",
         "fields": {
@@ -1489,7 +1489,7 @@
           }
         }
       },
-      "html": "276cab1e680a64e1d00ce0f8436a6f34be81f18320c81ac198fbfadaf61eaf47"
+      "html": "9175c3fd0bcfaccfa3caa38f6cbffc2a2c544afad77dad7916e6729eb0caf241"
     }
   },
   "spots": {
@@ -1497,7 +1497,7 @@
       "id": "alert",
       "name": "Evacuation alert",
       "kind": "template",
-      "template": "base/alert@1.3.1",
+      "template": "base/alert@1.3.2",
       "data": {
         "severity": "emergency",
         "headline": "Evacuate the building now",
@@ -1517,7 +1517,7 @@
       "id": "announcement",
       "name": "Announcement, 4K photo and QR code",
       "kind": "template",
-      "template": "base/announcement@1.2.1",
+      "template": "base/announcement@1.2.2",
       "data": {
         "look": "night",
         "eyebrow": "Company news",
@@ -1544,7 +1544,7 @@
       "id": "clock",
       "name": "Clock",
       "kind": "template",
-      "template": "base/clock@1.4.1",
+      "template": "base/clock@1.4.2",
       "data": {
         "greeting": "",
         "message": "Welcome to SignForge",
@@ -1559,7 +1559,7 @@
       "id": "countdown",
       "name": "Countdown (minutes ticking)",
       "kind": "template",
-      "template": "base/countdown@1.2.1",
+      "template": "base/countdown@1.2.2",
       "data": {
         "look": "night",
         "mode": "up",
@@ -1587,7 +1587,7 @@
       "id": "energy",
       "name": "Energy drinks 3 for $7",
       "kind": "template",
-      "template": "base/cstore-promo@1.4.1",
+      "template": "base/cstore-promo@1.4.2",
       "data": {
         "quantity": "3",
         "price": "7",
@@ -1608,7 +1608,7 @@
       "id": "holidays",
       "name": "US holidays (Google Calendar)",
       "kind": "template",
-      "template": "base/agenda@1.5.1",
+      "template": "base/agenda@1.5.2",
       "data": {
         "title": "Holidays",
         "subtitle": "United States",
@@ -1630,7 +1630,7 @@
       "id": "info-frame",
       "name": "Info frame, 4K photo, live weather and news",
       "kind": "template",
-      "template": "base/info-frame@1.4.1",
+      "template": "base/info-frame@1.4.2",
       "data": {
         "captionTitle": "Fresh from the kitchen",
         "captionLine": "Hot meals until 9 pm",
@@ -1755,7 +1755,7 @@
       "id": "meeting-room",
       "name": "Meeting room (fixed data)",
       "kind": "template",
-      "template": "base/agenda@1.5.1",
+      "template": "base/agenda@1.5.2",
       "data": {
         "title": "Room 4B",
         "subtitle": "This week's bookings",
@@ -1807,7 +1807,7 @@
       "id": "menu",
       "name": "Coffee menu",
       "kind": "template",
-      "template": "base/menu-board@1.5.2",
+      "template": "base/menu-board@1.5.3",
       "data": {
         "title": "Coffee bar",
         "subtitle": "Made to order, all day",
@@ -1872,7 +1872,7 @@
       "id": "news",
       "name": "NPR headlines",
       "kind": "template",
-      "template": "base/news@2.2.0",
+      "template": "base/news@2.2.1",
       "data": {
         "title": "Latest news",
         "source": "NPR",
@@ -1902,7 +1902,7 @@
       "id": "photo-berries",
       "name": "Photo promo, 1080p photo",
       "kind": "template",
-      "template": "base/photo-promo@1.6.1",
+      "template": "base/photo-promo@1.6.2",
       "data": {
         "eyebrow": "This week",
         "headline": "Fresh picked",
@@ -1918,7 +1918,7 @@
       "id": "photo-kitchen",
       "name": "Photo promo, 4K photo 2",
       "kind": "template",
-      "template": "base/photo-promo@1.6.1",
+      "template": "base/photo-promo@1.6.2",
       "data": {
         "eyebrow": "Made here",
         "headline": "Hot and ready",
@@ -1934,7 +1934,7 @@
       "id": "photo-river",
       "name": "Photo promo, 4K photo",
       "kind": "template",
-      "template": "base/photo-promo@1.6.1",
+      "template": "base/photo-promo@1.6.2",
       "data": {
         "eyebrow": "Weekend escape",
         "headline": "Go further",
@@ -1950,7 +1950,7 @@
       "id": "room-status",
       "name": "Room status (live calendar)",
       "kind": "template",
-      "template": "base/room-status@1.3.2",
+      "template": "base/room-status@1.3.3",
       "data": {
         "room": "Harbour Room",
         "seats": 8,
@@ -1978,7 +1978,7 @@
       "id": "sport-drinks",
       "name": "Sport drinks 2 for $4",
       "kind": "template",
-      "template": "base/cstore-promo@1.4.1",
+      "template": "base/cstore-promo@1.4.2",
       "data": {
         "quantity": "2",
         "price": "4",
@@ -2023,7 +2023,7 @@
       "id": "weather-live",
       "name": "Weather, live",
       "kind": "template",
-      "template": "base/weather@1.7.2",
+      "template": "base/weather@1.7.3",
       "data": {
         "city": "Atlanta",
         "temp": 72,
@@ -2083,7 +2083,7 @@
       "id": "weather-rain",
       "name": "Weather, rain (fixed data)",
       "kind": "template",
-      "template": "base/weather@1.7.2",
+      "template": "base/weather@1.7.3",
       "data": {
         "city": "Seattle",
         "temp": 52,
@@ -2105,7 +2105,7 @@
       "id": "weather-snow",
       "name": "Weather, snow (fixed data)",
       "kind": "template",
-      "template": "base/weather@1.7.2",
+      "template": "base/weather@1.7.3",
       "data": {
         "city": "Denver",
         "temp": 28,
@@ -2215,5 +2215,5 @@
   },
   "schedule": [],
   "defaultPlaylist": "stress",
-  "id": "712f2f197b244d68127041a7659d46785f03ca7fe614c6375f2553e522013c8c"
+  "id": "5bab089f1f92fa150d6d9b7bbd1adf0d6147c38db8504144d74b0e91b680a89c"
 }
