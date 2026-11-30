@@ -576,8 +576,8 @@ export interface ScreenPublish {
 export type SwitchingScreen = ScreenPublish & { manifest: NonNullable<ScreenPublish['manifest']> };
 
 /**
- * What a publish was compiled with: the screens it switches, by id, sorted; the default playlist, null for none; and the
- * brand state.
+ * What a publish read and compiled: the screens it switches, by id, sorted; the default playlist as read, null for none
+ * (still null when this publish makes the first one, #243); and the brand state.
  */
 export interface PublishHolds {
   screens: string[];
