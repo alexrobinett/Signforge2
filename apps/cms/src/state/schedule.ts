@@ -11,13 +11,14 @@
  *
  * Each dialog's draft is a versioned draft (./versioned-draft.ts): a change sends the entry's
  * version as `ifVersion` (the one the last autosave left) and offers Reload on a conflict, and a create (a new entry, a takeover)
- * keeps one idempotency key until it is answered, so a retry after a lost answer makes no second.
+ * keeps one idempotency key until it is answered, so a retry after a lost answer makes no second; an entry's retry with
+ * changed fields learns the entry the lost one made and changes it (`create`).
  */
 import { scheduleEntryProblems } from '@signforge/contract';
 import { toast } from 'sonner';
 import { orgOnScreen } from '~/lib/live';
 import type { ScheduleEntryView } from '~/lib/schedule';
-import { callTool, toolMessage } from '~/lib/tools';
+import { callTool, isConflict, isStale, Refusal, toolMessage } from '~/lib/tools';
 import { overviewKey } from '~/lib/overview';
 import { scheduleKey, scheduleQuery } from '~/queries/schedule';
 import type { SliceCreator } from './store';
@@ -166,22 +167,61 @@ export function entryProblems(d: EntryDraft): string[] {
  */
 export const closeLoses = (d: Draft<EntryDraft>) => draftError(d.state) !== null || (d.state.kind !== 'opened' && entryProblems(d.edit).length > 0);
 
+/** An entry as the tools take it. */
+const entryFields = (d: EntryDraft) => ({ playlistId: d.playlistId, ...aim(d), ...entryWhen(d) });
+type EntryFields = ReturnType<typeof entryFields>;
+
+/** Whether a create was refused because its idempotency key was used for another call: a conflict with no version. */
+const isKeyReused = (err: unknown) => isConflict(err) && !isStale(err);
+
 export const createScheduleSlice: SliceCreator<ScheduleSlice> = (set, get, { router, queryClient }) => {
   const patch = (fn: (s: ScheduleState) => ScheduleState) => set((s) => ({ schedule: fn(s.schedule) }));
   const refresh = (orgId: string) =>
     Promise.all([queryClient.invalidateQueries({ queryKey: scheduleKey(orgId) }), queryClient.invalidateQueries({ queryKey: overviewKey(orgId) })]);
   const common = { makeId: () => crypto.randomUUID(), currentOrg: () => orgOnScreen(router), clock: realClock };
 
+  /**
+   * The fields of each create sent under a key that got no answer. One of them may have made the entry, and then the
+   * server refuses other fields under that key as a different call; sent again, those fields get the entry it made.
+   */
+  const unanswered = new Map<string, EntryFields[]>();
+  const update = (id: string, version: number, fields: EntryFields) => callTool('save_schedule_entry', { scheduleEntryId: id, ...fields, ifVersion: version });
+  /**
+   * Creates the entry under `key`, never twice: when an earlier create under it, with other fields, was made though its
+   * answer was lost (the server refuses these fields as a different call), the edit goes to the entry that one made.
+   */
+  async function create(fields: EntryFields, key: string) {
+    try {
+      const out = await callTool('save_schedule_entry', { ...fields, idempotencyKey: key });
+      unanswered.delete(key);
+      return out;
+    } catch (err) {
+      if (err instanceof Refusal && (err.code === 'network' || err.code === 'error')) unanswered.set(key, [...(unanswered.get(key) ?? []), fields]);
+      if (!isKeyReused(err)) throw err;
+      for (const sent of unanswered.get(key) ?? []) {
+        let made: { id: string; version: number };
+        try {
+          made = (await callTool('save_schedule_entry', { ...sent, idempotencyKey: key })).entry;
+        } catch (again) {
+          if (isKeyReused(again)) continue;
+          throw again;
+        }
+        // Kept until this is answered: lost too, the next try learns the entry the same way.
+        const out = await update(made.id, made.version, fields);
+        unanswered.delete(key);
+        return out;
+      }
+      throw err;
+    }
+  }
+
   const entries = createVersionedDrafts<EntryDraft>({
     ...common,
     state: { read: () => get().schedule.entries, write: (change) => patch((s) => ({ ...s, entries: change(s.entries) })) },
     async save({ draft: { orgId, record, version, edit, idempotencyKey } }) {
-      const fields = { playlistId: edit.playlistId, ...aim(edit), ...entryWhen(edit) };
-      const out =
-        record === null
-          ? await callTool('save_schedule_entry', { ...fields, idempotencyKey })
-          : // A held entry: its version is known.
-            await callTool('save_schedule_entry', { scheduleEntryId: record, ...fields, ifVersion: version! });
+      const fields = entryFields(edit);
+      // A held entry: its version is known.
+      const out = record === null ? await create(fields, idempotencyKey) : await update(record, version!, fields);
       await refresh(orgId);
       return { record: out.entry.id, version: out.entry.version };
     },
