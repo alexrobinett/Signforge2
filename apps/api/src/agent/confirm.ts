@@ -12,7 +12,7 @@
  * the member, so their role and scopes are checked as they press, and the audit row carries the card's
  * summary (`Caller.confirmed`).
  */
-import { type OrgScope, type PlaylistRow, published } from '@signforge/db';
+import type { OrgScope } from '@signforge/db';
 import {
   type Caller,
   dispatch,
@@ -25,6 +25,8 @@ import {
   orgGroups,
   permits,
   dryPublish,
+  playsOf,
+  screensReached,
   reachesScreens,
   registry,
   saveDataSourceInput,
@@ -97,28 +99,20 @@ async function screenNamed(org: OrgScope, id: unknown) {
 const screensWord = (n: number) => (n === 1 ? '1 screen' : `${n} screens`);
 const screensPlay = (n: number) => (n === 1 ? '1 screen plays' : `${n} screens play`);
 
-/** Where an entry plays, in words, and the screens it reaches now, by id, sorted: what a takeover's card binds. */
+/** Where an entry plays, in words, and the screens it reaches now (`screensReached`): what a takeover's card binds. */
 async function reachOf(org: OrgScope, v: Row): Promise<{ words: string; screens: string[] }> {
   if (v.target === 'group') {
-    const group = await org.screenGroups.get(str(v.groupId));
+    const [group, read] = await Promise.all([org.screenGroups.get(str(v.groupId)), orgGroups(org)]);
     if (!group) throw new CardProblem(`no group ${str(v.groupId)}`);
-    // A smart group's are the screens its rule matches now (#186), as the takeover will reach them.
-    const screens = (await orgGroups(org)).screensIn(group.id);
+    const screens = screensReached(read, { target: 'group', groupId: group.id });
     return { words: `on the ${group.name} group (${screensWord(screens.length)})`, screens };
   }
   if (v.target === 'screen') {
-    const screen = await screenNamed(org, v.screenId);
-    return { words: `on ${screen.name}`, screens: [screen.id] };
+    const [screen, read] = await Promise.all([screenNamed(org, v.screenId), orgGroups(org)]);
+    return { words: `on ${screen.name}`, screens: screensReached(read, { target: 'screen', screenId: screen.id }) };
   }
-  const screens = (await org.screens.list()).map((s) => s.id).sort();
+  const screens = screensReached(await orgGroups(org), { target: 'org' });
   return { words: `on every screen (${screensWord(screens.length)})`, screens };
-}
-
-/** A playlist's spots, each at the version screens have of it (null: never published): published items, or its draft's if never published. */
-async function spotsLive(org: OrgScope, playlist: PlaylistRow): Promise<Record<string, number | null>> {
-  const items = published(playlist)?.items ?? (await org.playlists.items(playlist.id));
-  const rows = await Promise.all(items.map((id) => org.spots.get(id)));
-  return Object.fromEntries(rows.flatMap((s) => (s ? [[s.id, s.publishedVersion]] : [])));
 }
 
 /** Each draft pinned, at the version read now, by its name: what the card shows is what a press publishes. */
@@ -237,20 +231,18 @@ export const CONFIRMABLE: Readonly<Record<string, Confirmable>> = {
       const starts = called.startsAt ? Date.parse(str(called.startsAt)) : at.now;
       // Its playlist, and that playlist's spots, published with it if never published: it cannot play without them.
       const fresh = playlist.publishedJson === null;
-      const spots = await spotsLive(org, playlist);
-      const unpublished = fresh ? (await Promise.all(Object.keys(spots).map((id) => org.spots.get(id)))).filter((s) => s && s.publishedJson === null) : [];
+      const [items, spotRows] = await Promise.all([org.playlists.items(playlist.id), org.spots.list()]);
+      const plays = playsOf({ spots: spotRows, items: new Map([[playlist.id, items]]) }, playlist);
+      const unpublished = fresh ? spotRows.filter((s) => Object.hasOwn(plays.spots, s.id) && s.publishedJson === null) : [];
       const also = fresh
-        ? [
-            { kind: 'playlist', id: playlist.id, version: playlist.rowVersion },
-            ...unpublished.map((s) => ({ kind: 'spot', id: s?.id, version: s?.rowVersion })),
-          ]
+        ? [{ kind: 'playlist', id: playlist.id, version: playlist.rowVersion }, ...unpublished.map((s) => ({ kind: 'spot', id: s.id, version: s.rowVersion }))]
         : [];
       // What the card pins is its own: the model's with is not taken.
       const { action: _action, with: _with, ...start } = called;
       const reach = await reachOf(org, called);
       return {
         // What it plays, on which screens: the press holds the tool to them through its commit (#408).
-        input: { start, with: also, reach: reach.screens, plays: { playlist: playlist.publishedVersion, spots } },
+        input: { start, with: also, reach: reach.screens, plays },
         card: {
           title: 'Take over screens',
           lines: [

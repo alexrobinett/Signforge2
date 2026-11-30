@@ -18,6 +18,7 @@
 import type { SampleFields } from '@signforge/contract';
 import { brandFont, compileScreen, targetIdOf, type CompileInput, type CompileOptions, type TargetedEntry } from '@signforge/compiler';
 import { resolveGroups } from './memberships';
+import { reaches } from '@signforge/compiler/schedule';
 import { assetFile, bindingOf, compileProbe, spotFromDraft, type DraftBinding, type DraftReads, type Probe, type SpotDraft } from '@signforge/compiler/draft';
 import {
   liveSources,
@@ -789,6 +790,33 @@ export async function publishOrg(
   const switching = screens.flatMap((s) => (s.manifest && s.manifest.id !== s.current ? [{ ...s, manifest: s.manifest }] : []));
   const holds = { screens: switching.map((s) => s.screenId), defaultPlaylist: read.defaultPlaylist, brand };
   return { writes, removals, pinGuards, keptCleared, drafts, screens, switching, holds, places, revision: read.publishRevision, read, graph, madeDefault };
+}
+
+/**
+ * The screens an entry aimed at `aim` reaches now, by id, sorted: a smart group's as its rule matches them. What a
+ * takeover's card says and binds, and its press is held to through its commit (#408).
+ */
+export function screensReached(read: Pick<OrgGraph, 'screens' | 'groupsOf'>, aim: Parameters<typeof targetIdOf>[0]): string[] {
+  const at = { target: aim.target, targetId: targetIdOf(aim) };
+  return read.screens
+    .filter((s) => reaches(at, { id: s.id, groups: read.groupsOf.get(s.id) ?? [] }))
+    .map((s) => s.id)
+    .toSorted();
+}
+
+/** What a takeover of `playlist` plays, each at the version screens have of it (null: never published), as its card binds it (#408). */
+export interface TakeoverPlays {
+  playlist: number | null;
+  /** Its published items' spots, or its draft's if it was never published. */
+  spots: Record<string, number | null>;
+}
+
+export function playsOf(read: Pick<OrgGraph, 'spots' | 'items'>, playlist: PlaylistRow): TakeoverPlays {
+  const items = published(playlist)?.items ?? read.items.get(playlist.id) ?? [];
+  return {
+    playlist: playlist.publishedVersion,
+    spots: Object.fromEntries(read.spots.filter((s) => items.includes(s.id)).map((s) => [s.id, s.publishedVersion])),
+  };
 }
 
 /** Whether an entry plays on every screen at all hours, always: what a default playlist does. */

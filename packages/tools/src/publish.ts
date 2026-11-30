@@ -16,7 +16,6 @@
  */
 import { SYSTEM_KEYS } from '@signforge/compiler/selector';
 import { ruleOf } from './memberships';
-import { reaches, targetIdOf } from '@signforge/compiler/schedule';
 import type { ScreenManifest } from '@signforge/contract';
 import { published, rollbackOpen, STORAGE_GRACE_MS, type OrgScope, type StoredManifest } from '@signforge/db';
 import { manifestPhotoSources } from '@signforge/player-core';
@@ -27,7 +26,19 @@ import { sha256Hex } from './dispatch';
 import { parseHeartbeat } from './heartbeat';
 import { defaultConflict } from './playlists';
 import { keysetPage } from './paging';
-import { groupMoves, loadOrg, publishOrg, readTargets, recordTargets, type DraftKind, type PublishAsk, type PublishHolds, type SampleAck } from './publishing';
+import {
+  groupMoves,
+  loadOrg,
+  playsOf,
+  publishOrg,
+  readTargets,
+  recordTargets,
+  screensReached,
+  type DraftKind,
+  type PublishAsk,
+  type PublishHolds,
+  type SampleAck,
+} from './publishing';
 import { entryView, missingAim, takeoverOf } from './schedule';
 import { manifestKey } from './r2';
 import { outcomeOf, tally } from './rollout';
@@ -346,16 +357,12 @@ const takeover = defineTool({
     if (read && input.ifPlays) {
       const playlist = read.playlists.find((p) => p.id === fields.playlistId);
       if (!playlist) throw new ToolError('conflict', 'its playlist was deleted since it was shown');
-      const items = published(playlist)?.items ?? read.items.get(fields.playlistId) ?? [];
-      const spots = Object.fromEntries(read.spots.filter((s) => items.includes(s.id)).map((s) => [s.id, s.publishedVersion]));
-      if (playlist.publishedVersion !== input.ifPlays.playlist || !sameVersions(spots, input.ifPlays.spots))
+      const plays = playsOf(read, playlist);
+      if (plays.playlist !== input.ifPlays.playlist || !sameVersions(plays.spots, input.ifPlays.spots))
         throw new ToolError('conflict', `${playlist.name}, or a spot of it, was published again since it was shown`);
     }
     if (read && input.ifReach) {
-      const reach = read.screens
-        .filter((s) => reaches({ target: fields.target, targetId: targetIdOf(fields) }, { id: s.id, groups: read.groupsOf.get(s.id) ?? [] }))
-        .map((s) => s.id)
-        .sort();
+      const reach = screensReached(read, fields);
       if (reach.join(',') !== [...input.ifReach].sort().join(','))
         throw new ToolError('conflict', 'the screens it would play on have changed since they were shown', { screens: reach });
       // A screen deleted from the org, or a member added or removed, before the batch refuses it; one screen is the entry's own key.
