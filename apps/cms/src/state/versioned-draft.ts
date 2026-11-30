@@ -340,7 +340,8 @@ export function createVersionedDrafts<E, C = void>(options: DraftsOptions<E, C>)
         unanswered.delete(key);
         return made;
       } catch (err) {
-        if (err instanceof Refusal && (err.code === 'network' || err.code === 'error')) unanswered.set(key, [...(unanswered.get(key) ?? []), () => create(input, key)]);
+        if (err instanceof Refusal && (err.code === 'network' || err.code === 'error'))
+          unanswered.set(key, [...(unanswered.get(key) ?? []), () => create(input, key)]);
         if (!isKeyReused(err)) throw err;
         for (const replay of unanswered.get(key) ?? []) {
           let made: Made;

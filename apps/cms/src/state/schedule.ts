@@ -191,7 +191,10 @@ export const createScheduleSlice: SliceCreator<ScheduleSlice> = (set, get, { rou
     ...common,
     state: { read: () => get().schedule.entries, write: (change) => patch((s) => ({ ...s, entries: change(s.entries) })) },
     async save({ draft: { orgId, edit }, put }) {
-      const out = await put(entryFields(edit), { create: (fields, idempotencyKey) => madeOf(callTool('save_schedule_entry', { ...fields, idempotencyKey })), change });
+      const out = await put(entryFields(edit), {
+        create: (fields, idempotencyKey) => madeOf(callTool('save_schedule_entry', { ...fields, idempotencyKey })),
+        change,
+      });
       await refresh(orgId);
       return out;
     },
