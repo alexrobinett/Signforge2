@@ -115,7 +115,7 @@ test('schedule a playlist for a group, see its week, and publish it to the scree
   await shots(page, '51-schedule-entry-dialog');
   // It saves itself (#366); Done sends what is still waiting and closes once it is saved.
   await dialog.getByRole('button', { name: 'Done' }).click();
-  await expect(toastSays('Saved, as a draft')).toBeVisible();
+  await expect(toastSays('Scheduled, as a draft')).toBeVisible();
 
   const entries = page.getByRole('region', { name: 'Entries' }).getByRole('listitem');
   await expect(entries).toHaveCount(1);
@@ -214,7 +214,7 @@ test('a create whose answer was lost, saved again, makes one entry, and a takeov
   await dialog.getByRole('button', { name: 'Try again' }).click();
   await expect(dialog.getByRole('status')).toContainText('Saved');
   await dialog.getByRole('button', { name: 'Done' }).click();
-  await expect(toastSays('Saved, as a draft')).toBeVisible();
+  await expect(toastSays('Scheduled, as a draft')).toBeVisible();
   await expect(dialog).toBeHidden();
   expect(await count('entries')).toBe(entriesBefore + 1);
 
@@ -292,7 +292,7 @@ test('pick one screen by typing part of its name, keyboard only; the picker fill
   await page.setViewportSize({ width: 1280, height: 720 });
 
   await dialog.getByRole('button', { name: 'Done' }).click();
-  await expect(toastSays('Saved, as a draft')).toBeVisible();
+  await expect(toastSays('Scheduled, as a draft')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Entries' }).getByRole('listitem').filter({ hasText: 'Front window · Always' })).toHaveCount(1);
 });
 

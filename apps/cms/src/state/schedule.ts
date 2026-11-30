@@ -67,6 +67,8 @@ interface ScheduleState {
   takeovers: Drafts<TakeoverDraft>;
   /** The screen the week view shows; null shows the first. */
   weekScreenId: string | null;
+  /** The id of the entry draft its dialog opened as a new entry: it stays one in the dialog's words once its first autosave makes it. */
+  newEntry: string | null;
 }
 
 /** The key of the one dialog's draft. */
@@ -219,7 +221,7 @@ export const createScheduleSlice: SliceCreator<ScheduleSlice> = (set, get, { rou
   };
 
   return {
-    schedule: { entries: {}, takeovers: {}, weekScreenId: null },
+    schedule: { entries: {}, takeovers: {}, weekScreenId: null, newEntry: null },
 
     openNewEntry(orgId, preset = {}) {
       close();
@@ -241,6 +243,8 @@ export const createScheduleSlice: SliceCreator<ScheduleSlice> = (set, get, { rou
           ...preset,
         },
       });
+      const id = get().schedule.entries[DIALOG]?.id ?? null;
+      patch((s) => ({ ...s, newEntry: id }));
     },
 
     openEditEntry(orgId, e) {
@@ -288,7 +292,8 @@ export const createScheduleSlice: SliceCreator<ScheduleSlice> = (set, get, { rou
       // Closed or opened on another meanwhile; or typed into while it saved, or refused: it stays, saying so.
       if (now?.id !== d.id || (now.state.kind !== 'opened' && now.state.kind !== 'saved')) return;
       entries.drop(DIALOG);
-      if (saved?.state.kind === 'saved') toast.success('Saved, as a draft', { description: 'Publish to send it to screens.' });
+      if (saved?.state.kind === 'saved')
+        toast.success(get().schedule.newEntry === d.id ? 'Scheduled, as a draft' : 'Saved, as a draft', { description: 'Publish to send it to screens.' });
     },
 
     async saveAndPublishEntry(orgId) {

@@ -268,7 +268,7 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await page.getByRole('menuitem', { name: 'Play on this screen…' }).click();
   const entry = page.getByRole('dialog', { name: 'Schedule a playlist' });
   await expect(entry.getByRole('combobox', { name: 'Plays on' })).toHaveText('Lobby');
-  await entry.getByRole('button', { name: 'Cancel' }).click();
+  await entry.getByRole('button', { name: 'Done' }).click();
   await expect(entry).toBeHidden();
   await axe(page);
   await shots(page, '15-screens-table');

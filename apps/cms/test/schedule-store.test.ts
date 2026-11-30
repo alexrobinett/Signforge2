@@ -327,18 +327,21 @@ describe('the entry dialog saves itself (#366)', () => {
     expect(calls[1]!.input).toMatchObject({ scheduleEntryId: 'sch_1', priority: 6, ifVersion: 3 });
   });
 
-  it('a new entry is made once, then changed at the version it was made at', async () => {
+  it("a new entry is made once, then changed at the version it was made at, and stays new in the dialog's words", async () => {
     const { store } = scheduleStore();
     store.getState().openNewEntry(ORG);
     store.getState().editEntry({ playlistId: 'pls_breakfast' });
     replies.push(made);
     await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
     store.getState().editEntry({ priority: 2 });
+    replies.push({ status: 200, body: { entry: { id: 'sch_1', version: 2 } } });
     await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
     expect(calls.map((c) => c.input)).toEqual([
       expect.objectContaining({ playlistId: 'pls_breakfast', idempotencyKey: expect.any(String) }),
       expect.objectContaining({ scheduleEntryId: 'sch_1', priority: 2, ifVersion: 1 }),
     ]);
+    await store.getState().closeEntry(ORG);
+    expect(toast.success).toHaveBeenCalledWith('Scheduled, as a draft', { description: 'Publish to send it to screens.' });
   });
 
   it('an edit the server would refuse is not sent, and Done keeps it open until Discard changes', async () => {

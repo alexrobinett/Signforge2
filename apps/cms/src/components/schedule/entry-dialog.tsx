@@ -49,6 +49,7 @@ export function EntryDialog({
   onCloseAutoFocus: (e: Event) => void;
 }) {
   const draft = useAppStore((s) => s.schedule.entries[DIALOG]);
+  const isNew = useAppStore((s) => s.schedule.newEntry !== null && s.schedule.newEntry === s.schedule.entries[DIALOG]?.id);
   const edit = useAppStore((s) => s.editEntry);
   const save = useAppStore((s) => s.saveEntry);
   const closeEntry = useAppStore((s) => s.closeEntry);
@@ -99,7 +100,7 @@ export function EntryDialog({
       {/* Scroll padding the height of the stuck footer, so a field focused near the foot scrolls clear of it (#253). */}
       <DialogContent className="max-h-[90dvh] scroll-pb-56 overflow-y-auto sm:max-w-xl" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
-          <DialogTitle>{draft.record ? 'Change schedule entry' : 'Schedule a playlist'}</DialogTitle>
+          <DialogTitle>{isNew ? 'Schedule a playlist' : 'Change schedule entry'}</DialogTitle>
           <DialogDescription>
             Days and times are each screen's own, in its time zone. Changes save as a draft as you make them: Publish sends them.
           </DialogDescription>
