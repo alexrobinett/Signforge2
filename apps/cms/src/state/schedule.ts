@@ -378,8 +378,8 @@ export const createScheduleSlice: SliceCreator<ScheduleSlice> = (set, get, { rou
       let entries: ScheduleEntryView[];
       try {
         entries = (await queryClient.query({ ...scheduleQuery(orgId), staleTime: 0 })).entries;
-      } catch (err) {
-        toast.error('Not reloaded', { description: `${toolMessage(err)} The takeover is on the Schedule, not published.` });
+      } catch {
+        toast.error('Not reloaded', { description: 'Could not read the Schedule. The takeover is on it, not published: reload again to start it.' });
         return;
       }
       // The dialog moved on while the schedule was read: closed, or opened on another.

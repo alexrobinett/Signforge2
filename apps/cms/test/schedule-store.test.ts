@@ -342,7 +342,7 @@ describe("a takeover's Reload (#696)", () => {
     await store.getState().reloadTakeover(ORG);
     expect(store.getState().schedule.takeovers[DIALOG]).toMatchObject({ record: 'sch_1', state: { kind: 'stale' } });
     expect(toast.error).toHaveBeenCalledExactlyOnceWith('Not reloaded', {
-      description: 'Could not reach SignForge. The takeover is on the Schedule, not published.',
+      description: 'Could not read the Schedule. The takeover is on it, not published: reload again to start it.',
     });
   });
 
