@@ -103,7 +103,10 @@ export interface ScheduleSlice {
   closeEntry: (orgId: string) => Promise<void>;
   /** Saves the entry, then publishes it alone (`publishEntry`, #181). */
   saveAndPublishEntry: (orgId: string) => Promise<void>;
-  /** After a conflict: reads the schedule again and opens the entry as it is now, to make the change again. */
+  /**
+   * After a conflict: reads the schedule again and opens the entry as it is now, to make the change again. A read that
+   * fails keeps the dialog as it was; an entry gone from the Schedule closes it. Either is said.
+   */
   reloadEntry: (orgId: string) => Promise<void>;
   /** Removes an entry: at once if it was never published, else at the next publish. */
   removeEntry: (orgId: string, entry: ScheduleEntryView) => Promise<void>;
@@ -246,6 +249,35 @@ export const createScheduleSlice: SliceCreator<ScheduleSlice> = (set, get, { rou
     return saved.record;
   }
 
+  /**
+   * A dialog's Reload after a conflict: reads the Schedule afresh, closes the dialog, and answers with its record as it
+   * is now, `kind` telling an entry from a takeover. A read that fails keeps the dialog as it was; a record gone from the
+   * Schedule closes it. Either is said with `words`. Undefined then, or when the dialog moved on meanwhile.
+   */
+  async function reread<T extends ScheduleEntryView>(
+    orgId: string,
+    dialog: 'entries' | 'takeovers',
+    kind: (e: ScheduleEntryView) => e is T,
+    words: { unread: string; gone: string },
+  ): Promise<T | undefined> {
+    const draft = get().schedule[dialog][DIALOG];
+    let list: ScheduleEntryView[];
+    try {
+      // `query`, not `invalidateQueries`, which keeps a failed read to itself.
+      list = (await queryClient.query({ ...scheduleQuery(orgId), staleTime: 0 })).entries;
+    } catch {
+      toast.error('Not reloaded', { description: words.unread });
+      return undefined;
+    }
+    // The dialog moved on while the Schedule was read: closed, or opened on another.
+    if (get().schedule[dialog][DIALOG]?.id !== draft?.id) return undefined;
+    close();
+    const now = list.find((e) => e.id === draft?.record);
+    if (now && kind(now)) return now;
+    toast.error('Not reloaded', { description: words.gone });
+    return undefined;
+  }
+
   /** Opens one dialog: the other's draft goes. */
   const close = () => {
     entries.drop(DIALOG);
@@ -344,10 +376,10 @@ export const createScheduleSlice: SliceCreator<ScheduleSlice> = (set, get, { rou
     },
 
     async reloadEntry(orgId) {
-      const id = get().schedule.entries[DIALOG]?.record;
-      entries.drop(DIALOG);
-      await refresh(orgId);
-      const now = queryClient.getQueryData(scheduleQuery(orgId).queryKey)?.entries.find((e) => e.id === id);
+      const now = await reread(orgId, 'entries', (e): e is ScheduleEntryView => !e.endsAt && !e.deleted, {
+        unread: 'Could not read the Schedule. Your change is kept here: reload again to see the entry as it is now.',
+        gone: 'The entry was removed from the Schedule, so there is nothing to change.',
+      });
       if (now) get().openEditEntry(orgId, now);
     },
 
@@ -374,22 +406,11 @@ export const createScheduleSlice: SliceCreator<ScheduleSlice> = (set, get, { rou
     editTakeover: (change) => takeovers.update(DIALOG, (d) => ({ ...d, ...change })),
 
     async reloadTakeover(orgId) {
-      const draft = get().schedule.takeovers[DIALOG];
-      let entries: ScheduleEntryView[];
-      try {
-        entries = (await queryClient.query({ ...scheduleQuery(orgId), staleTime: 0 })).entries;
-      } catch {
-        toast.error('Not reloaded', { description: 'Could not read the Schedule. The takeover is on it, not published: reload again to start it.' });
-        return;
-      }
-      // The dialog moved on while the schedule was read: closed, or opened on another.
-      if (get().schedule.takeovers[DIALOG]?.id !== draft?.id) return;
-      takeovers.drop(DIALOG);
-      const now = entries.find((e) => e.id === draft?.record);
-      if (!now?.endsAt) {
-        toast.error('Not reloaded', { description: 'The takeover is no longer on the Schedule: it was ended or deleted.' });
-        return;
-      }
+      const now = await reread(orgId, 'takeovers', (e): e is ScheduleEntryView & { endsAt: string } => !!e.endsAt, {
+        unread: 'Could not read the Schedule. The takeover is on it, not published: reload again to start it.',
+        gone: 'The takeover is no longer on the Schedule: it was ended or deleted.',
+      });
+      if (!now) return;
       takeovers.open(DIALOG, {
         orgId,
         record: now.id,

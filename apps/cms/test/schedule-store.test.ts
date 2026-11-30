@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SampleSpot } from '../src/lib/tools';
 import { createStore } from 'zustand/vanilla';
 import type { ScheduleEntryView } from '../src/lib/schedule';
-import { scheduleKey } from '../src/queries/schedule';
 import { toast } from 'sonner';
 import { getSchedule } from '../src/server/schedule.functions';
 import { closeLoses, createScheduleSlice, DIALOG, takeoverConflict, type ScheduleSlice } from '../src/state/schedule';
@@ -44,13 +43,14 @@ function scheduleStore(sample: SampleSpot[] | null = []) {
     publishEntry,
     checkSampleText,
   }));
-  return { store, queryClient, publishSchedule, publishEntry, checkSampleText };
+  return { store, publishSchedule, publishEntry, checkSampleText };
 }
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   calls = [];
   replies = [];
+  vi.mocked(getSchedule).mockReset();
   vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {
     calls.push({ name: url.split('/').at(-1) ?? '', input: JSON.parse(init.body) });
     const reply = await (replies.length ? replies.shift() : { status: 200, body: {} });
@@ -237,7 +237,7 @@ describe('a retried create (#149)', () => {
   it("a create's answer and then its change's both lost: the retry conflicts on the entry it made, and Reload opens it (#685)", async () => {
     // Lost: the first create, and the change sent after the replay (the fourth call).
     const server = keepingKeys([0, 3]);
-    const { store, queryClient } = scheduleStore();
+    const { store } = scheduleStore();
     store.getState().openNewEntry(ORG, { playlistId: 'pls_breakfast' });
     await store.getState().saveEntry(ORG);
     store.getState().editEntry({ priority: 3 });
@@ -249,7 +249,7 @@ describe('a retried create (#149)', () => {
     expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ record: 'sch_1', state: { kind: 'stale' } });
 
     const entry = { id: 'sch_1', playlistId: 'pls_breakfast', target: 'org', priority: 3, days: null, version: 2 } as ScheduleEntryView;
-    queryClient.setQueryData(scheduleKey(ORG), { entries: [entry] });
+    vi.mocked(getSchedule).mockResolvedValueOnce({ entries: [entry] } as never);
     await store.getState().reloadEntry(ORG);
     expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ record: 'sch_1', version: 2, state: { kind: 'opened' }, edit: { priority: 3 } });
     expect(server.rows.size).toBe(1);
@@ -359,9 +359,18 @@ describe("a takeover's Reload (#696)", () => {
 
 describe('a change to an entry', () => {
   const entry = { id: 'sch_1', playlistId: 'pls_breakfast', target: 'org', priority: 0, days: null, version: 2 } as ScheduleEntryView;
+  beforeEach(() => vi.mocked(toast.error).mockClear());
+
+  /** The entry dialog changing `entry`, gone stale on someone else's change. */
+  async function stale(store: ReturnType<typeof scheduleStore>['store']) {
+    store.getState().openEditEntry(ORG, entry);
+    store.getState().editEntry({ priority: 5 });
+    replies.push({ status: 409, body: { error: 'conflict', message: 'stale', details: { version: 3 } } });
+    await store.getState().saveEntry(ORG);
+  }
 
   it('sends the version it opened with; a conflict keeps the edit, and Reload opens the entry as it is now', async () => {
-    const { store, queryClient } = scheduleStore();
+    const { store } = scheduleStore();
     store.getState().openEditEntry(ORG, entry);
     store.getState().editEntry({ priority: 5 });
     replies.push({ status: 409, body: { error: 'conflict', message: 'stale', details: { version: 3 } } });
@@ -369,9 +378,35 @@ describe('a change to an entry', () => {
     expect(calls[0]).toMatchObject({ name: 'save_schedule_entry', input: { scheduleEntryId: 'sch_1', priority: 5, ifVersion: 2 } });
     expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ state: { kind: 'stale' }, edit: { priority: 5 } });
 
-    queryClient.setQueryData(scheduleKey(ORG), { entries: [{ ...entry, priority: 9, version: 3 }] });
+    vi.mocked(getSchedule).mockResolvedValueOnce({ entries: [{ ...entry, priority: 9, version: 3 }] } as never);
     await store.getState().reloadEntry(ORG);
     expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ state: { kind: 'opened' }, version: 3, edit: { priority: 9 } });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("Reload's read that fails keeps the dialog and the edit, with Reload, and says so (#698)", async () => {
+    const { store } = scheduleStore();
+    await stale(store);
+    vi.mocked(getSchedule).mockRejectedValueOnce(new Error('Could not reach SignForge.'));
+    await store.getState().reloadEntry(ORG);
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ record: 'sch_1', state: { kind: 'stale' }, edit: { priority: 5 } });
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('Not reloaded', {
+      description: 'Could not read the Schedule. Your change is kept here: reload again to see the entry as it is now.',
+    });
+  });
+
+  it('Reload of an entry gone from the Schedule, or removed and waiting for a publish, closes the dialog and says so (#698)', async () => {
+    for (const entries of [[], [{ ...entry, version: 3, deleted: true }]]) {
+      vi.mocked(toast.error).mockClear();
+      const { store } = scheduleStore();
+      await stale(store);
+      vi.mocked(getSchedule).mockResolvedValueOnce({ entries } as never);
+      await store.getState().reloadEntry(ORG);
+      expect(store.getState().schedule.entries).toEqual({});
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith('Not reloaded', {
+        description: 'The entry was removed from the Schedule, so there is nothing to change.',
+      });
+    }
   });
 });
 
