@@ -83,6 +83,16 @@ test.describe('with a fine pointer at 1440 px', () => {
     await expect(page).toHaveURL(/status=retired/);
     await expect(status).toHaveText(/Retired$/);
     await expect(status).toBeFocused();
+
+    // A letter typed in the open menu goes to the option it starts. One letter: Radix's buffer of letters, which a
+    // 1 s timer empties, starts empty, so no clock decides what it matches.
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('option', { name: 'Retired' })).toBeFocused();
+    await page.keyboard.press('n');
+    await expect(page.getByRole('option', { name: 'Needs you' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/status=needs_you/);
+    await expect(status).toHaveText(/Needs you$/);
   });
 
   test('a select named by a label or aria-label is the menu by that name, and the label focuses it', async ({ page }) => {
