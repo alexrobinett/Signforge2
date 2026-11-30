@@ -356,9 +356,10 @@ export function createVersionedDrafts<E, C = void>(options: DraftsOptions<E, C>)
             if (isKeyReused(again)) continue;
             throw again;
           }
-          unanswered.delete(key);
-          // The tab has left the org: the change would go to the new one, where nothing was made.
+          // The tab has left the org: the change would go to the new one, where nothing was made. The replays stay, for a
+          // save there once the tab is back.
           if (!here(orgId)) throw err;
+          unanswered.delete(key);
           found(made);
           return change(made, input);
         }

@@ -280,6 +280,26 @@ describe('a retried create (#149)', () => {
     }
   });
 
+  it('back in the org after a replay answered elsewhere, the next save replays again and changes the entry it made (#696)', async () => {
+    const organization = router.state.matches[0]!.loaderData.organization;
+    const server = keepingKeys([0], (n) => {
+      if (n === 2) organization.id = 'org_2';
+    });
+    const { store } = scheduleStore();
+    try {
+      store.getState().openNewEntry(ORG, { playlistId: 'pls_breakfast' });
+      await store.getState().saveEntry(ORG);
+      store.getState().editEntry({ priority: 3 });
+      await store.getState().saveEntry(ORG);
+    } finally {
+      organization.id = ORG;
+    }
+    await store.getState().saveEntry(ORG);
+    expect(calls.slice(3).map((c) => c.input.scheduleEntryId)).toEqual([undefined, undefined, 'sch_1']);
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ record: 'sch_1', version: 2, state: { kind: 'saved' } });
+    expect([...server.rows]).toEqual([['sch_1', { version: 2, input: expect.objectContaining({ priority: 3 }) }]]);
+  });
+
   it('the next new entry is a new creation, with a new key', async () => {
     const { store } = scheduleStore();
     store.getState().openNewEntry(ORG, { playlistId: 'pls_breakfast' });
