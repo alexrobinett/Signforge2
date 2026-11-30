@@ -461,7 +461,7 @@ function LiveSource({
           aria-expanded={fallbackShown}
           aria-controls={`${ids}.fallback`}
           onClick={() => toggleFallback(target, fallbackBad || !fallbackShown)}
-          className="flex w-full cursor-pointer items-center gap-2 rounded-lg py-2.5 text-left text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="flex w-full cursor-pointer items-center gap-2 rounded-lg py-2.5 text-left text-sm font-medium focus-visible:outline-hidden focus-visible:ring-3 focus-visible:ring-ring"
         >
           <ChevronRightIcon className={cn('size-4 text-muted-foreground transition-transform', fallbackShown && 'rotate-90')} aria-hidden />
           If the source is down

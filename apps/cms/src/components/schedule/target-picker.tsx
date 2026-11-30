@@ -94,7 +94,7 @@ export function TargetPicker({
             aria-haspopup="dialog"
             aria-expanded={open}
             aria-describedby={group ? `${id}-reach` : undefined}
-            className="flex h-10 w-full min-w-0 items-center gap-2 rounded-lg border border-input bg-card px-3 text-left text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60 md:text-sm"
+            className="flex h-10 w-full min-w-0 items-center gap-2 rounded-lg border border-input bg-card px-3 text-left text-base shadow-xs focus-visible:outline-hidden focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring disabled:opacity-60 md:text-sm"
           >
             {screen && <StatusGlyph tone={toneOf(screen.state.kind)} />}
             <span className={cn('min-w-0 flex-1 truncate', !group && !screen && value.target !== 'org' && 'text-muted-foreground')}>{chosen}</span>

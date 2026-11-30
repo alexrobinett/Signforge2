@@ -129,7 +129,7 @@ function AgentTable({
       aria-label="Connected agents"
       // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls at phone width; its links take focus, but the scroll needs the region (WCAG 2.1.1).
       tabIndex={0}
-      className="overflow-x-auto rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      className="overflow-x-auto rounded-md focus-visible:outline-hidden focus-visible:ring-3 focus-visible:ring-ring"
     >
       <table className="w-full min-w-[48rem] text-sm">
         <thead className="text-left text-muted-foreground">
@@ -237,7 +237,7 @@ function ToolReference({ tools }: { tools: AgentTool[] }) {
           aria-label="Tools"
           // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls at phone width and holds nothing focusable, so it takes focus itself (WCAG 2.1.1).
           tabIndex={0}
-          className="mt-3 overflow-x-auto rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="mt-3 overflow-x-auto rounded-md focus-visible:outline-hidden focus-visible:ring-3 focus-visible:ring-ring"
         >
           <table className="w-full min-w-[28rem]">
             <thead className="text-left text-muted-foreground">

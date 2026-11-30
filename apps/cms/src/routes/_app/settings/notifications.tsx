@@ -240,7 +240,7 @@ function RemoveChannel({ kind }: { kind: AlertChannel['kind'] }) {
       onKeyDown={(e) => e.key === 'Escape' && ask(orgId, null)}
     >
       {/* Focus comes here as Remove gives way to it (#289): the question first, then Tab to its answers. */}
-      <p ref={focus(`confirm:${kind}`)} tabIndex={-1} className="rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+      <p ref={focus(`confirm:${kind}`)} tabIndex={-1} className="rounded-sm focus-visible:outline-hidden focus-visible:ring-3 focus-visible:ring-ring">
         Stop sending alerts to {name}? Its URL is forgotten, and alerts still waiting for it are not sent.
       </p>
       <ActionError at={`remove:${kind}`} />

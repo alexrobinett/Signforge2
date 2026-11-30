@@ -185,7 +185,8 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await hours.getByText('Set hours', { exact: true }).click();
   // Each window is a named group, so its times say whose they are (#377).
   await expect(hours.getByRole('group', { name: 'Window 1' }).getByLabel('On at')).toBeVisible();
-  await expect(hours.getByRole('radio', { name: 'Set hours' })).toBeChecked();
+  // Always on or Set hours is the one segmented control (#672).
+  await expect(hours.getByRole('radiogroup', { name: 'When it is on' }).getByRole('radio', { name: 'Set hours' })).toBeChecked();
   await hours.getByRole('button', { name: 'Sunday' }).click();
   await hours.getByRole('button', { name: 'Saturday' }).click();
   await hours.getByLabel('On at').fill('07:00');
@@ -241,18 +242,49 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await expect(page.getByRole('status').filter({ hasText: '1 screen' })).toBeVisible();
   await axe(page);
   await shots(page, '14-screens-tiles');
+  // A toolbar's select names itself inside its closed control, within its edge, so a platform's menu, which opens
+  // over the control, never covers its name (#672).
+  const nameInside = await page.getByLabel('Status', { exact: true }).evaluate((select) => {
+    if (!(select instanceof HTMLSelectElement)) return false;
+    let edge: Element | null = select;
+    while (edge && getComputedStyle(edge).borderTopWidth === '0px') edge = edge.parentElement;
+    const box = edge?.getBoundingClientRect();
+    const name = select.labels[0]?.getBoundingClientRect();
+    return Boolean(box && name && name.left >= box.left && name.right <= box.right && name.top >= box.top && name.bottom <= box.bottom);
+  });
+  expect(nameInside).toBe(true);
   // A landscape tile does not say 16:9: only a portrait one says its ratio (#374).
   await expect(page.getByRole('main').getByText('16:9', { exact: true })).toHaveCount(0);
-  // The view toggle's segments fit its frame, at a 20 px default text size too, where rem and px drift apart (#454).
+  // The view is the one segmented control (#672): a radio group saying which is chosen, 40 px tall as the buttons
+  // beside it, its segments' corners inside its frame and its 1 px edge, at a 20 px text size too (#454).
+  const views = page.getByRole('radiogroup', { name: 'View' });
+  const tiles = views.getByRole('radio', { name: 'Tiles' });
+  const table = views.getByRole('radio', { name: 'Table' });
+  await expect(tiles).toBeChecked();
+  await expect(table).not.toBeChecked();
+  expect((await views.boundingBox())?.height).toBe(40);
   for (const size of ['', '20px']) {
     await page.evaluate((s) => void (document.documentElement.style.fontSize = s), size);
-    const segment = await innerCorner(page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Tiles' }));
-    expect(segment.radius, size).toBeCloseTo(segment.fits, 5);
+    const segment = await innerCorner(tiles);
+    expect(segment.radius, size).toBeCloseTo(segment.fits - 1, 5);
   }
   await page.evaluate(() => void (document.documentElement.style.fontSize = ''));
-  await page.getByRole('button', { name: 'Table' }).click();
+  // The arrow keys move along it, and Space chooses.
+  await tiles.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(table).toBeFocused();
+  await page.keyboard.press('Space');
   await expect(page).toHaveURL(/view=table/);
+  await expect(table).toBeChecked();
+  await expect(tiles).not.toBeChecked();
   await expect(page.getByRole('rowheader', { name: /Lobby/ })).toBeVisible();
+  // At 1440 px, the commonest laptop's width, with the sidebar open, the table fits: its last column, whether the
+  // screen is alive, on screen, and nothing to scroll sideways (UX audit A4, #672).
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const frame = page.getByRole('table').locator('xpath=..');
+  await expect.poll(() => frame.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+  await expect(page.getByRole('columnheader', { name: 'Last heard' })).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1280, height: 720 });
   // By name unless a column says otherwise; a column's header sorts by it, and again the other way (#180).
   const heard = page.getByRole('columnheader', { name: 'Last heard' });
   await expect(page.getByRole('columnheader', { name: 'Screen', exact: true })).toHaveAttribute('aria-sort', 'ascending');
@@ -275,7 +307,10 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
 
   await page.setViewportSize({ width: 412, height: 915 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.getByRole('button', { name: 'Tiles' }).click();
+  // On a phone the view is in the Filters sheet (#672).
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Filters' }).getByRole('radio', { name: 'Tiles' }).click();
+  await page.keyboard.press('Escape');
   await axe(page);
   await shots(page, '16-phone-screens');
   await page.getByRole('link', { name: 'Lobby' }).click();
@@ -566,12 +601,12 @@ test("the Screens page's pairing form, and its search and filters, are disabled 
   const { screen } = await tool(page, 'claim_screen', { code, name: 'Front window', timezone: 'UTC', orientation: 'landscape' });
   // In a group, so the Group filter has it.
   await tool(page, 'save_group', { name: 'Windows', screenIds: [screen.id] });
-  const filters = ['Search screens', 'Group', 'Status', 'Tiles', 'Table'];
+  const filters = ['Search screens', 'Status', 'Filter', 'Tiles', 'Table', 'Filters'];
   expect(await disabledOnServer(page, '/screens', filters)).toEqual(Object.fromEntries(filters.map((n) => [n, [true]])));
   await page.goto('/screens');
   await hydrated(page);
   await expect(page.getByLabel('Status', { exact: true })).toBeEnabled();
-  await expect(page.getByLabel('Group', { exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeEnabled();
 });
 
 test("at a phone's width, a new org's pairing code takes all six characters in view, none clipped (review of #491)", async ({ page }) => {

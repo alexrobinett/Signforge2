@@ -239,7 +239,7 @@ function RemoveKey() {
       onKeyDown={(e) => e.key === 'Escape' && ask(orgId, false)}
     >
       {/* Focus comes here as Remove key gives way to it (#289): the question first, then Tab to its answers. */}
-      <p ref={focus('confirm:key')} tabIndex={-1} className="rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+      <p ref={focus('confirm:key')} tabIndex={-1} className="rounded-sm focus-visible:outline-hidden focus-visible:ring-3 focus-visible:ring-ring">
         Remove the key? It is deleted, and the agent goes back to SignForge’s demo model and its daily limit.
       </p>
       <ActionError at="remove" />

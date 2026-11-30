@@ -114,7 +114,7 @@ test('find screens by label: a typed chip kept in the URL across a reload, "+ Fi
   // The search finds label values too; a typed key=value becomes a chip.
   await page.getByLabel('Search screens').fill('region=north');
   await page.getByLabel('Search screens').press('Enter');
-  const chips = page.getByRole('list', { name: 'Label filters' });
+  const chips = page.getByRole('list', { name: 'Filters' });
   await expect(chips.getByText('region: north')).toBeVisible();
   await expect(page.getByLabel('Search screens')).toHaveValue('');
   await expect(rows).toHaveCount(3);
@@ -135,8 +135,9 @@ test('find screens by label: a typed chip kept in the URL across a reload, "+ Fi
   await expect(box).toHaveValue('driveXY north');
   await box.fill('');
 
-  // "+ Filter" adds a chip from the keys and values the screens have.
+  // The Filter menu's Label… adds a chip from the keys and values the screens have.
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Label…' }).click();
   const filter = page.getByRole('dialog', { name: 'Filter by a label' });
   await filter.getByLabel('Label', { exact: true }).selectOption('type');
   await filter.getByLabel('drive-thru').check();
@@ -147,7 +148,8 @@ test('find screens by label: a typed chip kept in the URL across a reload, "+ Fi
 
   // Group by store: a section per store, and one for the screens without it.
   await page.getByRole('button', { name: 'Remove filter type' }).click();
-  await page.getByLabel('Group by').selectOption('store');
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'store' }).click();
   await expect(page.getByRole('rowheader', { name: 'store: 0009 · 1 screen' })).toBeVisible();
   await expect(page.getByRole('rowheader', { name: 'store: 0142 · 2 screens' })).toBeVisible();
   await page.getByRole('button', { name: 'Remove filter region' }).click();
@@ -209,12 +211,13 @@ test('#185 done when: label 3 selected screens in bulk, filter by a chip and kee
   await expect(rows).toHaveCount(3);
   await page.reload();
   await hydrated(page);
-  await expect(page.getByRole('list', { name: 'Label filters' }).getByText('store: 0142')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Filters' }).getByText('store: 0142')).toBeVisible();
   await expect(rows).toHaveCount(3);
 
   // Group by store: the three in 0142, Lobby in 0009.
   await page.getByRole('button', { name: 'Remove filter store' }).click();
-  await page.getByLabel('Group by').selectOption('store');
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'store' }).click();
   await expect(page.getByRole('rowheader', { name: 'store: 0142 · 3 screens' })).toBeVisible();
   await expect(page.getByRole('rowheader', { name: 'store: 0009 · 1 screen' })).toBeVisible();
 });
@@ -229,7 +232,7 @@ test('#188: download the labels as CSV, edit the file, see what the import chang
 
   await page.goto('/screens?view=table');
   await hydrated(page);
-  await page.getByRole('button', { name: 'Labels as a file' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   const downloading = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Download labels (CSV)' }).click();
   const csv = await (await (await downloading).createReadStream()).toArray().then((parts) => Buffer.concat(parts).toString('utf8'));
@@ -243,7 +246,7 @@ test('#188: download the labels as CSV, edit the file, see what the import chang
     ...lines.map((l) => (l.includes('Drive 2') ? `${l.replace(',south,', ',South,')},"Back door, ""staff"""` : `${l},`)),
     'scr_nope,Gone,north,1,',
   ].join('\r\n');
-  await page.getByRole('button', { name: 'Labels as a file' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Import labels…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Import labels' });
   await dialog.getByLabel('File').setInputFiles({ name: 'labels.csv', mimeType: 'text/csv', buffer: Buffer.from(`﻿${edited}`) });
