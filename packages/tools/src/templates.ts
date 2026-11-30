@@ -24,6 +24,7 @@ import {
   type TemplateManifest,
   type TemplateRuntimeReport,
 } from '@signforge/contract';
+import { breakingChanges, compareVersions, majorOf } from '@signforge/compiler/versions';
 import type { Template, TemplateVersion } from '@signforge/db';
 import { z } from 'zod';
 import { page, type SortKey } from './paging';
@@ -112,7 +113,7 @@ const sourcesSchema = z.record(z.string(), z.string());
 const registerTemplateVersion = defineSharedTool({
   name: 'register_template_version',
   description:
-    "Register a built template version whose bundle and sources are already uploaded (`sf template push` does both). The server lints them as `sf build` does: the manifest, forbidden CSS (backdrop-filter), the 600 kB size budget and network references on the bundle, and forbidden code (fetch, navigation) on the author's sources. An org's new version is then rendered headless in the player's sandbox, with no network, in each orientation it supports (a few seconds): any request, navigation, uncaught error, failed prepare, no ready within 2 s, or no second of frames within 3 s of play refuses it. Colour literals in the CSS outside a var(--sf-*) fallback are reported as warnings in the check report and do not stop the version. A version that fails is refused with each problem and nothing is stored. Versions are immutable: registering an existing version with the same bundle and manifest changes nothing, and with different ones is refused; bump the version instead. A new version is a draft. Returns { template, version, changed }.",
+    "Register a built template version whose bundle and sources are already uploaded (`sf template push` does both). The server lints them as `sf build` does: the manifest, forbidden CSS (backdrop-filter), the 600 kB size budget and network references on the bundle, and forbidden code (fetch, navigation) on the author's sources. An org's new version is then rendered headless in the player's sandbox, with no network, in each orientation it supports (a few seconds): any request, navigation, uncaught error, failed prepare, no ready within 2 s, or no second of frames within 3 s of play refuses it. Colour literals in the CSS outside a var(--sf-*) fallback are reported as warnings in the check report and do not stop the version. A version that fails is refused with each problem and nothing is stored. Versions are immutable: registering an existing version with the same bundle and manifest changes nothing, and with different ones is refused; bump the version instead. A change that breaks spots on the version below it in the same major is refused unless the major goes up. A new version is a draft. Returns { template, version, changed }.",
   scope: 'content:draft',
   minRole: 'editor',
   mutates: true,
@@ -182,6 +183,17 @@ const registerTemplateVersion = defineSharedTool({
         }
         return { template: templateView(existing, [prior]), version: versionView(prior), changed: false };
       }
+      // Semver (#451): a Version move within one major always fits, so the change from the nearest lower version on it may break no draft.
+      const below = (await org.templates.versions.forTemplate(existing.id))
+        .filter((v) => majorOf(v.version) === majorOf(manifest.version) && compareVersions(v.version, manifest.version) < 0)
+        .sort((a, b) => compareVersions(b.version, a.version))[0];
+      const breaks = below ? breakingChanges(JSON.parse(below.manifestJson), manifest) : [];
+      if (below && breaks.length)
+        throw new ToolError(
+          'invalid_input',
+          `${manifest.version} breaks spots made on ${below.version}, so it needs a new major version: ${breaks.join('; ')}`,
+          breaks.map((message) => ({ path: 'version', message })),
+        );
     }
     // An org's bundle and sources are content-addressed in its own prefix, as uploads are: not while a sweep deletes them.
     // After the version already registered returns, which writes nothing (review of #429, round 2).

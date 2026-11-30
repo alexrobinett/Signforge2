@@ -159,6 +159,30 @@ describe('register_template_version', () => {
     expect((await call('register_template_version', { manifest: manifest({ version: '1.1.0' }), ...ids })).version.key).toBe(`${o.orgId}/promo@1.1.0`);
   });
 
+  it('refuses a breaking change without a new major, against the nearest lower version on that major by semver (#451)', async () => {
+    const ids = await orgUpload(html());
+    const title = { type: 'text', label: 'Title', default: 'Hi' };
+    const sub = { type: 'text', label: 'Sub', default: 'There' };
+    const register = (version: string, fields: Record<string, unknown>) =>
+      dispatch(registry, 'register_template_version', { manifest: manifest({ id: 'semver', version, fields }), ...ids }, owner);
+    expect(await register('1.0.0', { title })).toMatchObject({ ok: true });
+    // A field with a default is minor.
+    expect(await register('1.10.0', { title, sub })).toMatchObject({ ok: true });
+    // Registered after 1.10.0, but below it: checked against 1.0.0, which has no sub to drop.
+    expect(await register('1.2.0', { title })).toMatchObject({ ok: true });
+    expect(await register('1.11.0', { sub, count: { type: 'number', label: 'Count' } })).toMatchObject({
+      ok: false,
+      error: 'invalid_input',
+      message: '1.11.0 breaks spots made on 1.10.0, so it needs a new major version: field "title" was dropped; field "count" is new and has no default',
+      details: [
+        { path: 'version', message: 'field "title" was dropped' },
+        { path: 'version', message: 'field "count" is new and has no default' },
+      ],
+    });
+    // A new major may break anything; the first version on it has nothing to be checked against.
+    expect(await register('2.0.0', { sub, count: { type: 'number', label: 'Count' } })).toMatchObject({ ok: true });
+  });
+
   it('rejects a bundle with backdrop-filter, with the reason', async () => {
     const ids = await orgUpload(html('.panel{backdrop-filter: blur(8px)}'));
     const r = await dispatch(registry, 'register_template_version', { manifest: manifest({ id: 'glass' }), ...ids }, owner);
