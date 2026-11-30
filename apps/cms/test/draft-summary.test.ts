@@ -20,6 +20,23 @@ const FIELDS2: Record<string, FieldDef> = {
   badge: { type: 'text', label: 'Badge', default: 'New' },
 };
 
+/** Menu 1.0.0 and 2.0.0 (#667): 2.0.0 drops each item's note, takes new sample copy and adds a footer. */
+const MENU: Record<string, FieldDef> = {
+  headline: { type: 'text', label: 'Headline', default: "Today's specials" },
+  items: { type: 'list', label: 'Items', item: { name: { type: 'text', label: 'Name' }, note: { type: 'text', label: 'Note' } } },
+};
+const MENU2: Record<string, FieldDef> = {
+  headline: { type: 'text', label: 'Headline', default: 'Fresh today' },
+  items: { type: 'list', label: 'Items', item: { name: { type: 'text', label: 'Name' } } },
+  footer: { type: 'text', label: 'Footer', default: 'Open 7 to 11' },
+};
+const VERSIONS: Record<string, { version: string; manifest: { fields: Record<string, FieldDef> } }> = {
+  tpv_card: { version: '1.0.0', manifest: { fields: FIELDS } },
+  tpv_card2: { version: '1.1.0', manifest: { fields: FIELDS2 } },
+  tpv_menu: { version: '1.0.0', manifest: { fields: MENU } },
+  tpv_menu2: { version: '2.0.0', manifest: { fields: MENU2 } },
+};
+
 const screen = (id: string, name: string) => ({ id, name, timezone: 'UTC' });
 const CONTEXT: DraftContext = {
   screens: [screen('scr_lobby', 'Lobby'), screen('scr_dt1', 'Drive-thru 1'), screen('scr_dt2', 'Drive-thru 2')],
@@ -32,7 +49,7 @@ const CONTEXT: DraftContext = {
     { id: 'pls_breakfast', name: 'Breakfast', spotIds: [], isDefault: false },
   ],
   spots: [{ id: 'spt_promo', name: 'Promo' }],
-  versionOf: (id) => (id === 'tpv_card' ? { version: '1.0.0', fields: FIELDS } : id === 'tpv_card2' ? { version: '1.1.0', fields: FIELDS2 } : undefined),
+  versionOf: (id) => VERSIONS[id],
   // A Monday at noon.
   at: new Date('2026-11-23T12:00:00Z'),
 };
@@ -96,6 +113,39 @@ describe('summarize', () => {
       { label: 'Template version', before: '1.0.0', after: '1.1.0', check: false },
       { label: 'QR code link, which 1.1.0 does not have', before: 'https://order.example', after: '(empty)', check: false },
       { label: 'Badge', before: '(empty)', after: 'Hot', check: false },
+    ]);
+  });
+
+  it('says what a move alone changes: the list-row fields it drops, sample copy carried and new fields started (#667)', () => {
+    const s = summarize(
+      {
+        token: 'tok',
+        tool: 'save_spot',
+        input: { spotId: 'spt_promo', templateVersionId: 'tpv_menu2', ifVersion: 3 },
+        target: { kind: 'spot', id: 'spt_promo' },
+        before: {
+          id: 'spt_promo',
+          name: 'Promo',
+          durationMs: 8000,
+          templateVersionId: 'tpv_menu',
+          data: {
+            headline: "Today's specials",
+            items: [
+              { name: 'Latte', note: 'Oat milk' },
+              { name: 'Scone', note: '' },
+            ],
+          },
+          sampleFields: { texts: ['headline'], lists: {} },
+          version: 3,
+        },
+      },
+      CONTEXT,
+    );
+    expect(s.lines).toEqual([
+      { label: 'Template version', before: '1.0.0', after: '2.0.0', check: false },
+      { label: 'Items: Note, which 2.0.0 does not have', before: 'Oat milk', after: '(empty)', check: false },
+      { label: 'Headline', before: "Today's specials", after: 'Fresh today', check: false },
+      { label: 'Footer', before: '(empty)', after: 'Open 7 to 11', check: false },
     ]);
   });
 

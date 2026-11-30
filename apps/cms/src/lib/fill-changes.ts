@@ -54,6 +54,8 @@ export function fillChanges(fields: Record<string, FieldDef>, before: Record<str
         .map(([k, d]) => ({ column: k, label: d.label, before: shown(a[k]), after: shown(b[k]) }));
       return cells.length ? [{ name: column ? shown(a[column]) : `Row ${i + 1}`, key: column ? rowKey(a, column) : '', cells }] : [];
     });
+    // Rows that differ only in cells the list does not have (a Version move dropping one, #667) change nothing it shows.
+    if (!changed.length && !added.length && !removed.length) return [];
     return [
       {
         field,
