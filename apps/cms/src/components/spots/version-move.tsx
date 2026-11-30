@@ -54,11 +54,15 @@ export function VersionBanner({
       <div className="flex flex-col gap-x-4 gap-y-2 sm:flex-row sm:items-end">
         <div className="min-w-0 flex-1">
           <h2 id="version-banner-title" className="font-medium">
-            {newer ? `Version ${newer.version} of ${name} is available` : moving ? `Another version of ${name}` : `${name} ${current.version}, the newest version`}
+            {newer
+              ? `Version ${newer.version} of ${name} is available`
+              : moving
+                ? `Another version of ${name}`
+                : `${name} ${current.version}, the newest version`}
           </h2>
           <p className="text-sm text-muted-foreground">
-            {newer || moving ? `This spot is on ${current.version}. ` : 'You can move this spot back to an older approved version. '}A move changes the draft only;
-            screens keep {current.version} until you publish.
+            {newer || moving ? `This spot is on ${current.version}. ` : 'You can move this spot back to an older approved version. '}A move changes the draft
+            only; screens keep {current.version} until you publish.
           </p>
         </div>
         {canManage && (

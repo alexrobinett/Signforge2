@@ -162,7 +162,11 @@ function SpotEditor() {
           template={place.template}
           current={place.current}
           newer={place.newer}
-          moving={moving && version ? { to: version, dropped: moving.dropped, asks: movingAsks(moving.edit, version), saving: state?.kind === 'saving', asking: moving.asking } : null}
+          moving={
+            moving && version
+              ? { to: version, dropped: moving.dropped, asks: movingAsks(moving.edit, version), saving: state?.kind === 'saving', asking: moving.asking }
+              : null
+          }
           canManage={canManage}
         />
       )}

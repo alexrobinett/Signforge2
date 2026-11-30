@@ -124,7 +124,9 @@ export function summarize(call: ProposedCall, d: DraftContext): DraftSummary | {
                 sample: isRow(before.sampleFields)
                   ? {
                       texts: strings(before.sampleFields.texts),
-                      lists: Object.fromEntries(Object.entries(rowOf(before.sampleFields.lists)).map(([f, rows]) => [f, (Array.isArray(rows) ? rows : []).map(strings)])),
+                      lists: Object.fromEntries(
+                        Object.entries(rowOf(before.sampleFields.lists)).map(([f, rows]) => [f, (Array.isArray(rows) ? rows : []).map(strings)]),
+                      ),
                     }
                   : null,
               },
