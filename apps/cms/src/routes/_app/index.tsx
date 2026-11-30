@@ -230,9 +230,7 @@ function PlayingNow({ rows, anyScreen }: { rows: Playing[]; anyScreen: boolean }
           ))}
         </ul>
       ) : (
-        <p className="text-muted-foreground">
-          {anyScreen ? 'None of the screens is playing its latest publish right now.' : 'No screen is playing anything yet.'}
-        </p>
+        <p className="text-muted-foreground">{anyScreen ? 'No screen is playing the latest publish.' : 'No screen is playing anything yet.'}</p>
       )}
     </Section>
   );
