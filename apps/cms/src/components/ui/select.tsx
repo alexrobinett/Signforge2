@@ -34,7 +34,6 @@ type SelectProps = Pick<AriaAttributes, 'aria-label' | 'aria-describedby' | 'ari
   native?: boolean;
   id?: string;
   name?: string;
-  required?: boolean;
   disabled?: boolean;
   className?: string;
   /** Given to both renderings: a hidden one ignores `focus()`. */
@@ -76,7 +75,6 @@ export function Select({
   native,
   id,
   name,
-  required,
   disabled,
   className,
   ref,
@@ -110,7 +108,6 @@ export function Select({
         ref={ref}
         data-slot="select"
         name={name}
-        required={required}
         disabled={disabled}
         value={value}
         onChange={(e) => onValueChange(e.target.value)}
@@ -143,7 +140,7 @@ export function Select({
 
   return (
     <>
-      <SelectPrimitive.Root value={keys.keyOf(value)} onValueChange={(key) => onValueChange(keys.valueOf(key))} required={required} disabled={disabled}>
+      <SelectPrimitive.Root value={keys.keyOf(value)} onValueChange={(key) => onValueChange(keys.valueOf(key))} disabled={disabled}>
         <SelectPrimitive.Trigger
           id={triggerId}
           ref={(trigger) => {
