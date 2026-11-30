@@ -126,6 +126,16 @@ class ModeWatch(unittest.TestCase):
         panel.mode, panel.takes = "3840x2160@30", True
         self.assertEqual(self.check(panel, last + 120), {"mode": "1920x1080@60", "resets": 1})
 
+    def test_no_reading_reports_no_mode_until_one_comes_back(self):
+        panel = Panel("1920x1080@60")
+        self.assertEqual(self.check(panel, 0), {"mode": "1920x1080@60", "resets": 0})
+        # Unplugged, or its input switched away: no mode, not the last one, so the heartbeat sends none (#692).
+        panel.mode = None
+        self.assertIsNone(self.check(panel, 60))
+        panel.mode = "1920x1080@60"
+        self.assertEqual(self.check(panel, 120), {"mode": "1920x1080@60", "resets": 0})
+        self.assertEqual(panel.sets, 0)
+
     def test_the_same_mode_still_waits_out_the_hour(self):
         panel = Panel("3840x2160@30", takes=False)
         last = self.stuck(panel)
@@ -223,12 +233,6 @@ class ModeWatch(unittest.TestCase):
         panel = Panel("3840x2160@30", says="slow to answer")
         self.assertEqual(self.check(panel, 0), {"mode": "1920x1080@60", "resets": 1})
         self.assertEqual(self.log.getvalue(), "output at 3840x2160@30, not 1920x1080@60: set back (slow to answer)\n")
-
-    def test_no_reading_leaves_the_last_one_reported(self):
-        panel = Panel("1920x1080@60")
-        self.check(panel, 0)
-        panel.mode = None
-        self.assertEqual(self.check(panel, 60), {"mode": "1920x1080@60", "resets": 0})
 
     def test_reads_and_sets_nothing_while_the_panel_is_off(self):
         supervisor.state["on"] = False

@@ -89,7 +89,7 @@ export const screenOutput = z.object({
         .object({ mode: z.string(), resets: z.number().int() })
         .nullable()
         .describe(
-          'The video mode its supervisor last read (1920x1080@60 when right) and how often it set it back since it started; null on a screen without one',
+          'The video mode its supervisor last read (1920x1080@60 when right) and how often it set it back since it started; null on a screen without one, or while it cannot read the panel (unplugged, its input switched away)',
         ),
       clockTrusted: z.boolean(),
       driftMs: z.number(),
