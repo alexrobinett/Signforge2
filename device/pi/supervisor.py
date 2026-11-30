@@ -52,7 +52,8 @@ supervisor restarts the kiosk unit (allowed by signforge-supervisor.rules, a pol
 one unit and verb). The check is armed at start and after each restart with START_GRACE_S for the first beat, so a
 kiosk that hangs as it starts, before it ever beats, is restarted too. A player that never beats (an older build, a
 kiosk URL without the player) is restarted QUIET_RESTARTS times in a row, then not until it beats: never in a loop. A
-restart that fails is tried again RESTART_RETRY_S later, at most RESTART_TRIES times in all, then not until the next beat.
+restart that fails is tried again RESTART_RETRY_S later, at most RESTART_TRIES times in all, then not until the next beat. An update's
+kiosk restart gives its new player START_GRACE_S too, with a fresh count, and drops a pending retry or a watchdog that gave up (#668).
 
 The output's mode (#511). kiosk.sh sets 1920x1080 at 60 Hz before the browser starts (a Pi 4 cannot
 animate at 4K), but a panel can bring its own mode back during play: a hotplug, an input switch. So
@@ -68,6 +69,7 @@ then, and setting a mode would turn it on.
 SF_MODE=preferred holds no mode: the signage OS image (device/bootc) meets panels of any size, so the signal comes on
 at the panel's preferred mode, and the check reads and reports the mode but never sets one.
 """
+from dataclasses import dataclass
 import hmac, ipaddress, json, os, random, re, secrets, subprocess, threading, time
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -331,48 +333,89 @@ def watch_mode():
             mode_errors.update(count=0, next_log=0.0)
 
 
-# The monotonic time by which the player must beat, or the kiosk is restarted; None while the watchdog is disarmed.
-beat_due = None
+@dataclass(frozen=True)
+class Waiting:
+    """A beat is due by `due`, on the monotonic clock; `quiet`: restarts that took with no beat since."""
+
+    due: float
+    quiet: int
 
 
-# Restarts that failed in a row, and the monotonic time the next is tried; None while none is due (review of #560).
-# `quiet`: restarts that took with no beat since.
-restarts = {"failed": 0, "retry_at": None, "quiet": 0}
+@dataclass(frozen=True)
+class Retrying:
+    """A restart failed `failed` times in a row; the next is tried at `at` (review of #560)."""
+
+    at: float
+    failed: int
+    quiet: int
 
 
-def arm(now):
-    """A kiosk (re)started at `now`, on the monotonic clock: it has START_GRACE_S to beat, so one that hangs as it starts is restarted."""
-    global beat_due
-    beat_due = now + START_GRACE_S
+@dataclass(frozen=True)
+class Idle:
+    """Given up until the player beats or an update restarts the kiosk: QUIET_RESTARTS took with no beat, or RESTART_TRIES failed."""
+
+
+class Watchdog:
+    """The kiosk watchdog's state, one of the three above, so a beat deadline and a pending retry cannot both be set
+    (#668). `step` does no I/O; the caller holds `lock` from a tick through its restart's outcome, so a beat from the
+    HTTP thread lands before the tick or after the outcome, never between them."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.state = Idle()
+
+    def step(self, event, now):
+        """Move on `event` at `now`, on the monotonic clock: "restart" when the kiosk is to be restarted, else None."""
+        match event, self.state:
+            case "started", _:
+                self.state = Waiting(now + START_GRACE_S, 0)
+            case "beat", _:
+                self.state = Waiting(now + STALE_S, 0)
+            case "update_restart", Waiting(quiet=quiet) | Retrying(quiet=quiet):
+                # The update's new player has a start's grace, whatever was pending; its restarts still count as quiet.
+                self.state = Waiting(now + START_GRACE_S, quiet)
+            case "update_restart", Idle():
+                # A new player after the watchdog gave up on the old one: watched as at the supervisor's start.
+                self.state = Waiting(now + START_GRACE_S, 0)
+            case "tick", Waiting(due=due):
+                return "restart" if now > due else None
+            case "tick", Retrying(at=at):
+                return "restart" if now >= at else None
+            case "tick" | "restart_ok" | "restart_failed", Idle():
+                # Idle restarts nothing, so no restart's outcome reaches it.
+                pass
+            case "restart_ok", Waiting(quiet=quiet) | Retrying(quiet=quiet):
+                self.state = Waiting(now + START_GRACE_S, quiet + 1) if quiet + 1 < QUIET_RESTARTS else Idle()
+            case "restart_failed", Waiting(quiet=quiet):
+                self.state = Retrying(now + RESTART_RETRY_S, 1, quiet)
+            case "restart_failed", Retrying(failed=failed, quiet=quiet):
+                self.state = Retrying(now + RESTART_RETRY_S, failed + 1, quiet) if failed + 1 < RESTART_TRIES else Idle()
+            case _:
+                raise ValueError(f"no watchdog event {event!r}")
+        return None
+
+
+watchdog = Watchdog()
 
 
 def check_player(now):
     """One check of the player's beat, at `now` on the monotonic clock: restart the kiosk when it has gone quiet."""
-    global beat_due
-    stale = beat_due is not None and now > beat_due
-    retry = restarts["retry_at"] is not None and now >= restarts["retry_at"]
-    if not (stale or retry):
-        return
-    beat_due = None
-    restarts["retry_at"] = None
-    rc, out = run("systemctl", "restart", "--no-block", KIOSK_UNIT)
+    with watchdog.lock:
+        if watchdog.step("tick", now) != "restart":
+            return
+        rc, out = run("systemctl", "restart", "--no-block", KIOSK_UNIT)
+        watchdog.step("restart_ok" if rc == 0 else "restart_failed", now)
+        after = watchdog.state
     if rc == 0:
-        restarts.update(failed=0, quiet=restarts["quiet"] + 1)
-        if restarts["quiet"] < QUIET_RESTARTS:
-            arm(now)
+        if isinstance(after, Waiting):
             then = f"a beat expected within {START_GRACE_S} s"
         else:
             then = f"{QUIET_RESTARTS} in a row with no beat: no more until the player beats"
         print(f"no beat from the player: kiosk restart queued; {then}", flush=True)
         return
-    restarts["failed"] += 1
-    again = restarts["failed"] < RESTART_TRIES
-    then = f"next try in {RESTART_RETRY_S} s" if again else "no more tries until the player beats"
-    print(f"no beat from the player: kiosk restart failed ({restarts['failed']} of {RESTART_TRIES}): {out.strip()[:120]}; {then}", flush=True)
-    if again:
-        restarts["retry_at"] = now + RESTART_RETRY_S
-    else:
-        restarts["failed"] = 0
+    # A failed restart leaves it retrying, or idle after the last of RESTART_TRIES.
+    failed, then = (after.failed, f"next try in {RESTART_RETRY_S} s") if isinstance(after, Retrying) else (RESTART_TRIES, "no more tries until the player beats")
+    print(f"no beat from the player: kiosk restart failed ({failed} of {RESTART_TRIES}): {out.strip()[:120]}; {then}", flush=True)
 
 
 def watch_player():
@@ -447,7 +490,8 @@ def api_download(path, dest, limit):
 def kiosk_restart():
     # Its start is not a hang: the restarted player has the grace a start has. The update's gate judges the release
     # meanwhile on its own clock, and is checked on every watch, a watchdog restart or not.
-    arm(time.monotonic())
+    with watchdog.lock:
+        watchdog.step("update_restart", time.monotonic())
     rc, out = run("systemctl", "restart", "--no-block", KIOSK_UNIT)
     if rc != 0:
         print(f"kiosk restart for a player update failed: {out.strip()[:120]}", flush=True)
@@ -553,12 +597,11 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, state) if self.path == "/display" else self.reply(404, {"error": "not found"})
 
     def do_POST(self):
-        global beat_due
         if not self.authorised():
             return self.reply(403, {"error": "forbidden"})
         if self.path == "/alive":
-            beat_due = time.monotonic() + STALE_S
-            restarts.update(failed=0, retry_at=None, quiet=0)
+            with watchdog.lock:
+                watchdog.step("beat", time.monotonic())
             # A player before #628, or a build not made by the release workflow, sends no release: its beat still counts
             # for the watchdog, and for no release's gate.
             try:
@@ -606,7 +649,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     updates = load_updater()
-    arm(time.monotonic())
+    watchdog.step("started", time.monotonic())
     threading.Thread(target=watch_player, daemon=True).start()
     threading.Thread(target=watch_mode, daemon=True).start()
     if updates:
