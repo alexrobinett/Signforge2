@@ -151,6 +151,8 @@ export async function runPublish(ctx: ToolContext<unknown>, ask: PublishAsk, sho
   const { org, blobs, write } = ctx;
   const result = await publishOrg(org, { hash: sha256Hex, now: new Date() }, ask);
   const { holds } = result;
+  // Against what it compiled, never a second read: a kit or the default changed and changed back while it compiled
+  // would pass a read, and its manifests were made from the other.
   if (shown.brand !== undefined && holds.brand !== shown.brand)
     throw new ToolError('conflict', 'the brand kits have changed since this was asked for, and would go live with it: ask again', { brand: true });
   const moved = shown.defaultPlaylist === undefined ? undefined : defaultConflict(holds.defaultPlaylist, shown.defaultPlaylist);

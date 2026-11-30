@@ -687,6 +687,8 @@ describe('confirmation cards (#269)', () => {
       all = await raw(await as(s.member, b).post('/api/agent/chat', run('Close Bayside for the storm')));
     });
     expect(pressOf(all, 'q').card.lines[0]).toBe('Plays Storm closure on the Bayside group (2 screens), over anything scheduled.');
+    // Measured, as the most it may take: the screens, the memberships and rules, the labels, and the playlist's items and
+    // the org's spots, one query whatever the playlist holds.
     expect(cost).toEqual({ statements: 11, queries: 11, rpcs: ['takeTurn', 'offerConfirmation'] });
   });
 
