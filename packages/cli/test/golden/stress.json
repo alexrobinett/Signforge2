@@ -20,10 +20,6 @@
       "size": 320263,
       "type": "image/jpeg"
     },
-    "2137dcda1c20fd30cbc7295717816537b927c8d3bd735f51c5bb4b9768146faa": {
-      "size": 400500,
-      "type": "text/html"
-    },
     "276cab1e680a64e1d00ce0f8436a6f34be81f18320c81ac198fbfadaf61eaf47": {
       "size": 90436,
       "type": "text/html"
@@ -87,6 +83,10 @@
     "aefa03cfc1b729812a032e1e7236e08533384d69862673a20739bac70501e89f": {
       "size": 639,
       "type": "image/svg+xml"
+    },
+    "c8d8a42d51e4de5059b1791850a05454b0ba8811b3b9250de5a190b4833ccf09": {
+      "size": 400500,
+      "type": "text/html"
     },
     "ccb7f55cbea7ce67423de4c695b4a936eddb4be60f923ebd42bdad82628286e8": {
       "size": 182996,
@@ -1376,7 +1376,7 @@
           }
         }
       },
-      "html": "2137dcda1c20fd30cbc7295717816537b927c8d3bd735f51c5bb4b9768146faa"
+      "html": "c8d8a42d51e4de5059b1791850a05454b0ba8811b3b9250de5a190b4833ccf09"
     },
     "base/weather@1.7.2": {
       "manifest": {
@@ -2215,5 +2215,5 @@
   },
   "schedule": [],
   "defaultPlaylist": "stress",
-  "id": "1c615ab038f7ec960b4335d2a801aade205304a4b6a677df9189f879cc584984"
+  "id": "dbd1c3890dd1a4f703f26e3b27b658eaceb704715a429b88234b5f19b923f6af"
 }

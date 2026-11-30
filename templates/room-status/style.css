@@ -206,22 +206,6 @@ ol {
 [data-look='pop'] .facts > * {
   --lk-motion: none;
 }
-/* A name too long for Pop's portrait line (main.ts) takes it to itself, on two lines if it needs them, over the seats
-   and floor. */
-[data-look='pop'] .ident.stacked {
-  flex-wrap: wrap;
-  row-gap: 1vmin;
-}
-[data-look='pop'] .stacked .room-mask {
-  flex-basis: 100%;
-}
-[data-look='pop'] .stacked .room {
-  display: -webkit-box;
-  text-wrap: balance;
-}
-[data-look='pop'] .stacked .facts > :first-child::before {
-  content: none;
-}
 /* Pop's seats and floor follow the name on its line; Night's sit on a line of their own, spaced, not dotted. */
 [data-look='pop'] .facts > *::before {
   content: ' · ';
@@ -1045,6 +1029,22 @@ ol {
   height: 2.6vmin;
   translate: 0 -50%;
   clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+/* A name too long for Pop's portrait line (main.ts) takes it to itself, on two lines if it needs them, over the seats
+   and floor. */
+[data-look='pop'] .ident.stacked {
+  flex-wrap: wrap;
+  row-gap: 1vmin;
+}
+[data-look='pop'] .stacked .room-mask {
+  flex-basis: 100%;
+}
+[data-look='pop'] .stacked .room {
+  display: -webkit-box;
+  text-wrap: balance;
+}
+[data-look='pop'] .stacked .facts > :first-child::before {
+  content: none;
 }
 /* Portrait is too narrow for the facts and the clock on one line at the labels' floor: the clock goes above. */
 [data-look='poster'][data-orientation='portrait'] .stage {
