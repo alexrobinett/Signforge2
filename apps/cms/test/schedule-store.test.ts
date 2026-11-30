@@ -10,7 +10,8 @@ import { createStore } from 'zustand/vanilla';
 import type { ScheduleEntryView } from '../src/lib/schedule';
 import { scheduleKey } from '../src/queries/schedule';
 import { toast } from 'sonner';
-import { closeLoses, createScheduleSlice, DIALOG, type ScheduleSlice } from '../src/state/schedule';
+import { getSchedule } from '../src/server/schedule.functions';
+import { closeLoses, createScheduleSlice, DIALOG, takeoverConflict, type ScheduleSlice } from '../src/state/schedule';
 import { AUTOSAVE_MS } from '../src/state/versioned-draft';
 
 // The tab's org comes from the page's router, which a store test has none of.
@@ -106,6 +107,27 @@ function keepingKeys(lose: number[], onCall: (n: number) => void = () => {}) {
   });
   return { rows };
 }
+
+/** A takeover whose start and then its change both lost the answers: its retry goes stale on the takeover made (#689). */
+async function lostTwice(store: ReturnType<typeof scheduleStore>['store']) {
+  store.getState().openTakeover(ORG, { playlistId: 'pls_flash', until: '2026-12-01T10:00' });
+  await store.getState().startTakeover(ORG);
+  store.getState().editTakeover({ until: '2026-12-01T11:00' });
+  await store.getState().startTakeover(ORG);
+  await store.getState().startTakeover(ORG);
+}
+
+/** The takeover `lostTwice` made, as the Schedule reads it at `version`. */
+const takeover = (version: number) =>
+  ({
+    id: 'sch_1',
+    playlistId: 'pls_flash',
+    target: 'org',
+    priority: 0,
+    days: null,
+    endsAt: new Date('2026-12-01T11:00').toISOString(),
+    version,
+  }) as ScheduleEntryView;
 
 describe('a retried create (#149)', () => {
   it('a new entry whose answer was lost is sent again with the same idempotency key by Try again, and Done closes it once answered', async () => {
@@ -235,17 +257,11 @@ describe('a retried create (#149)', () => {
 
   it("a takeover's start and then its change both lost: the retry goes stale, and Reload opens the takeover to start once (#689)", async () => {
     const server = keepingKeys([0, 3]);
-    const { store, queryClient, publishSchedule } = scheduleStore();
-    store.getState().openTakeover(ORG, { playlistId: 'pls_flash', until: '2026-12-01T10:00' });
-    await store.getState().startTakeover(ORG);
-    store.getState().editTakeover({ until: '2026-12-01T11:00' });
-    await store.getState().startTakeover(ORG);
-    await store.getState().startTakeover(ORG);
+    const { store, publishSchedule } = scheduleStore();
+    await lostTwice(store);
     expect(store.getState().schedule.takeovers[DIALOG]).toMatchObject({ record: 'sch_1', state: { kind: 'stale' } });
 
-    const endsAt = new Date('2026-12-01T11:00').toISOString();
-    const entry = { id: 'sch_1', playlistId: 'pls_flash', target: 'org', priority: 0, days: null, endsAt, version: 2 } as ScheduleEntryView;
-    queryClient.setQueryData(scheduleKey(ORG), { entries: [entry] });
+    vi.mocked(getSchedule).mockResolvedValueOnce({ entries: [takeover(2)] } as never);
     await store.getState().reloadTakeover(ORG);
     expect(store.getState().schedule.takeovers[DIALOG]).toMatchObject({
       record: 'sch_1',
@@ -255,16 +271,16 @@ describe('a retried create (#149)', () => {
     });
 
     await store.getState().startTakeover(ORG);
-    expect(calls.at(-1)).toMatchObject({ name: 'save_schedule_entry', input: { scheduleEntryId: 'sch_1', endsAt, ifVersion: 2 } });
+    expect(calls.at(-1)).toMatchObject({ name: 'save_schedule_entry', input: { scheduleEntryId: 'sch_1', endsAt: takeover(2).endsAt, ifVersion: 2 } });
     expect(server.rows.size).toBe(1);
     expect(publishSchedule).toHaveBeenCalledExactlyOnceWith(ORG, ['sch_1'], { choice: 'pls_flash', publishDefault: false }, []);
     expect(store.getState().schedule.takeovers).toEqual({});
   });
 
-  it('a replay answered after the tab left the org sends no change, and the draft is not saved (#689)', async () => {
+  it('a replay answered after the tab left the org sends no change, and a save back in the org replays it and changes the entry (#689, #696)', async () => {
     const organization = router.state.matches[0]!.loaderData.organization;
     // The replay of the lost create (the third call) is answered with the tab on another org.
-    keepingKeys([0], (n) => {
+    const server = keepingKeys([0], (n) => {
       if (n === 2) organization.id = 'org_2';
     });
     const { store } = scheduleStore();
@@ -278,6 +294,11 @@ describe('a retried create (#149)', () => {
     } finally {
       organization.id = ORG;
     }
+
+    await store.getState().saveEntry(ORG);
+    expect(calls.slice(3).map((c) => c.input.scheduleEntryId)).toEqual([undefined, undefined, 'sch_1']);
+    expect(store.getState().schedule.entries[DIALOG]).toMatchObject({ record: 'sch_1', version: 2, state: { kind: 'saved' } });
+    expect([...server.rows]).toEqual([['sch_1', { version: 2, input: expect.objectContaining({ priority: 3 }) }]]);
   });
 
   it('the next new entry is a new creation, with a new key', async () => {
@@ -288,6 +309,51 @@ describe('a retried create (#149)', () => {
     store.getState().openNewEntry(ORG, { playlistId: 'pls_lunch' });
     await store.getState().saveEntry(ORG);
     expect(calls[1]!.input.idempotencyKey).not.toBe(calls[0]!.input.idempotencyKey);
+  });
+});
+
+describe("a takeover's Reload (#696)", () => {
+  beforeEach(() => vi.mocked(toast.error).mockClear());
+
+  it('a conflict on a new takeover is worded as lost answers; one on a takeover Reload opened, as someone else’s change', async () => {
+    const server = keepingKeys([0, 3]);
+    const { store } = scheduleStore();
+    await lostTwice(store);
+    expect(takeoverConflict(store.getState().schedule)).toMatch(/^Your takeover was made, but the answers to it were lost/);
+
+    vi.mocked(getSchedule).mockResolvedValueOnce({ entries: [takeover(2)] } as never);
+    await store.getState().reloadTakeover(ORG);
+    // Someone else changes it before Take over now.
+    server.rows.set('sch_1', { ...server.rows.get('sch_1')!, version: 3 });
+    await store.getState().startTakeover(ORG);
+    expect(store.getState().schedule.takeovers[DIALOG]).toMatchObject({ state: { kind: 'stale' } });
+    expect(takeoverConflict(store.getState().schedule)).toMatch(/^Someone else changed this takeover since you reloaded it\./);
+
+    // A new takeover opened after it is new again.
+    store.getState().openTakeover(ORG, { playlistId: 'pls_flash' });
+    expect(takeoverConflict(store.getState().schedule)).toMatch(/^Your takeover was made/);
+  });
+
+  it('a read that fails keeps the dialog, with Reload, and says the takeover waits on the Schedule', async () => {
+    keepingKeys([0, 3]);
+    const { store } = scheduleStore();
+    await lostTwice(store);
+    vi.mocked(getSchedule).mockRejectedValueOnce(new Error('Could not reach SignForge.'));
+    await store.getState().reloadTakeover(ORG);
+    expect(store.getState().schedule.takeovers[DIALOG]).toMatchObject({ record: 'sch_1', state: { kind: 'stale' } });
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('Not reloaded', {
+      description: 'Could not read the Schedule. The takeover is on it, not published: reload again to start it.',
+    });
+  });
+
+  it('a takeover gone from the Schedule closes the dialog and says so', async () => {
+    keepingKeys([0, 3]);
+    const { store } = scheduleStore();
+    await lostTwice(store);
+    vi.mocked(getSchedule).mockResolvedValueOnce({ entries: [] } as never);
+    await store.getState().reloadTakeover(ORG);
+    expect(store.getState().schedule.takeovers).toEqual({});
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('Not reloaded', { description: 'The takeover is no longer on the Schedule: it was ended or deleted.' });
   });
 });
 

@@ -175,7 +175,8 @@ interface SaveCall<E, C> {
   put: <I>(input: I, writes: Writes<I>) => Promise<Made>;
   /**
    * Makes a record the draft does not edit (a screen's new group) under the draft's idempotency key, recovering a lost
-   * answer as `put` does: the replay finds what the lost create made, and the change goes to it.
+   * answer as `put` does: the replay finds what the lost create made, and the change goes to it. The record made or
+   * found is kept until the save is answered, and each retry changes it, so a change whose answer is lost too conflicts.
    */
   create: <I>(input: I, writes: Writes<I>) => Promise<Made>;
 }
@@ -275,6 +276,8 @@ export function createVersionedDrafts<E, C = void>(options: DraftsOptions<E, C>)
   const lanes = new Map<string, Promise<unknown>>();
   /** By idempotency key, each create sent under it that got no answer, to send again: one of them may have made the record. */
   const unanswered = new Map<string, (() => Promise<Made>)[]>();
+  /** By idempotency key, a record made that the draft does not edit (a screen's new group), as the last write to it answered. */
+  const adopted = new Map<string, Made>();
 
   /** Changes the draft `id` at `key`, if it is still there. */
   const change = (key: string, id: string, f: (d: Draft<E>) => Draft<E>) =>
@@ -338,7 +341,7 @@ export function createVersionedDrafts<E, C = void>(options: DraftsOptions<E, C>)
       flight.result = { ...flight.result, version };
     };
     /** Creates under the draft's idempotency key, never twice; `found` takes on the record a replay finds, before `change` goes to it. */
-    const create = async <I>(input: I, { create, change }: Writes<I>, found: (made: Made) => void = () => {}): Promise<Made> => {
+    const create = async <I>(input: I, { create, change }: Writes<I>, found: (made: Made) => void): Promise<Made> => {
       const key = d.idempotencyKey;
       try {
         const made = await create(input, key);
@@ -356,9 +359,10 @@ export function createVersionedDrafts<E, C = void>(options: DraftsOptions<E, C>)
             if (isKeyReused(again)) continue;
             throw again;
           }
-          unanswered.delete(key);
-          // The tab has left the org: the change would go to the new one, where nothing was made.
+          // The tab has left the org: the change would go to the new one, where nothing was made. The replays stay, for a
+          // save there once the tab is back.
           if (!here(orgId)) throw err;
+          unanswered.delete(key);
           found(made);
           return change(made, input);
         }
@@ -373,10 +377,18 @@ export function createVersionedDrafts<E, C = void>(options: DraftsOptions<E, C>)
             settle((x) => ({ ...x, record: made.record, version: made.version }));
             at = made.version;
           });
+    /** Once made, or found by a replay, the record is changed by every retry, as `put` changes the draft's own. */
+    const other = async <I>(input: I, writes: Writes<I>): Promise<Made> => {
+      const held = adopted.get(d.idempotencyKey);
+      const made = held ? await writes.change(held, input) : await create(input, writes, (m) => adopted.set(d.idempotencyKey, m));
+      adopted.set(d.idempotencyKey, made);
+      return made;
+    };
     try {
-      const answer = await options.save({ key, draft: d, context: flight.context, moved, put, create });
+      const answer = await options.save({ key, draft: d, context: flight.context, moved, put, create: other });
       if (!here(orgId)) return (on({ type: 'orgLeft' }), end());
       if (answer.version !== undefined) moved(answer.version);
+      adopted.delete(d.idempotencyKey);
       settle((x) => ({
         ...x,
         record: answer.record ?? x.record,

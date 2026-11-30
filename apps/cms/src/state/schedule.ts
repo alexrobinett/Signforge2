@@ -10,8 +10,9 @@
  * entry with the contract's `scheduleEntryProblems`, so the CMS refuses what a screen would.
  *
  * Each dialog's draft is a versioned draft (./versioned-draft.ts): a change sends the entry's
- * version as `ifVersion` (the one the last autosave left) and offers Reload on a conflict (for a takeover, only its own
- * lost change makes one, and Reload opens the takeover that change made), and a create (a new entry, a takeover)
+ * version as `ifVersion` (the one the last autosave left) and offers Reload on a conflict (for a new takeover, only its
+ * own lost change makes one, and Reload opens the takeover that change made; after a Reload, someone else's change can
+ * too, `takeoverConflict`), and a create (a new entry, a takeover)
  * keeps one idempotency key until it is answered, so a retry after a lost answer makes no second; a retry with changed
  * fields learns the entry the lost one made and changes it (`put`).
  */
@@ -72,10 +73,22 @@ interface ScheduleState {
   weekScreenId: string | null;
   /** The id of the entry draft its dialog opened as a new entry: it stays one in the dialog's words once its first autosave makes it. */
   newEntry: string | null;
+  /** The id of the takeover draft Reload opened: one that held a takeover someone else could change. */
+  reloadedTakeover: string | null;
 }
 
 /** The key of the one dialog's draft. */
 export const DIALOG = 'dialog';
+
+/**
+ * What a conflict on the takeover dialog's draft means. A takeover is new when its dialog opens, so only the person's own
+ * change, made with its answer lost, makes it stale: the takeover was made, and waits on the Schedule, not published.
+ * One Reload opened can also be changed by someone else.
+ */
+export const takeoverConflict = (s: ScheduleState) =>
+  s.reloadedTakeover !== null && s.reloadedTakeover === s.takeovers[DIALOG]?.id
+    ? 'Someone else changed this takeover since you reloaded it. It is on the Schedule, not published: reload it to see their change and start it.'
+    : 'Your takeover was made, but the answers to it were lost on the way. It is on the Schedule, not published: reload it to start it.';
 
 export interface ScheduleSlice {
   schedule: ScheduleState;
@@ -97,8 +110,8 @@ export interface ScheduleSlice {
   openTakeover: (orgId: string, preset?: Partial<TakeoverDraft>) => void;
   editTakeover: (patch: Partial<TakeoverDraft>) => void;
   /**
-   * After a conflict, which only the person's own lost change makes (a takeover is new when its dialog opens): reads the
-   * schedule again and opens the takeover the lost answers made, as it is now, to start it.
+   * After a conflict: reads the schedule again and opens the takeover as it is now, to start it. A read that fails keeps
+   * the dialog as it was; a takeover gone from the Schedule closes it. Either is said.
    */
   reloadTakeover: (orgId: string) => Promise<void>;
   /** Starts the takeover and publishes it, so screens cut in at once. */
@@ -240,7 +253,7 @@ export const createScheduleSlice: SliceCreator<ScheduleSlice> = (set, get, { rou
   };
 
   return {
-    schedule: { entries: {}, takeovers: {}, weekScreenId: null, newEntry: null },
+    schedule: { entries: {}, takeovers: {}, weekScreenId: null, newEntry: null, reloadedTakeover: null },
 
     openNewEntry(orgId, preset = {}) {
       close();
@@ -361,11 +374,22 @@ export const createScheduleSlice: SliceCreator<ScheduleSlice> = (set, get, { rou
     editTakeover: (change) => takeovers.update(DIALOG, (d) => ({ ...d, ...change })),
 
     async reloadTakeover(orgId) {
-      const id = get().schedule.takeovers[DIALOG]?.record;
+      const draft = get().schedule.takeovers[DIALOG];
+      let entries: ScheduleEntryView[];
+      try {
+        entries = (await queryClient.query({ ...scheduleQuery(orgId), staleTime: 0 })).entries;
+      } catch {
+        toast.error('Not reloaded', { description: 'Could not read the Schedule. The takeover is on it, not published: reload again to start it.' });
+        return;
+      }
+      // The dialog moved on while the schedule was read: closed, or opened on another.
+      if (get().schedule.takeovers[DIALOG]?.id !== draft?.id) return;
       takeovers.drop(DIALOG);
-      await refresh(orgId);
-      const now = queryClient.getQueryData(scheduleQuery(orgId).queryKey)?.entries.find((e) => e.id === id);
-      if (!now?.endsAt) return;
+      const now = entries.find((e) => e.id === draft?.record);
+      if (!now?.endsAt) {
+        toast.error('Not reloaded', { description: 'The takeover is no longer on the Schedule: it was ended or deleted.' });
+        return;
+      }
       takeovers.open(DIALOG, {
         orgId,
         record: now.id,
@@ -378,6 +402,8 @@ export const createScheduleSlice: SliceCreator<ScheduleSlice> = (set, get, { rou
           until: localMinute(Date.parse(now.endsAt)),
         },
       });
+      const id = get().schedule.takeovers[DIALOG]?.id ?? null;
+      patch((s) => ({ ...s, reloadedTakeover: id }));
     },
 
     async startTakeover(orgId) {
