@@ -170,7 +170,7 @@ test('add three selected screens to a group at once, rename a group, refuse to d
   await expect(firstTile).toBeInViewport({ ratio: 1 });
   await page.getByRole('button', { name: 'Filters', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Filters' });
-  await expect(sheet.getByLabel('Status', { exact: true })).toBeVisible();
+  await expect(sheet.getByRole('combobox', { name: 'Status' })).toBeVisible();
   await expect(sheet.getByRole('radiogroup', { name: 'View' })).toBeVisible();
   await axe(page);
   await shots(page, '94-phone-screens-filters');

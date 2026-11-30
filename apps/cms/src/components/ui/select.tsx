@@ -15,12 +15,12 @@ import { Select as SelectPrimitive } from 'radix-ui';
 import { type AriaAttributes, type RefCallback, useId } from 'react';
 import { cn } from '~/lib/utils';
 
-export interface SelectOption {
+interface SelectOption {
   value: string;
   label: string;
   disabled?: boolean;
 }
-export interface SelectOptionGroup {
+interface SelectOptionGroup {
   group: string;
   options: SelectOption[];
 }

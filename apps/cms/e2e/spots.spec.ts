@@ -513,7 +513,7 @@ test('an Announcement with its photo off draws once the stage is in view, and th
   await page.setViewportSize({ width: 1280, height: 720 });
 
   // #359: the photo turned on says nothing under its field until Publish, then says it in words; the choice by its label.
-  await expect(page.getByLabel('Look').locator('option:checked')).toHaveText('Pop');
+  await expect(page.getByRole('combobox', { name: 'Look' })).toHaveText('Pop');
   await page.getByLabel('Show the photo').check();
   // The stage draws once back in view: it keeps the frame it drew, and says why in the same words.
   await stage.scrollIntoViewIfNeeded();
