@@ -1163,8 +1163,8 @@ function ScreenTable({
         )}
         <div className="relative overflow-x-auto rounded-xl border bg-card">
           <table className="w-full min-w-[56rem] border-collapse text-sm">
-            {/* Headers in sentence case, on one line each (UX audit B7). */}
-            <thead className="bg-muted text-xs whitespace-nowrap text-muted-foreground">
+            {/* Headers in sentence case (UX audit B7); one over a column narrower than its words wraps, so long names fit. */}
+            <thead className="bg-muted text-xs text-muted-foreground">
               <tr>
                 {canManage && (
                   <th scope="col" className="w-10 py-2.5 pl-4">
@@ -1237,8 +1237,10 @@ function ScreenTable({
                       <td className="py-1.5 pr-2 pl-4">
                         <ScreenThumb screen={s} size="row" className="w-16 rounded" />
                       </td>
-                      <th scope="row" className="sticky left-0 z-10 bg-card px-2 py-1.5 text-left font-semibold whitespace-nowrap group-hover:bg-muted">
-                        <Link to="/screens/$screenId" params={{ screenId: s.id }} className="hover:underline">
+                      {/* A long name wraps to two lines in a column of its own width, then is cut, whole in its title: on
+                          one line it pushed the table past 1440 px (#674, review of #687). */}
+                      <th scope="row" className="sticky left-0 z-10 w-52 min-w-40 bg-card px-2 py-1.5 text-left font-semibold group-hover:bg-muted">
+                        <Link to="/screens/$screenId" params={{ screenId: s.id }} title={s.name} className="line-clamp-2 wrap-anywhere hover:underline">
                           {s.name}
                         </Link>
                         <div className="text-meta font-normal text-muted-foreground">
@@ -1255,8 +1257,8 @@ function ScreenTable({
                       <td className="px-2 py-1.5">
                         <ScreenStatus screen={s} now={now} />
                       </td>
-                      <td className="max-w-[28rem] min-w-32 px-2 py-1.5 leading-snug text-foreground/85 tabular-nums">{d.line}</td>
-                      <td className="min-w-24 px-2 py-1.5 leading-snug text-muted-foreground">{describeHours(s.displayHours)}</td>
+                      <td className="max-w-[28rem] min-w-28 px-2 py-1.5 leading-snug text-foreground/85 tabular-nums">{d.line}</td>
+                      <td className="min-w-20 px-2 py-1.5 leading-snug text-muted-foreground">{describeHours(s.displayHours)}</td>
                       <td
                         className={cn(
                           'px-2 py-1.5 text-right font-mono text-meta whitespace-nowrap tabular-nums',

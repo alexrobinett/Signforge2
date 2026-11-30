@@ -202,3 +202,17 @@ test("a screen's Versions: every value at its name's size, words in sans and the
   await expect(versions.locator('dd').first()).toHaveText('none');
   expect(await versions.getByText('0.0.0-e2e', { exact: true }).evaluate(look)).toEqual({ size: names[0], mono: true });
 });
+
+test('at 1440 px with the sidebar open, the Screens table fits long names, each on two lines at most (#674, review of #687)', async () => {
+  await page.goto('/screens?view=table');
+  await hydrated(page);
+  const frame = page.getByRole('table').locator('xpath=..');
+  await expect.poll(() => frame.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+  await expect(page.getByRole('columnheader', { name: 'Last heard' })).toBeInViewport({ ratio: 1 });
+  const lines = await page
+    .getByRole('rowheader')
+    .getByRole('link')
+    .evaluateAll((links) => links.map((a) => Math.round(a.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(a).lineHeight))));
+  expect(lines).toHaveLength(NAMES.length);
+  for (const n of lines) expect(n).toBeLessThanOrEqual(2);
+});
