@@ -320,7 +320,7 @@ export function whatText(e: AuditEntry): string {
   return made ? `${words} · made ${made} the default playlist` : words;
 }
 
-/** What it was given, short: `name: Lobby · state: on`; the target's own id is left out, and a refusal says why. */
+/** What it was given, short, for an agent's page: `name: Lobby · state: on`; the target's own id is left out, and a refusal says why. */
 export function detailText(e: AuditEntry): string {
   const { refused, ...rest } = e.action === 'rate_limited' ? e.detail : { ...inputOf(e), refused: e.detail.refused };
   const parts = Object.entries(rest)
@@ -334,6 +334,120 @@ export function detailText(e: AuditEntry): string {
 function short(v: unknown): string {
   const s = typeof v === 'string' ? v : JSON.stringify(v);
   return s.length > 80 ? `${s.slice(0, 79)}…` : s;
+}
+
+/**
+ * The name an entry's own row gives its target: an invitation's invitee, else the name it was given. A member is named
+ * by their user id (`knownNames`), and an org's creation names the org, not the member it made.
+ */
+function ownName(e: AuditEntry): string | undefined {
+  if (!e.target || e.target.kind === 'member') return undefined;
+  const input = inputOf(e);
+  return e.target.kind === 'invitation' ? text(input.email) : text(input.name);
+}
+
+/** What the log's entries say each thing is called, newest first so a rename wins, and each member's name by user id. */
+export function knownNames(entries: readonly AuditEntry[], people: ReadonlyMap<string, string>): Map<string, string> {
+  const known = new Map(people);
+  for (const e of entries) {
+    const name = ownName(e);
+    if (name && e.target && !known.has(e.target.id)) known.set(e.target.id, name);
+  }
+  return known;
+}
+
+/** An entry's target by name: as its own row named it, else as another row did; a member by their name. */
+export function targetName(e: AuditEntry, known: ReadonlyMap<string, string>): string | undefined {
+  if (!e.target) return undefined;
+  if (e.target.kind === 'member') return known.get(text(inputOf(e).userId) ?? '');
+  return ownName(e) ?? known.get(e.target.id);
+}
+
+export interface AuditWords {
+  known: ReadonlyMap<string, string>;
+  /** An instant as the page shows times. */
+  time: (at: number) => string;
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const named = (v: unknown, w: AuditWords) => w.known.get(text(v) ?? '');
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+const instant = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' ? Date.parse(v) : Number.NaN);
+
+/** Some records by count, and by name when the log names every one. */
+function records(v: unknown, one: string, w: AuditWords): string | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const names = v.map((id) => named(id, w)).filter((n) => n !== undefined);
+  return names.length && names.length === v.length ? `${plural(v.length, one)}: ${names.join(', ')}` : plural(v.length, one);
+}
+
+/**
+ * The fields people know, each in words: names, times and the records an input points at by name. Every other field
+ * (ids, `idempotencyKey`, `ifVersion`, a template's data, a redacted code) is the CSV's alone.
+ */
+const DETAIL: Record<string, (v: unknown, w: AuditWords) => string | undefined> = {
+  name: text,
+  email: text,
+  role: (v) => text(v) && `as ${v}`,
+  timezone: (v) => text(v) && `time zone ${v}`,
+  locale: (v) => text(v) && `language ${v}`,
+  orientation: text,
+  playlistId: (v, w) => {
+    const name = named(v, w);
+    return name && `plays ${name}`;
+  },
+  target: (v) => (v === 'org' ? 'on every screen' : undefined),
+  groupId: (v, w) => {
+    const name = named(v, w);
+    return name && `on ${name}`;
+  },
+  screenId: (v, w) => {
+    const name = named(v, w);
+    return name && `on ${name}`;
+  },
+  screenIds: (v, w) => records(v, 'screen', w),
+  spotIds: (v, w) => records(v, 'spot', w),
+  drafts: (v) => (Array.isArray(v) ? plural(v.length, 'draft') : undefined),
+  days: (v) => (Array.isArray(v) ? `on ${v.map((d) => WEEKDAYS[d] ?? d).join(', ')}` : undefined),
+  from: (v) => text(v) && `from ${v}`,
+  to: (v) => text(v) && `until ${v}`,
+  startDate: (v) => text(v) && `from ${v}`,
+  endDate: (v) => text(v) && `until ${v}`,
+  startsAt: (v, w) => (Number.isFinite(instant(v)) ? `from ${w.time(instant(v))}` : undefined),
+  endsAt: (v, w) => (Number.isFinite(instant(v)) ? `until ${w.time(instant(v))}` : undefined),
+  reason: text,
+  status: text,
+  provider: text,
+  channel: text,
+  scopes: (v) => (Array.isArray(v) ? v.filter((s) => typeof s === 'string').join(', ') : undefined),
+  auditRetentionDays: (v) => (typeof v === 'number' ? `kept ${v} days` : undefined),
+  unreachableAfterMinutes: (v) => (typeof v === 'number' ? `offline after ${v} min` : undefined),
+  editorsPublish: (v) => (v === true ? 'editors publish' : v === false ? 'only owners publish' : undefined),
+  // An agent refused for its limits: what it was trying to do.
+  tool: (v) => {
+    const tool = text(v);
+    const action = tool && Object.hasOwn(ACTIONS, tool) ? ACTIONS[tool] : undefined;
+    return action && `${action.group}: ${action.words.toLowerCase()}`;
+  },
+};
+
+/**
+ * What it was given, in words (#673): the fields people know, without the target, which the Target column shows by
+ * name, or what `whatText` already says; a refusal says why. The CSV keeps the detail as recorded.
+ */
+export function detailWords(e: AuditEntry, w: AuditWords): string {
+  const { refused, ...rest } = e.action === 'rate_limited' ? e.detail : { ...inputOf(e), refused: e.detail.refused };
+  const what = whatText(e);
+  const target = targetName(e, w.known);
+  // In the table's order, whatever order the input came in.
+  const parts = Object.entries(DETAIL).flatMap(([key, word]) => {
+    const v = rest[key];
+    if (v === undefined || (typeof v === 'string' && (v === e.target?.id || v === target || what.includes(v)))) return [];
+    return word(v, w) ?? [];
+  });
+  const why = typeof refused === 'object' && refused !== null && 'message' in refused ? text(refused.message) : undefined;
+  if (why) parts.push(`refused: ${why}`);
+  return parts.join(' · ');
 }
 
 /** Who did it: "You" (given `me`), a member's name, an agent, a screen or the system. A user no longer a member is named by id. */

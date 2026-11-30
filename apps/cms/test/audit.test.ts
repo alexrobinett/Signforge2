@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { agentWho, auditInput, auditTime, csvLine, csvRow, detailText, eventText, isWhen, viaText, whatText, whoText, type AuditEntry } from '../src/lib/audit';
+import {
+  ACTIONS,
+  agentWho,
+  auditInput,
+  auditTime,
+  csvLine,
+  csvRow,
+  detailText,
+  detailWords,
+  eventText,
+  isWhen,
+  knownNames,
+  targetName,
+  viaText,
+  whatText,
+  whoText,
+  type AuditEntry,
+} from '../src/lib/audit';
 
 const entry = (e: Partial<AuditEntry>): AuditEntry => ({
   at: Date.UTC(2026, 10, 17, 14, 20),
@@ -103,6 +120,117 @@ describe('the audit log in words', () => {
   it('shows the input, without the target it names, redacted values as recorded', () => {
     expect(detailText(entry({ action: 'claim_screen', detail: { input: { code: '[redacted]', name: 'Lobby' } } }))).toBe('code: [redacted] · name: Lobby');
     expect(detailText(entry({}))).toBe('name: Lobby');
+  });
+});
+
+describe('the audit page in words (#673)', () => {
+  const time = (at: number) => auditTime(at, 'UTC', Date.UTC(2026, 10, 18));
+  const words = (entries: AuditEntry[], people = new Map<string, string>()) => ({ known: knownNames(entries, people), time });
+  /** What only a machine reads: never on the page. */
+  const RAW = [
+    'idempotencyKey',
+    'ifVersion',
+    'templateVersionId',
+    'tpv_',
+    'data',
+    '{',
+    '[',
+    'spt_',
+    'pls_',
+    'grp_',
+    'scr_',
+    'usr_',
+    'mem_',
+    'inv_',
+    '0fa8174e',
+  ];
+  const MEMBERS: Record<string, string> = { invite_member: 'invitation', cancel_invitation: 'invitation', reject_invitation: 'invitation' };
+
+  // Each action as the log records it, with every kind of noise a tool's input carries.
+  it.each(Object.keys(ACTIONS))('%s: its detail holds no raw key or id, and the row names the record', (action) => {
+    const kind = MEMBERS[action] ?? (ACTIONS[action]!.group === 'Members' || action === 'create_organization' ? 'member' : 'spot');
+    const id = kind === 'member' ? 'mem_1' : kind === 'invitation' ? 'inv_1' : 'spt_1';
+    const noise = {
+      spotId: 'spt_1',
+      templateVersionId: 'tpv_bqxechqhy4d2f',
+      data: { headline: 'Weekend scones' },
+      transition: { type: 'cut' },
+      spotIds: ['spt_2', 'spt_3'],
+      ifVersion: 1,
+      idempotencyKey: '0fa8174e-0625-4bb6',
+    };
+    const detail =
+      action === 'rate_limited'
+        ? { tool: 'save_spot', refused: { error: 'rate_limited', message: 'over its limit' } }
+        : kind === 'spot'
+          ? { input: { ...noise, name: 'Lobby' } }
+          : { userId: 'usr_jun', email: 'sam@example.com', role: 'editor', name: 'Harbour Cafe', slug: 'harbour-cafe', ...noise };
+    const e = entry({ action, target: action === 'rate_limited' ? null : { kind, id }, detail });
+    const w = words([e], new Map([['usr_jun', 'Jun Takahashi']]));
+    const shown = detailWords(e, w);
+    for (const raw of RAW) expect(shown).not.toContain(raw);
+    if (action === 'rate_limited') expect(shown).toBe('Spots: saved · refused: over its limit');
+    else expect(targetName(e, w.known)).toBe({ spot: 'Lobby', member: 'Jun Takahashi', invitation: 'sam@example.com' }[kind]);
+  });
+
+  it('names what an input points at from the other rows, a renamed target by its latest name', () => {
+    const playlist = entry({
+      action: 'save_playlist',
+      target: { kind: 'playlist', id: 'pls_1' },
+      detail: { input: { name: 'Morning loop', spotIds: ['spt_1', 'spt_2'] } },
+    });
+    const spots = ['Breakfast menu', 'Weekend promo'].map((name, i) =>
+      entry({ action: 'save_spot', target: { kind: 'spot', id: `spt_${i + 1}` }, detail: { input: { name, kind: 'template' } } }),
+    );
+    const group = entry({ action: 'save_group', target: { kind: 'group', id: 'grp_1' }, detail: { input: { name: 'Front of house' } } });
+    const renamed = entry({ action: 'save_group', target: { kind: 'group', id: 'grp_1' }, detail: { input: { groupId: 'grp_1', name: 'Front room' } } });
+    const scheduled = entry({
+      action: 'save_schedule_entry',
+      target: { kind: 'schedule_entry', id: 'sch_1' },
+      detail: { input: { playlistId: 'pls_1', target: 'group', groupId: 'grp_1', days: [1, 2], from: '06:00', to: '10:30', idempotencyKey: 'k' } },
+    });
+    const takeover = entry({
+      action: 'start_takeover',
+      target: { kind: 'schedule_entry', id: 'sch_2' },
+      detail: { input: { playlistId: 'pls_gone', target: 'org', endsAt: '2026-11-17T16:00:00Z' } },
+    });
+    const published = entry({
+      action: 'publish',
+      target: { kind: 'publish', id: 'pub_1' },
+      detail: { input: { drafts: [{ kind: 'spot', id: 'spt_1', version: 2 }] } },
+    });
+    const log = [scheduled, takeover, published, renamed, group, ...spots, playlist];
+    const w = words(log);
+    expect(detailWords(scheduled, w)).toBe('plays Morning loop · on Front room · on Mon, Tue · from 06:00 · until 10:30');
+    // A playlist the log never named is left out, not shown by id.
+    expect(detailWords(takeover, w)).toBe('on every screen · until Tue 17 Nov 16:00');
+    expect(detailWords(playlist, w)).toBe('2 spots: Breakfast menu, Weekend promo');
+    expect(detailWords(published, w)).toBe('1 draft');
+    // The target is the Target column's: never said again here.
+    const madeDefault = entry({
+      action: 'set_default_playlist',
+      target: { kind: 'playlist', id: 'pls_1' },
+      detail: { input: { playlistId: 'pls_1', ifVersion: 3 } },
+    });
+    expect([detailWords(madeDefault, w), targetName(madeDefault, w.known)]).toEqual(['', 'Morning loop']);
+    expect([targetName(group, w.known), targetName(renamed, w.known), targetName(scheduled, w.known)]).toEqual(['Front of house', 'Front room', undefined]);
+  });
+
+  it('says what a screen was paired with, an org by the name it was given, and nothing the What column says', () => {
+    const paired = entry({
+      action: 'claim_screen',
+      detail: { input: { code: '[redacted]', name: 'Patio', timezone: 'America/New_York', orientation: 'landscape', idempotencyKey: 'k' } },
+    });
+    const org = entry({
+      action: 'create_organization',
+      target: { kind: 'member', id: 'mem_1' },
+      detail: { userId: 'usr_jun', role: 'owner', name: 'Harbour Cafe', slug: 'harbour-cafe-f170' },
+    });
+    const invited = entry({ action: 'invite_member', target: { kind: 'invitation', id: 'inv_1' }, detail: { email: 'sam@example.com', role: 'editor' } });
+    const w = words([paired, org, invited], new Map([['usr_jun', 'Jun Takahashi']]));
+    expect([detailWords(paired, w), targetName(paired, w.known)]).toEqual(['time zone America/New_York · landscape', 'Patio']);
+    expect([detailWords(org, w), targetName(org, w.known)]).toEqual(['Harbour Cafe · as owner', 'Jun Takahashi']);
+    expect(detailWords(invited, w)).toBe('');
   });
 
   it('gives the time in the org’s zone, with the day when it is not today', () => {
