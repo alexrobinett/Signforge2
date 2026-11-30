@@ -83,6 +83,18 @@ function keepingGroupKeys(lose: number[]) {
   return made;
 }
 
+/** A new group named Front, saved with its answer lost, then renamed Front desk and saved again. */
+async function renamedAfterLoss() {
+  const store = screensStore();
+  store.getState().openScreenSettings(ORG, screen, []);
+  store.getState().nameNewGroup('Front');
+  await store.getState().saveScreenSettings(screen, groups);
+  expect(editorDraft(store.getState().screens)).toMatchObject({ state: { kind: 'refused' } });
+  store.getState().nameNewGroup('Front desk');
+  await store.getState().saveScreenSettings(screen, groups);
+  return store;
+}
+
 describe('the settings editor (versioned draft)', () => {
   it('a retry after the rename went through and a later step got no answer sends the version the rename made, and the same group key', async () => {
     const store = screensStore();
@@ -112,14 +124,7 @@ describe('the settings editor (versioned draft)', () => {
 
   it('a new group whose answer was lost, then renamed, is made once with the new name (#689)', async () => {
     const made = keepingGroupKeys([0]);
-    const store = screensStore();
-    store.getState().openScreenSettings(ORG, screen, []);
-    store.getState().nameNewGroup('Front');
-    await store.getState().saveScreenSettings(screen, groups);
-    expect(editorDraft(store.getState().screens)).toMatchObject({ state: { kind: 'refused' } });
-
-    store.getState().nameNewGroup('Front desk');
-    await store.getState().saveScreenSettings(screen, groups);
+    const store = await renamedAfterLoss();
     // The replay of the lost create answers with the group it made, and the rename goes to it.
     expect(calls.slice(1)).toMatchObject([
       { name: 'save_group', input: { name: 'Front desk' } },
@@ -133,12 +138,7 @@ describe('the settings editor (versioned draft)', () => {
   it("a new group's create and then its rename both lost: the retry renames the group the replay found, and conflicts on it (#696)", async () => {
     // Lost: the first create, and the rename sent after the replay (the fourth call).
     const made = keepingGroupKeys([0, 3]);
-    const store = screensStore();
-    store.getState().openScreenSettings(ORG, screen, []);
-    store.getState().nameNewGroup('Front');
-    await store.getState().saveScreenSettings(screen, groups);
-    store.getState().nameNewGroup('Front desk');
-    await store.getState().saveScreenSettings(screen, groups);
+    const store = await renamedAfterLoss();
     expect(editorDraft(store.getState().screens)).toMatchObject({ state: { kind: 'refused' } });
 
     await store.getState().saveScreenSettings(screen, groups);
