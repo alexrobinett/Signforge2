@@ -399,5 +399,11 @@ test('play a new playlist on this screen from its page, see what it will play, r
   await expect(page.getByRole('dialog', { name: 'Schedule a playlist' }).getByLabel('Playlist')).toHaveValue(holiday);
   await axe(page);
   await shots(page, '59-where-it-plays');
+  // Done makes the entry it opened with, filled in whole: no edit is needed to save it (#366).
   await page.getByRole('dialog', { name: 'Schedule a playlist' }).getByRole('button', { name: 'Done' }).click();
+  await expect(toastSays('Scheduled, as a draft')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Entries that play it' }).getByRole('listitem').filter({ hasText: 'Every screen' })).toHaveText(
+    /^Every screen · Always\s*Draft, not published$/,
+  );
 });

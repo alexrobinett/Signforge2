@@ -286,8 +286,10 @@ export const createScheduleSlice: SliceCreator<ScheduleSlice> = (set, get, { rou
       const d = get().schedule.entries[DIALOG];
       if (d?.orgId !== orgId || closeLoses(d)) return;
       saveSoon.cancel(d.id);
-      // Opened and not changed: there is nothing to send, and a save asked for would send it all the same.
-      const saved = d.state.kind === 'opened' ? d : await entries.save(DIALOG);
+      // Opened and not changed: there is nothing to send, and a save asked for would send it all the same. A new entry the
+      // page opened filled in (Schedule on screens…) is the exception: only its save makes it.
+      const untouched = d.state.kind === 'opened' && (d.record !== null || entryProblems(d.edit).length > 0);
+      const saved = untouched ? d : await entries.save(DIALOG);
       const now = get().schedule.entries[DIALOG];
       // Closed or opened on another meanwhile; or typed into while it saved, or refused: it stays, saying so.
       if (now?.id !== d.id || (now.state.kind !== 'opened' && now.state.kind !== 'saved')) return;

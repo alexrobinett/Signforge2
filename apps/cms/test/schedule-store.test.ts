@@ -374,6 +374,21 @@ describe('the entry dialog saves itself (#366)', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('Done on a new entry the page opened filled in (Schedule on screens…) makes it; on a blank one it makes nothing', async () => {
+    const { store } = scheduleStore();
+    store.getState().openNewEntry(ORG);
+    await store.getState().closeEntry(ORG);
+    expect(calls).toEqual([]);
+    expect(store.getState().schedule.entries).toEqual({});
+
+    store.getState().openNewEntry(ORG, { playlistId: 'pls_holiday' });
+    replies.push(made);
+    await store.getState().closeEntry(ORG);
+    expect(calls.map((c) => c.input)).toEqual([expect.objectContaining({ playlistId: 'pls_holiday', target: 'org', idempotencyKey: expect.any(String) })]);
+    expect(store.getState().schedule.entries).toEqual({});
+    expect(toast.success).toHaveBeenCalledWith('Scheduled, as a draft', { description: 'Publish to send it to screens.' });
+  });
+
   it('Done on an entry not changed closes it and sends nothing', async () => {
     const { store } = scheduleStore();
     store.getState().openEditEntry(ORG, entry);
