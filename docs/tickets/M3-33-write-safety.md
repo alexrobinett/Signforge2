@@ -22,7 +22,7 @@ Every change is recorded, and a retry never duplicates one. Today the audit row 
 ## Done when
 
 - [x] Test: a failing audit insert rolls back the change. `packages/tools/test/dispatch.test.ts` › write safety › "rolls the change back when its audit row cannot be written" (a trigger makes the `audit_log` insert fail; the rename is not made). Also `packages/db/test/isolation.test.ts` › "commit atomically".
-- [x] Test: retrying a create with the same key creates one row. `dispatch.test.ts` › "creates once for a retried key, returning the first result and writing nothing" (one group, same output, no second audit row), "creates once when two calls with the same key race", and "refuses a key reused for a different input, and keeps keys apart between orgs".
+- [x] Test: retrying a create with the same key creates one row. `dispatch.test.ts` › "creates once for a retried key, returning the first result and writing nothing" (one group, same output, no second audit row), "creates once when two calls with the same key race", and "refuses a key reused for a different input, saying so in its details, and keeps keys apart between orgs".
 - [x] Test: finalize with a missing rendition fails and leaves the asset unverified. `packages/tools/test/assets.test.ts` › "refuses an asset missing a rendition, and leaves it unverified" (fails without the check, passes with it).
 - [x] `pnpm typecheck` and `pnpm test` pass; docs touched by the change are updated: `packages/tools/README.md`, `packages/db/README.md`, `docs/backend-plan.md`. The guard is `packages/tools/test/write-guard.test.ts`.
 
