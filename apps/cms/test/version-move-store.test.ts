@@ -166,7 +166,9 @@ describe('newer versions', () => {
     const fits = answer;
     // Someone saved spt_b after the bulk move read the list: its save at version 3 is refused.
     answer = (name, input) =>
-      input.spotId === 'spt_b' ? Response.json({ error: 'conflict', message: 'spot spt_b changed since version 3', details: { version: 4 } }, { status: 409 }) : fits(name, input);
+      input.spotId === 'spt_b'
+        ? Response.json({ error: 'conflict', message: 'spot spt_b changed since version 3', details: { version: 4 } }, { status: 409 })
+        : fits(name, input);
     await store.getState().moveSpots(ORG, 'tv_1', 'tv_2');
     expect(calls.map((c) => c.input.spotId)).toEqual(['spt_a', 'spt_b']);
     expect(store.getState().versionMove.bulk).toMatchObject({
@@ -201,7 +203,10 @@ describe('the stage during a Version move', () => {
         : { manifest: { screen: 'preview' } as unknown as ScreenManifest, problems: [], refused: false },
     );
     const posted: unknown[] = [];
-    const frame: Window = { postMessage: (m: never) => posted.push(m), frameElement: { getBoundingClientRect: () => ({ top: 0, left: 0, bottom: 400, right: 600 }) } } as never;
+    const frame: Window = {
+      postMessage: (m: never) => posted.push(m),
+      frameElement: { getBoundingClientRect: () => ({ top: 0, left: 0, bottom: 400, right: 600 }) },
+    } as never;
     store.getState().attachStage({ frame, orgId: ORG, spotId: 'spt_a', orientation: 'landscape' });
     hear({ origin: 'http://cms.test', source: frame, data: { sfPreview: PREVIEW_PROTOCOL, type: 'listening' } });
     await vi.advanceTimersByTimeAsync(100);

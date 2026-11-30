@@ -83,7 +83,12 @@ describe('breakingChanges', () => {
       ['a step where none was', {}, { step: 5 }, ['field "n" step is now 5']],
       ['a step that is no divisor of the old one', { step: 4 }, { step: 3 }, ['field "n" step changed from 4 to 3']],
       ['a larger step', { step: 5 }, { step: 10 }, ['field "n" step changed from 5 to 10']],
-      ['a min moved off the grid while a step is set', { min: 0, step: 5 }, { min: 1, step: 5 }, ['field "n" min raised from 0 to 1', 'field "n" step grid moved from 0 to 1']],
+      [
+        'a min moved off the grid while a step is set',
+        { min: 0, step: 5 },
+        { min: 1, step: 5 },
+        ['field "n" min raised from 0 to 1', 'field "n" step grid moved from 0 to 1'],
+      ],
       ['a min set off the old grid', { step: 5 }, { min: -3, step: 5 }, ['field "n" min is now -3', 'field "n" step grid moved from 0 to -3']],
       ['a step dropped', { step: 5 }, {}, []],
       ['a divisor of the old step', { step: 6 }, { step: 3 }, []],
