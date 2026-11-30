@@ -251,7 +251,7 @@ function RenderWall() {
         ))}
       </div>
       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-stage/95 from-30% to-transparent px-6 pt-28 pb-6 text-stage-foreground sm:px-10 sm:pb-9">
-        <p className="text-meta tracking-[0.08em] text-stage-muted-foreground uppercase">Rendered by the SignForge player</p>
+        <p className="text-meta text-stage-muted-foreground">Rendered by the SignForge player</p>
         <p className="mt-2 max-w-[30ch] text-lg leading-snug font-medium sm:text-2xl">Every spot here is a template filled in by someone in the CMS.</p>
       </div>
     </section>

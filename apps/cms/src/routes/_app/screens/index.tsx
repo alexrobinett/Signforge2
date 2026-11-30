@@ -42,21 +42,37 @@ import { Label } from '~/components/ui/label';
 import { LabelChips } from '~/components/screens/labels';
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '~/components/ui/dropdown-menu';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '~/components/ui/sheet';
 import { Input } from '~/components/ui/input';
 import { Select } from '~/components/ui/select';
-import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group';
+import { Segment, SegmentedControl } from '~/components/ui/toggle-group';
 import { describeHours } from '~/components/screens/display-hours-editor';
 import { needingAttention } from '~/lib/groups';
-import { matchesTerms, searchFinds, sectionsBy, termsOf, termsParam, typedTerm, withTerm, type LabelSection, type LabelTerm } from '~/lib/label-filter';
+import { foldValue } from '@signforge/compiler/selector';
+import {
+  matchesTerms,
+  searchFinds,
+  sectionsBy,
+  termsOf,
+  termsParam,
+  tickTerm,
+  typedTerm,
+  withTerm,
+  type LabelSection,
+  type LabelTerm,
+} from '~/lib/label-filter';
 import { acrossWords, labelsAcross, lonelyValue, MAX_BULK_SCREENS, type LabelKey } from '~/lib/labels';
 import { ago, describeScreen, isRetired, summarise } from '~/lib/screen-status';
 import { isStateKind, listedGroups, STATE_KINDS, type GroupView, type ScreenView, type StateKind } from '~/lib/screen-types';
@@ -172,21 +188,23 @@ function ScreensPage() {
         onValueChange={(chosen) => set({ status: isStatusFilter(chosen) ? chosen : undefined })}
         options={[{ value: '', label: 'Any' }, ...STATE_KINDS.map((k) => ({ value: k, label: KIND_WORD[k] })), { value: 'retired', label: 'Retired' }]}
       />
-      <FilterMenu groups={groups} activeIds={activeIds} group={search.group} hasKeys={keys.length > 0} onGroup={(group) => set({ group })} />
-      <ToggleGroup
-        type="single"
-        aria-label="View"
-        value={view}
-        onValueChange={(v) => v && set({ view: v === 'table' ? 'table' : undefined })}
-        className="sm:ml-auto"
-      >
-        <ToggleGroupItem value="tiles">
+      <FilterMenu
+        groups={groups}
+        activeIds={activeIds}
+        group={search.group}
+        keys={keys}
+        terms={terms}
+        onGroup={(group) => set({ group })}
+        onTerms={(next) => set({ l: termsParam(next) })}
+      />
+      <SegmentedControl aria-label="View" value={view} onValueChange={(v) => set({ view: v === 'table' ? 'table' : undefined })} className="sm:ml-auto">
+        <Segment value="tiles">
           <LayoutGridIcon aria-hidden /> Tiles
-        </ToggleGroupItem>
-        <ToggleGroupItem value="table">
+        </Segment>
+        <Segment value="table">
           <TableIcon aria-hidden /> Table
-        </ToggleGroupItem>
-      </ToggleGroup>
+        </Segment>
+      </SegmentedControl>
       <MoreMenu screens={active} keys={keys} by={search.by} canManage={canManage} onBy={(by) => set({ by })} />
     </>
   );
@@ -388,7 +406,8 @@ function Tiles({ screens, groupsOf, now }: { screens: ScreenView[]; groupsOf: Ma
         return (
           <li key={s.id} className="relative flex flex-col overflow-hidden rounded-xl border bg-card focus-within:ring-3 focus-within:ring-ring">
             <div className="relative">
-              <ScreenThumb screen={s} />
+              {/* At the card's top, inside its edge: a rule under it alone, in the dark theme. */}
+              <ScreenThumb screen={s} className="dark:border-b dark:border-border-strong dark:after:ring-0" />
               <ScreenStatus screen={s} now={now} className="absolute top-2.5 left-2.5" />
               {/* Only a portrait screen says its ratio: landscape is every other tile's (#374). */}
               {s.orientation === 'portrait' && (
@@ -439,9 +458,8 @@ function Section({ by, section, children }: { by: string; section: LabelSection<
 }
 
 /**
- * The filters in the URL as chips, each removable: the group's, then the labels'. And the dialog the Filter menu's
- * "Label…" opens, which adds a label's from the keys and values the org's screens have (`list_label_keys`). A chip on a
- * key replaces that key's chip: a screen has one value of a key.
+ * The filters in the URL as chips, each removable: the group's, then the labels'. A label's chip opens its key's values
+ * to tick, as the Filter menu does.
  */
 function LabelFilterRow({
   terms,
@@ -458,13 +476,6 @@ function LabelFilterRow({
 }) {
   const orgId = useOrgId();
   const openSaveAsGroup = useAppStore((s) => s.openSaveAsGroup);
-  const open = useAppStore((s) => s.labels.filter);
-  const openLabelFilter = useAppStore((s) => s.openLabelFilter);
-  const chooseFilterKey = useAppStore((s) => s.chooseFilterKey);
-  const tickFilterValue = useAppStore((s) => s.tickFilterValue);
-  const close = useAppStore((s) => s.closeLabelFilter);
-  const id = useId();
-  const values = keys.find((k) => k.key === open?.key)?.values ?? [];
   const setTerms = (next: LabelTerm[]) => set({ l: termsParam(next) });
   // Focus goes on to the next chip, else the one before, else the search box: never lost to the page.
   const remove = (chip: HTMLElement, then: () => void) => {
@@ -501,29 +512,48 @@ function LabelFilterRow({
                     </span>
                   </li>
                 )}
-                {terms.map((t) => (
-                  <li key={t.key}>
-                    <span className={chip}>
-                      <button
-                        type="button"
-                        className="rounded focus-visible:outline-hidden hover:underline focus-visible:ring-3 focus-visible:ring-ring"
-                        onClick={() => openLabelFilter(t.key, t.values)}
-                      >
-                        <span className="text-muted-foreground">{t.key}:</span> {t.values.join(', ')}
-                      </button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-7 rounded-full"
-                        aria-label={`Remove filter ${t.key}`}
-                        data-chip-remove
-                        onClick={(e) => remove(e.currentTarget, () => setTerms(terms.filter((x) => x.key !== t.key)))}
-                      >
-                        <XIcon aria-hidden />
-                      </Button>
-                    </span>
-                  </li>
-                ))}
+                {terms.map((t) => {
+                  const known = keys.find((k) => k.key === t.key);
+                  const words = (
+                    <>
+                      <span className="text-muted-foreground">{t.key}:</span> {t.values.join(', ')}
+                    </>
+                  );
+                  return (
+                    <li key={t.key}>
+                      <span className={chip}>
+                        {/* A key no screen has now (a stale link) has no values to tick: its chip is only removed. */}
+                        {known ? (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                type="button"
+                                className="rounded focus-visible:outline-hidden hover:underline focus-visible:ring-3 focus-visible:ring-ring"
+                              >
+                                {words}
+                              </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="start">
+                              <LabelValueItems labelKey={known} terms={terms} onTerms={setTerms} />
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        ) : (
+                          <span>{words}</span>
+                        )}
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 rounded-full"
+                          aria-label={`Remove filter ${t.key}`}
+                          data-chip-remove
+                          onClick={(e) => remove(e.currentTarget, () => setTerms(terms.filter((x) => x.key !== t.key)))}
+                        >
+                          <XIcon aria-hidden />
+                        </Button>
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
               <Button
                 variant="link"
@@ -549,64 +579,6 @@ function LabelFilterRow({
           </EditorFields>
         </div>
       )}
-      <EditorFields>
-        <Dialog open={open !== null} onOpenChange={(o) => !o && close()}>
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Filter by a label</DialogTitle>
-              <DialogDescription>Screens with any of the values you tick. A filter on a key replaces that key&apos;s.</DialogDescription>
-            </DialogHeader>
-            {open && (
-              <form
-                className="grid gap-4"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!open.key || !open.values.length) return;
-                  setTerms(withTerm(terms, { key: open.key, values: open.values }));
-                  close();
-                }}
-              >
-                <div className="grid gap-1.5">
-                  <Label htmlFor={`${id}-key`}>Label</Label>
-                  <Select
-                    id={`${id}-key`}
-                    value={open.key}
-                    onValueChange={chooseFilterKey}
-                    options={[
-                      { value: '', label: 'Choose a label' },
-                      ...keys.map((k) => ({ value: k.key, label: `${k.key}${k.system ? ' (from settings)' : ''}` })),
-                    ]}
-                  />
-                </div>
-                {values.length > 0 && (
-                  <fieldset className="grid max-h-64 gap-2 overflow-y-auto">
-                    <legend className="mb-1.5 text-sm font-medium">Values</legend>
-                    {values.map((v) => (
-                      <label key={v.value} className="flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          className="size-4 accent-primary"
-                          checked={open.values.some((x) => x.trim().toLowerCase() === v.value.trim().toLowerCase())}
-                          onChange={(e) => tickFilterValue(v.value, e.target.checked)}
-                        />
-                        {v.value} <span className="text-muted-foreground tabular-nums">({v.screens})</span>
-                      </label>
-                    ))}
-                  </fieldset>
-                )}
-                <DialogFooter>
-                  <Button type="button" variant="outline" onClick={close}>
-                    Cancel
-                  </Button>
-                  <Button type="submit" disabled={!open.key || !open.values.length}>
-                    Apply
-                  </Button>
-                </DialogFooter>
-              </form>
-            )}
-          </DialogContent>
-        </Dialog>
-      </EditorFields>
     </>
   );
 }
@@ -822,23 +794,27 @@ function BulkLabelsDialog({ screens }: { screens: ScreenView[] }) {
 }
 
 /**
- * The toolbar's Filter menu (#672): a group to show the screens of, which then shows as a chip, and a label, by the
- * dialog that adds one. Group is a filter, so it is here and not beside Group by.
+ * The toolbar's Filter menu (#672): a group to show the screens of, and labels, each key's values ticked in a menu of its
+ * own, applied as they are ticked (UX audit B4). Either then shows as a chip. Group is a filter, so it is here and not
+ * beside Group by.
  */
 function FilterMenu({
   groups,
   activeIds,
   group,
-  hasKeys,
+  keys,
+  terms,
   onGroup,
+  onTerms,
 }: {
   groups: GroupView[];
   activeIds: Set<string>;
   group: string | undefined;
-  hasKeys: boolean;
+  keys: LabelKey[];
+  terms: LabelTerm[];
   onGroup: (group: string | undefined) => void;
+  onTerms: (next: LabelTerm[]) => void;
 }) {
-  const openLabelFilter = useAppStore((s) => s.openLabelFilter);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -857,9 +833,23 @@ function FilterMenu({
           ))}
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={!hasKeys} onSelect={() => openLabelFilter()}>
-          Label…
-        </DropdownMenuItem>
+        <DropdownMenuLabel>Label</DropdownMenuLabel>
+        {keys.length ? (
+          keys.map((k) => (
+            <DropdownMenuSub key={k.key}>
+              <DropdownMenuSubTrigger>
+                {k.key}
+                {k.system && <span className="text-muted-foreground">from settings</span>}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto">
+                <LabelValueItems labelKey={k} terms={terms} onTerms={onTerms} />
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          ))
+        ) : (
+          <DropdownMenuItem disabled>No labels yet</DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
           <Link to="/settings/screens" hash="groups">
             Manage groups
@@ -868,6 +858,21 @@ function FilterMenu({
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+/** A key's values to tick, each applied as it is ticked, the menu kept open for the next. */
+function LabelValueItems({ labelKey, terms, onTerms }: { labelKey: LabelKey; terms: LabelTerm[]; onTerms: (next: LabelTerm[]) => void }) {
+  const chosen = terms.find((t) => t.key === labelKey.key)?.values ?? [];
+  return labelKey.values.map((v) => (
+    <DropdownMenuCheckboxItem
+      key={v.value}
+      checked={chosen.some((x) => foldValue(x) === foldValue(v.value))}
+      onSelect={(e) => e.preventDefault()}
+      onCheckedChange={(on) => onTerms(tickTerm(terms, labelKey.key, v.value, on))}
+    >
+      {v.value} <span className="text-muted-foreground tabular-nums">({v.screens})</span>
+    </DropdownMenuCheckboxItem>
+  ));
 }
 
 /**
@@ -1079,7 +1084,7 @@ function SortHeader({
   const Arrow = on === 'descending' ? ArrowDownIcon : ArrowUpIcon;
   const next = on === 'ascending' ? desc : column;
   return (
-    <th scope="col" aria-sort={on} className={cn('px-2 py-2.5 font-semibold', align === 'right' ? 'text-right' : 'text-left', className)}>
+    <th scope="col" aria-sort={on} className={cn('px-2 py-2.5 font-medium', align === 'right' ? 'text-right' : 'text-left', className)}>
       <Link
         to="/screens"
         search={(prev) => ({ ...prev, sort: next === 'name' ? undefined : next })}
@@ -1152,7 +1157,8 @@ function ScreenTable({
         )}
         <div className="relative overflow-x-auto rounded-xl border bg-card">
           <table className="w-full min-w-[56rem] border-collapse text-sm">
-            <thead className="bg-muted text-xs tracking-wide text-muted-foreground uppercase">
+            {/* Headers in sentence case (UX audit B7); one over a column narrower than its words wraps, so long names fit. */}
+            <thead className="bg-muted text-xs text-muted-foreground">
               <tr>
                 {canManage && (
                   <th scope="col" className="w-10 py-2.5 pl-4">
@@ -1168,25 +1174,25 @@ function ScreenTable({
                     />
                   </th>
                 )}
-                <th scope="col" className="px-2 py-2.5 pl-4 text-left font-semibold">
+                <th scope="col" className="px-2 py-2.5 pl-4 text-left font-medium">
                   Should be showing
                 </th>
                 <SortHeader column="name" sort={sort} className="sticky left-0 z-10 bg-muted">
                   Screen
                 </SortHeader>
-                <th scope="col" className="px-2 py-2.5 text-left font-semibold">
+                <th scope="col" className="px-2 py-2.5 text-left font-medium">
                   Labels
                 </th>
                 <SortHeader column="status" sort={sort}>
                   Status
                 </SortHeader>
-                <th scope="col" className="px-2 py-2.5 text-left font-semibold">
+                <th scope="col" className="px-2 py-2.5 text-left font-medium">
                   What it is doing
                 </th>
-                <th scope="col" className="px-2 py-2.5 text-left font-semibold">
+                <th scope="col" className="px-2 py-2.5 text-left font-medium">
                   Display hours
                 </th>
-                <th scope="col" className="px-2 py-2.5 text-right font-semibold">
+                <th scope="col" className="px-2 py-2.5 text-right font-medium">
                   Version
                 </th>
                 <SortHeader column="heard" sort={sort} align="right">
@@ -1225,8 +1231,10 @@ function ScreenTable({
                       <td className="py-1.5 pr-2 pl-4">
                         <ScreenThumb screen={s} size="row" className="w-16 rounded" />
                       </td>
-                      <th scope="row" className="sticky left-0 z-10 bg-card px-2 py-1.5 text-left font-semibold whitespace-nowrap group-hover:bg-muted">
-                        <Link to="/screens/$screenId" params={{ screenId: s.id }} className="hover:underline">
+                      {/* A long name wraps to two lines in a column of its own width, then is cut, whole in its title: on
+                          one line it pushed the table past 1440 px (#674, review of #687). */}
+                      <th scope="row" className="sticky left-0 z-10 w-52 min-w-40 bg-card px-2 py-1.5 text-left font-semibold group-hover:bg-muted">
+                        <Link to="/screens/$screenId" params={{ screenId: s.id }} title={s.name} className="line-clamp-2 wrap-anywhere hover:underline">
                           {s.name}
                         </Link>
                         <div className="text-meta font-normal text-muted-foreground">
@@ -1243,8 +1251,8 @@ function ScreenTable({
                       <td className="px-2 py-1.5">
                         <ScreenStatus screen={s} now={now} />
                       </td>
-                      <td className="max-w-[28rem] min-w-32 px-2 py-1.5 leading-snug text-foreground/85 tabular-nums">{d.line}</td>
-                      <td className="min-w-24 px-2 py-1.5 leading-snug text-muted-foreground">{describeHours(s.displayHours)}</td>
+                      <td className="max-w-[28rem] min-w-28 px-2 py-1.5 leading-snug text-foreground/85 tabular-nums">{d.line}</td>
+                      <td className="min-w-20 px-2 py-1.5 leading-snug text-muted-foreground">{describeHours(s.displayHours)}</td>
                       <td
                         className={cn(
                           'px-2 py-1.5 text-right font-mono text-meta whitespace-nowrap tabular-nums',

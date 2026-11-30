@@ -13,6 +13,15 @@ export const DropdownMenuRadioGroup = DropdownMenuPrimitive.RadioGroup;
 const item =
   "relative flex cursor-default items-center gap-2 rounded-[calc(var(--radius-md)-(--spacing(1)))] px-2 py-2 text-sm focus-visible:outline-hidden select-none focus:bg-accent focus:text-accent-foreground focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset data-[disabled]:pointer-events-none data-[disabled]:opacity-60 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground";
 
+/** A chosen radio or checkbox item's tick, at its end. */
+const tick = (
+  <span className="pointer-events-none absolute right-2 flex size-4 items-center justify-center">
+    <DropdownMenuPrimitive.ItemIndicator>
+      <CheckIcon className="size-4 text-foreground" aria-hidden />
+    </DropdownMenuPrimitive.ItemIndicator>
+  </span>
+);
+
 export function DropdownMenuContent({ className, sideOffset = 4, ...props }: ComponentProps<typeof DropdownMenuPrimitive.Content>) {
   return (
     <DropdownMenuPrimitive.Portal>
@@ -38,12 +47,17 @@ export function DropdownMenuRadioItem({ className, children, ...props }: Compone
   return (
     <DropdownMenuPrimitive.RadioItem data-slot="dropdown-menu-radio-item" className={cn(item, 'pr-8', className)} {...props}>
       {children}
-      <span className="pointer-events-none absolute right-2 flex size-4 items-center justify-center">
-        <DropdownMenuPrimitive.ItemIndicator>
-          <CheckIcon className="size-4 text-foreground" aria-hidden />
-        </DropdownMenuPrimitive.ItemIndicator>
-      </span>
+      {tick}
     </DropdownMenuPrimitive.RadioItem>
+  );
+}
+
+export function DropdownMenuCheckboxItem({ className, children, ...props }: ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem>) {
+  return (
+    <DropdownMenuPrimitive.CheckboxItem data-slot="dropdown-menu-checkbox-item" className={cn(item, 'pr-8', className)} {...props}>
+      {children}
+      {tick}
+    </DropdownMenuPrimitive.CheckboxItem>
   );
 }
 

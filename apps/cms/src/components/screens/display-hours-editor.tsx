@@ -8,7 +8,7 @@ import { PlusIcon, Trash2Icon } from 'lucide-react';
 import { useId } from 'react';
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
-import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group';
+import { Segment, SegmentedControl } from '~/components/ui/toggle-group';
 import { DAYS, dayRange } from '~/lib/days';
 import { hoursProblems, type DisplayHours } from '~/lib/screen-types';
 
@@ -40,15 +40,14 @@ export function DisplayHoursEditor({
   return (
     <fieldset className="space-y-4">
       <legend className={headed ? 'sr-only' : 'text-sm font-medium'}>Display hours</legend>
-      <ToggleGroup
-        type="single"
+      <SegmentedControl
         aria-label="When it is on"
         value={value ? 'hours' : 'always'}
-        onValueChange={(v) => v && onChange(v === 'hours' ? (value ?? DEFAULT_HOURS) : null)}
+        onValueChange={(v) => onChange(v === 'hours' ? (value ?? DEFAULT_HOURS) : null)}
       >
-        <ToggleGroupItem value="always">Always on</ToggleGroupItem>
-        <ToggleGroupItem value="hours">Set hours</ToggleGroupItem>
-      </ToggleGroup>
+        <Segment value="always">Always on</Segment>
+        <Segment value="hours">Set hours</Segment>
+      </SegmentedControl>
 
       {value && (
         <>

@@ -136,7 +136,7 @@ test('add three selected screens to a group at once, rename a group, refuse to d
   // Lobby revoked: it leaves the list, its count and North's; the Retired filter shows it.
   await page.goto(`/screens/${lobby.id}`);
   await hydrated(page);
-  await page.getByRole('button', { name: /More actions/ }).click();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Revoke…' }).click();
   await expect(page.getByRole('alertdialog')).toContainText('the Retired filter still shows it');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke' }).click();
@@ -221,7 +221,7 @@ test('groups and screens in name order wherever they are listed, though their id
   await page.goto(`/screens/${pairs[0]}`);
   await hydrated(page);
   await expect(page.getByText('group Alpha, Zeta')).toBeVisible();
-  await page.getByRole('button', { name: /More actions/ }).click();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Settings and groups…' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await expect(settings.getByRole('checkbox', { name: 'Alpha' })).toBeVisible();
@@ -263,7 +263,7 @@ test('a smart group is shown where a screen is in it, never offered to tick by h
   await page.goto(`/screens/${id}`);
   await hydrated(page);
   await expect(page.getByText('group Bayside')).toBeVisible();
-  await page.getByRole('button', { name: /More actions/ }).click();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Settings and groups…' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await expect(ticks(settings)).toHaveCount(1);

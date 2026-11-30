@@ -39,7 +39,16 @@ export function ScreenThumb({
           ? `${updating ? 'Updating to' : 'Playing'}: ${s.spot.name}`
           : 'Nothing to show';
   return (
-    <div className={cn('relative flex aspect-video justify-center overflow-hidden bg-stage text-stage-foreground', className)} role="img" aria-label={label}>
+    // In the dark theme the stage is near the card's colour, so an edge over its picture sets it off (UX audit B9).
+    <div
+      className={cn(
+        'relative flex aspect-video justify-center overflow-hidden bg-stage text-stage-foreground',
+        'after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] dark:after:ring-1 dark:after:ring-border-strong dark:after:ring-inset',
+        className,
+      )}
+      role="img"
+      aria-label={label}
+    >
       <div className={cn('flex h-full items-center justify-center', portrait ? 'aspect-[9/16]' : 'w-full', dim)}>
         {!s ? (
           // A row's frame is 64 px wide (#672): the word alone, as its label and the row's line say the rest.

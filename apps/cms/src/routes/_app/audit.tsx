@@ -12,7 +12,6 @@ import { DownloadIcon, LoaderCircleIcon, RotateCwIcon } from 'lucide-react';
 import { useDeferredValue, useId, useMemo, type MouseEvent, type SubmitEvent } from 'react';
 import { EditorFields } from '~/components/editor';
 import { PageHeader } from '~/components/page';
-import { SettingsNav } from '~/components/settings/parts';
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
@@ -115,96 +114,93 @@ function AuditLogPage() {
   const filtered = Object.values(search).some(Boolean) || query !== '';
 
   return (
-    <div className="flex flex-col gap-6 lg:flex-row lg:gap-8">
-      <SettingsNav />
-      <div className="min-w-0 flex-1 space-y-4">
-        <PageHeader title="Audit log" description={`Every change by a person, agent or screen.${kept} Times in ${timezone}.`}>
-          <EditorFields>
-            <Button
-              variant="outline"
-              disabled={exporting}
-              onClick={() => void exportAuditLog(auditInput(shownSearch, shownQuery, Date.now()), (e) => csvRow(e, names))}
-            >
-              {exporting ? <LoaderCircleIcon className="animate-spin" aria-hidden /> : <DownloadIcon aria-hidden />} Export CSV
-            </Button>
-          </EditorFields>
-        </PageHeader>
-        <p role="status" className={cn('text-sm empty:hidden', exportNote?.failed ? 'font-medium text-destructive' : 'text-muted-foreground')}>
-          {exportNote?.text}
+    <div className="space-y-4">
+      <PageHeader title="Audit log" description={`Every change by a person, agent or screen.${kept} Times in ${timezone}.`}>
+        <EditorFields>
+          <Button
+            variant="outline"
+            disabled={exporting}
+            onClick={() => void exportAuditLog(auditInput(shownSearch, shownQuery, Date.now()), (e) => csvRow(e, names))}
+          >
+            {exporting ? <LoaderCircleIcon className="animate-spin" aria-hidden /> : <DownloadIcon aria-hidden />} Export CSV
+          </Button>
+        </EditorFields>
+      </PageHeader>
+      <p role="status" className={cn('text-sm empty:hidden', exportNote?.failed ? 'font-medium text-destructive' : 'text-muted-foreground')}>
+        {exportNote?.text}
+      </p>
+
+      <Filters members={members.map((m) => ({ id: m.userId, name: names.get(m.userId) ?? m.userId }))} />
+
+      {search.targetId && (
+        <p className="text-sm">
+          Only {targetLabel(search.target ?? '')} {words.known.get(search.targetId) ?? <span className="font-mono text-meta">{search.targetId}</span>}.{' '}
+          <Link from="/audit" to="/audit" search={({ targetId: _, ...rest }) => rest} className="font-medium text-primary underline-offset-4 hover:underline">
+            Show every {targetLabel(search.target ?? '').toLowerCase()}
+          </Link>
         </p>
+      )}
 
-        <Filters members={members.map((m) => ({ id: m.userId, name: names.get(m.userId) ?? m.userId }))} />
-
-        {search.targetId && (
-          <p className="text-sm">
-            Only {targetLabel(search.target ?? '')} {words.known.get(search.targetId) ?? <span className="font-mono text-meta">{search.targetId}</span>}.{' '}
-            <Link from="/audit" to="/audit" search={({ targetId: _, ...rest }) => rest} className="font-medium text-primary underline-offset-4 hover:underline">
-              Show every {targetLabel(search.target ?? '').toLowerCase()}
-            </Link>
-          </p>
-        )}
-
-        {entries.length ? (
-          <div aria-busy={updating || undefined} className={cn('overflow-x-auto rounded-xl border bg-card', updating && 'opacity-60')}>
-            <table className="w-full border-collapse text-md sm:min-w-[44rem]">
-              <thead className="bg-muted/60 text-left text-sm text-muted-foreground">
-                <tr>
-                  <th scope="col" className="w-24 px-3 py-2 font-semibold">
-                    Time
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-semibold">
-                    Who
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-semibold">
-                    What
-                  </th>
-                  <th scope="col" className="hidden px-3 py-2 font-semibold sm:table-cell">
-                    Target
-                  </th>
-                  <th scope="col" className="hidden px-3 py-2 font-semibold sm:table-cell">
-                    Via
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {entries.map((e, i) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: entries carry no id (#77) and a row holds no state, so a shifted key only redraws its text.
-                  <EntryRow key={`${e.at}-${i}`} entry={e} who={whoText(e, names, me)} words={words} />
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="rounded-xl border bg-card p-8 text-center text-muted-foreground">
-            {filtered ? 'Nothing matches these filters.' : 'Nothing has been changed yet. Changes appear here as they are made.'}
-          </p>
-        )}
-
-        {isFetchNextPageError && (
-          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm font-medium text-destructive">
-            Could not load older entries: {error?.message}
-            {/* The loader reads only the unsearched log again, so a search is read again here. */}
-            <Button type="button" variant="outline" size="sm" onClick={() => void router.invalidate().then(() => (query ? refetch() : undefined))}>
-              <RotateCwIcon aria-hidden /> Reload
-            </Button>
-          </div>
-        )}
-        <div className="flex flex-wrap items-center justify-between gap-3 text-md">
-          <span id={countId} tabIndex={-1} role="status" className="text-muted-foreground outline-none">
-            Showing {entries.length} {entries.length === 1 ? 'entry' : 'entries'}
-            {entries.length > 0 && !hasNextPage ? ', all there are' : ''}
-          </span>
-          {hasNextPage && (
-            <Button
-              variant="outline"
-              disabled={isFetchingNextPage}
-              // The last page takes the button away: focus moves to the count, which says it is all there is.
-              onClick={() => void fetchNextPage().then((r) => r.hasNextPage || document.getElementById(countId)?.focus())}
-            >
-              {isFetchingNextPage && <LoaderCircleIcon className="animate-spin" aria-hidden />} Load older
-            </Button>
-          )}
+      {entries.length ? (
+        <div aria-busy={updating || undefined} className={cn('overflow-x-auto rounded-xl border bg-card', updating && 'opacity-60')}>
+          <table className="w-full border-collapse text-md sm:min-w-[44rem]">
+            <thead className="bg-muted/60 text-left text-sm text-muted-foreground">
+              <tr>
+                <th scope="col" className="w-24 px-3 py-2 font-semibold">
+                  Time
+                </th>
+                <th scope="col" className="px-3 py-2 font-semibold">
+                  Who
+                </th>
+                <th scope="col" className="px-3 py-2 font-semibold">
+                  What
+                </th>
+                <th scope="col" className="hidden px-3 py-2 font-semibold sm:table-cell">
+                  Target
+                </th>
+                <th scope="col" className="hidden px-3 py-2 font-semibold sm:table-cell">
+                  Via
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map((e, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: entries carry no id (#77) and a row holds no state, so a shifted key only redraws its text.
+                <EntryRow key={`${e.at}-${i}`} entry={e} who={whoText(e, names, me)} words={words} />
+              ))}
+            </tbody>
+          </table>
         </div>
+      ) : (
+        <p className="rounded-xl border bg-card p-8 text-center text-muted-foreground">
+          {filtered ? 'Nothing matches these filters.' : 'Nothing has been changed yet. Changes appear here as they are made.'}
+        </p>
+      )}
+
+      {isFetchNextPageError && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm font-medium text-destructive">
+          Could not load older entries: {error?.message}
+          {/* The loader reads only the unsearched log again, so a search is read again here. */}
+          <Button type="button" variant="outline" size="sm" onClick={() => void router.invalidate().then(() => (query ? refetch() : undefined))}>
+            <RotateCwIcon aria-hidden /> Reload
+          </Button>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3 text-md">
+        <span id={countId} tabIndex={-1} role="status" className="text-muted-foreground outline-none">
+          Showing {entries.length} {entries.length === 1 ? 'entry' : 'entries'}
+          {entries.length > 0 && !hasNextPage ? ', all there are' : ''}
+        </span>
+        {hasNextPage && (
+          <Button
+            variant="outline"
+            disabled={isFetchingNextPage}
+            // The last page takes the button away: focus moves to the count, which says it is all there is.
+            onClick={() => void fetchNextPage().then((r) => r.hasNextPage || document.getElementById(countId)?.focus())}
+          >
+            {isFetchingNextPage && <LoaderCircleIcon className="animate-spin" aria-hidden />} Load older
+          </Button>
+        )}
       </div>
     </div>
   );

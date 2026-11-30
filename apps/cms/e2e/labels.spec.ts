@@ -41,9 +41,9 @@ test('label a screen on its page, see a lonely value flagged, and pair a new scr
   await page.goto(`/screens/${first.id}`);
   await hydrated(page);
   const labels = page.getByRole('region', { name: 'Labels' });
-  await expect(labels.getByText('No labels yet.')).toBeVisible();
-  // System labels are shown, read-only, from its settings.
-  await expect(labels.getByText('orientation: landscape')).toBeVisible();
+  // With none of the person's own, it says so, and the labels its settings set are apart, under their own heading (UX audit B2).
+  await expect(labels.getByText('No labels of your own yet.')).toBeVisible();
+  await expect(labels.getByRole('list', { name: 'Automatic labels' }).getByText('orientation: landscape')).toBeVisible();
   await labels.getByRole('button', { name: 'Edit labels' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Labels' });
@@ -135,15 +135,33 @@ test('find screens by label: a typed chip kept in the URL across a reload, "+ Fi
   await expect(box).toHaveValue('driveXY north');
   await box.fill('');
 
-  // The Filter menu's Label… adds a chip from the keys and values the screens have.
+  // The Filter menu's labels: a key's values, from those the screens have, each a chip as it is ticked, with no
+  // dialog and no Apply, the menu open for the next (UX audit B4).
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Label…' }).click();
-  const filter = page.getByRole('dialog', { name: 'Filter by a label' });
-  await choose(filter.getByRole('combobox', { name: 'Label', exact: true }), 'type');
-  await filter.getByLabel('drive-thru').check();
-  await axe(page);
-  await filter.getByRole('button', { name: 'Apply' }).click();
+  await page.getByRole('menuitem', { name: 'type', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: /^drive-thru/ }).click();
+  await expect(page.getByRole('menuitemcheckbox', { name: /^drive-thru/ })).toBeChecked();
+  await expect(page).toHaveURL(/type%3Adrive-thru|type:drive-thru/);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
   await expect(chips.getByText('type: drive-thru')).toBeVisible();
+  await expect(rows).toHaveCount(2);
+  // Its chip opens the same ticks: unticked there, it goes.
+  await axe(page);
+  await chips.getByRole('button', { name: 'type: drive-thru' }).click();
+  await page.getByRole('menuitemcheckbox', { name: /^drive-thru/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(chips.getByText('type: drive-thru')).toHaveCount(0);
+  await expect(rows).toHaveCount(3);
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'type', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: /^drive-thru/ }).click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
   await expect(rows).toHaveCount(2);
 
   // Group by store: a section per store, and one for the screens without it.

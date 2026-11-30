@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { createHash, randomUUID } from 'node:crypto';
-import { type Browser, expect, request as playwrightRequest, type Frame, type Locator, type Page, type Route } from '@playwright/test';
+import { type APIRequestContext, type Browser, expect, request as playwrightRequest, type Frame, type Locator, type Page, type Route } from '@playwright/test';
 import { manifestIdInput, MANIFEST_SCHEMA, type ScreenManifest } from '@signforge/contract';
 import { png } from '@signforge/media/testing';
 import { slugify } from '../src/lib/paths';
@@ -546,4 +546,24 @@ export async function deleteQuestionGivesFocusBack(page: Page) {
     await expect(question).toBeHidden();
     await expect(more, close).toBeFocused();
   }
+}
+
+/** One sync, as a player playing `active` (by default nothing) would send it. */
+export async function sync(request: APIRequestContext, credential: string, display = { on: true }, active?: string) {
+  const res = await request.post(`http://127.0.0.1:${API_PORT}/v1/device/sync`, {
+    headers: { authorization: `Bearer ${credential}` },
+    data: {
+      seq: 0,
+      epoch: 'e2e',
+      player: { version: '0.0.0-e2e', manifestSchemas: [2], protocols: [1, 2] },
+      manifest: { ...(active ? { active } : {}), filesMissing: 0 },
+      display,
+      deviceTime: new Date().toISOString(),
+      clock: { offsetMs: 0, trusted: true },
+      playCounts: [],
+      snapshots: {},
+    },
+  });
+  expect(res.status()).toBe(200);
+  return (await res.json()) as { commands: unknown[] };
 }

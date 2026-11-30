@@ -1,6 +1,6 @@
 // Finding screens by label (#185): the URL's chips, the selector they are, the search, and group by a key.
 import { describe, expect, it } from 'vitest';
-import { factsOf, matchesTerms, searchFinds, sectionsBy, selectorOf, termsOf, termsParam, typedTerm, withTerm } from '../src/lib/label-filter';
+import { factsOf, matchesTerms, searchFinds, sectionsBy, selectorOf, termsOf, termsParam, tickTerm, typedTerm, withTerm } from '../src/lib/label-filter';
 import type { ScreenView } from '../src/lib/screen-types';
 
 const screen = (name: string, labels: Record<string, string>, orientation = 'landscape') =>
@@ -33,6 +33,28 @@ describe('the chips in the URL', () => {
       ],
     });
     expect(withTerm([{ key: 'region', values: ['north'] }], { key: 'region', values: ['south'] })).toEqual([{ key: 'region', values: ['south'] }]);
+  });
+});
+
+describe('the Filter menu’s ticks (UX audit B4)', () => {
+  const terms = [
+    { key: 'region', values: ['North'] },
+    { key: 'type', values: ['kiosk'] },
+  ];
+  it('tick and untick a value however it is spelled, the chip kept in its place', () => {
+    expect(tickTerm(terms, 'region', 'south', true)).toEqual([
+      { key: 'region', values: ['North', 'south'] },
+      { key: 'type', values: ['kiosk'] },
+    ]);
+    expect(tickTerm(terms, 'region', 'NORTH ', true)).toEqual([
+      { key: 'region', values: ['NORTH '] },
+      { key: 'type', values: ['kiosk'] },
+    ]);
+  });
+  it('take a chip away with its last value, and add one for a new key last', () => {
+    expect(tickTerm(terms, 'region', 'north', false)).toEqual([{ key: 'type', values: ['kiosk'] }]);
+    expect(tickTerm(terms, 'store', '0142', true)).toEqual([...terms, { key: 'store', values: ['0142'] }]);
+    expect(tickTerm(terms, 'store', '0142', false)).toEqual(terms);
   });
 });
 

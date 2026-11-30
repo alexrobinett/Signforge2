@@ -220,18 +220,18 @@ function Groups() {
         <EditorFields>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[36rem] border-collapse text-sm">
-              <thead className="text-left text-xs tracking-wide text-muted-foreground uppercase">
+              <thead className="text-left text-xs whitespace-nowrap text-muted-foreground">
                 <tr>
-                  <th scope="col" className="py-2 pr-3 font-semibold">
+                  <th scope="col" className="py-2 pr-3 font-medium">
                     Group
                   </th>
-                  <th scope="col" className="px-3 py-2 font-semibold">
+                  <th scope="col" className="px-3 py-2 font-medium">
                     Screens
                   </th>
-                  <th scope="col" className="px-3 py-2 font-semibold">
+                  <th scope="col" className="px-3 py-2 font-medium">
                     Schedule
                   </th>
-                  <th scope="col" className="px-3 py-2 font-semibold">
+                  <th scope="col" className="px-3 py-2 font-medium">
                     Brand kit
                   </th>
                   {canManage && (

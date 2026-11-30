@@ -57,7 +57,7 @@ test.beforeAll(async ({ browser }) => {
   screenId = paired.id;
   await page.goto(`/screens/${paired.id}`);
   await hydrated(page);
-  await page.getByRole('button', { name: /More actions/ }).click();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Settings and groups…' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await settings.getByLabel('New group').fill('Front');
