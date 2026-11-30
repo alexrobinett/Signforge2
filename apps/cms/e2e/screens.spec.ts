@@ -242,6 +242,17 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await expect(page.getByRole('status').filter({ hasText: '1 screen' })).toBeVisible();
   await axe(page);
   await shots(page, '14-screens-tiles');
+  // A toolbar's select names itself inside its closed control, within its edge, so a platform's menu, which opens
+  // over the control, never covers its name (#672).
+  const nameInside = await page.getByLabel('Status', { exact: true }).evaluate((select) => {
+    if (!(select instanceof HTMLSelectElement)) return false;
+    let edge: Element | null = select;
+    while (edge && getComputedStyle(edge).borderTopWidth === '0px') edge = edge.parentElement;
+    const box = edge?.getBoundingClientRect();
+    const name = select.labels[0]?.getBoundingClientRect();
+    return Boolean(box && name && name.left >= box.left && name.right <= box.right && name.top >= box.top && name.bottom <= box.bottom);
+  });
+  expect(nameInside).toBe(true);
   // A landscape tile does not say 16:9: only a portrait one says its ratio (#374).
   await expect(page.getByRole('main').getByText('16:9', { exact: true })).toHaveCount(0);
   // The view is the one segmented control (#672): a radio group saying which is chosen, 40 px tall as the buttons
