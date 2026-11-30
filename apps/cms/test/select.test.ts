@@ -36,7 +36,9 @@ describe('the menu and the native select answer alike (#675)', () => {
   });
 
   it('a native one is the native select alone, on every pointer', () => {
-    const html = renderToStaticMarkup(createElement(Select, { id: 'tz', native: true, value: 'UTC', onValueChange: () => {}, options: [{ value: 'UTC', label: 'UTC' }] }));
+    const html = renderToStaticMarkup(
+      createElement(Select, { id: 'tz', native: true, value: 'UTC', onValueChange: () => {}, options: [{ value: 'UTC', label: 'UTC' }] }),
+    );
     expect(html).not.toContain('<button');
     expect(html).toContain('id="tz"');
     expect(html).not.toContain('pointer-fine:hidden');

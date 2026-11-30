@@ -1,6 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
-import { axe, choose, createOrg, createOrgFromAccountMenu, disabledOnServer, holdFirst, hydrated, orgSwitcher, shots, signInAs, tool, toolResponse } from './helpers';
+import {
+  axe,
+  choose,
+  createOrg,
+  createOrgFromAccountMenu,
+  disabledOnServer,
+  holdFirst,
+  hydrated,
+  orgSwitcher,
+  shots,
+  signInAs,
+  tool,
+  toolResponse,
+} from './helpers';
 import { ANTHROPIC_STUB_KEY, ANTHROPIC_STUB_MODELS, API_LOG, ENDPOINT_STUB_KEY, ENDPOINT_STUB_MODELS } from './servers';
 
 /** This spec's own client addresses, so its sign-ins have their own rate limits. */

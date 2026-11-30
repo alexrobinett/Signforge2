@@ -67,7 +67,21 @@ export function optionList(options: SelectProps['options']) {
   };
 }
 
-export function Select({ options, value, onValueChange, label, native, id, name, required, disabled, className, ref, 'aria-label': ariaLabel, ...aria }: SelectProps) {
+export function Select({
+  options,
+  value,
+  onValueChange,
+  label,
+  native,
+  id,
+  name,
+  required,
+  disabled,
+  className,
+  ref,
+  'aria-label': ariaLabel,
+  ...aria
+}: SelectProps) {
   const own = useId();
   const nativeId = native ? (id ?? own) : `${own}-native`;
   const triggerId = id ?? `${own}-trigger`;
