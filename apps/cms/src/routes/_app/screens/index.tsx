@@ -365,7 +365,7 @@ function NeedsAttention({ groups, screens, onPick }: { groups: GroupView[]; scre
               <button
                 type="button"
                 onClick={() => onPick(g.id)}
-                className="flex min-h-10 w-full flex-col gap-1 rounded-xl border bg-card px-3.5 py-2 text-left outline-none hover:border-border-strong focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:px-4 sm:py-3"
+                className="flex min-h-10 w-full flex-col gap-1 rounded-xl border bg-card px-3.5 py-2 text-left outline-hidden hover:border-border-strong focus-visible:ring-3 focus-visible:ring-ring sm:px-4 sm:py-3"
               >
                 <span className="flex items-baseline gap-2 text-md whitespace-nowrap">
                   <strong className="font-semibold">{g.name}</strong>
@@ -402,7 +402,7 @@ function Tiles({ screens, groupsOf, now }: { screens: ScreenView[]; groupsOf: Ma
           ?.map((g) => g.name)
           .join(', ');
         return (
-          <li key={s.id} className="relative flex flex-col overflow-hidden rounded-xl border bg-card focus-within:ring-[3px] focus-within:ring-ring/50">
+          <li key={s.id} className="relative flex flex-col overflow-hidden rounded-xl border bg-card focus-within:ring-3 focus-within:ring-ring">
             <div className="relative">
               <ScreenThumb screen={s} />
               <ScreenStatus screen={s} now={now} className="absolute top-2.5 left-2.5" />
@@ -418,7 +418,7 @@ function Tiles({ screens, groupsOf, now }: { screens: ScreenView[]; groupsOf: Ma
                 <Link
                   to="/screens/$screenId"
                   params={{ screenId: s.id }}
-                  className="truncate text-base font-semibold outline-none after:absolute after:inset-0 hover:underline"
+                  className="truncate text-base font-semibold outline-hidden after:absolute after:inset-0 hover:underline"
                 >
                   {s.name}
                 </Link>
@@ -491,7 +491,7 @@ function LabelFilterRow({
                     <span className="inline-flex items-center gap-1 rounded-full border border-border-strong bg-card py-0.5 pr-1 pl-3 text-sm">
                       <button
                         type="button"
-                        className="rounded outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                        className="rounded outline-hidden hover:underline focus-visible:ring-3 focus-visible:ring-ring"
                         onClick={() => openLabelFilter(t.key, t.values)}
                       >
                         <span className="text-muted-foreground">{t.key}:</span> {t.values.join(', ')}
@@ -721,7 +721,7 @@ function BulkLabelsDialog({ screens }: { screens: ScreenView[] }) {
                   <dt className="font-medium">
                     <button
                       type="button"
-                      className="rounded underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                      className="rounded underline-offset-4 outline-hidden hover:underline focus-visible:ring-3 focus-visible:ring-ring"
                       onClick={() => chooseBulkKey(k.key)}
                     >
                       {k.key}
@@ -1002,7 +1002,7 @@ function SortHeader({
         search={(prev) => ({ ...prev, sort: next === 'name' ? undefined : next })}
         replace
         className={cn(
-          'inline-flex items-center gap-1 rounded outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50',
+          'inline-flex items-center gap-1 rounded outline-hidden hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring',
           on && 'text-foreground',
         )}
       >

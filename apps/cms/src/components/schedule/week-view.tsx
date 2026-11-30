@@ -81,7 +81,7 @@ export function WeekView({
         aria-label={`Week of ${screen.name}`}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls at phone width and holds nothing focusable, so it takes focus itself, else a keyboard cannot scroll it (WCAG 2.1.1).
         tabIndex={0}
-        className="overflow-x-auto rounded-xl border bg-card outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="overflow-x-auto rounded-xl border bg-card outline-hidden focus-visible:ring-3 focus-visible:ring-ring"
       >
         <table className="w-full min-w-[42rem] table-fixed border-collapse text-xs">
           <caption className="sr-only">

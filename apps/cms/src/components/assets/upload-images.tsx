@@ -27,7 +27,7 @@ export function UploadButton({ id }: { id: string }) {
         className={buttonVariants({
           size: 'lg',
           className:
-            'cursor-pointer has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 has-disabled:pointer-events-none has-disabled:bg-primary-disabled has-disabled:text-primary-disabled-foreground',
+            'cursor-pointer has-focus-visible:ring-3 has-focus-visible:ring-ring has-disabled:pointer-events-none has-disabled:bg-primary-disabled has-disabled:text-primary-disabled-foreground',
         })}
       >
         <UploadIcon aria-hidden /> Upload images
@@ -61,7 +61,7 @@ export function UploadProgress() {
                   type="button"
                   onClick={() => dismiss(u.key)}
                   aria-label={`Dismiss ${u.name}`}
-                  className="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground outline-hidden hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring"
                 >
                   <XIcon className="size-4" aria-hidden />
                 </button>

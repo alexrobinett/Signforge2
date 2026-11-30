@@ -12,7 +12,7 @@ import { useAppStore } from '~/state/provider';
 import { errorOf, runningIn, type SettingsScope } from '~/state/settings';
 
 const LINK =
-  'flex min-h-10 shrink-0 items-center rounded-md px-3 whitespace-nowrap text-sm font-medium text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[status=active]:bg-accent data-[status=active]:text-accent-foreground';
+  'flex min-h-10 shrink-0 items-center rounded-md px-3 whitespace-nowrap text-sm font-medium text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-3 focus-visible:ring-ring data-[status=active]:bg-accent data-[status=active]:text-accent-foreground';
 
 const ORG_PAGES = [
   { to: '/settings/general', label: 'General' },

@@ -317,7 +317,7 @@ function AnswerCard({ card }: { card: Card }) {
       ))}
       {card.trace.length > 0 && (
         <details className="text-muted-foreground">
-          <summary className="cursor-pointer rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          <summary className="cursor-pointer rounded-sm outline-hidden focus-visible:ring-3 focus-visible:ring-ring">
             {card.trace.map((t) => t.summary).join(' · ')}
           </summary>
           <ol className="mt-1 flex flex-col gap-1">
@@ -481,7 +481,7 @@ export function AgentDrawer() {
                   e.currentTarget.form?.requestSubmit();
                 }
               }}
-              className="w-full resize-none rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="w-full resize-none rounded-lg border border-input bg-card px-3 py-2 text-sm outline-hidden focus-visible:ring-3 focus-visible:ring-ring"
             />
             <Button type="submit" className="self-end" disabled={d.asking || switching || !d.question.trim()}>
               {d.asking ? 'Asking…' : 'Ask'}

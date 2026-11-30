@@ -74,7 +74,7 @@ function Sidebar({ shell, hues, folded = false }: { shell: Shell; hues: Map<stri
   return (
     <div className={cn('flex h-full flex-col gap-6 p-4', folded && 'items-center px-3')}>
       <div className="space-y-1">
-        <Link to="/" className="block rounded-md px-1.5 py-1 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" aria-label="SignForge home">
+        <Link to="/" className="block rounded-md px-1.5 py-1 outline-hidden focus-visible:ring-3 focus-visible:ring-ring" aria-label="SignForge home">
           <Logo className={folded ? '[&>span]:hidden' : undefined} />
         </Link>
         {!folded && <OrgSwitcher shell={shell} hues={hues} />}
@@ -227,7 +227,7 @@ export function AppShell({ shell, children }: { shell: Shell; children: ReactNod
                 <Sidebar shell={shell} hues={hues} />
               </SheetContent>
             </Sheet>
-            <Link to="/" aria-label="SignForge home" className="rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+            <Link to="/" aria-label="SignForge home" className="rounded-md outline-hidden focus-visible:ring-3 focus-visible:ring-ring">
               <Logo />
             </Link>
             <div className="ml-auto flex items-center gap-1">

@@ -296,7 +296,7 @@ function RoleTable({ editorsPublish }: { editorsPublish: boolean }) {
         aria-label="What each role can do"
         // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls at phone width and holds nothing focusable, so it takes focus itself, else a keyboard cannot scroll it (WCAG 2.1.1).
         tabIndex={0}
-        className="overflow-x-auto rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="overflow-x-auto rounded-md outline-hidden focus-visible:ring-3 focus-visible:ring-ring"
       >
         <table className="w-full min-w-[28rem] text-sm">
           <thead className="text-muted-foreground">
