@@ -23,14 +23,13 @@ test('a change shows in the audit log, filters to it, pages and exports, with th
   const { screen } = (await tool(page, 'claim_screen', { code, name: 'Lobby', timezone: 'UTC', orientation: 'landscape' })) as { screen: { id: string } };
   for (let i = 1; i <= 55; i++) await tool(page, 'update_screen', { screenId: screen.id, name: `Lobby ${i}` });
 
-  /** Narrow the log to the screen from its first row's target link. */
+  /** Narrow the log to the screen from its first row's target link, which names it as it is now, its id in the title. */
   const onlyTheScreen = async () => {
-    await rows
-      .first()
-      .getByRole('link', { name: `Only screen ${screen.id}` })
-      .click();
+    const link = rows.first().getByRole('link', { name: 'Only screen Lobby 55' });
+    await expect(link).toHaveAttribute('title', screen.id);
+    await link.click();
     await expect(page).toHaveURL(new RegExp(`targetId=${screen.id}`));
-    await expect(page.getByText(`Only Screen ${screen.id}.`)).toBeVisible();
+    await expect(page.getByText('Only Screen Lobby 55.')).toBeVisible();
   };
 
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Audit log' }).click();
@@ -51,8 +50,10 @@ test('a change shows in the audit log, filters to it, pages and exports, with th
   await expect(rows).toHaveCount(58);
   await expect(page.getByRole('button', { name: 'Load older' })).toHaveCount(0);
   await expect(page.getByText('Showing 58 entries, all there are')).toBeVisible();
+  // In words (#673): what it was paired with, and nothing a machine reads, not even the redacted code.
   const paired = rows.filter({ hasText: 'Paired' });
-  await expect(paired).toContainText('code: [redacted]');
+  await expect(paired).toContainText('time zone UTC · landscape');
+  await expect(paired).not.toContainText('[redacted]');
   await expect(paired).not.toContainText(code);
 
   // Filter to the CMS change. The filters' labels are matched exactly: a random id in a row's
@@ -61,7 +62,7 @@ test('a change shows in the audit log, filters to it, pages and exports, with th
   await expect(page).toHaveURL(/what=update_org_settings/);
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Settings changed');
-  await expect(rows.first()).toContainText('timezone: Europe/London');
+  await expect(rows.first()).toContainText('time zone Europe/London');
 
   // Search, then clear.
   await page.getByLabel('What', { exact: true }).selectOption('');
@@ -148,11 +149,14 @@ test("the What filter's create and change find a content save's rows, which list
   await what.selectOption('create_playlist');
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Created');
-  await expect(rows.first()).toContainText('name: Breakfast');
+  // Each row names the playlist as it named it then; neither shows the idempotency key or ifVersion (#673).
+  await expect(rows.first().getByRole('link', { name: 'Only playlist Breakfast', exact: true })).toBeVisible();
+  await expect(rows.first()).not.toContainText('idempotencyKey');
   await what.selectOption('update_playlist');
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Draft changed');
-  await expect(rows.first()).toContainText('name: Breakfast menu');
+  await expect(rows.first().getByRole('link', { name: 'Only playlist Breakfast menu', exact: true })).toBeVisible();
+  await expect(rows.first()).not.toContainText('ifVersion');
   await shots(page, '52-audit-log-save-filter');
   await page.setViewportSize({ width: 390, height: 844 });
   await shots(page, '53-audit-log-save-filter-phone');
