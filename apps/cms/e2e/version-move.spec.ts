@@ -60,6 +60,11 @@ test('the Spots list badges each spot with an update, and moves those that fit, 
   await shots(page, '451-spots-bulk-move');
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // The row's words keep the row's width, the button below them, not a word a line beside it.
+  const words = updates.getByText(/is available for the/);
+  const [text, row] = await Promise.all([words.boundingBox(), words.locator('xpath=..').boundingBox()]);
+  expect(text?.width).toBeGreaterThan((row?.width ?? 0) * 0.9);
+  expect((await updates.getByRole('button', { name: /^Use version 2\.0\.0 for/ }).boundingBox())?.y).toBeGreaterThan((text?.y ?? 0) + (text?.height ?? 0) - 1);
   await shots(page, '451-spots-bulk-move-phone');
   await page.setViewportSize({ width: 1280, height: 720 });
 

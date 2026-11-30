@@ -115,7 +115,8 @@ export function BulkMove({
   return (
     <li className="flex flex-col gap-2 px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <p className="min-w-0 flex-1 text-sm">
+        {/* A basis, not min-w-0: beside the button, which keeps its one line, the text would squeeze to a word a line on a phone; this way the button wraps below it. */}
+        <p className="min-w-64 flex-1 text-sm">
           <span className="font-medium">{to.manifest.name}</span> {to.version} is available for {spots} on {from.version}
           {newMajor(to, from) ? ', a new major: some may need fields filled in' : ''}.
         </p>
