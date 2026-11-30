@@ -206,6 +206,22 @@ ol {
 [data-look='pop'] .facts > * {
   --lk-motion: none;
 }
+/* A name too long for Pop's portrait line (main.ts) takes it to itself, on two lines if it needs them, over the seats
+   and floor. */
+[data-look='pop'] .ident.stacked {
+  flex-wrap: wrap;
+  row-gap: 1vmin;
+}
+[data-look='pop'] .stacked .room-mask {
+  flex-basis: 100%;
+}
+[data-look='pop'] .stacked .room {
+  display: -webkit-box;
+  text-wrap: balance;
+}
+[data-look='pop'] .stacked .facts > :first-child::before {
+  content: none;
+}
 /* Pop's seats and floor follow the name on its line; Night's sit on a line of their own, spaced, not dotted. */
 [data-look='pop'] .facts > *::before {
   content: ' · ';
