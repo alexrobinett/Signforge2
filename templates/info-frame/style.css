@@ -380,6 +380,7 @@ h1 {
 }
 [data-look='pop'] :is(.now, .wline, .place) {
   --lk-motion: none;
+  --lk-leave: none;
 }
 [data-look='pop'] .now .temp-now {
   font-family: var(--lk-font-display);
@@ -543,6 +544,7 @@ h1 {
 }
 [data-look='poster'] .weather {
   --lk-motion: none;
+  --lk-leave: none;
   gap: 1.11vmin;
 }
 [data-look='poster'] .now {
@@ -714,6 +716,7 @@ h1 {
 }
 [data-look='night'] :is(.now, .wline, .place) {
   --lk-motion: none;
+  --lk-leave: none;
 }
 [data-look='night'] .now .glyph {
   color: var(--card-accent, var(--ink-accent));
@@ -858,6 +861,7 @@ h1 {
 }
 [data-look='corporate'] .weather {
   --lk-motion: none;
+  --lk-leave: none;
   gap: 1.48vmin;
 }
 [data-look='corporate'] .weather-rule {
