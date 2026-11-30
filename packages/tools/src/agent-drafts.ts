@@ -141,6 +141,8 @@ const getAgentDraft = defineTool({
 export const spotContent = z.object({
   name: z.string(),
   durationMs: z.number(),
+  // A Reject puts back the version with the content: an agent's move (#451) goes back whole.
+  templateVersionId: z.string().nullable(),
   dataJson: z.string().nullable(),
   assetMapJson: z.string().nullable(),
   bindingsJson: z.string().nullable(),
