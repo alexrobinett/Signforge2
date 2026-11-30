@@ -16,6 +16,9 @@
  * the same key (a dialog closed and opened) is another, with saves and outcomes of its own.
  * Autosave is a debounce on top (`autosave`).
  *
+ * A draft's save stands in one `DraftState`, and `step` makes every change to it: what a page shows,
+ * and whether closing the tab could lose an edit (`savesWaiting`), are read from that state alone.
+ *
  * A saved draft stands for the record at the version it saved. While the record the page holds is
  * still at that version, the page shows the draft and the next edit builds on it; once the record
  * has moved on (someone else saved, and the page read it), the page shows the record and the next
@@ -24,8 +27,83 @@
  */
 import { isStale, Refusal, toolMessage } from '~/lib/tools';
 
-/** How the draft's save is going: `invalid` when the server would refuse it as it is, so it is not sent. */
-type DraftStatus = 'unsaved' | 'saving' | 'saved' | 'invalid';
+/**
+ * Where a draft's save stands, one of:
+ * - `opened`: started from the record (a dialog opened) and not changed: closing the tab loses nothing.
+ * - `editing`: changed and not sent.
+ * - `invalid`: the server would refuse it as it is, so it is not sent until changed.
+ * - `saving`: a save is on its way; `followUp` when another, with the latest edit, is asked for after it.
+ * - `saved`: the record at `version` is this edit, since `at`.
+ * - `refused`: its save was refused for `error`, and is sent again only when asked.
+ * - `stale`: someone else changed the record since: the edit is kept, never sent, until Reload drops it.
+ * - `gone`: the record itself was deleted (`error` says so): nothing more is saved.
+ */
+export type DraftState =
+  | { kind: 'opened' }
+  | { kind: 'editing' }
+  | { kind: 'invalid' }
+  | { kind: 'saving'; followUp: boolean }
+  | { kind: 'saved'; at: number }
+  | { kind: 'refused'; error: string }
+  | { kind: 'stale' }
+  | { kind: 'gone'; error: string };
+
+/** What happens to a draft. `send` is a save's turn to go, after any save of the record before it. */
+export type DraftEvent =
+  | { type: 'edit' }
+  | { type: 'save'; invalid: boolean }
+  | { type: 'send'; invalid: boolean }
+  | { type: 'answer'; edited: boolean; at: number }
+  | { type: 'refusal'; error: string }
+  | { type: 'conflict' }
+  | { type: 'notFound'; error: string }
+  | { type: 'orgLeft' };
+
+/**
+ * Every transition of a draft's state. An event a state does not expect (an answer with no save on its way) leaves it.
+ * Dropping a draft (Reload, Discard, a closed dialog) removes it in any state.
+ */
+export function step(state: DraftState, event: DraftEvent): DraftState {
+  switch (event.type) {
+    case 'edit':
+      // A stale or deleted record's edit is kept and never sent; a refused one keeps its refusal shown until it is sent again.
+      if (state.kind === 'stale' || state.kind === 'gone' || state.kind === 'refused' || state.kind === 'saving') return state;
+      return { kind: 'editing' };
+    case 'save':
+      if (state.kind === 'saving') return event.invalid ? state : { kind: 'saving', followUp: true };
+      if (state.kind === 'saved' || state.kind === 'stale' || state.kind === 'gone') return state;
+      return event.invalid ? { kind: 'invalid' } : { kind: 'saving', followUp: false };
+    case 'send':
+      if (state.kind !== 'saving') return state;
+      return event.invalid ? { kind: 'invalid' } : { kind: 'saving', followUp: false };
+    case 'answer':
+      if (state.kind !== 'saving') return state;
+      // Saved, unless a field was typed meanwhile and not sent: that one is still to save (#479).
+      if (!event.edited) return { kind: 'saved', at: event.at };
+      return state.followUp ? state : { kind: 'editing' };
+    case 'refusal':
+      return state.kind === 'saving' ? { kind: 'refused', error: event.error } : state;
+    case 'conflict':
+      return state.kind === 'saving' ? { kind: 'stale' } : state;
+    case 'notFound':
+      return state.kind === 'saving' ? { kind: 'gone', error: event.error } : state;
+    case 'orgLeft':
+      // Not saved, nor shown as refused, in an org the tab has left.
+      return state.kind === 'saving' ? { kind: 'editing' } : state;
+  }
+}
+
+/** The conflict's words, the same on every page. */
+const STALE = 'This changed since you opened it.';
+
+/** Why the draft's last save failed, to show with the edit. */
+export const draftError = (state: DraftState) => (state.kind === 'refused' || state.kind === 'gone' ? state.error : state.kind === 'stale' ? STALE : null);
+
+/** Whether a save asked for now sends the draft, or a follow-up of it: what an autosave waits to do. */
+export const sendable = (state: DraftState) => state.kind === 'editing' || state.kind === 'refused' || state.kind === 'saving';
+
+/** Whether closing the tab now could lose the draft: changed and not saved, its save on its way, refused or stale. */
+const unsaved = (state: DraftState) => state.kind !== 'opened' && state.kind !== 'saved' && state.kind !== 'gone';
 
 /** One draft, as the store keeps it. */
 export interface Draft<E> {
@@ -40,16 +118,7 @@ export interface Draft<E> {
   edit: E;
   /** A create's idempotency key: kept for every retry, a new one once a save is answered. */
   idempotencyKey: string;
-  status: DraftStatus;
-  /** A save is on its way, a follow-up included: what the page's controls wait for. */
-  pending: boolean;
-  savedAt: number | null;
-  /** Why the last save failed, to show with the edit. */
-  error: string | null;
-  /** Someone else changed the record since: the edit stays, nothing more is saved, and Reload is offered. */
-  stale: boolean;
-  /** The record itself was deleted (the store's `gone` says when): nothing more is saved. */
-  gone: boolean;
+  state: DraftState;
 }
 
 /** A store's drafts, by the key it gives each one. */
@@ -84,7 +153,7 @@ interface SaveCall<E, C> {
   moved: (version: number) => void;
 }
 
-/** Time, for `savedAt` and autosave: the real clock in the app, a fake one in tests. */
+/** Time, for when a draft was saved and for autosave: the real clock in the app, a fake one in tests. */
 export interface Clock {
   now: () => number;
   /** Runs `run` after `ms`; the function returned cancels it. */
@@ -144,11 +213,8 @@ export interface VersionedDrafts<E, C> {
   forget: () => void;
 }
 
-/** The conflict's words, the same on every page. */
-const STALE = 'This changed since you opened it.';
-
 /** Whether a saved draft still stands for the record the page holds at `version`. */
-const current = <E>(d: Draft<E>, version: number | null) => d.status !== 'saved' || d.version === version;
+const current = <E>(d: Draft<E>, version: number | null) => d.state.kind !== 'saved' || d.version === version;
 
 /**
  * The edit a page shows for the record it holds at `version`: the draft's, unless there is none or
@@ -156,36 +222,25 @@ const current = <E>(d: Draft<E>, version: number | null) => d.status !== 'saved'
  */
 export const shown = <E>(draft: Draft<E> | undefined, version: number | null): E | null => (draft && current(draft, version) ? draft.edit : null);
 
-/** The saves of one draft: the one running, the follow-up asked for meanwhile, and the draft as they leave it. */
+/**
+ * The saves of one draft, from the first until its state leaves `saving`: the page's latest context for the next to
+ * send, the edit the one on its way sent (none before the first goes), and the draft as they leave it.
+ */
 interface Flight<E, C> {
-  next: { context: C } | null;
+  context: C;
+  sent?: E;
   done: Promise<Draft<E>>;
   result: Draft<E>;
 }
 
 export function createVersionedDrafts<E, C = void>(options: DraftsOptions<E, C>): VersionedDrafts<E, C> {
   const { clock } = options;
-  /** This store's drafts edited and not saved, their save failed or not yet sent (`unsaved`): each leaves once saved, or dropped. */
-  const unsavedHere = new Set<string>();
-  const edited = (key: string) => {
-    const d = options.state.read()[key];
-    if (!d) return;
-    unsavedHere.add(d.id);
-    unsaved.set(d.id, () => options.currentOrg() === d.orgId);
-  };
-  const forget = () => state.write(() => ({}));
-  const state = {
-    read: options.state.read,
-    write: (change: (drafts: Drafts<E>) => Drafts<E>) => {
-      stores.add(forget);
-      options.state.write(change);
-      const ids = new Set(Object.values(options.state.read()).map((d) => d.id));
-      for (const id of unsavedHere)
-        if (!ids.has(id)) {
-          unsavedHere.delete(id);
-          unsaved.delete(id);
-        }
-    },
+  const forget = () => options.state.write(() => ({}));
+  const here = (orgId: string) => options.currentOrg() === orgId;
+  const store: Store = { forget, unsaved: () => Object.values(options.state.read()).some((d) => here(d.orgId) && unsaved(d.state)) };
+  const write = (change: (drafts: Drafts<E>) => Drafts<E>) => {
+    stores.add(store);
+    options.state.write(change);
   };
   /** By draft id. */
   const flights = new Map<string, Flight<E, C>>();
@@ -194,22 +249,12 @@ export function createVersionedDrafts<E, C = void>(options: DraftsOptions<E, C>)
 
   /** Changes the draft `id` at `key`, if it is still there. */
   const change = (key: string, id: string, f: (d: Draft<E>) => Draft<E>) =>
-    state.write((drafts) => {
+    write((drafts) => {
       const d = drafts[key];
       return d?.id === id ? { ...drafts, [key]: f(d) } : drafts;
     });
 
-  const fresh = (start: DraftStart<E>): Draft<E> => ({
-    ...start,
-    id: options.makeId(),
-    idempotencyKey: options.makeId(),
-    status: 'unsaved',
-    pending: false,
-    savedAt: null,
-    error: null,
-    stale: false,
-    gone: false,
-  });
+  const fresh = (start: DraftStart<E>): Draft<E> => ({ ...start, id: options.makeId(), idempotencyKey: options.makeId(), state: { kind: 'opened' } });
 
   /**
    * The saved draft `id` at `key`, and every draft of `record` in `orgId` at another key still on
@@ -218,7 +263,7 @@ export function createVersionedDrafts<E, C = void>(options: DraftsOptions<E, C>)
    * than undoing this one.
    */
   const advance = (key: string, id: string, orgId: string, record: string | null, from: number | null, to: number) =>
-    state.write((drafts) =>
+    write((drafts) =>
       Object.fromEntries(
         Object.entries(drafts).map(([k, d]) => [
           k,
@@ -227,101 +272,87 @@ export function createVersionedDrafts<E, C = void>(options: DraftsOptions<E, C>)
       ),
     );
 
-  /** Sends the draft as it stands now: the first save, or the follow-up with the latest edit. */
-  async function attempt(key: string, flight: Flight<E, C>, context: C) {
+  /**
+   * Sends the draft as it stands now: the first save, or the follow-up with the latest edit. Resolves with whether a
+   * follow-up is to go next; otherwise the flight has ended, in the same turn as the state that ended it.
+   */
+  async function attempt(key: string, flight: Flight<E, C>): Promise<boolean> {
     const { id, orgId } = flight.result;
-    const d = state.read()[key]?.id === id ? state.read()[key] : undefined;
-    // Dropped (a dialog closed), or saved by the save before: nothing more to send.
-    if (!d || d.status === 'saved') return;
-    /** Applies `f` to this draft, in the store if it is still there, and to the outcome its saves resolve with. */
+    /** Moves this draft on, in the store if it is still there, and in the outcome its saves resolve with. */
     const settle = (f: (x: Draft<E>) => Draft<E>) => {
       change(key, id, f);
-      const now = state.read()[key];
+      const now = options.state.read()[key];
       flight.result = now?.id === id ? now : f(flight.result);
     };
-    const here = () => options.currentOrg() === orgId;
-    if (!here()) return settle((x) => ({ ...x, status: 'unsaved' }));
-    if (options.invalid?.(d, key)) return settle((x) => ({ ...x, status: 'invalid' }));
-    settle((x) => ({ ...x, status: 'saving', error: null }));
+    const on = (event: DraftEvent) => settle((x) => ({ ...x, state: step(x.state, event) }));
+    const end = () => {
+      if (flight.result.state.kind === 'saving' && flight.result.state.followUp) return true;
+      flights.delete(id);
+      return false;
+    };
+    const d = options.state.read()[key]?.id === id ? options.state.read()[key] : undefined;
+    if (!d) {
+      // Dropped (a dialog closed) before this save went: it was never sent, and nothing more is.
+      flight.result = { ...flight.result, state: { kind: 'editing' } };
+      return end();
+    }
+    if (!here(orgId)) return (on({ type: 'orgLeft' }), end());
+    on({ type: 'send', invalid: options.invalid?.(d, key) ?? false });
+    if (flight.result.state.kind !== 'saving') return end();
     const sent = d.edit;
+    flight.sent = sent;
     let at = d.version;
     const moved = (version: number) => {
-      if (!here()) return;
+      if (!here(orgId)) return;
       advance(key, id, orgId, d.record, at, version);
       at = version;
       flight.result = { ...flight.result, version };
     };
     try {
-      const answer = await options.save({ key, draft: d, context, moved });
-      if (!here()) {
-        flight.next = null;
-        return settle((x) => ({ ...x, status: 'unsaved' }));
-      }
+      const answer = await options.save({ key, draft: d, context: flight.context, moved });
+      if (!here(orgId)) return (on({ type: 'orgLeft' }), end());
       if (answer.version !== undefined) moved(answer.version);
-      // Saved, unless a field was typed meanwhile and not sent: that one is still unsaved (#479).
-      const now = state.read()[key];
-      if (!now || now.id !== id || now.edit === sent) {
-        unsavedHere.delete(id);
-        unsaved.delete(id);
-      }
       settle((x) => ({
         ...x,
         record: answer.record ?? x.record,
         edit: x.edit === sent ? (answer.edit ?? x.edit) : x.edit,
-        status: x.edit === sent ? 'saved' : flight.next ? 'saving' : 'unsaved',
-        savedAt: clock.now(),
         idempotencyKey: options.makeId(),
+        state: step(x.state, { type: 'answer', edited: x.edit !== sent, at: clock.now() }),
       }));
     } catch (err) {
-      // A refused save is not tried again until it is asked for again.
-      flight.next = null;
-      if (!here()) return settle((x) => ({ ...x, status: 'unsaved' }));
-      const gone = d.record !== null && err instanceof Refusal && (options.gone?.(err, key) ?? false);
-      // Not tried again until asked: closing the tab now loses it (a dialog's draft may never have been edited), unless
-      // the record itself is gone.
-      if (gone) {
-        unsavedHere.delete(id);
-        unsaved.delete(id);
-      } else {
-        unsavedHere.add(id);
-        unsaved.set(id, () => options.currentOrg() === orgId);
-      }
-      settle((x) => ({ ...x, status: 'unsaved', stale: isStale(err), gone, error: isStale(err) ? STALE : toolMessage(err) }));
+      // A refused save, a follow-up asked for meanwhile included, is not tried again until it is asked for again.
+      if (!here(orgId)) return (on({ type: 'orgLeft' }), end());
+      if (isStale(err)) on({ type: 'conflict' });
+      else if (d.record !== null && err instanceof Refusal && (options.gone?.(err, key) ?? false)) on({ type: 'notFound', error: toolMessage(err) });
+      else on({ type: 'refusal', error: toolMessage(err) });
     }
+    return end();
   }
 
   function save(key: string, context: C): Promise<Draft<E> | undefined> {
-    const d = state.read()[key];
-    if (!d || d.orgId !== options.currentOrg()) return Promise.resolve(d);
+    const d = options.state.read()[key];
+    if (!d || !here(d.orgId)) return Promise.resolve(d);
     const flight = flights.get(d.id);
-    const inFlight = flight?.done ?? Promise.resolve(d);
-    // `saving` with no edit since: the save in flight already sends the latest.
-    if (d.stale || d.gone || d.status === 'saved' || d.status === 'saving') return inFlight;
-    if (options.invalid?.(d, key)) {
-      change(key, d.id, (x) => ({ ...x, status: 'invalid' }));
-      return flight?.done ?? Promise.resolve(state.read()[key]);
-    }
-    change(key, d.id, (x) => ({ ...x, status: 'saving', pending: true, error: null }));
-    if (flight) {
-      flight.next = { context };
+    // Nothing typed since the save on its way read the edit: it already sends the latest.
+    if (flight?.sent === d.edit) return flight.done;
+    // Still waiting for the record's save before it: it sends the edit as it stands when it goes, with what the page knows now.
+    if (flight && flight.sent === undefined) {
+      flight.context = context;
       return flight.done;
     }
-    const started: Flight<E, C> = { next: { context }, done: Promise.resolve(d), result: { ...d, status: 'saving', pending: true, error: null } };
-    flights.set(d.id, started);
-    sending += 1;
+    const state = step(d.state, { type: 'save', invalid: options.invalid?.(d, key) ?? false });
+    change(key, d.id, (x) => ({ ...x, state }));
+    if (flight) {
+      flight.context = context;
+      return flight.done;
+    }
+    if (state.kind !== 'saving') return Promise.resolve(options.state.read()[key]);
     const lane = `${d.orgId}/${d.record ?? key}`;
+    const started: Flight<E, C> = { context, done: Promise.resolve(d), result: { ...d, state } };
+    flights.set(d.id, started);
     const run = async () => {
-      for (let n = started.next; n; n = started.next) {
-        started.next = null;
-        await attempt(key, started, n.context);
-      }
-      flights.delete(d.id);
-      sending -= 1;
+      while (await attempt(key, started));
       if (lanes.get(lane) === started.done) lanes.delete(lane);
-      // Every way out leaves the draft able to save again: no save of it is on its way now.
-      const done = (x: Draft<E>): Draft<E> => ({ ...x, pending: false, status: x.status === 'saving' ? 'unsaved' : x.status });
-      change(key, d.id, done);
-      started.result = done(started.result);
       return started.result;
     };
     // With the record free, the save goes now, with the edit as it is when it was asked for.
@@ -332,28 +363,24 @@ export function createVersionedDrafts<E, C = void>(options: DraftsOptions<E, C>)
   }
 
   return {
-    open: (key, start) => state.write((drafts) => ({ ...drafts, [key]: fresh(start) })),
+    open: (key, start) => write((drafts) => ({ ...drafts, [key]: fresh(start) })),
 
-    edit: (key, start, f) => {
-      state.write((drafts) => {
+    edit: (key, start, f) =>
+      write((drafts) => {
         const d = drafts[key];
-        const base = d?.orgId !== start.orgId ? fresh(start) : current(d, start.version) ? d : { ...fresh(start), savedAt: d.savedAt };
-        return { ...drafts, [key]: { ...base, edit: f(base.edit), status: 'unsaved' } };
-      });
-      edited(key);
-    },
+        const base = d?.orgId !== start.orgId ? fresh(start) : current(d, start.version) ? d : fresh(start);
+        return { ...drafts, [key]: { ...base, edit: f(base.edit), state: step(base.state, { type: 'edit' }) } };
+      }),
 
-    update: (key, f) => {
-      state.write((drafts) => {
+    update: (key, f) =>
+      write((drafts) => {
         const d = drafts[key];
-        return d ? { ...drafts, [key]: { ...d, edit: f(d.edit), status: 'unsaved' } } : drafts;
-      });
-      edited(key);
-    },
+        return d ? { ...drafts, [key]: { ...d, edit: f(d.edit), state: step(d.state, { type: 'edit' }) } } : drafts;
+      }),
 
     save,
 
-    drop: (key) => state.write((drafts) => Object.fromEntries(Object.entries(drafts).filter(([k]) => k !== key))),
+    drop: (key) => write((drafts) => Object.fromEntries(Object.entries(drafts).filter(([k]) => k !== key))),
 
     forget,
   };
@@ -362,35 +389,39 @@ export function createVersionedDrafts<E, C = void>(options: DraftsOptions<E, C>)
 /** How long after the last edit an editor saves: the spot, playlist and brand kit editors alike (#366). */
 export const AUTOSAVE_MS = 1000;
 
-/** Saves on their way, in every store. */
-let sending = 0;
-
-/**
- * Drafts edited and not saved, by draft id, in every store: a settings field typed and not left, a save that failed
- * (review of #461, #466). Kept until saved or dropped. Each with whether it can still be saved: one of an org the tab
- * has left cannot, so it does not make the tab ask before closing (#479).
- */
-const unsaved = new Map<string, () => boolean>();
-
-/**
- * Each store with drafts, by its `forget`, for `forgetDrafts`: added at its first write, which only the browser makes, so
- * the server, which makes a store per request, keeps none.
- */
-const stores = new Set<() => void>();
-
-/**
- * Drops every store's drafts, and every edit counted as not saved: the tab has left the org they were made in (a switch, a
- * create). Kept, they would come back with the tab to that org, shown and counted as unsaved, on a read long gone.
- */
-export function forgetDrafts() {
-  for (const forget of stores) forget();
-  unsaved.clear();
+/** What `savesWaiting` and `forgetDrafts` need of each store with drafts. */
+interface Store {
+  forget: () => void;
+  /** Whether a draft of the org on screen could be lost by closing the tab. */
+  unsaved: () => boolean;
 }
 
-/** An edit outside these drafts that is not saved (an AI choice that got no answer, #479): counted as theirs are. */
-export const noteUnsaved = (id: string, saveable: () => boolean) => void unsaved.set(id, saveable);
+/**
+ * Each store with drafts: added at its first write, which only the browser makes, so the server, which makes a store
+ * per request, keeps none.
+ */
+const stores = new Set<Store>();
+
+/**
+ * Edits outside these drafts that are not saved (an AI choice that got no answer, #479), by id, each with whether it
+ * can still be saved: one of an org the tab has left cannot, so it does not make the tab ask before closing.
+ */
+const unsavedChoices = new Map<string, () => boolean>();
+
+/**
+ * Drops every store's drafts, and every choice counted as not saved: the tab has left the org they were made in (a
+ * switch, a create). Kept, they would come back with the tab to that org, shown and counted as unsaved, on a read long
+ * gone.
+ */
+export function forgetDrafts() {
+  for (const s of stores) s.forget();
+  unsavedChoices.clear();
+}
+
+/** An edit outside these drafts that is not saved: counted as theirs are. */
+export const noteUnsaved = (id: string, saveable: () => boolean) => void unsavedChoices.set(id, saveable);
 /** That edit saved, or let go. */
-export const noteSaved = (id: string) => void unsaved.delete(id);
+export const noteSaved = (id: string) => void unsavedChoices.delete(id);
 
 /**
  * Every save still waiting out its autosave delay, in every store. Leaving the org would strand
@@ -427,5 +458,5 @@ export function autosave(clock: Clock, ms: number, save: (key: string) => Promis
 /** Sends every save still waiting out its delay now, and resolves once they are answered. */
 export const saveWaiting = () => Promise.all([...waiting].map((now) => now()));
 
-/** Whether an edit is not saved yet: waiting, on its way, failed, or typed and not sent. Closing the tab now could lose it. */
-export const savesWaiting = () => waiting.size > 0 || sending > 0 || [...unsaved.values()].some((saveable) => saveable());
+/** Whether an edit in the org on screen is not saved yet: typed and not sent, on its way, refused or stale. Closing the tab now could lose it. */
+export const savesWaiting = () => [...stores].some((s) => s.unsaved()) || [...unsavedChoices.values()].some((saveable) => saveable());

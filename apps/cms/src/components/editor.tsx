@@ -11,13 +11,28 @@ import { AlertDialog, AlertDialogContent } from '~/components/ui/alert-dialog';
 import { Button } from '~/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
 import { useHydrated } from '~/lib/hydrated';
+import type { DraftState } from '~/state/versioned-draft';
 
-/** How the save is going, in the header's words. */
-export function saveWord(status: 'saved' | 'unsaved' | 'saving' | 'invalid', savedAt: number | null) {
-  if (status === 'saving') return 'Saving…';
-  if (status === 'invalid') return 'Not saved: fix the marked field';
-  if (status === 'unsaved') return 'Unsaved changes';
-  return savedAt ? `Saved ${new Date(savedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'No changes yet';
+/** How the draft's save is going, in the header's words; no draft has no changes. */
+export function saveWord(state: DraftState | undefined) {
+  switch (state?.kind) {
+    case undefined:
+    case 'opened':
+      return 'No changes yet';
+    case 'saving':
+      return 'Saving…';
+    case 'invalid':
+      return 'Not saved: fix the marked field';
+    // Never sent again: Reload, in the alert below, shows their change.
+    case 'stale':
+      return 'Not saved: changed since you opened it';
+    case 'saved':
+      return `Saved ${new Date(state.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    case 'editing':
+    case 'refused':
+    case 'gone':
+      return 'Unsaved changes';
+  }
 }
 
 /**

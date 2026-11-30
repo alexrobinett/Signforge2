@@ -27,7 +27,7 @@ import { screensQuery } from '~/queries/screens';
 import { assetsQuery, brandKitsQuery, spotPreviewQuery, spotsQuery, templatesQuery } from '~/queries/spots';
 import { useAppStore } from '~/state/provider';
 import { kitActionRunning, previewKey } from '~/state/brand-kits';
-import { shown } from '~/state/versioned-draft';
+import { draftError, shown } from '~/state/versioned-draft';
 
 /** How many of the org's template spots the page plays: each is a player on the page. */
 const PREVIEWS = 3;
@@ -202,8 +202,8 @@ function KitEditor() {
   const { assets } = useSuspenseQuery(assetsQuery(orgId)).data;
 
   const saved = useAppStore((s) => s.brandKits.drafts[kitId]);
-  const stale = saved?.stale ?? false;
-  const saveError = stale ? 'This kit changed since you opened it.' : (saved?.error ?? null);
+  const stale = saved?.state.kind === 'stale';
+  const saveError = stale ? 'This kit changed since you opened it.' : saved ? draftError(saved.state) : null;
   const actionError = useAppStore((s) => (s.brandKits.actionError?.kitId === kitId ? s.brandKits.actionError.text : null));
   const busy = useAppStore(kitActionRunning);
   const logoFor = useAppStore((s) => s.brandKits.logoFor);
@@ -227,7 +227,7 @@ function KitEditor() {
   const versions = versionsById(templates);
   const withTemplates = previewSpots(spots);
   // How its save is going, in the editors' words (#366): it saves itself, a second after the last edit.
-  const statusWord = saveWord(saved?.status ?? 'saved', saved?.savedAt ?? null);
+  const statusWord = saveWord(saved?.state);
 
   return (
     <div className="space-y-5">

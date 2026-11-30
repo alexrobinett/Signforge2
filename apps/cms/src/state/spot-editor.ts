@@ -43,7 +43,7 @@ import { madeBySpotEditor } from '@signforge/compiler/weather';
 import type { ToolInput } from '@signforge/tools/inputs';
 import { callTool, Refusal, toolMessage } from '~/lib/tools';
 import type { SliceCreator } from './store';
-import { AUTOSAVE_MS, autosave, createVersionedDrafts, realClock, shown, type Drafts } from './versioned-draft';
+import { AUTOSAVE_MS, autosave, createVersionedDrafts, realClock, sendable, shown, type Drafts } from './versioned-draft';
 
 /** How long typing pauses before the stage redraws, and before the draft is saved. */
 const STAGE_DELAY_MS = 40;
@@ -396,10 +396,11 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
       // Not read, or deleted: there is nothing to change.
       if (!spot) return;
       // Another spot's edit, still waiting out its second: it is saved now, not left behind.
-      for (const [id, d] of Object.entries(get().spotEditor.drafts)) if (id !== spotId && d.status === 'unsaved') void drafts.save(id);
+      for (const [id, d] of Object.entries(get().spotEditor.drafts)) if (id !== spotId && sendable(d.state)) void drafts.save(id);
       drafts.edit(spotId, { orgId, record: spotId, version: spot.version, edit: draftOf(spot) }, change);
       later('stage', STAGE_DELAY_MS, redraw);
-      saveSoon(spotId);
+      // A stale spot's edit is kept and never sent (#669): no save waits for it.
+      if (sendable(get().spotEditor.drafts[spotId]!.state)) saveSoon(spotId);
     },
 
     async saveSpotDraft(spotId) {
@@ -525,7 +526,8 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
             ? 'Someone saved this spot since you opened it, so it was not deleted. Reload it to see their change.'
             : toolMessage(err);
         editor((e) => ({ ...e, deleting: { ...e.deleting, pending: false, error, playlists, savedSince } }));
-        if (get().spotEditor.drafts[spotId]?.status === 'unsaved') saveSoon(spotId);
+        const d = get().spotEditor.drafts[spotId];
+        if (d && sendable(d.state)) saveSoon(spotId);
         return false;
       }
     },

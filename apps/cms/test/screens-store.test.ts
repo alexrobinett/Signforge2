@@ -57,7 +57,9 @@ describe('the settings editor (versioned draft)', () => {
     replies.push({ status: 200, body: { screen: { ...screen, name: 'Front lobby', version: 4 } } }, null);
     await store.getState().saveScreenSettings(screen, groups);
     expect(calls.map((c) => c.name)).toEqual(['update_screen', 'save_group']);
-    expect(editorDraft(store.getState().screens)).toMatchObject({ error: 'Could not reach SignForge. Check your connection and try again.', stale: false });
+    expect(editorDraft(store.getState().screens)).toMatchObject({
+      state: { kind: 'refused', error: 'Could not reach SignForge. Check your connection and try again.' },
+    });
 
     // The page has not read the screen again: the retry compares with what it showed.
     replies.push({ status: 200, body: { screen: { ...screen, name: 'Front lobby', version: 5 } } }, { status: 200, body: { group: { id: 'grp_1' } } });
@@ -77,7 +79,7 @@ describe('the settings editor (versioned draft)', () => {
     store.getState().editDraftHours(hours);
     replies.push({ status: 409, body: { error: 'conflict', message: 'stale', details: { version: 4 } } });
     await store.getState().saveDisplayHours(screen);
-    expect(editorDraft(store.getState().screens)).toMatchObject({ stale: true, edit: { hours }, error: 'This changed since you opened it.' });
+    expect(editorDraft(store.getState().screens)).toMatchObject({ state: { kind: 'stale' }, edit: { hours } });
     await store.getState().saveDisplayHours(screen);
     expect(calls).toHaveLength(1);
 

@@ -105,7 +105,7 @@ describe('saves belong to the playlist they were made for (review 2)', () => {
     calls[0]!.answer({ playlist: playlist('pls_a', 5, []) });
     await settle();
     expect(editor().playlistId).toBe('pls_b');
-    expect(editor().drafts.pls_b).toMatchObject({ version: 1, status: 'unsaved', error: null, stale: false });
+    expect(editor().drafts.pls_b).toMatchObject({ version: 1, state: { kind: 'editing' } });
 
     await vi.advanceTimersByTimeAsync(1000);
     expect(calls.at(-1)).toMatchObject({ name: 'save_playlist', input: { playlistId: 'pls_b', name: 'B, renamed', ifVersion: 1 } });
@@ -171,7 +171,7 @@ describe('saves belong to the playlist they were made for (review 2)', () => {
     await settle();
     calls[0]!.answer({ error: 'not_found', message: 'playlist pls_a not found' }, 404);
     await settle();
-    expect(editor().drafts.pls_a).toMatchObject({ gone: true });
+    expect(editor().drafts.pls_a).toMatchObject({ state: { kind: 'gone' } });
     store.getState().editPlaylist(ORG, a.id, (d) => ({ ...d, name: 'Again' }));
     await vi.advanceTimersByTimeAsync(5000);
     expect(calls).toHaveLength(1);
@@ -189,7 +189,7 @@ describe('a save answered after an org switch (versioned draft)', () => {
     org.id = 'org_2';
     calls[0]!.answer({ playlist: { ...a, name: 'Renamed', version: 5 } });
     await settle();
-    expect(editor().drafts.pls_a).toMatchObject({ status: 'unsaved', version: 4, savedAt: null });
+    expect(editor().drafts.pls_a).toMatchObject({ state: { kind: 'editing' }, version: 4 });
   });
 });
 

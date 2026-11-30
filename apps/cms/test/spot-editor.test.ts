@@ -12,6 +12,7 @@ import { createStore } from 'zustand/vanilla';
 import type { AssetView } from '../src/lib/assets';
 import type { SpotView } from '../src/lib/spots';
 import { assetsQuery, dataSourceKeys, spotKeys, spotPreviewQuery, templatesQuery } from '../src/queries/spots';
+import { saveWord } from '../src/components/editor';
 import { SourceSection } from '../src/components/spots/source-section';
 import { StoreProvider } from '../src/state/provider';
 import { getDataSource } from '../src/server/spots.functions';
@@ -116,8 +117,8 @@ describe('spot saves belong to the spot they were made for (review of #97, 2)', 
     store.getState().editSpot(ORG, b.id, (d) => ({ ...d, name: 'B, renamed' }));
     answers[0]!({ spot: { ...a, name: 'A, renamed', version: 5 } });
     await vi.advanceTimersByTimeAsync(0);
-    expect(store.getState().spotEditor.drafts.spt_b).toMatchObject({ version: 1, status: 'unsaved', error: null, stale: false });
-    expect(store.getState().spotEditor.drafts.spt_a).toMatchObject({ version: 5, status: 'saved' });
+    expect(store.getState().spotEditor.drafts.spt_b).toMatchObject({ version: 1, state: { kind: 'editing' } });
+    expect(store.getState().spotEditor.drafts.spt_a).toMatchObject({ version: 5, state: { kind: 'saved' } });
   });
 });
 
@@ -163,6 +164,33 @@ describe('a save on its way (#150)', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(calls).toMatchObject([{ name: 'save_spot', input: { spotId: 'spt_a', name: 'A, renamed', ifVersion: 4 } }]);
     expect(store.getState().spotEditor.drafts.spt_a?.edit.name).toBe('A, renamed');
+  });
+});
+
+describe('an edit after a conflict (#669)', () => {
+  it('is kept and never sent: no autosave waits for it, and the header says the spot changed, not "Unsaved changes"', async () => {
+    const queryClient = new QueryClient();
+    const store = createStore<SpotEditorSlice>()((set, get) => createSpotEditorSlice(set as never, get as never, { router, queryClient } as never));
+    const a = spot('spt_a', 4);
+    queryClient.setQueryData(spotKeys.one(ORG, a.id), a);
+    vi.stubGlobal('fetch', (url: string, init: { body: string }) => {
+      calls.push({ name: url.split('/').at(-1) ?? '', input: JSON.parse(init.body) });
+      const conflict = { error: 'conflict', message: 'spot spt_a changed since; it is at version 5', details: { id: 'spt_a', version: 5 } };
+      return Promise.resolve(new Response(JSON.stringify(conflict), { status: 409 }));
+    });
+    store.getState().editSpot(ORG, a.id, (d) => ({ ...d, name: 'Mine' }));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls.map((c) => c.name)).toEqual(['save_spot']);
+
+    store.getState().editSpot(ORG, a.id, (d) => ({ ...d, name: 'Mine, still' }));
+    // The stage's redraw goes; a save of a draft that can never be sent would still be waiting.
+    await vi.advanceTimersByTimeAsync(100);
+    expect(vi.getTimerCount()).toBe(0);
+    const d = store.getState().spotEditor.drafts.spt_a!;
+    expect(d.edit.name).toBe('Mine, still');
+    expect(saveWord(d.state)).toBe('Not saved: changed since you opened it');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(calls.map((c) => c.name)).toEqual(['save_spot']);
   });
 });
 

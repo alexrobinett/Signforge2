@@ -159,7 +159,7 @@ export const createGroupsSlice: SliceCreator<GroupsSlice> = (set, get, { router,
       const d = get().groups.renames[DIALOG];
       if (d?.orgId !== orgId) return;
       const saved = await renames.save(DIALOG);
-      if (saved?.status === 'saved' && get().groups.renames[DIALOG]?.id === saved.id) get().closeGroupDialog();
+      if (saved?.state.kind === 'saved' && get().groups.renames[DIALOG]?.id === saved.id) get().closeGroupDialog();
     },
     async reloadGroupRename(orgId) {
       const d = dialog();
