@@ -21,14 +21,15 @@ describe('the menu and the native select answer alike (#675)', () => {
       createElement(Select, { id: 'f', name: 'status', value: 'online', onValueChange: () => {}, options, disabled: true, 'aria-invalid': true }),
     );
     // Opening tags in the server's HTML: the trigger, the native select and the box around it.
-    const trigger = /<button[^>]*id="f"[^>]*>/.exec(html)![0];
+    const trigger = /<button[^>]*>/.exec(html)![0];
     const [, box, select] = /<span class="([^"]*)"><select([^>]*)>/.exec(html)!;
     expect(trigger).toMatch(/class="[^"]* hidden [^"]*pointer-fine:inline-flex/);
     expect(box).toContain('pointer-fine:hidden');
     expect(/<button[^>]*>(.*?)<\/button>/.exec(html)![1]!.replace(/<[^>]*>/g, '')).toBe('Online');
     expect(html).toMatch(/<option value="online" selected="">Online<\/option>/);
     expect(select).toContain('name="status"');
-    expect(select).toContain('aria-labelledby="f"');
+    // The id is the native select's, so a `<label for>` names and focuses it; the trigger takes its words once hydrated.
+    expect(select).toContain('id="f"');
     for (const el of [trigger, select]) {
       expect(el).toContain('disabled=""');
       expect(el).toContain('aria-invalid="true"');

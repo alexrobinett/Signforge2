@@ -19,6 +19,28 @@ async function screensOfOne(page: Page, request: APIRequestContext, org: string)
   await hydrated(page);
 }
 
+/**
+ * Each rendering takes its name from the same source: Audit's Who from a `<Label htmlFor>`, a member's role from its
+ * `aria-label`. Each is one control by that name, the one shown, and a click on the visible label focuses it.
+ */
+async function namedOnce(page: Page, org: string, address: string, shown: 'BUTTON' | 'SELECT') {
+  await signInAs(page, `e2e-selects-named-${shown.toLowerCase()}-${Date.now()}@example.com`, address);
+  await createOrg(page, org, address);
+  await page.goto('/audit');
+  await hydrated(page);
+  const who = page.getByRole('combobox', { name: 'Who', exact: true });
+  await expect(who).toHaveCount(1);
+  await expect(who).toHaveJSProperty('tagName', shown);
+  await page.locator('label', { hasText: /^Who$/ }).click();
+  await expect(who).toBeFocused();
+
+  await page.goto('/settings/members');
+  await hydrated(page);
+  const role = page.getByRole('combobox', { name: /^Role for / });
+  await expect(role).toHaveCount(1);
+  await expect(role).toHaveJSProperty('tagName', shown);
+}
+
 test.describe('with a fine pointer at 1440 px', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -62,10 +84,18 @@ test.describe('with a fine pointer at 1440 px', () => {
     await expect(status).toHaveText(/Retired$/);
     await expect(status).toBeFocused();
   });
+
+  test('a select named by a label or aria-label is the menu by that name, and the label focuses it', async ({ page }) => {
+    await namedOnce(page, 'Harbourside Named Desk', '192.0.2.253', 'BUTTON');
+  });
 });
 
 test.describe('with touch at 390 px', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('a select named by a label or aria-label is the native one by that name, and the label focuses it', async ({ page }) => {
+    await namedOnce(page, 'Harbourside Named Phone', '192.0.2.254', 'SELECT');
+  });
 
   test('the native select is the one shown, and choosing on it makes the same change', async ({ page, request }) => {
     await screensOfOne(page, request, 'Harbourside Selects Phone');

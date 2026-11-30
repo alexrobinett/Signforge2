@@ -8,7 +8,8 @@
  * toolbar's), drawn muted inside the control before the value, stays in sight (#672). `native` keeps the native select
  * on every device, for a list too long to scroll in a menu (every time zone, docs/research/cms-ux-audit.md §2).
  *
- * The native select carries `name`, so a form submits its value whichever is shown.
+ * The native select carries `name`, so a form submits its value whichever is shown, and `id`, so a `<label for>` names
+ * it; the trigger takes the same label's words and `aria-label`, so each rendering has the one name.
  */
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
 import { Select as SelectPrimitive } from 'radix-ui';
@@ -83,12 +84,10 @@ export function Select({
   ...aria
 }: SelectProps) {
   const own = useId();
-  const nativeId = native ? (id ?? own) : `${own}-native`;
-  const triggerId = id ?? `${own}-trigger`;
+  // `id` is the native select's, so a `<label for>` names it and a tap on the label focuses it, as on any select.
+  const nativeId = id ?? `${own}-native`;
+  const triggerId = `${own}-trigger`;
   const labelId = `${own}-label`;
-  // A name on one rendering only, so a search by label finds one control: a `<Label htmlFor>` or `aria-label` names
-  // the menu's trigger, and the native select takes the trigger's name; with `label`, each has its own.
-  const nativeName = native ? { 'aria-label': ariaLabel } : label ? {} : { 'aria-labelledby': triggerId };
   const keys = optionList(options);
 
   const nativeSelect = (
@@ -119,8 +118,10 @@ export function Select({
           'h-full w-full min-w-0 appearance-none rounded-lg border-0 bg-transparent py-2 pr-9 text-base focus-visible:outline-hidden md:text-sm',
           label ? 'pl-1.5 font-medium' : 'pl-3',
         )}
+        aria-label={ariaLabel}
+        // A click on its label reaches it hidden too: then the menu's trigger, the one shown, takes the focus.
+        onClick={(e) => !e.currentTarget.checkVisibility() && document.getElementById(triggerId)?.focus()}
         {...aria}
-        {...nativeName}
       >
         {options.map((o) =>
           isGroup(o) ? (
@@ -142,7 +143,10 @@ export function Select({
       <SelectPrimitive.Root value={keys.keyOf(value)} onValueChange={(key) => onValueChange(keys.valueOf(key))} required={required} disabled={disabled}>
         <SelectPrimitive.Trigger
           id={triggerId}
-          ref={ref}
+          ref={(trigger) => {
+            ref?.(trigger);
+            if (trigger && !label && !ariaLabel) nameLikeNative(trigger, nativeId);
+          }}
           data-slot="select-trigger"
           aria-label={ariaLabel}
           aria-labelledby={label ? labelId : undefined}
@@ -209,6 +213,18 @@ export function Select({
       {nativeSelect}
     </>
   );
+}
+
+/**
+ * The trigger takes the words of the native select's `<label for>`s, for the label points at one element only. The
+ * labels are found in the page, so they get an id here when they have none.
+ */
+function nameLikeNative(trigger: HTMLElement, nativeId: string) {
+  const select = document.getElementById(nativeId);
+  if (!(select instanceof HTMLSelectElement) || select.labels.length === 0) return;
+  const labels = [...select.labels];
+  for (const [i, l] of labels.entries()) l.id ||= `${nativeId}-label-${i}`;
+  trigger.setAttribute('aria-labelledby', labels.map((l) => l.id).join(' '));
 }
 
 function nativeOption(o: SelectOption) {
