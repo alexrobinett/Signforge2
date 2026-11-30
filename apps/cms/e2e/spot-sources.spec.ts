@@ -52,7 +52,7 @@ test('a weather spot: pick a place and units, see live weather on the stage, and
   await choose(form.getByLabel('Temperature in'), '°F');
   // The status region is there before the first search, so its first message is announced.
   await expect(form.getByRole('status')).toHaveCount(1);
-  await form.getByLabel('Place').fill('Atl');
+  await form.getByLabel('Place', { exact: true }).fill('Atl');
   const places = form.getByRole('list', { name: 'Places found' });
   await expect(places.getByRole('button')).toHaveText(['Atlanta, Georgia, United States', 'Atlanta, Alabama, United States']);
   // Announced, not only shown: the search's state is a status message.
@@ -113,16 +113,16 @@ test('a second spot for the same place and units shares the source; moving it le
   const first = spotIdOf(page);
   const spotId = await newSpot(page, 'Weather Now', 'Front door weather');
   const form = page.getByRole('form', { name: 'Spot fields' });
-  await form.getByLabel('Place').fill('Atlanta');
+  await form.getByLabel('Place', { exact: true }).fill('Atlanta');
   await form.getByRole('list', { name: 'Places found' }).getByRole('button', { name: 'Atlanta, Georgia, United States' }).click();
   await expect(form.getByText('88°F, overcast')).toBeVisible();
   expect((await tool(page, 'list_data_sources', {})).dataSources).toHaveLength(1);
 
   // Change the place: the picker opens looking up the city the spot names.
   await form.getByRole('button', { name: 'Change source' }).click();
-  await expect(form.getByLabel('Place')).toHaveValue('Atlanta');
+  await expect(form.getByLabel('Place', { exact: true })).toHaveValue('Atlanta');
   await choose(form.getByLabel('Temperature in'), '°C');
-  await form.getByLabel('Place').fill('Reyk');
+  await form.getByLabel('Place', { exact: true }).fill('Reyk');
   await form.getByRole('list', { name: 'Places found' }).getByRole('button', { name: 'Reykjavík, Capital Region, Iceland' }).click();
   await expect(form.getByText('Weather, Reykjavík, Capital Region, Iceland (°C, mph)')).toBeVisible();
   await expect(page.getByText(/Saved \d/)).toBeVisible();
@@ -247,7 +247,7 @@ test('a template with two sources: a place for the weather and a feed for the ne
   const weather = form.getByRole('group', { name: 'Weather', exact: true });
   const news = form.getByRole('group', { name: 'News', exact: true });
 
-  await weather.getByLabel('Place').fill('Atl');
+  await weather.getByLabel('Place', { exact: true }).fill('Atl');
   await weather.getByRole('list', { name: 'Places found' }).getByRole('button', { name: 'Atlanta, Georgia, United States' }).click();
   await expect(weather.getByText('Weather, Atlanta, Georgia, United States (°F, mph)')).toBeVisible();
   // Binding the weather leaves the news picker as it was. The org has feeds already: this one is added by its address.
