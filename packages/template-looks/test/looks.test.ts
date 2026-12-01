@@ -381,7 +381,8 @@ describe('the look kit (#190)', () => {
       'q-stack': ['moves 4.5vmin mid-play in all'],
       'q-back': ['shows progress both ways along x'],
       'q-curve': ['q-out leaves on linear'],
-      'q-late': ['q-late travels 30.0vmin'],
+      // From nothing after the window, outside any `exits`: no entrance but a move mid-play.
+      'q-late': ['q-late moves mid-play on cubic-bezier(0.05, 0.7, 0.1, 1)', 'q-late travels 30.0vmin'],
       'q-part': ['q-gone leaves at 6000 ms, not as the spot ends at 11000'],
       'q-blip': ['q-blip ran and kept no fill, so it was not read'],
     });
@@ -438,11 +439,43 @@ describe('the look kit (#190)', () => {
           @keyframes s-gone { to { opacity: 0; } }
           .s-fade-out { animation: s-gone .3s ${acc} 10.7s forwards; }
           @keyframes s-lift { to { opacity: 0; transform: translateY(-0.6vmin); } }
-          .s-lift { animation: s-lift .3s ${acc} 10.7s forwards; }`;
+          .s-lift { animation: s-lift .3s ${acc} 10.7s forwards; }
+          .s-clip-x { position: absolute; left: 30vmin; top: 30vmin; width: 30vmin; height: 10vmin; overflow-x: clip; }
+          .s-frame { position: fixed; inset: 0; }
+          .s-loose { height: 20vmin; overflow: hidden; }
+          .s-clip-x > .s { position: static; }
+          .s-drop-x, .s-drop-cb { animation: s-down .3s ${acc} 10.7s forwards; }
+          .s-clip > .s.s-away { position: relative; left: 40vmin; animation: s-shift .5s cubic-bezier(0.2, 0, 0, 1) 6s forwards; }
+          @keyframes s-shift { to { transform: translateX(1vmin); } }
+          @keyframes s-half { from { opacity: 0.5; transform: translateY(12vmin); } }
+          .s-overrun { animation: s-half .8s ${quart} 2.9s both; }
+          @keyframes s-swing { from { transform: scale(1.35); } 30% { transform: scale(0.972); } 45% { transform: scale(1.004); }
+            60% { transform: scale(0.972); } 75% { transform: scale(1.004); } 90% { transform: scale(0.972); } }
+          .s-stamp-swings { animation: s-swing .8s ${quint} 1s both; }
+          @keyframes s-pulse { from { opacity: 0; transform: scale(0.5); } 30% { transform: scale(1.03); } 45% { transform: scale(0.996); }
+            60% { transform: scale(1.03); } 75% { transform: scale(0.996); } }
+          .s-late-badge { animation: s-pulse .6s ${quart} 6s both; }
+          .s-stamp-back { animation: s-stamp .702s linear(0, 0.6 30%, 0.3 50%, 1) 1.1s both; }
+          @keyframes s-stamp-big { from { transform: scale(1.5); } }
+          .s-stamp-big { animation: s-stamp-big .702s ${stamp} 1.1s both; }
+          @keyframes s-far-exit { to { opacity: 0; transform: translateY(40vmin); } }
+          .s-far-exit { animation: s-far-exit .3s ${acc} 10.7s forwards; }
+          @keyframes s-diag-a { to { opacity: 0; transform: translate(-5vmin, -5.1vmin); } }
+          @keyframes s-diag-b { to { opacity: 0; transform: translate(-5.1vmin, -5vmin); } }
+          .s-diag-a { animation: s-diag-a .3s ${acc} 10.7s forwards; }
+          .s-diag-b { top: 30vmin; animation: s-diag-b .3s ${acc} 10.7s forwards; }
+          @keyframes s-fan-a { to { opacity: 0; transform: translate(5vmin, 4.2vmin); } }
+          @keyframes s-fan-b { to { opacity: 0; transform: translateX(5vmin); } }
+          @keyframes s-fan-c { to { opacity: 0; transform: translate(5vmin, -4.2vmin); } }
+          .s-fan-a { animation: s-fan-a .3s ${acc} 10.7s forwards; }
+          .s-fan-b { top: 30vmin; animation: s-fan-b .3s ${acc} 10.7s forwards; }
+          .s-fan-c { top: 50vmin; animation: s-fan-c .3s ${acc} 10.7s forwards; }`;
         document.head.append(style);
+        // `a>b:name` puts the case inside a wrapper `.a` holding a wrapper `.b`.
         for (const c of cases.split(' ')) {
-          const [clip, name] = c.startsWith('clip:') ? [true, c.slice(5)] : [false, c];
-          const parent = clip ? document.body.appendChild(Object.assign(document.createElement('div'), { className: 's-clip' })) : document.body;
+          const [wrappers, name] = c.includes(':') ? c.split(':') : ['', c];
+          let parent: HTMLElement = document.body;
+          for (const w of wrappers!.split('>').filter(Boolean)) parent = parent.appendChild(Object.assign(document.createElement('div'), { className: w }));
           parent.appendChild(Object.assign(document.createElement('div'), { className: `s ${name}` }));
         }
       },
@@ -451,19 +484,22 @@ describe('the look kit (#190)', () => {
     return motionContract(f, durationMs, { heroes: '.s-hero, .s-far-hero, .s-slow-hero' });
   };
 
-  it('motionContract passes Stage (#706): lines from behind their own edges, a hero from off the screen, a stamp, a badge, a rule, an entrance up to 3 s, one exit gesture', async () => {
-    expect(await stage('clip:s-line clip:s-late-line s-hero s-stamp s-badge s-rule s-early s-fade-out')).toEqual([]);
+  it('motionContract passes Stage (#706): lines from behind their own edges, a hero from off the screen, a stamp, a badge, a rule, an entrance ending by 3 s, one exit gesture', async () => {
+    // An element out of sight at rest is not hidden by its clip as it moves: a small move mid-play, not an exit.
+    expect(await stage('s-clip:s-line s-hero s-stamp s-badge s-rule s-early s-fade-out s-clip:s-away')).toEqual([]);
+    // Two exits a degree apart are one gesture, though one goes more up and the other more left.
+    expect(await stage('s-diag-a s-diag-b')).toEqual([]);
   });
 
   it('motionContract names Stage broken: a line with no edge, a hero too far or slow, copy as a hero, a stamp that wobbles or drops, too small or large a scale, a late move, a curve off the family, an exit two ways', async () => {
     const found = await stage(
-      's-line s-late-line s-far-hero s-slow-hero s-not-hero s-stamp-wobble s-stamp-drop s-shrunk s-big s-late s-slow-copy s-cubic clip:s-line s-lift',
+      's-line s-clip:s-late-line s-far-hero s-slow-hero s-not-hero s-stamp-wobble s-stamp-drop s-shrunk s-big s-late s-slow-copy s-cubic s-clip:s-line s-lift ' +
+        's-clip-x:s-drop-x s-frame>s-loose:s-drop-cb s-overrun s-stamp-swings s-late-badge s-stamp-back s-stamp-big s-far-exit',
     );
     const of = (c: string) => found.filter((l) => l.startsWith(`div.s.${c} `)).map((l) => l.slice(`div.s.${c} `.length));
     expect(
       Object.fromEntries(
         [
-          's-late-line',
           's-far-hero',
           's-slow-hero',
           's-not-hero',
@@ -474,10 +510,15 @@ describe('the look kit (#190)', () => {
           's-late',
           's-slow-copy',
           's-cubic',
+          's-overrun',
+          's-stamp-swings',
+          's-late-badge',
+          's-stamp-back',
+          's-stamp-big',
+          's-far-exit',
         ].map((c) => [c, of(c)]),
       ),
     ).toEqual({
-      's-late-line': ['s-up moves mid-play on cubic-bezier(0.22, 1, 0.36, 1)', 's-up travels 10.6vmin'],
       's-far-hero': ['s-rise-far travels 40.0vmin'],
       's-slow-hero': ['s-rise arrives in 1500 ms'],
       's-not-hero': ['s-rise arrives in 1000 ms', 's-rise travels 30.0vmin', 's-rise goes off the screen'],
@@ -488,12 +529,29 @@ describe('the look kit (#190)', () => {
       's-late': ['s-nudge moves mid-play on cubic-bezier(0.05, 0.7, 0.1, 1)'],
       's-slow-copy': ['s-rise arrives in 1000 ms', 's-rise travels 30.0vmin'],
       's-cubic': ['s-nudge arrives on cubic-bezier(0.33, 1, 0.68, 1)'],
+      // An entrance ends by 3 s: one that runs past it is a move mid-play.
+      's-overrun': ['s-half moves mid-play on cubic-bezier(0.25, 1, 0.5, 1)', 's-half travels 12.0vmin'],
+      // A stamp passes rest once and comes back once, and only on an entrance.
+      's-stamp-swings': expect.arrayContaining(['s-swing overshoots in sx', 's-swing overshoots in sy']),
+      's-late-badge': expect.arrayContaining(['s-pulse moves mid-play on cubic-bezier(0.25, 1, 0.5, 1)', 's-pulse overshoots in sx', 's-pulse scales to 0.50']),
+      's-stamp-back': expect.arrayContaining(['s-stamp overshoots in sx']),
+      's-stamp-big': expect.arrayContaining(['s-stamp-big scales to 1.50']),
+      's-far-exit': ['s-far-exit travels 40.0vmin'],
+    });
+    // A line rising behind its edge after 3 s is a long move mid-play. So is a line dropping out of a box that clips
+    // only across, or out of a box that is not its containing block: neither box hides it.
+    expect(Object.fromEntries(['s-late-line', 's-drop-x', 's-drop-cb'].map((c) => [c, of(c)]))).toEqual({
+      's-late-line': ['s-up moves mid-play on cubic-bezier(0.22, 1, 0.36, 1)', 's-up travels 10.6vmin'],
+      's-drop-x': ['s-down moves mid-play on cubic-bezier(0.3, 0, 0.8, 0.15)', 's-down travels 10.6vmin'],
+      's-drop-cb': ['s-down moves mid-play on cubic-bezier(0.3, 0, 0.8, 0.15)', 's-down travels 10.6vmin'],
     });
     // A line that drops at full opacity with no edge to go behind is no exit but a long move mid-play.
     expect(of('s-line')).toEqual(expect.arrayContaining(['s-down moves mid-play on cubic-bezier(0.3, 0, 0.8, 0.15)', 's-down travels 10.6vmin']));
     expect(found).toContainEqual(
-      expect.stringMatching(/^the exit goes (down|up) \(div\.s\.s-(line|lift) .+\) and (up|down) \(div\.s\.s-(lift|line) .+\), not one way$/),
+      expect.stringMatching(/^the exit goes (down|up) \(div\.s\.s-(line|lift|far-exit) .+\) and (up|down) \(div\.s\.s-(lift|line|far-exit) .+\), not one way$/),
     );
+    // Each exit 40° from the first, but two of them 80° apart.
+    expect(await stage('s-fan-b s-fan-a s-fan-c')).toEqual(['the exit goes right (div.s.s-fan-a s-fan-a) and right (div.s.s-fan-c s-fan-c), not one way']);
   });
 
   // A photo drifting across a portrait screen's width took the test template over 1% of frames
