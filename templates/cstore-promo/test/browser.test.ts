@@ -23,7 +23,8 @@ for (const orientation of ['landscape', 'portrait'] as const)
   it(`moves as D does, ${orientation}`, async () => {
     const k = await screenFrame(t(), orientation, { imageLeft: '#f00', imageCenter: '#0f0', imageRight: '#00f' });
     const durationMs = 11_000;
-    const f = await k.play({ disclaimer: 'While stocks last' }, undefined, durationMs);
+    // #706 prototype: MOTION_706 picks the motion variant read.
+    const f = await k.play({ motion: process.env.MOTION_706 ?? 'd', disclaimer: 'While stocks last' }, undefined, durationMs);
     expect(await motionContract(f, durationMs)).toEqual([]);
   });
 

@@ -4,6 +4,8 @@ import { painted, readableOn } from '@signforge/template-sdk/contrast';
 // Text and images are bound by the SDK from the data-sf attributes in index.html.
 defineTemplate({
   prepare(ctx) {
+    // #706 prototype: which motion variant plays (style.css); `d` is master's.
+    ctx.root.dataset.motion = String(ctx.data.motion);
     // A kit may set an on-accent by hand that does not read on its accent (the brand tools only warn); the badge's
     // text then takes black or white. With no kit the CSS fallbacks are a pair.
     const kit = ctx.root.style;

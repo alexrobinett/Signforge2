@@ -294,7 +294,8 @@ describe('announcement (#197)', () => {
     const k = await screenFrame(t(), 'landscape', photo);
     const durationMs = 11_000;
     for (const look of looks) {
-      const f = await k.play({ look, ...everything }, demo, durationMs, logo);
+      // #706 prototype: MOTION_706 picks the motion variant read.
+      const f = await k.play({ look, motion: process.env.MOTION_706 ?? 'd', ...everything }, demo, durationMs, logo);
       // D's motion, read by seeking.
       expect(await motionContract(f, durationMs), look).toEqual([]);
       const m = await f.evaluate((durationMs) => {

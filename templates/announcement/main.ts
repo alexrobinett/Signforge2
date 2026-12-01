@@ -15,6 +15,8 @@ const BODY_STEPS = [1, 0.9, 0.8, 0.72, 0.64];
 defineTemplate({
   async prepare(ctx) {
     const { data, assets } = ctx;
+    // #706 prototype: which motion variant plays (style.css); `d` is master's.
+    ctx.root.dataset.motion = String(data.motion);
     // The contract has checked the list against the field before a template sees it: the check here only tells TypeScript.
     const facts: Fact[] = Array.isArray(data.facts) ? data.facts : [];
     const url = String(data.qrUrl);
