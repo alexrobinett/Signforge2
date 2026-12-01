@@ -127,7 +127,7 @@ device/bootc/
     usr/share/polkit-1/rules.d/50-signforge-supervisor.rules     the supervisor may restart the kiosk, nothing else
 ```
 
-The supervisor, the updater, the player server, the Wi-Fi setup, the release key and the floor are not under `rootfs/`: the build copies them from `device/pi`. The player build comes from `dist/player`. `.github/workflows/device-os.yml` builds and publishes the image (docs/ci.md, "Device OS image").
+The supervisor, the updater, the player server, the Wi-Fi setup, the release key and the floor are not under `rootfs/`: the build copies them from `device/pi`. The player build comes from `dist/player`. `.github/workflows/device-os.yml` builds and publishes the image (docs/ci.md, "Device OS images").
 
 ## Building it
 
@@ -140,7 +140,7 @@ podman build --build-arg KIOSK_URL='http://127.0.0.1:8090/index.html?content=htt
   -t signforge-os:dev -f device/bootc/Containerfile device/bootc
 ```
 
-The build ends with `bootc container lint`. On an arm64 Mac, where Docker runs x86_64 under emulation, that step fails with "Function not implemented": build on x86_64 Linux, as CI does. CI builds with the repository variable `SIGNFORGE_KIOSK_URL` when it is set.
+The build ends with `bootc container lint`. On an arm64 Mac, where Docker runs x86_64 under emulation, that step fails with "Function not implemented": build on x86_64 Linux, as CI does. CI builds with the repository variable `SIGNFORGE_KIOSK_URL`, which a release from `master` requires.
 
 ## The update window
 
@@ -178,7 +178,7 @@ An update applied while the site's network is down fails the check and rolls bac
 
 ## Channels
 
-CI pushes every build to `ghcr.io/alexrobinett/signforge-os:canary` and promotes a tested one to `:stable`. Move a device between them with:
+CI pushes every build to `ghcr.io/alexrobinett/signforge-os:canary`, as part of a numbered device OS release, and promotes a tested release to `:stable`, by digest, once it passes the security gate (docs/ci.md, "Device OS images"). Move a device between them with:
 
 ```sh
 sudo bootc switch ghcr.io/alexrobinett/signforge-os:canary   # or :stable
@@ -198,6 +198,8 @@ On a Linux machine with podman:
 SSH_PUBKEY_FILE=~/.ssh/id_ed25519.pub TIMEZONE=America/New_York \
   WIFI_SSID='Shop Floor' WIFI_PSK='…' ./device/bootc/build-iso.sh [image]
 ```
+
+A release's ISO is built by CI when the repository variable `SIGNFORGE_INSTALLER_SSH_KEY` is set: `oras pull ghcr.io/alexrobinett/signforge-os-installer:stable` (or `:<n>` for release `device-os-<n>`) fetches it. It holds that key, UTC and no Wi-Fi, so a screen it installs sets its network up from a phone or a cable; build one here for a site's Wi-Fi or key. Either way the screen follows `:stable`.
 
 The image defaults to `ghcr.io/alexrobinett/signforge-os:stable`; `SSH_PUBKEY_FILE` to `~/.ssh/id_ed25519.pub` and `TIMEZONE` to `UTC`. `WIFI_SSID` and `WIFI_PSK` are optional; see [Wi-Fi](#wi-fi). It prints the ISO's path, `device/bootc/output/bootiso/install.iso`. Write it to a stick:
 

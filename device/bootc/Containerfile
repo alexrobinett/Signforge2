@@ -1,6 +1,6 @@
 FROM quay.io/fedora/fedora-bootc:44
 
-# The device API's base here is a placeholder: CI sets the real one (docs/ci.md, "Device OS image").
+# The device API's base here is a placeholder: CI sets the real one (docs/ci.md, "Device OS images").
 ARG KIOSK_URL=http://127.0.0.1:8090/index.html?content=https://api.example.com/v1/device
 
 RUN dnf -y install \

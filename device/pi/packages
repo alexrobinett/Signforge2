@@ -1,0 +1,7 @@
+# What a Pi screen installs on Raspberry Pi OS Lite 64-bit: the image's stage installs these (device/pi/image), and a Pi
+# set up by hand installs them in README.md's "Setting up a Pi by hand".
+cage chromium wlr-randr
+# The update channel's signature check (updater.py).
+python3-cryptography
+# bench.py and isolate.py drive Chromium over DevTools.
+python3-websocket
