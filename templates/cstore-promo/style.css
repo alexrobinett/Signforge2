@@ -97,12 +97,10 @@
 */
 /*
  * C-Store Promo. Fluid: every length derives from --u, 1% of the shorter side.
- * Its motion is Stage (#706, docs/template-spec.md, Motion): the bottles rise into place, each line of copy rises from
- * behind its own edge, then the price stamps down with a rule drawn under it; the details follow, nothing moves in the
- * hold, and the exit is one gesture timed from --sf-duration, so the spot can run for any length.
- *   0.10 0.25 0.35 bottles 1000 | 0.45 promo, 0.575 product 700 | 1.10 price stamp 702, 1.20 rule 500 |
- *   1.60 detail 700 | 1.75 badge 600 | 1.90 legal 450 | in by 2.35 | exit: lines drop behind their edges, the rest fades
- * Only transform and opacity animate.
+ * Its motion is Stage (#706): the bottles rise into place, each line of copy rises from behind its own edge, then the
+ * price stamps down with a rule drawn under it; the details follow, nothing moves in the hold, and the exit is one
+ * gesture timed from --sf-duration, so the spot can run for any length. The timeline is the spec's (docs/template-spec.md,
+ * Motion, Stage). Only transform and opacity animate.
  */
 @font-face {
   font-family: 'Inter';
@@ -208,9 +206,10 @@ body {
   position: relative;
   z-index: 2;
 }
-/* As wide as the price, so the rule runs under it. */
+/* As wide as the price, so the rule runs under it, and no wider than the copy: main.ts fits the price to it. */
 .payoff {
   width: fit-content;
+  max-width: 100%;
 }
 /* The payoff: it cuts on large and stamps down, the fastest move in the spot, after the copy has landed. */
 .price {
@@ -234,7 +233,8 @@ body {
 .price .slash {
   font-weight: 300;
   opacity: 0.7;
-  margin: 0 calc(var(--u) * 1);
+  /* 1u at the price's full size, and in step with it when main.ts sets the price smaller. */
+  margin: 0 calc(1em / 34);
 }
 .price .cur {
   font-size: 0.42em;
@@ -402,6 +402,11 @@ body {
   justify-self: center;
   max-width: calc(100% - var(--u) * 10);
   align-self: start;
+}
+/* Centred on the screen and stamped from 1.35 about a point a quarter in, a price wider than this would run off the
+   right edge as it lands. */
+[data-orientation='portrait'] .payoff {
+  max-width: 65vw;
 }
 [data-orientation='portrait'] .glow {
   right: -10vmin;

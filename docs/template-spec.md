@@ -183,7 +183,7 @@ On the Pi, decoding a look's own faces costs under 10 ms. Carrying the other loo
 | 1.90 | the fine print | rises 2.5vmin as it fades in, 450 ms, D's curve |
 | D − 0.3 s | everything | the lines drop behind their edges and the rest fades, 300 ms, ending at D |
 
-The price grows about a point low and left of its middle, so stamped large it stays on the screen and off the line below. The stage's light holds still: fading it in, a 90vmin layer, dropped frames in a crossfade and made the next prepare 30 to 50 ms slower on the Pi (`spike/pi-perf/RESULTS.md`, C-Store Promo in Stage). Under `prefers-reduced-motion` nothing moves.
+The price grows about a point low and left of its middle, so stamped large it stays on the screen and off the line below. A long price (up to `10/$99.99`) is set smaller to fit the copy's width, and in portrait 65vw, so it fits at rest and as it stamps (1.5.1). The stage's light holds still: fading it in, a 90vmin layer, dropped frames in a crossfade and made the next prepare 30 to 50 ms slower on the Pi (`spike/pi-perf/RESULTS.md`, C-Store Promo in Stage). Under `prefers-reduced-motion` nothing moves.
 
 The look kit's motion is D's (#news-design), within these limits: an element arrives on D's curve in 400 to 650 ms by role, 110 ms after the one before it in reading order, and leaves in 300 ms. It travels at most 1.5vmin in and 0.6vmin out, scales no further than 0.94 to 1.04, and never overshoots. Each look keeps its character through type, colour and corners, and through which of these motions each role takes:
 

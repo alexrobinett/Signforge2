@@ -110,8 +110,8 @@
       "size": 383739,
       "type": "text/html"
     },
-    "a91a279a6c01ab5c6ff01eb2728aa5be44b25fa34654026842f44a5d4aa7c1d1": {
-      "size": 81776,
+    "d020ed7a67282349a47d09875f68dccad425420fd4d8554089f8ab4b67b8bec4": {
+      "size": 81846,
       "type": "text/html"
     }
   },
@@ -515,10 +515,10 @@
       },
       "html": "2991bdec140b5f8187bcad78707d4a4c8c51568329319c8c6f9130eb0fdf0a5f"
     },
-    "base/cstore-promo@1.5.0": {
+    "base/cstore-promo@1.5.1": {
       "manifest": {
         "id": "cstore-promo",
-        "version": "1.5.0",
+        "version": "1.5.1",
         "name": "C-Store Promo",
         "description": "Multi-buy price promotion with three product shots and a loyalty points badge.",
         "fields": {
@@ -602,7 +602,7 @@
         "background": "#06122b",
         "protocol": 2
       },
-      "html": "a91a279a6c01ab5c6ff01eb2728aa5be44b25fa34654026842f44a5d4aa7c1d1"
+      "html": "d020ed7a67282349a47d09875f68dccad425420fd4d8554089f8ab4b67b8bec4"
     },
     "base/agenda@1.5.1": {
       "manifest": {
@@ -1587,7 +1587,7 @@
       "id": "energy",
       "name": "Energy drinks 3 for $7",
       "kind": "template",
-      "template": "base/cstore-promo@1.5.0",
+      "template": "base/cstore-promo@1.5.1",
       "data": {
         "quantity": "3",
         "price": "7",
@@ -1978,7 +1978,7 @@
       "id": "sport-drinks",
       "name": "Sport drinks 2 for $4",
       "kind": "template",
-      "template": "base/cstore-promo@1.5.0",
+      "template": "base/cstore-promo@1.5.1",
       "data": {
         "quantity": "2",
         "price": "4",
@@ -2215,5 +2215,5 @@
   },
   "schedule": [],
   "defaultPlaylist": "stress",
-  "id": "783857139b7f82fad35791ee5fdbd64e3be659af90f6c57cb2e9fdb132cbcd56"
+  "id": "dee071ff200c20b922f7c3fade9775f50cdf1829e077ffcd571eec2bba25c8b2"
 }

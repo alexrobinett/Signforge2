@@ -20,9 +20,9 @@ defineTemplate({
       const glow = ctx.root.dataset.orientation === 'portrait' ? 0.7 : 0.35;
       kit.setProperty('--accent-text', readableOn(painted(bg, [primary, glow]), readableOn(bg, accent, large), large));
     }
-    // A line that is wider than the copy allows (a long name, or a wide brand font) is set
-    // smaller to fit rather than cut off. One layout per line.
-    for (const el of document.querySelectorAll<HTMLElement>('.line')) {
+    // A line or the price that is wider than the copy allows (a long name or price, or a wide brand font) is set
+    // smaller to fit rather than cut off. One layout each.
+    for (const el of document.querySelectorAll<HTMLElement>('.line, .price')) {
       if (el.scrollWidth > el.clientWidth + 1) el.style.fontSize = `${(parseFloat(getComputedStyle(el).fontSize) * el.clientWidth) / el.scrollWidth}px`;
     }
   },
