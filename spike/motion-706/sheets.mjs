@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 
 const dir = process.argv[2];
-const times = [0.15, 0.3, 0.5, 0.75, 1.0, 1.5, 2.2, 7.85];
+const times = [0.3, 0.6, 1.0, 1.4, 1.8, 2.2, 2.6, 3.2];
 const variants = [
   ['d', 'master'],
   ['swing', 'A  Swing'],

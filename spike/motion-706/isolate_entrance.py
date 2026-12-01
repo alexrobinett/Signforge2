@@ -64,7 +64,7 @@ def pct(c):
     return 100 * c["dropped"] / max(1, c["count"] + c["dropped"])
 
 ENTRANCE_MS = int(os.environ.get("ENTRANCE_MS", "2000"))
-print(f"{'spots':38s} {'all%':>6s} {'play%':>6s} {'load%':>6s} {'trans%':>6s} {'worst':>6s} {'entr%':>6s} {'eworst':>6s} {'plays':>5s}  big stalls")
+print(f"{'spots':38s} {'all%':>6s} {'play%':>6s} {'load%':>6s} {'trans%':>6s} {'worst':>6s} {'entr%':>6s} {'eworst':>6s} {'eframes':>7s} {'plays':>5s}  big stalls")
 for spec in specs:
     spots, _, extra = spec.partition('&')
     call("Network.clearBrowserCache")
@@ -85,6 +85,6 @@ for spec in specs:
     big = ", ".join(f"{x['ms']}@{x['phase']}" for x in s["st"] if x["ms"] >= 150)
     played = {x["spot"] for x in s["log"] if x["playlist"] == "__test"}
     unplayed = [x for x in spots.split("+") if x not in played]
-    print(f"{spec[:38]:38s} {pct(tot):6.2f} {ph.get('play', '     -'):>6s} {ph.get('prepare', '     -'):>6s} {ph.get('transition', '     -'):>6s} {s['f']['maxMs']:6d} {pct(s['e']):6.2f} {s['e']['maxMs']:6d} {s['e']['plays']:5d}  {big}"
+    print(f"{spec[:38]:38s} {pct(tot):6.2f} {ph.get('play', '     -'):>6s} {ph.get('prepare', '     -'):>6s} {ph.get('transition', '     -'):>6s} {s['f']['maxMs']:6d} {pct(s['e']):6.2f} {s['e']['maxMs']:6d} {s['e']['count']:7d} {s['e']['plays']:5d}  {big}"
           f"{'  SKIPPED ' + str(s['sk']) if s['sk'] else ''}{'  NOT PLAYED ' + ','.join(unplayed) if unplayed else ''}"
           f"  prepares {','.join(str(round(m)) for m in s['pr'])}")
