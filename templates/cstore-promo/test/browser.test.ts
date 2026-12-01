@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { brandColourTests, DEMO_KIT, largestImageBox, motionContract, screenFrame, useTemplate } from '@signforge/template-test';
+import { brandColourTests, DEMO_KIT, largestImageBox, layoutFaults, motionContract, screenFrame, useTemplate } from '@signforge/template-test';
 
 const t = useTemplate(new URL('..', import.meta.url), {
   a: { promo: 'Buy any 3', product: 'Energy', price: '6' },
@@ -25,6 +25,17 @@ for (const orientation of ['landscape', 'portrait'] as const)
     const k = await screenFrame(t(), orientation, { imageLeft: '#f00', imageCenter: '#0f0', imageRight: '#00f' });
     const durationMs = 11_000;
     const f = await k.play({ disclaimer: 'While stocks last' }, undefined, durationMs);
+    expect(await motionContract(f, durationMs, { heroes: '.product' })).toEqual([]);
+  });
+
+// The longest price the fields allow fits the copy at rest, its figures inside the payoff the rule spans, and stamped
+// down from 1.35 stays on the screen.
+for (const orientation of ['landscape', 'portrait'] as const)
+  it(`fits the longest price at rest and as it stamps, ${orientation}`, async () => {
+    const k = await screenFrame(t(), orientation, { imageLeft: '#f00', imageCenter: '#0f0', imageRight: '#00f' });
+    const durationMs = 11_000;
+    const f = await k.play({ quantity: '10', price: '99.99' }, undefined, durationMs);
+    expect(await layoutFaults(f, '', '', '.payoff')).toEqual([]);
     expect(await motionContract(f, durationMs, { heroes: '.product' })).toEqual([]);
   });
 
