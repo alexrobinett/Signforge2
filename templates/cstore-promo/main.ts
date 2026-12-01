@@ -21,9 +21,12 @@ defineTemplate({
       kit.setProperty('--accent-text', readableOn(painted(bg, [primary, glow]), readableOn(bg, accent, large), large));
     }
     // A line or the price that is wider than the copy allows (a long name or price, or a wide brand font) is set
-    // smaller to fit rather than cut off. One layout each.
+    // smaller to fit rather than cut off. Glyph widths don't scale exactly with the size (hinting rounds them, and
+    // Linux's rasterizer rounds differently from the Mac's), so a line still over after one step takes another: at most
+    // three layouts each.
     for (const el of document.querySelectorAll<HTMLElement>('.line, .price')) {
-      if (el.scrollWidth > el.clientWidth + 1) el.style.fontSize = `${(parseFloat(getComputedStyle(el).fontSize) * el.clientWidth) / el.scrollWidth}px`;
+      for (let i = 0; i < 3 && el.scrollWidth > el.clientWidth; i++)
+        el.style.fontSize = `${(parseFloat(getComputedStyle(el).fontSize) * el.clientWidth) / el.scrollWidth}px`;
     }
   },
 });
