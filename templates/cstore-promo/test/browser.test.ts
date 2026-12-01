@@ -18,14 +18,29 @@ brandColourTests(t, {
   onBackdrop: ['.l1'],
 });
 
-// D's motion (docs/template-spec.md, Motion), read by seeking: the copy, three products and the badge.
+// Stage (#706, docs/template-spec.md, Motion), read by seeking: the copy behind its edges, the stamp and its rule, the
+// three products rising as heroes, the badge and the fine print.
 for (const orientation of ['landscape', 'portrait'] as const)
-  it(`moves as D does, ${orientation}`, async () => {
+  it(`moves as Stage does, ${orientation}`, async () => {
     const k = await screenFrame(t(), orientation, { imageLeft: '#f00', imageCenter: '#0f0', imageRight: '#00f' });
     const durationMs = 11_000;
     const f = await k.play({ disclaimer: 'While stocks last' }, undefined, durationMs);
-    expect(await motionContract(f, durationMs)).toEqual([]);
+    expect(await motionContract(f, durationMs, { heroes: '.product' })).toEqual([]);
   });
+
+it('with reduced motion, shows the final frame with nothing animating', async () => {
+  const k = await screenFrame(t(), 'landscape', { imageLeft: '#f00', imageCenter: '#0f0', imageRight: '#00f' });
+  await k.hst.page.emulateMedia({ reducedMotion: 'reduce' });
+  const f = await k.play({ disclaimer: 'While stocks last' });
+  await k.hst.post('fresh', 'play');
+  const still = await f.evaluate(() => ({
+    animations: document.getAnimations().length,
+    moved: [...document.querySelectorAll<HTMLElement>('.stage *')]
+      .filter((el) => !el.matches('.slash, .legal') && (getComputedStyle(el).opacity !== '1' || getComputedStyle(el).transform !== 'none'))
+      .map((el) => el.className),
+  }));
+  expect(still).toEqual({ animations: 0, moved: [] });
+});
 
 // #224: with it, a portrait screen gets the landscape rendition, which must never be drawn larger than it is.
 it('draws each product within the portraitBox it declares, over the whole spot', async () => {

@@ -72,10 +72,6 @@
       "size": 639,
       "type": "image/svg+xml"
     },
-    "9f552bd465aae774f17d500819a28ef6c94521a01160e9aac448b71ed8b30ea6": {
-      "size": 80449,
-      "type": "text/html"
-    },
     "a9defea4aba454adb5e2a881bcfa1099c4142ffcf40af87e2ab47ce9a6d268d2": {
       "size": 639,
       "type": "image/svg+xml"
@@ -112,6 +108,10 @@
     },
     "fec736de4497f3e58e35bf9c17a8e65450a9beb5d5bd42d73a7e65770762e63a": {
       "size": 383739,
+      "type": "text/html"
+    },
+    "a91a279a6c01ab5c6ff01eb2728aa5be44b25fa34654026842f44a5d4aa7c1d1": {
+      "size": 81776,
       "type": "text/html"
     }
   },
@@ -515,10 +515,10 @@
       },
       "html": "2991bdec140b5f8187bcad78707d4a4c8c51568329319c8c6f9130eb0fdf0a5f"
     },
-    "base/cstore-promo@1.4.1": {
+    "base/cstore-promo@1.5.0": {
       "manifest": {
         "id": "cstore-promo",
-        "version": "1.4.1",
+        "version": "1.5.0",
         "name": "C-Store Promo",
         "description": "Multi-buy price promotion with three product shots and a loyalty points badge.",
         "fields": {
@@ -602,7 +602,7 @@
         "background": "#06122b",
         "protocol": 2
       },
-      "html": "9f552bd465aae774f17d500819a28ef6c94521a01160e9aac448b71ed8b30ea6"
+      "html": "a91a279a6c01ab5c6ff01eb2728aa5be44b25fa34654026842f44a5d4aa7c1d1"
     },
     "base/agenda@1.5.1": {
       "manifest": {
@@ -1587,7 +1587,7 @@
       "id": "energy",
       "name": "Energy drinks 3 for $7",
       "kind": "template",
-      "template": "base/cstore-promo@1.4.1",
+      "template": "base/cstore-promo@1.5.0",
       "data": {
         "quantity": "3",
         "price": "7",
@@ -1978,7 +1978,7 @@
       "id": "sport-drinks",
       "name": "Sport drinks 2 for $4",
       "kind": "template",
-      "template": "base/cstore-promo@1.4.1",
+      "template": "base/cstore-promo@1.5.0",
       "data": {
         "quantity": "2",
         "price": "4",
@@ -2215,5 +2215,5 @@
   },
   "schedule": [],
   "defaultPlaylist": "stress",
-  "id": "712f2f197b244d68127041a7659d46785f03ca7fe614c6375f2553e522013c8c"
+  "id": "783857139b7f82fad35791ee5fdbd64e3be659af90f6c57cb2e9fdb132cbcd56"
 }

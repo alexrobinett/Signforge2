@@ -170,6 +170,21 @@ On the Pi, decoding a look's own faces costs under 10 ms. Carrying the other loo
 - **Mid-play.** A move mid-play, and ambient motion, travels 1.5vmin at most.
 - Only `transform` and `opacity` move.
 
+**Stage** is C-Store Promo's motion (1.5.0, the owner's pick on #707), the first built on these limits; the looks and the other templates are to follow. The products rise into place, each line of copy rises from behind its own edge, and after a beat the price stamps down with a rule drawn under it. The headline, the products and the price read by about 1.6 s; the details follow; nothing moves in the hold; the exit is one gesture. Times from the play's start, in an 8 s spot:
+
+| Time | Element | Move |
+| --- | --- | --- |
+| 0.10, 0.25, 0.35 | the centre, left and right products (heroes) | rise 30vmin from below the screen, 1000 ms, quart-out, fading in over the first quarter |
+| 0.45, 0.575 | the promo and product lines | rise from behind their edges at full opacity, 700 ms, quint-out |
+| 1.10 | the price | cuts on at 1.35 and stamps down to 1 on the stamp (lands at about 1.3, settles by 1.8) |
+| 1.20 | the rule under the price | drawn left to right, 500 ms, quint-out |
+| 1.60 | the detail line | rises from behind its edge, 700 ms, quint-out |
+| 1.75 | the points badge | grows from 0.5 as it fades in, 600 ms, quart-out |
+| 1.90 | the fine print | rises 2.5vmin as it fades in, 450 ms, D's curve |
+| D − 0.3 s | everything | the lines drop behind their edges and the rest fades, 300 ms, ending at D |
+
+The price grows about a point low and left of its middle, so stamped large it stays on the screen and off the line below. The stage's light holds still: fading it in, a 90vmin layer, dropped frames in a crossfade and made the next prepare 30 to 50 ms slower on the Pi (`spike/pi-perf/RESULTS.md`, C-Store Promo in Stage). Under `prefers-reduced-motion` nothing moves.
+
 The look kit's motion is D's (#news-design), within these limits: an element arrives on D's curve in 400 to 650 ms by role, 110 ms after the one before it in reading order, and leaves in 300 ms. It travels at most 1.5vmin in and 0.6vmin out, scales no further than 0.94 to 1.04, and never overshoots. Each look keeps its character through type, colour and corners, and through which of these motions each role takes:
 
 | Class | Pop | Poster | Night | Corporate |
@@ -195,7 +210,7 @@ The look kit's motion is D's (#news-design), within these limits: an element arr
   - anything else is a move mid-play, which takes the standard curve (`cubic-bezier(0.2, 0, 0, 1)`) and travels 1.5vmin at most, all of an element's mid-play moves together; a marker that moves further is progress.
   Each is read with its element's ancestors at rest, so neither their motion nor the wall clock moves what it reads.
   It fails on a clip-path or mask animation, a rotation outside progress, a finite animation that runs more than once, a value that turns back on its way (an overshoot, but an entering scale's, above), through any number of keyframes, a curve that changes between them, an element that rests on screen leaving it (but a hero arriving), a keyframes name no stylesheet defines, and an animation that ran and kept no fill, which leaves nothing to read. An element inside `exits` whose ancestor never hides leaves as the spot ends.
-- Templates without the kit (agenda, alert, clock, cstore-promo, menu-board, photo-promo, weather) write the same motion into their own keyframes: `--d-in` and `--d-out` hold the two curves, and `--out` starts the 300 ms exit before `--sf-duration`.
+- Templates without the kit (agenda, alert, clock, menu-board, photo-promo, weather) write the same motion into their own keyframes: `--d-in` and `--d-out` hold the two curves, and `--out` starts the 300 ms exit before `--sf-duration`.
 - An ambient class goes on an element inside one that has an intro, so the outer element's outro takes it away.
 - A crawl is a `.lk-crawl` strip filled in `prepare` and passed to `crawl(strip, ctx)`. It holds its content twice and slides by exactly one copy at the look's speed, however long the text is.
 - Under `prefers-reduced-motion` nothing animates: every element shows its final frame, and a crawl is one line cut with an ellipsis.
