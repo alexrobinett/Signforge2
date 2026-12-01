@@ -634,3 +634,159 @@ body {
 :where([data-orientation='portrait'])[data-look='corporate'] .photo {
   flex-basis: 34vh;
 }
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * #706 motion prototypes for Pop, not for merge. The spot's `motion` field puts `data-motion` on the root; `d` is
+ * master's. They change the kit's motion variables (looks.css, Motion), so the kit's 300 ms exits stay as they are.
+ * --------------------------------------------------------------------------------------------------------------- */
+:root {
+  --m-glide: cubic-bezier(0.16, 1, 0.3, 1);
+  --m-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --m-spring-soft: cubic-bezier(0.3, 1.25, 0.6, 1);
+}
+
+/* A: Swing. The copy slides in from the left, 12vmin, on a stagger; the pill turns and grows in; the photo swings in
+   from the right, tilted, and settles upright. Decelerating, no overshoot. */
+[data-look='pop']:is([data-motion='swing'], [data-motion='spring']) {
+  --lk-ease-in: var(--m-glide);
+  --lk-in-text: 0.85s;
+  --lk-in-fade: 0.85s;
+  --lk-in-badge: 0.8s;
+  --lk-in-photo: 1.1s;
+  --lk-stagger: 0.1s;
+  --lk-text-motion: m-slide-in;
+  --lk-fade-motion: m-slide-in;
+  --lk-badge-motion: m-turn-in;
+  --lk-photo-motion: m-swing-photo;
+  --m-from: -12vmin;
+}
+[data-look='pop']:is([data-motion='swing'], [data-motion='spring']) .photo {
+  transform-origin: 50% 160%;
+}
+
+/* B: Spring. Swing's paths with one bounded overshoot: the photo swings a little past upright, the pill grows past
+   full size, the copy slides a little past its place; each settles once. */
+[data-look='pop'][data-motion='spring'] :is(.lk-text, .lk-fade) {
+  --lk-ease-in: var(--m-spring-soft);
+}
+[data-look='pop'][data-motion='spring'] :is(.lk-badge, .lk-photo) {
+  --lk-ease-in: var(--m-spring);
+}
+[data-look='pop'][data-motion='spring'] {
+  --lk-badge-motion: m-pop-in;
+}
+
+/* C: Stage. A sequence: the photo rises from below the frame first, then the headline is wiped up into place inside
+   its own clip, then the rest of the copy, then the pill pops, boldly, last. */
+[data-look='pop'][data-motion='stage'] {
+  --lk-ease-in: var(--m-glide);
+  --lk-in-text: 0.8s;
+  --lk-in-fade: 0.7s;
+  --lk-in-badge: 0.65s;
+  --lk-in-photo: 1s;
+  --lk-stagger: 0.12s;
+  --lk-text-motion: m-wipe-up;
+  --lk-fade-motion: m-rise-in;
+  --lk-badge-motion: m-pop-bold;
+  --lk-photo-motion: m-rise-far;
+}
+[data-look='pop'][data-motion='stage'] .photo {
+  --lk-i: 0;
+}
+[data-look='pop'][data-motion='stage'] .headline {
+  --lk-i: 5;
+}
+[data-look='pop'][data-motion='stage'] .body {
+  --lk-i: 7;
+}
+[data-look='pop'][data-motion='stage'] .fact {
+  --lk-text-motion: m-rise-in;
+  --lk-i: 8;
+}
+[data-look='pop'][data-motion='stage'] .qr {
+  --lk-i: 9;
+}
+[data-look='pop'][data-motion='stage'] .meta-in {
+  --lk-i: 10;
+}
+[data-look='pop'][data-motion='stage'] .logo {
+  --lk-i: 10;
+}
+[data-look='pop'][data-motion='stage'] .eyebrow-in {
+  --lk-i: 12;
+  --lk-ease-in: linear;
+}
+/* The clip's padding gives the glyphs' overhang room; its negative margin takes it back. */
+[data-look='pop'][data-motion='stage'] .headline-box {
+  overflow: hidden;
+  padding: 1.5vmin 2vmin 1.5vmin 0;
+  margin: -1.5vmin -2vmin -1.5vmin 0;
+}
+
+@keyframes m-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--m-from));
+  }
+  40% {
+    opacity: 1;
+  }
+}
+@keyframes m-turn-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4) rotate(-20deg);
+  }
+  40% {
+    opacity: 1;
+  }
+}
+@keyframes m-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  30% {
+    opacity: 1;
+  }
+}
+@keyframes m-swing-photo {
+  from {
+    opacity: 0;
+    transform: rotate(16deg);
+  }
+  35% {
+    opacity: 1;
+  }
+}
+@keyframes m-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(5vmin);
+  }
+}
+@keyframes m-rise-far {
+  from {
+    transform: translateY(80vmin);
+  }
+}
+@keyframes m-wipe-up {
+  from {
+    transform: translateY(110%);
+  }
+}
+@keyframes m-pop-bold {
+  from {
+    opacity: 0;
+    transform: scale(0);
+    animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.18);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1);
+  }
+  to {
+    transform: scale(1);
+  }
+}

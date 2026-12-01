@@ -4,6 +4,7 @@
   "name": "Announcement",
   "description": "Company news: a headline and body, a photo, up to three facts and a QR code, in four looks.",
   "fields": {
+    "motion": { "type": "select", "label": "Motion (#706 prototype)", "options": ["d", "swing", "spring", "stage"], "default": "d" },
     "look": { "type": "select", "label": "Look", "options": ["pop", "poster", "night", "corporate"], "default": "pop" },
     "eyebrow": { "type": "text", "label": "Eyebrow", "default": "Company news", "maxLength": 24 },
     "headline": { "type": "text", "label": "Headline", "default": "Pier 9 opens on Monday", "maxLength": 80 },

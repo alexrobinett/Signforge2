@@ -388,3 +388,252 @@ body {
     transform: translateY(-0.6vmin);
   }
 }
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * #706 motion prototypes, not for merge. The spot's `motion` field puts `data-motion` on the root; `d` is master's.
+ * Every variant keeps master's 300 ms exits and animates only transform and opacity.
+ * --------------------------------------------------------------------------------------------------------------- */
+:root {
+  /* Decelerating, no overshoot (an expo-out). */
+  --m-glide: cubic-bezier(0.16, 1, 0.3, 1);
+  /* One bounded overshoot, then settle (a back-out: about 8% past rest along the path). */
+  --m-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  /* The same, gentler, for text. */
+  --m-spring-soft: cubic-bezier(0.3, 1.25, 0.6, 1);
+}
+
+/* A: Swing. Each bottle hangs from a pivot far below it and swings in from beyond the right edge, tilted, settling
+   upright on a decelerating curve; the copy slides in from the left on a stagger; the badge turns and grows in. */
+[data-motion='swing'] .product,
+[data-motion='spring'] .product {
+  transform-origin: 50% 260%;
+  animation:
+    m-swing-in 1s var(--m-glide) both,
+    shrink-out 0.3s var(--d-out) forwards;
+}
+[data-motion] .p1 {
+  --m-turn: 34deg;
+}
+[data-motion] .p2 {
+  --m-turn: 28deg;
+}
+[data-motion] .p3 {
+  --m-turn: 22deg;
+}
+[data-motion='swing'] .p3,
+[data-motion='spring'] .p3 {
+  animation-delay: 0.15s, var(--out);
+}
+[data-motion='swing'] .p2,
+[data-motion='spring'] .p2 {
+  animation-delay: 0.27s, var(--out);
+}
+[data-motion='swing'] .p1,
+[data-motion='spring'] .p1 {
+  animation-delay: 0.39s, var(--out);
+}
+[data-motion='swing'] .price,
+[data-motion='spring'] .price {
+  animation:
+    m-slide-in 0.8s var(--m-glide) both,
+    shrink-out 0.3s var(--d-out) forwards;
+  animation-delay: 0.1s, var(--out);
+  --m-from: -14vmin;
+}
+[data-motion='swing'] .line,
+[data-motion='spring'] .line {
+  animation:
+    m-slide-in 0.8s var(--m-glide) both,
+    fade-out 0.3s var(--d-out) forwards;
+  --m-from: -10vmin;
+}
+[data-motion='swing'] .l1,
+[data-motion='spring'] .l1 {
+  animation-delay: 0.3s, var(--out);
+}
+[data-motion='swing'] .l2,
+[data-motion='spring'] .l2 {
+  animation-delay: 0.4s, var(--out);
+}
+[data-motion='swing'] .l3,
+[data-motion='spring'] .l3 {
+  animation-delay: 0.5s, var(--out);
+}
+[data-motion='swing'] .badge,
+[data-motion='spring'] .badge {
+  animation:
+    m-turn-in 0.8s var(--m-glide) both,
+    shrink-out 0.3s var(--d-out) forwards;
+  animation-delay: 0.85s, var(--out);
+}
+[data-motion='swing'] .legal,
+[data-motion='spring'] .legal {
+  animation:
+    m-rise-in 0.7s var(--m-glide) both,
+    fade-out 0.3s var(--d-out) forwards;
+  animation-delay: 1s, var(--out);
+}
+
+/* B: Spring. Swing's paths, with one bounded overshoot: the bottles swing a few degrees past upright and settle back,
+   the badge grows past full size and settles, and the copy slides a little past its place. */
+[data-motion='spring'] .product {
+  animation-timing-function: var(--m-spring), var(--d-out);
+  animation-duration: 1.1s, 0.3s;
+}
+[data-motion='spring'] .price,
+[data-motion='spring'] .line {
+  animation-timing-function: var(--m-spring-soft), var(--d-out);
+}
+[data-motion='spring'] .badge {
+  animation-name: m-pop-in, shrink-out;
+  animation-timing-function: var(--m-spring), var(--d-out);
+  animation-duration: 0.7s, 0.3s;
+}
+
+/* C: Stage. A sequence: the light comes up, the bottles rise from below the frame, then the copy is wiped up into
+   place line by line (each slides inside its own clip), then the badge pops, boldly, last. */
+[data-motion='stage'] .glow-in {
+  animation:
+    m-light-up 1.1s var(--m-glide) both,
+    fade-out 0.3s var(--d-out) forwards;
+  animation-delay: 0s, var(--out);
+}
+[data-motion='stage'] .product {
+  animation:
+    m-rise-far 0.9s var(--m-glide) both,
+    shrink-out 0.3s var(--d-out) forwards;
+}
+[data-motion='stage'] .p2 {
+  animation-delay: 0.15s, var(--out);
+}
+[data-motion='stage'] .p1 {
+  animation-delay: 0.27s, var(--out);
+}
+[data-motion='stage'] .p3 {
+  animation-delay: 0.39s, var(--out);
+}
+/* The clip's padding gives the price's shadow and the glyphs' overhang room; its negative margin takes it back. */
+[data-motion='stage'] .clip {
+  overflow: hidden;
+  padding: 2vmin 4vmin 2vmin 2vmin;
+  margin: -2vmin -4vmin -2vmin -2vmin;
+}
+[data-motion='stage'] .price {
+  animation:
+    m-wipe-up 0.75s var(--m-glide) both,
+    shrink-out 0.3s var(--d-out) forwards;
+  animation-delay: 0.75s, var(--out);
+}
+[data-motion='stage'] .line {
+  animation:
+    m-wipe-up 0.7s var(--m-glide) both,
+    fade-out 0.3s var(--d-out) forwards;
+}
+[data-motion='stage'] .l1 {
+  animation-delay: 0.95s, var(--out);
+}
+[data-motion='stage'] .l2 {
+  animation-delay: 1.05s, var(--out);
+}
+[data-motion='stage'] .l3 {
+  animation-delay: 1.15s, var(--out);
+}
+[data-motion='stage'] .badge {
+  animation:
+    m-pop-bold 0.65s linear both,
+    shrink-out 0.3s var(--d-out) forwards;
+  animation-delay: 1.45s, var(--out);
+}
+[data-motion='stage'] .legal {
+  animation:
+    m-rise-in 0.7s var(--m-glide) both,
+    fade-out 0.3s var(--d-out) forwards;
+  animation-delay: 1.6s, var(--out);
+}
+
+@keyframes m-swing-in {
+  from {
+    opacity: 0;
+    transform: rotate(var(--m-turn));
+  }
+  35% {
+    opacity: 1;
+  }
+}
+@keyframes m-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--m-from));
+  }
+  40% {
+    opacity: 1;
+  }
+}
+@keyframes m-turn-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4) rotate(-30deg);
+  }
+  40% {
+    opacity: 1;
+  }
+}
+@keyframes m-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  30% {
+    opacity: 1;
+  }
+}
+@keyframes m-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(4vmin);
+  }
+}
+@keyframes m-light-up {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes m-rise-far {
+  from {
+    transform: translateY(75vmin);
+  }
+}
+/* Past the clip's bottom padding too, so no glyph shows below it before the wipe. */
+@keyframes m-wipe-up {
+  from {
+    transform: translateY(calc(100% + 2.5vmin));
+  }
+}
+/* Bold: from nothing past full size and back, each step on its own curve. */
+@keyframes m-pop-bold {
+  from {
+    opacity: 0;
+    transform: scale(0);
+    animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.18);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+/* Reduced motion: the final frame, still. (Master's C-store promo has no such rule; added here for every variant.) */
+@media (prefers-reduced-motion: reduce) {
+  .stage *,
+  .stage *::before,
+  .stage *::after {
+    /* biome-ignore-start lint/complexity/noImportantStyles: the still frame must override every animation. */
+    animation: none !important;
+    /* biome-ignore-end lint/complexity/noImportantStyles: the still frame */
+  }
+}
