@@ -7,12 +7,12 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 
 const dir = process.argv[2];
-const times = [0.3, 0.6, 1.0, 1.4, 1.8, 2.2, 2.6, 3.2];
+const times = [0.3, 0.6, 1.0, 1.3, 1.6, 2.0, 2.4, 3.0, 3.6];
 const variants = [
   ['d', 'master'],
   ['swing', 'A  Swing'],
-  ['spring', 'B  Spring'],
-  ['stage', 'C  Stage'],
+  ['stage', 'B  Stage'],
+  ['weighty', 'C  Weighty'],
 ];
 const sets = ['cstore-landscape', 'cstore-portrait', 'announcement-pop'];
 const tmp = mkdtempSync(join(tmpdir(), 'sheets-'));

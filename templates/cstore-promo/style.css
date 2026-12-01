@@ -391,245 +391,453 @@ body {
 
 /* ---------------------------------------------------------------------------------------------------------------
  * #706 motion prototypes, not for merge. The spot's `motion` field puts `data-motion` on the root; `d` is master's.
- * Each variant is an arc in beats: the light comes up, the bottles (the hero), the headline (promo and product), the
- * price and its badge, then the small print, all in by about 3 s; then a hold where only the light breathes; then
- * master's 300 ms exit. Only transform and opacity animate.
+ * Three candidates, one per research report, each an arc in beats (an entrance, a hold, master's 300 ms exit):
+ *   swing      the first report (motion-research.md, 4.4) on the owner's longer beats
+ *   stage      the motion-graphics report (motion-graphics-trends.md): mask reveals, a stamp, shaped staggers
+ *   weighty    the signage report (signage-motion-research.md, R2 to R4): complete by 1.6 s
+ * and one control for the Pi, not a candidate: swing-rot, Swing with a 6 degree turn on the bottles.
+ * Nothing rotates while it moves but in swing-rot. Only transform, translate and opacity animate.
  * --------------------------------------------------------------------------------------------------------------- */
 :root {
-  /* Decelerating, no overshoot (an expo-out). */
-  --m-glide: cubic-bezier(0.16, 1, 0.3, 1);
-  /* One bounded overshoot, then settle (a back-out: about 8% past rest along the path). */
-  --m-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
-  /* The same, gentler, for text. */
-  --m-spring-soft: cubic-bezier(0.3, 1.25, 0.6, 1);
+  /* The first report's springs (4.1) and the trends report's stamp (4.4), sampled from Apple's model; an animation's
+     duration is the spring's settle time. settle: bounce 0.15, 0.6% over, 1154 ms. lively: 0.25, 2.8%, 1229 ms.
+     pop: 0.3, 4.6%, 1311 ms. stamp: 0.35, 6.8%, 702 ms. */
+  --m-settle: linear(
+    0,
+    0.005 1.3%,
+    0.023 2.8%,
+    0.054 4.5%,
+    0.097 6.3%,
+    0.19 9.5%,
+    0.412 16.3%,
+    0.509 19.5%,
+    0.607 23%,
+    0.689 26.3%,
+    0.755 29.5%,
+    0.814 32.8%,
+    0.861 36.2%,
+    0.901 39.7%,
+    0.936 43.7%,
+    0.964 48.2%,
+    0.983 53%,
+    0.997 58.7%,
+    1.006 71.3%,
+    1
+  );
+  --m-lively: linear(
+    0,
+    0.006 1.5%,
+    0.026 3.2%,
+    0.058 4.8%,
+    0.106 6.8%,
+    0.211 10.3%,
+    0.446 17.3%,
+    0.553 20.7%,
+    0.65 24%,
+    0.735 27.3%,
+    0.804 30.5%,
+    0.862 33.7%,
+    0.91 37%,
+    0.949 40.3%,
+    0.98 44%,
+    1.003 48%,
+    1.018 52.3%,
+    1.027 57.3%,
+    1.027 66%,
+    1.009 86.8%,
+    1
+  );
+  --m-pop: linear(
+    0,
+    0.007 1.3%,
+    0.027 2.7%,
+    0.061 4.2%,
+    0.11 5.8%,
+    0.157 7.2%,
+    0.22 8.8%,
+    0.476 15%,
+    0.587 17.8%,
+    0.693 20.8%,
+    0.78 23.7%,
+    0.848 26.3%,
+    0.908 29.2%,
+    0.957 32.2%,
+    0.993 35.2%,
+    1.017 38%,
+    1.033 41%,
+    1.043 44.2%,
+    1.046 47.8%,
+    1.042 53.5%,
+    1.016 67.8%,
+    1.005 76.5%,
+    0.999 86.5%,
+    1
+  );
+  --m-stamp: linear(
+    0,
+    0.008 1.3%,
+    0.03 2.7%,
+    0.069 4.2%,
+    0.12 5.7%,
+    0.172 7%,
+    0.236 8.5%,
+    0.498 14.2%,
+    0.615 16.8%,
+    0.721 19.5%,
+    0.812 22.2%,
+    0.888 24.8%,
+    0.948 27.5%,
+    0.994 30.2%,
+    1.029 33%,
+    1.047 35.2%,
+    1.059 37.5%,
+    1.066 40%,
+    1.068 42.8%,
+    1.059 48.2%,
+    1.016 62.8%,
+    1.002 70.7%,
+    0.996 81.5%,
+    1
+  );
+  /* Curves that show the journey (the trends report, 3.3): D's curve covers 62% of its distance in the first 10% of its
+     time, so its moves look short whatever their length. */
+  --m-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --m-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  /* M3 standard-decelerate, for an entrance's opacity run beside its move; and the exits' ease-in. */
+  --m-fade: cubic-bezier(0, 0, 0, 1);
+}
+.price-rule {
+  display: none;
 }
 
-/* Beat 1, every variant: the light comes up, then breathes (one slow push over the play) while the spot holds. */
-[data-motion]:not([data-motion='d']) .glow {
+/* A: Swing, the first report's timeline (4.4) on the owner's beats. The light comes up, then drifts (1.04 over the
+   play). The bottles arc up into place: X on a quart-out, Y on the lively spring, upright. The copy slides in from the
+   left on the reading axis (8vmin, D's curve), the price lands on the pop spring alone, the badge grows in on it too.
+     0.00 light 1000 | 0.20 0.40 0.50 bottles (an accelerating stagger) 1229 | 0.95 promo, 1.08 product 800 |
+     1.20 detail 650 | 1.95 price (pop, lands about 2.5) | 2.45 badge (pop) | 2.95 legal 450 | in by about 3.4 s */
+:is([data-motion='swing'], [data-motion='swing-rot']) .glow {
   animation: m-breathe var(--sf-duration, 8s) linear both;
 }
-[data-motion]:not([data-motion='d']) .glow-in {
+:is([data-motion='swing'], [data-motion='swing-rot'], [data-motion='stage']) .glow-in {
   animation:
-    m-light-up 1s var(--m-glide) both,
+    m-light-up 1s var(--m-fade) both,
     fade-out 0.3s var(--d-out) forwards;
   animation-delay: 0s, var(--out);
 }
-
-/* A: Swing. Legato: overlapping beats. Each bottle hangs from a pivot far below it and swings in from beyond the right
-   edge, tilted, settling upright on a decelerating curve; the copy slides in from the left; the badge turns in.
-     0.00 light 1000 | 0.20 0.40 0.60 bottles 1300 | 0.95 promo, 1.10 product 900 | 1.45 price 1000 |
-     1.85 badge 700 | 2.15 detail, 2.30 legal 600 | in by 2.9 s */
-:is([data-motion='swing'], [data-motion='spring']) .product {
-  transform-origin: 50% 260%;
+:is([data-motion='swing'], [data-motion='swing-rot']) .product {
   animation:
-    m-swing-in 1.3s var(--m-glide) both,
+    m-arc-y 1.229s var(--m-lively) both,
+    m-arc-x 1s var(--m-quart) both,
+    m-appear 0.3s var(--m-fade) both,
     shrink-out 0.3s var(--d-out) forwards;
+  animation-delay: var(--at), var(--at), var(--at), var(--out);
 }
-[data-motion] .p1 {
-  --m-turn: 34deg;
+:is([data-motion='swing'], [data-motion='swing-rot']) .p2 {
+  --at: 0.2s;
+  --m-x: -3vmin;
+  --m-turn: -5deg;
 }
-[data-motion] .p2 {
-  --m-turn: 28deg;
+:is([data-motion='swing'], [data-motion='swing-rot']) .p1 {
+  --at: 0.4s;
+  --m-x: -12vmin;
+  --m-turn: -6deg;
 }
-[data-motion] .p3 {
-  --m-turn: 22deg;
+:is([data-motion='swing'], [data-motion='swing-rot']) .p3 {
+  --at: 0.5s;
+  --m-x: 12vmin;
+  --m-turn: 6deg;
 }
-:is([data-motion='swing'], [data-motion='spring']) .p3 {
-  animation-delay: 0.2s, var(--out);
-}
-:is([data-motion='swing'], [data-motion='spring']) .p2 {
-  animation-delay: 0.4s, var(--out);
-}
-:is([data-motion='swing'], [data-motion='spring']) .p1 {
-  animation-delay: 0.6s, var(--out);
-}
-:is([data-motion='swing'], [data-motion='spring']) .line {
-  --m-from: -10vmin;
+/* The control: the same, turning about the bottle's foot as it rises, settling upright. */
+[data-motion='swing-rot'] .product {
+  transform-origin: 50% 100%;
   animation:
-    m-slide-in 0.9s var(--m-glide) both,
+    m-arc-y 1.229s var(--m-lively) both,
+    m-arc-x 1s var(--m-quart) both,
+    m-appear 0.3s var(--m-fade) both,
+    m-turn 1.229s var(--m-lively) both,
+    shrink-out 0.3s var(--d-out) forwards;
+  animation-delay: var(--at), var(--at), var(--at), var(--at), var(--out);
+}
+:is([data-motion='swing'], [data-motion='swing-rot']) .line {
+  animation:
+    m-slide-in 0.8s var(--d-in) both,
     fade-out 0.3s var(--d-out) forwards;
 }
-:is([data-motion='swing'], [data-motion='spring']) .l1 {
+:is([data-motion='swing'], [data-motion='swing-rot']) .l1 {
   animation-delay: 0.95s, var(--out);
 }
-:is([data-motion='swing'], [data-motion='spring']) .l2 {
-  animation-delay: 1.1s, var(--out);
+:is([data-motion='swing'], [data-motion='swing-rot']) .l2 {
+  animation-delay: 1.08s, var(--out);
 }
-:is([data-motion='swing'], [data-motion='spring']) .price {
-  --m-from: -14vmin;
+:is([data-motion='swing'], [data-motion='swing-rot']) .l3 {
+  animation-name: m-rise-text, fade-out;
+  animation-duration: 0.65s, 0.3s;
+  animation-delay: 1.2s, var(--out);
+}
+:is([data-motion='swing'], [data-motion='swing-rot']) .price {
   animation:
-    m-slide-in 1s var(--m-glide) both,
+    m-land 1.311s var(--m-pop) both,
+    m-appear 0.3s var(--m-fade) both,
     shrink-out 0.3s var(--d-out) forwards;
-  animation-delay: 1.45s, var(--out);
+  animation-delay: 1.95s, 1.95s, var(--out);
 }
-:is([data-motion='swing'], [data-motion='spring']) .badge {
+:is([data-motion='swing'], [data-motion='swing-rot']) .badge {
   animation:
-    m-turn-in 0.7s var(--m-glide) both,
+    m-grow 1.311s var(--m-pop) both,
+    m-appear 0.3s var(--m-fade) both,
     shrink-out 0.3s var(--d-out) forwards;
-  animation-delay: 1.85s, var(--out);
+  animation-delay: 2.45s, 2.45s, var(--out);
 }
-:is([data-motion='swing'], [data-motion='spring']) .l3 {
-  --m-from: -6vmin;
-  animation-duration: 0.6s, 0.3s;
-  animation-delay: 2.15s, var(--out);
-}
-:is([data-motion='swing'], [data-motion='spring']) .legal {
+:is([data-motion='swing'], [data-motion='swing-rot']) .legal {
   animation:
-    m-rise-in 0.6s var(--m-glide) both,
+    m-rise-small 0.45s var(--d-in) both,
     fade-out 0.3s var(--d-out) forwards;
-  animation-delay: 2.3s, var(--out);
+  animation-delay: 2.95s, var(--out);
 }
 
-/* B: Spring. Swing's timeline and paths, with one bounded overshoot: the bottles swing a few degrees past upright and
-   settle back (1400 ms), the badge grows past full size and settles, the copy slides a little past its place. */
-[data-motion='spring'] .product {
-  animation-timing-function: var(--m-spring), var(--d-out);
-  animation-duration: 1.4s, 0.3s;
-}
-[data-motion='spring'] :is(.price, .line) {
-  animation-timing-function: var(--m-spring-soft), var(--d-out);
-}
-[data-motion='spring'] .badge {
-  animation-name: m-pop-in, shrink-out;
-  animation-timing-function: var(--m-spring), var(--d-out);
-}
-
-/* C: Stage. Staccato: each beat lands before the next starts. The bottles rise from below the frame, then the
-   headline is wiped up line by line (each slides inside its own clip), then the price, then the badge pops, boldly.
-     0.00 light 1000 | 0.25 0.40 0.55 bottles 1100 | 1.20 promo, 1.35 product 800 | 1.75 price 900 |
-     2.25 badge 650 | 2.45 detail, 2.55 legal 550 | in by 3.1 s */
+/* B: Stage, the motion-graphics report on a 500 ms beat. The light comes up and stays still. The bottles rise level
+   from below the frame on a quart-out, an accelerating stagger. Each line of copy rises from behind its own edge at
+   full opacity (a mask reveal, quint-out), a quarter-beat apart. An empty beat, then the payoff is the fastest move: the
+   price stamps down from 1.35 (702 ms to settle) and a rule draws under it 100 ms later. The exit is one gesture: the
+   lines drop behind their edges together, then everything else fades 60 ms later.
+     0.00 light 1000 | 0.10 0.35 0.48 bottles 1000 (in by 1.0 to 1.4) | 1.00 promo, 1.125 product, 1.25 detail 700 |
+     2.00 price stamp, 2.10 rule 500 | 2.50 badge (pop) | 3.00 legal 450 | exit: lines at D - 0.36 s, rest at D - 0.3 s */
 [data-motion='stage'] .product {
   animation:
-    m-rise-far 1.1s var(--m-glide) both,
+    m-rise-far 1s var(--m-quart) both,
     shrink-out 0.3s var(--d-out) forwards;
 }
 [data-motion='stage'] .p2 {
-  animation-delay: 0.25s, var(--out);
+  animation-delay: 0.1s, var(--out);
 }
 [data-motion='stage'] .p1 {
-  animation-delay: 0.4s, var(--out);
+  animation-delay: 0.35s, var(--out);
 }
 [data-motion='stage'] .p3 {
-  animation-delay: 0.55s, var(--out);
+  animation-delay: 0.48s, var(--out);
 }
-/* The clip's padding gives the price's shadow and the glyphs' overhang room; its negative margin takes it back. */
-[data-motion='stage'] .clip {
+/* Each line's edge: the padding gives the glyphs' overhang room; the negative margin takes it back. */
+[data-motion='stage'] .clip:has(> .line) {
   overflow: hidden;
   padding: 2vmin 4vmin 2vmin 2vmin;
   margin: -2vmin -4vmin -2vmin -2vmin;
 }
 [data-motion='stage'] .line {
   animation:
-    m-wipe-up 0.8s var(--m-glide) both,
-    fade-out 0.3s var(--d-out) forwards;
+    m-mask-up 0.7s var(--m-quint) both,
+    m-mask-down 0.3s var(--d-out) forwards;
 }
 [data-motion='stage'] .l1 {
-  animation-delay: 1.2s, var(--out);
+  animation-delay: 1s, calc(var(--sf-duration, 8s) - 0.36s);
 }
 [data-motion='stage'] .l2 {
-  animation-delay: 1.35s, var(--out);
+  animation-delay: 1.125s, calc(var(--sf-duration, 8s) - 0.36s);
+}
+[data-motion='stage'] .l3 {
+  animation-delay: 1.25s, calc(var(--sf-duration, 8s) - 0.36s);
 }
 [data-motion='stage'] .price {
+  transform-origin: 30% 55%;
   animation:
-    m-wipe-up 0.9s var(--m-glide) both,
+    m-stamp 0.702s var(--m-stamp) both,
+    m-appear 0.12s linear both,
     shrink-out 0.3s var(--d-out) forwards;
-  animation-delay: 1.75s, var(--out);
+  animation-delay: 2s, 2s, var(--out);
+}
+[data-motion='stage'] .price-rule {
+  display: block;
+  width: 62%;
+  height: calc(var(--u) * 1.2);
+  margin-top: calc(var(--u) * 1.5);
+  border-radius: calc(var(--u) * 0.6);
+  background: var(--accent-text, #ffd84a);
+  transform-origin: left center;
+  animation:
+    m-draw 0.5s var(--m-quint) both,
+    shrink-out 0.3s var(--d-out) forwards;
+  animation-delay: 2.1s, var(--out);
 }
 [data-motion='stage'] .badge {
   animation:
-    m-pop-bold 0.65s linear both,
+    m-grow 1.311s var(--m-pop) both,
+    m-appear 0.3s var(--m-fade) both,
     shrink-out 0.3s var(--d-out) forwards;
-  animation-delay: 2.25s, var(--out);
-}
-[data-motion='stage'] .l3 {
-  animation-duration: 0.55s, 0.3s;
-  animation-delay: 2.45s, var(--out);
+  animation-delay: 2.5s, 2.5s, var(--out);
 }
 [data-motion='stage'] .legal {
   animation:
-    m-rise-in 0.55s var(--m-glide) both,
+    m-rise-small 0.45s var(--d-in) both,
     fade-out 0.3s var(--d-out) forwards;
-  animation-delay: 2.55s, var(--out);
+  animation-delay: 3s, var(--out);
+}
+
+/* C: Weighty, the signage report (R2 to R4). The poster is complete by about 1.6 s and stays complete: big motion only
+   on the bottles, which slide in level from their own sides on the settle spring; short, small moves on the words (450
+   to 500 ms, 2.5vmin, D's curve); the price lands on the pop spring; no background drift. In the hold, one living loop:
+   the centre bottle floats 1vmin, 4 s a cycle.
+     0.15 0.25 0.35 bottles (settle, look done by about 1.1) | 0.35 promo, 0.45 product 500 | 0.70 price (pop, looks
+     done by about 1.6) | 1.35 badge (pop) | 1.45 detail, 1.55 legal 450 | float from 2.2 */
+[data-motion='weighty'] .product {
+  animation:
+    m-slide-level 1.154s var(--m-settle) both,
+    m-appear 0.3s var(--m-fade) both,
+    shrink-out 0.3s var(--d-out) forwards;
+}
+[data-motion='weighty'] .p2 {
+  --m-x: 0;
+  --m-y: 20vmin;
+  animation-delay: 0.15s, 0.15s, var(--out);
+}
+[data-motion='weighty'] .p1 {
+  --m-x: -20vmin;
+  --m-y: 0;
+  animation-delay: 0.25s, 0.25s, var(--out);
+}
+[data-motion='weighty'] .p3 {
+  --m-x: 20vmin;
+  --m-y: 0;
+  animation-delay: 0.35s, 0.35s, var(--out);
+}
+/* On the bottle's picture, inside the bottle that entered, and on `translate`: it never fights the entrance. */
+[data-motion='weighty'] .p2 img {
+  animation: m-float 2s ease-in-out 2.2s infinite alternate;
+}
+[data-motion='weighty'] .line {
+  animation:
+    m-rise-small 0.5s var(--d-in) both,
+    fade-out 0.3s var(--d-out) forwards;
+}
+[data-motion='weighty'] .l1 {
+  animation-delay: 0.35s, var(--out);
+}
+[data-motion='weighty'] .l2 {
+  animation-delay: 0.45s, var(--out);
+}
+[data-motion='weighty'] .l3 {
+  animation-duration: 0.45s, 0.3s;
+  animation-delay: 1.45s, var(--out);
+}
+[data-motion='weighty'] .price {
+  animation:
+    m-land 1.311s var(--m-pop) both,
+    m-appear 0.3s var(--m-fade) both,
+    shrink-out 0.3s var(--d-out) forwards;
+  animation-delay: 0.7s, 0.7s, var(--out);
+}
+[data-motion='weighty'] .badge {
+  animation:
+    m-grow 1.311s var(--m-pop) both,
+    m-appear 0.3s var(--m-fade) both,
+    shrink-out 0.3s var(--d-out) forwards;
+  animation-delay: 1.35s, 1.35s, var(--out);
+}
+[data-motion='weighty'] .legal {
+  animation:
+    m-rise-small 0.45s var(--d-in) both,
+    fade-out 0.3s var(--d-out) forwards;
+  animation-delay: 1.55s, var(--out);
 }
 
 @keyframes m-breathe {
   to {
-    transform: scale(1.06);
+    transform: scale(1.04);
   }
 }
 @keyframes m-light-up {
   from {
     opacity: 0;
-    transform: scale(0.7);
+    transform: scale(0.85);
   }
 }
-@keyframes m-swing-in {
+@keyframes m-appear {
   from {
     opacity: 0;
-    transform: rotate(var(--m-turn));
   }
-  30% {
-    opacity: 1;
+}
+@keyframes m-arc-y {
+  from {
+    transform: translateY(18vmin);
+  }
+}
+@keyframes m-arc-x {
+  from {
+    translate: var(--m-x) 0;
+  }
+}
+@keyframes m-turn {
+  from {
+    rotate: var(--m-turn);
   }
 }
 @keyframes m-slide-in {
   from {
     opacity: 0;
-    transform: translateX(var(--m-from));
+    transform: translateX(-8vmin);
   }
   40% {
     opacity: 1;
   }
 }
-@keyframes m-turn-in {
-  from {
-    opacity: 0;
-    transform: scale(0.4) rotate(-30deg);
-  }
-  40% {
-    opacity: 1;
-  }
-}
-@keyframes m-pop-in {
-  from {
-    opacity: 0;
-    transform: scale(0.3);
-  }
-  30% {
-    opacity: 1;
-  }
-}
-@keyframes m-rise-in {
+@keyframes m-rise-text {
   from {
     opacity: 0;
     transform: translateY(4vmin);
   }
 }
-@keyframes m-rise-far {
+@keyframes m-rise-small {
   from {
-    transform: translateY(75vmin);
+    opacity: 0;
+    transform: translateY(2.5vmin);
   }
 }
-/* Past the clip's bottom padding too, so no glyph shows below it before the wipe. */
-@keyframes m-wipe-up {
+@keyframes m-land {
+  from {
+    transform: translateY(5vmin) scale(0.8);
+  }
+}
+@keyframes m-grow {
+  from {
+    transform: scale(0.5);
+  }
+}
+@keyframes m-rise-far {
+  from {
+    transform: translateY(30vmin);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+}
+/* Past the edge's bottom padding too, so no glyph shows below it before the reveal. */
+@keyframes m-mask-up {
   from {
     transform: translateY(calc(100% + 2.5vmin));
   }
 }
-/* Bold: from nothing past full size and back, each step on its own curve. */
-@keyframes m-pop-bold {
-  from {
-    opacity: 0;
-    transform: scale(0);
-    animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1);
-  }
-  60% {
-    opacity: 1;
-    transform: scale(1.18);
-    animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1);
-  }
+@keyframes m-mask-down {
   to {
-    transform: scale(1);
+    transform: translateY(calc(100% + 2.5vmin));
+  }
+}
+@keyframes m-stamp {
+  from {
+    transform: scale(1.35);
+  }
+}
+@keyframes m-draw {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes m-slide-level {
+  from {
+    transform: translate(var(--m-x), var(--m-y));
+  }
+}
+@keyframes m-float {
+  to {
+    translate: 0 -1vmin;
   }
 }
 

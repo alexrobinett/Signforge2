@@ -15,7 +15,7 @@ const svg = (name: string) =>
   `data:image/svg+xml;base64,${readFileSync(new URL(`../../../examples/stress/media/bottle-${name}.svg`, import.meta.url)).toString('base64')}`;
 
 for (const orientation of ['landscape', 'portrait'] as const)
-  for (const motion of ['d', 'swing', 'spring', 'stage'])
+  for (const motion of ['d', 'swing', 'stage', 'weighty', 'swing-rot'])
     it.skipIf(!OUT)(
       `records ${motion}, ${orientation}`,
       async () => {

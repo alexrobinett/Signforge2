@@ -4,7 +4,7 @@
   "name": "C-Store Promo",
   "description": "Multi-buy price promotion with three product shots and a loyalty points badge.",
   "fields": {
-    "motion": { "type": "select", "label": "Motion (#706 prototype)", "options": ["d", "swing", "spring", "stage"], "default": "d" },
+    "motion": { "type": "select", "label": "Motion (#706 prototype)", "options": ["d", "swing", "stage", "weighty", "swing-rot"], "default": "d" },
     "quantity": { "type": "text", "label": "Quantity", "default": "2", "maxLength": 2 },
     "price": { "type": "text", "label": "Price", "default": "4", "maxLength": 5 },
     "points": { "type": "text", "label": "Points", "default": "400", "maxLength": 5 },

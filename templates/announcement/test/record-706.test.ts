@@ -13,7 +13,7 @@ const t = useTemplate(new URL('..', import.meta.url), {
 });
 const photo = `data:image/jpeg;base64,${readFileSync(new URL('../../../examples/stress/media/river-4k.jpg', import.meta.url)).toString('base64')}`;
 
-for (const motion of ['d', 'swing', 'spring', 'stage'])
+for (const motion of ['d', 'swing', 'stage', 'weighty'])
   it.skipIf(!OUT)(
     `records ${motion}, Pop`,
     async () => {

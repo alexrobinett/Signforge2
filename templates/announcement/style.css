@@ -637,204 +637,352 @@ body {
 
 /* ---------------------------------------------------------------------------------------------------------------
  * #706 motion prototypes for Pop, not for merge. The spot's `motion` field puts `data-motion` on the root; `d` is
- * master's. An arc in beats: the photo (the hero), the headline, the body and facts, then the small details (pill,
- * QR code, signature), all in by about 3 s; then the hold, where only the photo's push-in moves; then the kit's
- * 300 ms exit. Each element's start is its `--lk-i` times a 50 ms step, and its length its own `--lk-dur`.
+ * master's. The same three candidates as C-store promo, one per research report (swing: the first report on the
+ * owner's beats; stage: the motion-graphics report; weighty: the signage report). They change the kit's motion
+ * variables (looks.css, Motion): each element starts at its `--lk-i` times a 50 ms step and runs its own `--lk-dur`,
+ * and leaves with the kit's 300 ms exit, everything together. In the hold only the photo's push-in moves, as in master.
+ * Nothing rotates while it moves.
  * --------------------------------------------------------------------------------------------------------------- */
 :root {
-  --m-glide: cubic-bezier(0.16, 1, 0.3, 1);
-  --m-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
-  --m-spring-soft: cubic-bezier(0.3, 1.25, 0.6, 1);
+  --m-settle: linear(
+    0,
+    0.005 1.3%,
+    0.023 2.8%,
+    0.054 4.5%,
+    0.097 6.3%,
+    0.19 9.5%,
+    0.412 16.3%,
+    0.509 19.5%,
+    0.607 23%,
+    0.689 26.3%,
+    0.755 29.5%,
+    0.814 32.8%,
+    0.861 36.2%,
+    0.901 39.7%,
+    0.936 43.7%,
+    0.964 48.2%,
+    0.983 53%,
+    0.997 58.7%,
+    1.006 71.3%,
+    1
+  );
+  --m-lively: linear(
+    0,
+    0.006 1.5%,
+    0.026 3.2%,
+    0.058 4.8%,
+    0.106 6.8%,
+    0.211 10.3%,
+    0.446 17.3%,
+    0.553 20.7%,
+    0.65 24%,
+    0.735 27.3%,
+    0.804 30.5%,
+    0.862 33.7%,
+    0.91 37%,
+    0.949 40.3%,
+    0.98 44%,
+    1.003 48%,
+    1.018 52.3%,
+    1.027 57.3%,
+    1.027 66%,
+    1.009 86.8%,
+    1
+  );
+  --m-pop: linear(
+    0,
+    0.007 1.3%,
+    0.027 2.7%,
+    0.061 4.2%,
+    0.11 5.8%,
+    0.157 7.2%,
+    0.22 8.8%,
+    0.476 15%,
+    0.587 17.8%,
+    0.693 20.8%,
+    0.78 23.7%,
+    0.848 26.3%,
+    0.908 29.2%,
+    0.957 32.2%,
+    0.993 35.2%,
+    1.017 38%,
+    1.033 41%,
+    1.043 44.2%,
+    1.046 47.8%,
+    1.042 53.5%,
+    1.016 67.8%,
+    1.005 76.5%,
+    0.999 86.5%,
+    1
+  );
+  --m-stamp: linear(
+    0,
+    0.008 1.3%,
+    0.03 2.7%,
+    0.069 4.2%,
+    0.12 5.7%,
+    0.172 7%,
+    0.236 8.5%,
+    0.498 14.2%,
+    0.615 16.8%,
+    0.721 19.5%,
+    0.812 22.2%,
+    0.888 24.8%,
+    0.948 27.5%,
+    0.994 30.2%,
+    1.029 33%,
+    1.047 35.2%,
+    1.059 37.5%,
+    1.066 40%,
+    1.068 42.8%,
+    1.059 48.2%,
+    1.016 62.8%,
+    1.002 70.7%,
+    0.996 81.5%,
+    1
+  );
+  --m-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --m-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --m-fade: cubic-bezier(0, 0, 0, 1);
 }
 [data-look='pop']:not([data-motion='d']) {
   --lk-stagger: 0.05s;
 }
 
-/* A: Swing. Legato: overlapping beats, decelerating, no overshoot. The photo swings in from the right, tilted, and
-   settles upright; the copy slides in from the left, 12vmin; the pill turns and grows in.
-     0.10 photo 1300 | 0.75 headline 950 | 1.15 body 800 | 1.45 1.60 1.75 facts 700 |
-     1.85 pill 600 | 2.00 QR 650 | 2.15 signature, logo 600 | in by 2.8 s */
-[data-look='pop']:is([data-motion='swing'], [data-motion='spring']) {
-  --lk-ease-in: var(--m-glide);
+/* A: Swing, the first report (4.2, 4.4) on the owner's beats. The photo arcs in from the lower right: X on a
+   quart-out, Y on the lively spring. The headline slides in from the left on the reading axis (8vmin, D's curve), the
+   body rises, the facts follow on an accelerating stagger, the pill grows in on the pop spring, the details rise last.
+     0.10 photo 1229 | 0.85 headline 800 | 1.15 body 650 | 1.40 1.50 1.55 facts 650 | 1.95 pill (pop) |
+     2.30 QR, 2.45 signature and logo 450 | in by about 2.9 s */
+[data-look='pop'][data-motion='swing'] .photo {
+  animation:
+    m-arc-y 1.229s var(--m-lively) 0.1s both,
+    m-arc-x 1s var(--m-quart) 0.1s both,
+    m-appear 0.3s var(--m-fade) 0.1s both,
+    var(--lk-out) var(--lk-ease-out) calc(var(--sf-duration, 8s) - var(--lk-out)) forwards lk-fade-out;
+}
+[data-look='pop'][data-motion='swing'] {
   --lk-text-motion: m-slide-in;
-  --lk-fade-motion: m-slide-in;
-  --lk-badge-motion: m-turn-in;
-  --lk-photo-motion: m-swing-photo;
-  --m-from: -12vmin;
+  --lk-fade-motion: m-rise-text;
+  --lk-badge-motion: m-grow;
 }
-[data-look='pop']:is([data-motion='swing'], [data-motion='spring']) .photo {
-  transform-origin: 50% 160%;
-  --lk-i: 2;
-  --lk-dur: 1.3s;
-}
-[data-look='pop']:is([data-motion='swing'], [data-motion='spring']) .headline {
-  --lk-i: 15;
-  --lk-dur: 0.95s;
-}
-[data-look='pop']:is([data-motion='swing'], [data-motion='spring']) .body {
-  --lk-i: 23;
+[data-look='pop'][data-motion='swing'] .headline {
+  --lk-i: 17;
   --lk-dur: 0.8s;
 }
-[data-look='pop']:is([data-motion='swing'], [data-motion='spring']) .fact {
-  --lk-i: 29;
-  --lk-dur: 0.7s;
-  --m-from: -8vmin;
-}
-[data-look='pop']:is([data-motion='swing'], [data-motion='spring']) .fact:nth-child(2) {
-  --lk-i: 32;
-}
-[data-look='pop']:is([data-motion='swing'], [data-motion='spring']) .fact:nth-child(3) {
-  --lk-i: 35;
-}
-[data-look='pop']:is([data-motion='swing'], [data-motion='spring']) .eyebrow-in {
-  --lk-i: 37;
-  --lk-dur: 0.6s;
-}
-[data-look='pop']:is([data-motion='swing'], [data-motion='spring']) .qr {
-  --lk-i: 40;
+[data-look='pop'][data-motion='swing'] .body {
+  --lk-i: 23;
   --lk-dur: 0.65s;
-  --m-from: 8vmin;
 }
-[data-look='pop']:is([data-motion='swing'], [data-motion='spring']) :is(.meta-in, .logo) {
-  --lk-i: 43;
-  --lk-dur: 0.6s;
-  --m-from: -6vmin;
+[data-look='pop'][data-motion='swing'] .fact {
+  --lk-motion: m-rise-text;
+  --lk-i: 28;
+  --lk-dur: 0.65s;
+}
+[data-look='pop'][data-motion='swing'] .fact:nth-child(2) {
+  --lk-i: 30;
+}
+[data-look='pop'][data-motion='swing'] .fact:nth-child(3) {
+  --lk-i: 31;
+}
+[data-look='pop'][data-motion='swing'] .eyebrow-in {
+  --lk-ease-in: var(--m-pop);
+  --lk-i: 39;
+  --lk-dur: 1.311s;
+}
+[data-look='pop'][data-motion='swing'] .qr {
+  --lk-motion: m-rise-small;
+  --lk-i: 46;
+  --lk-dur: 0.45s;
+}
+[data-look='pop'][data-motion='swing'] :is(.meta-in, .logo) {
+  --lk-motion: m-rise-small;
+  --lk-i: 49;
+  --lk-dur: 0.45s;
 }
 
-/* B: Spring. Swing's timeline and paths with one bounded overshoot: the photo swings a little past upright (1400 ms),
-   the pill grows past full size, the copy slides a little past its place; each settles once. */
-[data-look='pop'][data-motion='spring'] {
-  --lk-badge-motion: m-pop-in;
-}
-[data-look='pop'][data-motion='spring'] :is(.lk-text, .lk-fade) {
-  --lk-ease-in: var(--m-spring-soft);
-}
-[data-look='pop'][data-motion='spring'] :is(.lk-badge, .lk-photo) {
-  --lk-ease-in: var(--m-spring);
-}
-[data-look='pop'][data-motion='spring'] .photo {
-  --lk-dur: 1.4s;
-}
-
-/* C: Stage. Staccato: each beat lands before the next starts. The photo rises from below the frame, then the headline
-   is wiped up inside its own clip, then the body and facts rise, then the pill pops, boldly, and the details follow.
-     0.00 photo 1200 | 1.00 headline 900 | 1.55 body 700 | 1.75 1.90 2.05 facts 600 |
-     2.20 pill 650 | 2.35 QR 550 | 2.45 signature, logo 550 | in by 3.0 s */
+/* B: Stage, the motion-graphics report on a 500 ms beat. The photo rises level from below the frame on a quart-out.
+   The headline rises from behind its own edge at full opacity (a mask reveal, quint-out); the body and facts rise
+   a little, the facts on an accelerating stagger. An empty beat, then the payoff is the fastest move: the pill stamps
+   down from 1.35 (702 ms to settle). The details follow.
+     0.10 photo 1000 | 1.00 headline 700 | 1.25 body 500 | 1.40 1.55 1.62 facts 500 | 2.00 pill stamp |
+     2.25 QR, 2.40 signature and logo 450 | in by about 2.9 s */
 [data-look='pop'][data-motion='stage'] {
-  --lk-ease-in: var(--m-glide);
-  --lk-text-motion: m-wipe-up;
-  --lk-fade-motion: m-rise-in;
-  --lk-badge-motion: m-pop-bold;
+  --lk-ease-in: var(--m-quint);
+  --lk-text-motion: m-mask-up;
+  --lk-fade-motion: m-rise-small;
+  --lk-badge-motion: m-stamp;
   --lk-photo-motion: m-rise-far;
 }
 [data-look='pop'][data-motion='stage'] .photo {
-  --lk-i: 0;
-  --lk-dur: 1.2s;
+  --lk-ease-in: var(--m-quart);
+  --lk-i: 2;
+  --lk-dur: 1s;
 }
 [data-look='pop'][data-motion='stage'] .headline {
   --lk-i: 20;
-  --lk-dur: 0.9s;
-}
-[data-look='pop'][data-motion='stage'] .body {
-  --lk-i: 31;
   --lk-dur: 0.7s;
 }
+[data-look='pop'][data-motion='stage'] .body {
+  --lk-i: 25;
+  --lk-dur: 0.5s;
+}
 [data-look='pop'][data-motion='stage'] .fact {
-  --lk-motion: m-rise-in;
-  --lk-i: 35;
-  --lk-dur: 0.6s;
+  --lk-motion: m-rise-small;
+  --lk-i: 28;
+  --lk-dur: 0.5s;
 }
 [data-look='pop'][data-motion='stage'] .fact:nth-child(2) {
-  --lk-i: 38;
+  --lk-i: 31;
 }
 [data-look='pop'][data-motion='stage'] .fact:nth-child(3) {
-  --lk-i: 41;
+  --lk-i: 32;
 }
 [data-look='pop'][data-motion='stage'] .eyebrow-in {
-  --lk-i: 44;
-  --lk-dur: 0.65s;
-  --lk-ease-in: linear;
+  --lk-ease-in: var(--m-stamp);
+  --lk-i: 40;
+  --lk-dur: 0.702s;
 }
 [data-look='pop'][data-motion='stage'] .qr {
-  --lk-i: 47;
-  --lk-dur: 0.55s;
+  --lk-i: 45;
+  --lk-dur: 0.45s;
 }
 [data-look='pop'][data-motion='stage'] :is(.meta-in, .logo) {
-  --lk-i: 49;
-  --lk-dur: 0.55s;
+  --lk-i: 48;
+  --lk-dur: 0.45s;
 }
-/* The clip's padding gives the glyphs' overhang room; its negative margin takes it back. */
+/* The headline's edge: the padding gives the glyphs' overhang room; the negative margin takes it back. */
 [data-look='pop'][data-motion='stage'] .headline-box {
   overflow: hidden;
   padding: 1.5vmin 2vmin 1.5vmin 0;
   margin: -1.5vmin -2vmin -1.5vmin 0;
 }
 
+/* C: Weighty, the signage report (R2 to R4). Complete by about 1.6 s: big motion only on the photo, which slides in
+   level from the right on the settle spring; short, small moves on the words (450 to 500 ms, 2.5vmin, D's curve);
+   the pill grows in on the pop spring.
+     0.15 photo (settle, looks done by about 1.0) | 0.35 headline 500 | 0.50 body 450 | 0.60 0.70 0.80 facts 450 |
+     0.95 pill (pop) | 1.10 QR, 1.20 signature and logo 450 | in by about 1.7 s */
+[data-look='pop'][data-motion='weighty'] {
+  --lk-text-motion: m-rise-small;
+  --lk-fade-motion: m-rise-small;
+  --lk-badge-motion: m-grow;
+  --lk-photo-motion: m-slide-level;
+}
+[data-look='pop'][data-motion='weighty'] .photo {
+  --lk-ease-in: var(--m-settle);
+  --lk-i: 3;
+  --lk-dur: 1.154s;
+}
+[data-look='pop'][data-motion='weighty'] .headline {
+  --lk-i: 7;
+  --lk-dur: 0.5s;
+}
+[data-look='pop'][data-motion='weighty'] .body {
+  --lk-i: 10;
+  --lk-dur: 0.45s;
+}
+[data-look='pop'][data-motion='weighty'] .fact {
+  --lk-i: 12;
+  --lk-dur: 0.45s;
+}
+[data-look='pop'][data-motion='weighty'] .fact:nth-child(2) {
+  --lk-i: 14;
+}
+[data-look='pop'][data-motion='weighty'] .fact:nth-child(3) {
+  --lk-i: 16;
+}
+[data-look='pop'][data-motion='weighty'] .eyebrow-in {
+  --lk-ease-in: var(--m-pop);
+  --lk-i: 19;
+  --lk-dur: 1.311s;
+}
+[data-look='pop'][data-motion='weighty'] .qr {
+  --lk-i: 22;
+  --lk-dur: 0.45s;
+}
+[data-look='pop'][data-motion='weighty'] :is(.meta-in, .logo) {
+  --lk-i: 24;
+  --lk-dur: 0.45s;
+}
+
+@keyframes m-appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes m-arc-y {
+  from {
+    transform: translateY(14vmin);
+  }
+}
+@keyframes m-arc-x {
+  from {
+    translate: 16vmin 0;
+  }
+}
 @keyframes m-slide-in {
   from {
     opacity: 0;
-    transform: translateX(var(--m-from));
+    transform: translateX(-8vmin);
   }
   40% {
     opacity: 1;
   }
 }
-@keyframes m-turn-in {
+@keyframes m-rise-text {
   from {
     opacity: 0;
-    transform: scale(0.4) rotate(-20deg);
+    transform: translateY(4vmin);
   }
-  40% {
+}
+@keyframes m-rise-small {
+  from {
+    opacity: 0;
+    transform: translateY(2.5vmin);
+  }
+}
+/* The spring moves the scale only; the pill shows over its first fifth. */
+@keyframes m-grow {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  20% {
     opacity: 1;
   }
 }
-@keyframes m-pop-in {
+@keyframes m-stamp {
   from {
     opacity: 0;
-    transform: scale(0.3);
+    transform: scale(1.35);
   }
-  30% {
+  15% {
     opacity: 1;
-  }
-}
-@keyframes m-swing-photo {
-  from {
-    opacity: 0;
-    transform: rotate(16deg);
-  }
-  30% {
-    opacity: 1;
-  }
-}
-@keyframes m-rise-in {
-  from {
-    opacity: 0;
-    transform: translateY(5vmin);
   }
 }
 @keyframes m-rise-far {
   from {
-    transform: translateY(80vmin);
+    opacity: 0;
+    transform: translateY(30vmin);
+  }
+  25% {
+    opacity: 1;
   }
 }
-/* Past the clip's bottom padding too, so no glyph shows below it before the wipe. */
-@keyframes m-wipe-up {
+/* Past the edge's bottom padding too, so no glyph shows below it before the reveal. */
+@keyframes m-mask-up {
   from {
     transform: translateY(calc(100% + 2vmin));
   }
 }
-@keyframes m-pop-bold {
+/* It shows over its first quarter, about 300 ms. */
+@keyframes m-slide-level {
   from {
     opacity: 0;
-    transform: scale(0);
-    animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1);
+    transform: translateX(20vmin);
   }
-  60% {
+  25% {
     opacity: 1;
-    transform: scale(1.18);
-    animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1);
-  }
-  to {
-    transform: scale(1);
   }
 }
