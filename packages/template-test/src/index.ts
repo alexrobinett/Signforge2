@@ -964,6 +964,8 @@ export const MOTION = {
   enterScale: [0.5, 1.35],
   /** An entering scale passes its rest once, by this much at most (the stamp's 2.4%), and comes back past it by this. */
   settle: [0.03, 0.005],
+  /** The exits that end with the spot travel within this many degrees of one another: one gesture. */
+  oneWay: 45,
   /** A full-bleed photo's push-in over the whole play may go further: photo-promo's, on the approved board. */
   pushScale: 1.12,
   /** Flashes in any one second (WCAG 2.3.1): a flash is a pair of opposing changes in what shows of 0.1 or more. */
@@ -976,15 +978,17 @@ export const MOTION = {
  * Where a play of `durationMs` breaks the spec's motion, one line each: none when it keeps it. Every animation (CSS, a
  * transition or a script's) is played alone, seeked through its whole active time and read against its element at
  * rest, so it takes no wall clock. Unseen is no opacity, no size, or, for an element in sight at rest, cut away by the
- * boxes that clip it (a line behind its own edge, a product below the screen). What it does there sorts it:
- * - an entrance, to rest from unseen, or from anywhere in the first `INTRO_WINDOW_MS`: a decelerating curve (D's,
- *   quart- or quint-out, or the stamp), 400 to 800 ms, at most 12vmin from rest; on an element `heroes` selects (a
- *   product, a photo), 600 to 1200 ms, at most 30vmin, and from off the screen if it likes. An element no larger than a
- *   quarter of the screen scales from 0.5 to 1.35, and its scale may pass rest once by 3%, and come back by 0.5%;
+ * boxes that clip it (a line behind its own edge, a product below the screen): the screen, and each box on its chain of
+ * containing blocks along each axis that box's overflow clips. What it does there sorts it:
+ * - an entrance, to rest by the end of the first `INTRO_WINDOW_MS`, or later inside `exits` (a story's part as the
+ *   story comes on) from no opacity or no size: a decelerating curve (D's, quart- or quint-out, or the stamp), 400 to
+ *   800 ms, at most 12vmin from rest; on an element `heroes` selects (a product, a photo), 600 to 1200 ms, at most
+ *   30vmin, and from off the screen if it likes. An element no larger than a quarter of the screen scales from 0.5 to
+ *   1.35, and its scale may pass rest once by 3% and come back by 0.5%, turning twice at most, both after rest;
  * - an exit, from rest to unseen: the accelerating curve, 300 ms, at most its role's travel, and not an entrance
  *   played backwards. It ends as the spot does, or, inside `exits`, by when that ancestor hides (a story that leaves
  *   mid-play); an element with no entrance of its own (it enters with an ancestor) has none inside an ancestor that
- *   leaves. The exits that end with the spot are one gesture: those that travel all go one way;
+ *   leaves. The exits that end with the spot are one gesture: those that travel go within 45 degrees of one another;
  * - progress, on an element `progress` selects (a bar or ring that shows time passing, or a marker that moves to the
  *   current item): linear or the standard curve, along one axis only (across, down, a turn, or a fill no larger than
  *   full size), one way each time it runs, any reach, as often as it needs, never back and forth;
@@ -1031,14 +1035,23 @@ export async function motionContract(
       // Past an edge by no more than a small move: a bar flush with the bottom may rise into place.
       const edge = m.moveVmin * vmin + 1;
       const onScreen = (box: DOMRect) => box.left > -edge && box.top > -edge && box.right < innerWidth + edge && box.bottom < innerHeight + edge;
-      // Whether any of the element is left in sight by the screen and every ancestor that clips it.
+      // Whether any of the element is left in sight by the screen and every box that clips it: each ancestor on its
+      // chain of containing blocks (an absolute element's skips static boxes, a fixed one's all but a transformed
+      // one), along each axis that box's overflow clips.
       const inSight = (el: Element) => {
         const b = el.getBoundingClientRect();
         let [l, t, r, btm] = [Math.max(0, b.left), Math.max(0, b.top), Math.min(innerWidth, b.right), Math.min(innerHeight, b.bottom)];
+        let position = getComputedStyle(el).position;
         for (let p = el.parentElement; p; p = p.parentElement) {
-          if (getComputedStyle(p).overflow === 'visible') continue;
+          const st = getComputedStyle(p);
+          const transformed =
+            [st.transform, st.translate, st.scale, st.rotate, st.perspective, st.filter].some((v) => v !== 'none') ||
+            /transform|perspective|filter/.test(st.willChange);
+          if ((position === 'absolute' && st.position === 'static' && !transformed) || (position === 'fixed' && !transformed)) continue;
+          position = st.position;
           const c = p.getBoundingClientRect();
-          [l, t, r, btm] = [Math.max(l, c.left), Math.max(t, c.top), Math.min(r, c.right), Math.min(btm, c.bottom)];
+          if (st.overflowX !== 'visible') [l, r] = [Math.max(l, c.left), Math.min(r, c.right)];
+          if (st.overflowY !== 'visible') [t, btm] = [Math.max(t, c.top), Math.min(btm, c.bottom)];
         }
         return r - l > 0.5 && btm - t > 0.5;
       };
@@ -1047,8 +1060,17 @@ export async function motionContract(
         const steps = v.slice(1).map((x, i) => x - v[i]!);
         return steps.some((d) => d > eps) && steps.some((d) => d < -eps);
       };
-      // The direction each exit that ends with the spot travels, and the first to go that way.
-      const gesture = new Map<string, string>();
+      // How many times a value turns back by more than `eps` from the furthest it had gone.
+      const turns = (v: number[], eps: number) => {
+        let [n, way, far] = [0, 0, v[0]!];
+        for (const x of v) {
+          if (way === 0 ? Math.abs(x - far) > eps : (x - far) * way > 0) [way, far] = [Math.sign(x - far), x];
+          else if ((far - x) * way > eps) [n, way, far] = [n + 1, -way, x];
+        }
+        return n;
+      };
+      // The angle, in degrees, each exit that ends with the spot travels at.
+      const gesture: { angle: number; way: string; who: string }[] = [];
       // Entrance curves as the browser writes them: a `linear()` curve comes back in its own spelling.
       const spelt = (easing: string) => new KeyframeEffect(null, null, { easing }).getTiming().easing;
       const enterCurves = new Set([m.easeIn, m.quartOut, m.quintOut, m.stamp].map(spelt));
@@ -1194,13 +1216,16 @@ export async function motionContract(
 
         const first = samples[0]!;
         const last = samples.at(-1)!;
-        const unseen = (s: typeof first) => s.o < 0.05 || s.sx < 0.01 || s.sy < 0.01 || !s.inSight;
+        const hidden = (s: typeof first) => s.o < 0.05 || s.sx < 0.01 || s.sy < 0.01;
+        const unseen = (s: typeof first) => hidden(s) || !s.inSight;
         const atRest = (s: typeof first) =>
           Math.hypot(s.x, s.y) < 0.05 && Math.abs(s.sx - 1) < 0.001 && Math.abs(s.sy - 1) < 0.001 && Math.abs(s.turn) < 0.01 && Math.abs(s.o - rest.o) < 0.001;
         const travel = Math.max(...samples.map((s) => Math.hypot(s.x, s.y))) / vmin;
         const isHero = heroes !== '' && el.matches(heroes);
         const reach = isHero ? m.heroVmin : m.inVmin;
-        const entrance = !isProgress && atRest(last) && !atRest(first) && (unseen(first) || start < window);
+        // An entrance has ended by the window's end; after it, only a part of something that comes on mid-play (inside
+        // `exits`, a story) enters, and from nothing, not from behind an edge. Anything else then is a move mid-play.
+        const entrance = !isProgress && atRest(last) && !atRest(first) && (end <= window || (holder !== null && hidden(first)));
         if (isProgress) {
           if (curves.some((c) => c !== 'linear' && c !== m.easeMove)) found.push(`${who} shows progress on ${curve}`);
           const changes = (['x', 'y', 'sx', 'sy', 'turn'] as const).filter((k) => {
@@ -1237,10 +1262,12 @@ export async function motionContract(
           if (travel > reach + 0.01) found.push(`${who} travels ${travel.toFixed(1)}vmin`);
           if (String(timing.direction).includes('reverse')) found.push(`${who} leaves by reversing its entrance`);
           const [dx, dy] = [last.x - first.x, last.y - first.y];
-          if (!holder && Math.hypot(dx, dy) > 0.05) {
-            const way = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
-            if (!gesture.has(way)) gesture.set(way, who);
-          }
+          if (!holder && Math.hypot(dx, dy) > 0.05)
+            gesture.push({
+              angle: (Math.atan2(dy, dx) * 180) / Math.PI,
+              way: Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up',
+              who,
+            });
         } else if (dur >= durationMs / 2) {
           if (travel > m.moveVmin + 0.01) found.push(`${who} travels ${travel.toFixed(1)}vmin`);
         } else {
@@ -1255,13 +1282,15 @@ export async function motionContract(
         for (const k of ['x', 'y', 'sx', 'sy', 'o', 'turn'] as const) {
           const v = samples.map((s) => s[k]);
           const eps = k === 'x' || k === 'y' ? 0.05 : k === 'turn' ? 0.01 : 0.0005;
-          // An entering scale (a stamp) may pass its rest once, by `settle[0]`, then come back past it by `settle[1]`.
+          // An entering scale (a stamp) may pass its rest once, by `settle[0]`, then come back past it by `settle[1]`:
+          // it turns at most twice, both after it reaches rest.
           const side = Math.sign(v[0]! - 1);
           if (entrance && (k === 'sx' || k === 'sy') && side !== 0) {
             const at = v.findIndex((x) => (x - 1) * side <= 0.001);
             const past = Math.max(...v.map((x) => (1 - x) * side));
             const back = Math.max(0, ...v.slice(at).map((x) => (x - 1) * side));
-            if (turnsBack(v.slice(0, at + 1), eps) || past > m.settle[0] + 0.0005 || back > m.settle[1]) found.push(`${who} overshoots in ${k}`);
+            if (turnsBack(v.slice(0, at + 1), eps) || turns(v, eps) > 2 || past > m.settle[0] + 0.0005 || back > m.settle[1])
+              found.push(`${who} overshoots in ${k}`);
           } else if (turnsBack(v, eps)) found.push(`${who} overshoots in ${k}`);
         }
         if (isProgress) continue;
@@ -1278,8 +1307,12 @@ export async function motionContract(
         const total = moves.reduce((n, t) => n + t, 0);
         if (moves.length > 1 && total > m.moveVmin + 0.01) found.push(`${name(el)} moves ${total.toFixed(1)}vmin mid-play in all`);
       }
-      // The spot's exit is one gesture: whatever travels as it leaves goes the same way.
-      if (gesture.size > 1) found.push(`the exit goes ${[...gesture].map(([way, who]) => `${way} (${who})`).join(' and ')}, not one way`);
+      // The spot's exit is one gesture: whatever travels as it leaves goes within `oneWay` degrees of all the rest.
+      const apart = (a: number, b: number) => Math.abs(((((a - b) % 360) + 540) % 360) - 180);
+      const [split] = gesture.flatMap((g, i) =>
+        gesture.slice(i + 1).flatMap((h) => (apart(g.angle, h.angle) > m.oneWay ? [`${g.way} (${g.who}) and ${h.way} (${h.who})`] : [])),
+      );
+      if (split) found.push(`the exit goes ${split}, not one way`);
       // An element with no entrance of its own enters with an ancestor, so it leaves with it too: its own exit inside
       // one that leaves would lift and fade it twice over.
       for (const [el, who] of leaving)
