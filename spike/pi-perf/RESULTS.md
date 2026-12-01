@@ -1694,3 +1694,25 @@ Menu board 1.5.2 steps its rows' type down (to 70% at most) before it drops rows
 - **Every run is under 1%**, with no frame over 50 ms, in both builds.
 - **Menu board's prepare costs about 85 ms more** at this worst case: each 5% step lays the list out again. It is still about half the 500 ms budget, and a board that fits at full size takes no step.
 - **Weather and Room status prepare as before**: one measurement each.
+
+## C-Store Promo in Stage (issue #706, 2026-12-01)
+
+C-Store Promo 1.5.0 (Stage: products rising 30vmin, lines rising from behind their own clipping edges, the price stamped down from 1.35 with a rule drawn under it, nothing moving in the hold) against master's 1.4.1. **Stage costs no measurable frames in either orientation or transition,** though in portrait on a cut the ranges barely meet (master 0.08–0.14%, Stage 0.14–0.19%), both far under 1%. **Its next prepare's median is 13 ms slower in landscape and 23 ms in portrait on a cut, but both gaps sit within the run-to-run spread:** each side's range covers the other's median, and the crossfade rows, which should show the same cost, show none (225 against 223 ms, 237 against 241). Five passes a side cannot tell these gaps from noise. Every prepare is well inside the 500 ms budget.
+
+**Measured** on the Pi 400 at 1080p60: the demo example's `sport-drinks` spot (8 s) looped alone, built for each side and orientation and served beside the deployed player (release 4), `isolate.py 60` with #707's entrance column: `ENTRANCE_MS=2500 spike/motion-706/isolate_entrance.py 60 <cut|crossfade> sport-drinks` (`isolate.py` with one more column, copied from that branch) counts the frames in each play's first 2.5 s, here the whole entrance. Five passes per side, alternated (A B, B A, …), each about 8 plays and 1,200 entrance frames. Supervisor and soak logger stopped; portrait with the output rotated (`wlr-randr --transform 90`) and restored. Every spot played; no skip.
+
+| Median (range) | Overall | Entrance | Transition | Next prepare |
+| --- | --- | --- | --- | --- |
+| landscape cut, master | 0.14% (0.03–0.78) | 0.00% (0.00–2.00) | – | 218 ms (206–232) |
+| landscape cut, Stage | 0.14% (0.11–0.33) | 0.00% (0.00–0.58) | – | 231 ms (217–245) |
+| landscape crossfade, master | 0.17% (0.14–0.19) | 0.00% (0.00–0.08) | 0.00–0.42% | 225 ms (197–249) |
+| landscape crossfade, Stage | 0.19% (0.11–0.22) | 0.08% (0.08–0.17) | 0.00% | 223 ms (202–409) |
+| portrait cut, master | 0.11% (0.08–0.14) | 0.00% (0.00–0.08) | – | 234 ms (214–315) |
+| portrait cut, Stage | 0.14% (0.14–0.19) | 0.00% (0.00–0.00) | – | 257 ms (234–267) |
+| portrait crossfade, master | 1.72% (1.67–1.78) | 0.91% (0.74–1.00) | 19.3–20.2% | 237 ms (215–329) |
+| portrait crossfade, Stage | 1.75% (1.69–1.83) | 0.75% (0.58–0.91) | 19.6–21.3% | 241 ms (227–263) |
+
+- **The two worst landscape-cut passes are one stall each** (master 417 ms, Stage 133 ms, both while playing); every other pass's worst frame is 33 to 67 ms.
+- **Portrait with a crossfade is over 1% on master too.** About a fifth of the frames in the 500 ms crossfade drop on both sides: the player's crossfade of two portrait frames, not the template's motion.
+- **Stage does more style work each play.** A Chromium trace of each side (25 s, twice each, not timed above) has the template renderer spending 110 to 140 ms more in style recalculation (`UpdateLayoutTree`) on Stage. A 25 s trace holds about three plays of the 8 s spot, so that is about 35 to 45 ms a play, spread across it: more elements animate (an edge per line, the rule, a cut and a stamp on the price). It costs no frame above, and these passes do not show it reaching the next prepare.
+- **The stage's light holds still.** A first build faded it in (a 90vmin layer, 800 ms, from 0 s). Against master in landscape with a crossfade it dropped 0.47 to 0.67% overall (master 0.14 to 0.25%), 0.42 to 0.66% of entrance frames, and 0.42 to 2.08% in the crossfade; its prepares were 230 to 288 ms, about 40 ms over master's, in cut and crossfade alike; and two of its passes stalled 450 ms while playing. The same build with the light held still, alternated against it (3 passes each), measured 0.17 to 0.19% overall, 0.00% in the crossfade and prepares of 201 to 242 ms, as master. Why a finished fade on that layer slows the next prepare is not traced.

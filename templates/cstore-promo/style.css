@@ -97,9 +97,10 @@
 */
 /*
  * C-Store Promo. Fluid: every length derives from --u, 1% of the shorter side.
- * Each element has an intro (after a stagger delay) and an outro timed from the end of
- * the spot through --sf-duration, so the spot can run for any length.
- * Only transform and opacity animate.
+ * Its motion is Stage (#706): the bottles rise into place, each line of copy rises from behind its own edge, then the
+ * price stamps down with a rule drawn under it; the details follow, nothing moves in the hold, and the exit is one
+ * gesture timed from --sf-duration, so the spot can run for any length. The timeline is the spec's (docs/template-spec.md,
+ * Motion, Stage). Only transform and opacity animate.
  */
 @font-face {
   font-family: 'Inter';
@@ -131,8 +132,37 @@ body {
 
 .stage {
   --u: 1vmin;
+  /* The spec's curves: D's entrance and exit, quart- and quint-out, which show a long move's journey, and the stamp. */
   --d-in: cubic-bezier(0.05, 0.7, 0.1, 1);
   --d-out: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --stamp: linear(
+    0,
+    0.008 1.3%,
+    0.03 2.7%,
+    0.069 4.2%,
+    0.12 5.7%,
+    0.172 7%,
+    0.236 8.5%,
+    0.498 14.2%,
+    0.615 16.8%,
+    0.721 19.5%,
+    0.812 22.2%,
+    0.888 24.8%,
+    0.948 27.5%,
+    0.994 30.2%,
+    1.029 33%,
+    1.047 35.2%,
+    1.059 37.5%,
+    1.066 40%,
+    1.068 42.8%,
+    1.059 48.2%,
+    1.016 62.8%,
+    1.002 70.7%,
+    0.996 81.5%,
+    1
+  );
   --out: calc(var(--sf-duration, 8s) - 0.3s);
   position: fixed;
   inset: 0;
@@ -155,7 +185,8 @@ body {
   top: 50%;
   margin-top: -45vmin;
 }
-/* Soft by construction: a radial gradient needs no blur filter. */
+/* Soft by construction: a radial gradient needs no blur filter. It holds still: fading it in cost the Pi frames in a
+   crossfade and 30 to 50 ms on the next prepare (spike/pi-perf/RESULTS.md, C-Store Promo in Stage). */
 .glow-in {
   position: absolute;
   inset: 0;
@@ -175,6 +206,12 @@ body {
   position: relative;
   z-index: 2;
 }
+/* As wide as the price, so the rule runs under it, and no wider than the copy: main.ts fits the price to it. */
+.payoff {
+  width: fit-content;
+  max-width: 100%;
+}
+/* The payoff: it cuts on large and stamps down, the fastest move in the spot, after the copy has landed. */
 .price {
   font-family: var(--sf-font-display, 'Inter'), sans-serif;
   display: flex;
@@ -183,49 +220,72 @@ body {
   line-height: 0.82;
   letter-spacing: -0.04em;
   font-size: calc(var(--u) * 34);
-  transform-origin: 0 60%;
+  /* Low and left of centre: stamped large, it grows up and right, clear of the screen's edge and the line below. */
+  transform-origin: 25% 70%;
   text-shadow: 0 1vmin 3vmin color-mix(in srgb, var(--bg) 45%, transparent);
   animation:
-    rise-in 0.65s var(--d-in) both,
-    shrink-out 0.3s var(--d-out) forwards;
-  animation-delay: 0.1s, var(--out);
+    stamp 0.702s var(--stamp) both,
+    show 0.001s linear both,
+    leave 0.3s var(--d-out) forwards;
+  animation-delay: 1.1s, 1.1s, var(--out);
   will-change: transform, opacity;
 }
 .price .slash {
   font-weight: 300;
   opacity: 0.7;
-  margin: 0 calc(var(--u) * 1);
+  /* 1u at the price's full size, and in step with it when main.ts sets the price smaller. */
+  margin: 0 calc(1em / 34);
 }
 .price .cur {
   font-size: 0.42em;
   margin-top: 0.12em;
 }
+/* Drawn under the price as it lands, in the promo line's colour. */
+.rule {
+  height: calc(var(--u) * 1.2);
+  margin-top: calc(var(--u) * 1.5);
+  border-radius: calc(var(--u) * 0.6);
+  background: var(--accent-text, #ffd84a);
+  transform-origin: left center;
+  will-change: transform, opacity;
+  animation:
+    draw 0.5s var(--quint) both,
+    leave 0.3s var(--d-out) forwards;
+  animation-delay: 1.2s, var(--out);
+}
+/* Each line's own edge: it rises from behind it at full opacity and drops back behind it to leave. The padding gives
+   the glyphs room and the negative margin takes it back, so the layout is the line's. */
+.edge {
+  overflow: hidden;
+  padding: calc(var(--u) * 0.5) calc(var(--u) * 2) calc(var(--u) * 0.5) calc(var(--u) * 0.5);
+  margin: calc(var(--u) * -0.5) calc(var(--u) * -2) calc(var(--u) * -0.5) calc(var(--u) * -0.5);
+}
 .line {
   font-weight: 800;
   text-transform: uppercase;
   white-space: nowrap;
-  will-change: transform, opacity;
+  will-change: transform;
   animation:
-    rise-in 0.65s var(--d-in) both,
-    fade-out 0.3s var(--d-out) forwards;
+    line-up 0.7s var(--quint) both,
+    line-down 0.3s var(--d-out) forwards;
 }
 .l1 {
   font-size: calc(var(--u) * 5.2);
-  margin-top: calc(var(--u) * 3);
+  margin-top: calc(var(--u) * 2);
   color: var(--accent-text, #ffd84a);
-  animation-delay: 0.35s, var(--out);
+  animation-delay: 0.45s, var(--out);
 }
 .l2 {
   font-family: var(--sf-font-display, 'Inter'), sans-serif;
   font-size: calc(var(--u) * 8.4);
   letter-spacing: -0.02em;
-  animation-delay: 0.5s, var(--out);
+  animation-delay: 0.575s, var(--out);
 }
 .l3 {
   font-size: calc(var(--u) * 3.6);
   font-weight: 500;
   text-transform: none;
-  animation-delay: 0.65s, var(--out);
+  animation-delay: 1.6s, var(--out);
 }
 
 .products {
@@ -233,6 +293,7 @@ body {
   height: 100%;
   z-index: 1;
 }
+/* The heroes: each rises level from below the screen, centre first. */
 .product {
   position: absolute;
   bottom: 8%;
@@ -240,8 +301,8 @@ body {
   aspect-ratio: 1 / 2.8;
   will-change: transform, opacity;
   animation:
-    rise-in 0.65s var(--d-in) both,
-    shrink-out 0.3s var(--d-out) forwards;
+    hero-in 1s var(--quart) both,
+    leave 0.3s var(--d-out) forwards;
 }
 .product img {
   width: 100%;
@@ -262,17 +323,17 @@ body {
 }
 .p1 {
   left: 14%;
-  animation-delay: 0.6s, var(--out);
+  animation-delay: 0.25s, var(--out);
 }
 .p2 {
   left: 36%;
   height: 69%;
   z-index: 2;
-  animation-delay: 0.45s, var(--out);
+  animation-delay: 0.1s, var(--out);
 }
 .p3 {
   left: 60%;
-  animation-delay: 0.75s, var(--out);
+  animation-delay: 0.35s, var(--out);
 }
 
 /* Top right, above the shortest product's cap. */
@@ -288,9 +349,9 @@ body {
   text-align: center;
   will-change: transform, opacity;
   animation:
-    badge-in 0.65s var(--d-in) both,
-    shrink-out 0.3s var(--d-out) forwards;
-  animation-delay: 1s, var(--out);
+    grow 0.6s var(--quart) both,
+    leave 0.3s var(--d-out) forwards;
+  animation-delay: 1.75s, var(--out);
 }
 /* The badge is the kit's accent, the one accent, with its on-accent text (main.ts keeps the pair legible). With no
    kit, a yellow disc with the stage's navy figures. */
@@ -326,9 +387,9 @@ body {
   z-index: 3;
   opacity: 0.75;
   animation:
-    fade-in 0.65s var(--d-in) both,
-    fade-out 0.3s var(--d-out) forwards;
-  animation-delay: 1.2s, var(--out);
+    detail-in 0.45s var(--d-in) both,
+    leave 0.3s var(--d-out) forwards;
+  animation-delay: 1.9s, var(--out);
 }
 
 [data-orientation='portrait'] .stage {
@@ -341,6 +402,11 @@ body {
   justify-self: center;
   max-width: calc(100% - var(--u) * 10);
   align-self: start;
+}
+/* Centred on the screen and stamped from 1.35 about a point a quarter in, a price wider than this would run off the
+   right edge as it lands. */
+[data-orientation='portrait'] .payoff {
+  max-width: 65vw;
 }
 [data-orientation='portrait'] .glow {
   right: -10vmin;
@@ -360,31 +426,66 @@ body {
   height: 74%;
 }
 
-@keyframes rise-in {
-  from {
-    opacity: 0;
-    transform: translateY(1.5vmin);
+/* The final frame, still. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore-start lint/complexity/noImportantStyles: the still frame must override every animation. */
+    animation: none !important;
+    /* biome-ignore-end lint/complexity/noImportantStyles: the still frame */
   }
 }
-@keyframes badge-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-}
-@keyframes fade-in {
+
+@keyframes show {
   from {
     opacity: 0;
   }
 }
-@keyframes shrink-out {
+@keyframes hero-in {
+  from {
+    opacity: 0;
+    transform: translateY(30vmin);
+  }
+  25% {
+    opacity: 1;
+  }
+}
+/* Past the edge's bottom padding too, so no glyph shows under it before the line rises. */
+@keyframes line-up {
+  from {
+    transform: translateY(calc(100% + 0.6vmin));
+  }
+}
+@keyframes line-down {
+  to {
+    transform: translateY(calc(100% + 0.6vmin));
+  }
+}
+@keyframes stamp {
+  from {
+    transform: scale(1.35);
+  }
+}
+@keyframes draw {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes grow {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+@keyframes detail-in {
+  from {
+    opacity: 0;
+    transform: translateY(2.5vmin);
+  }
+}
+@keyframes leave {
   to {
     opacity: 0;
-  }
-}
-@keyframes fade-out {
-  to {
-    opacity: 0;
-    transform: translateY(-0.6vmin);
   }
 }

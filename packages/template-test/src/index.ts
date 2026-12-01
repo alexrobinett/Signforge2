@@ -788,10 +788,10 @@ export const largestImageBox = (f: Frame, selector: string, durationMs: number) 
   );
 
 /**
- * An entrance starts and ends inside this many ms of its play's start: the last stagger step's delay plus the longest
- * intro is under it, and an exit, a push-in over the play or a loop is not.
+ * An entrance starts and ends inside this many ms of its play's start: Stage's details land by about 2.4 s
+ * (docs/template-spec.md, Motion), and an exit, a push-in over the play or a loop is not inside it.
  */
-export const INTRO_WINDOW_MS = 2000;
+export const INTRO_WINDOW_MS = 3000;
 
 /**
  * What is wrong with a template's layout at rest: text past the screen, past its clamp or cut by a
@@ -939,16 +939,33 @@ export const motion = (f: Frame, durationMs: number, every = false) =>
     { durationMs, every },
   );
 
-/** D's motion (#news-design, docs/template-spec.md, Motion): the curves and limits `motionContract` holds a spot to. */
+/** The curves and limits `motionContract` holds a spot to (docs/template-spec.md, Motion; #706). */
 export const MOTION = {
   easeIn: 'cubic-bezier(0.05, 0.7, 0.1, 1)',
   easeOut: 'cubic-bezier(0.3, 0, 0.8, 0.15)',
   easeMove: 'cubic-bezier(0.2, 0, 0, 1)',
-  introMs: [400, 650],
+  /** Entrances may also take quart- or quint-out, which show more of a long move than `easeIn` does, or the stamp. */
+  quartOut: 'cubic-bezier(0.25, 1, 0.5, 1)',
+  quintOut: 'cubic-bezier(0.22, 1, 0.36, 1)',
+  /** The payoff's stamp, a spring (bounce 0.35): 1.35 to 1 lands in about 300 ms, passes rest by 2.4%, settles by 702 ms. */
+  stamp:
+    'linear(0, 0.008 1.3%, 0.03 2.7%, 0.069 4.2%, 0.12 5.7%, 0.172 7%, 0.236 8.5%, 0.498 14.2%, 0.615 16.8%, 0.721 19.5%, 0.812 22.2%, 0.888 24.8%, 0.948 27.5%, 0.994 30.2%, 1.029 33%, 1.047 35.2%, 1.059 37.5%, 1.066 40%, 1.068 42.8%, 1.059 48.2%, 1.016 62.8%, 1.002 70.7%, 0.996 81.5%, 1)',
+  introMs: [400, 800],
+  /** A hero (`heroes`: a product, a photo) takes longer, as it travels further. */
+  heroMs: [600, 1200],
   outroMs: 300,
-  inVmin: 1.5,
-  outVmin: 0.6,
+  /** An entrance or exit travels a line's height at most, enough to rise from behind its own edge; a hero further. */
+  inVmin: 12,
+  heroVmin: 30,
+  /** A move mid-play, and ambient motion. */
+  moveVmin: 1.5,
   scale: [0.94, 1.04],
+  /** An entrance's scale, by an element no larger than a quarter of the screen: a badge grows from 0.5, a stamp lands from 1.35. */
+  enterScale: [0.5, 1.35],
+  /** An entering scale passes its rest once, by this much at most (the stamp's 2.4%), and comes back past it by this. */
+  settle: [0.03, 0.005],
+  /** The exits that end with the spot travel within this many degrees of one another: one gesture. */
+  oneWay: 45,
   /** A full-bleed photo's push-in over the whole play may go further: photo-promo's, on the approved board. */
   pushScale: 1.12,
   /** Flashes in any one second (WCAG 2.3.1): a flash is a pair of opposing changes in what shows of 0.1 or more. */
@@ -958,14 +975,20 @@ export const MOTION = {
 } as const;
 
 /**
- * Where a play of `durationMs` breaks D's motion, one line each: none when it keeps it. Every animation (CSS, a
+ * Where a play of `durationMs` breaks the spec's motion, one line each: none when it keeps it. Every animation (CSS, a
  * transition or a script's) is played alone, seeked through its whole active time and read against its element at
- * rest, so it takes no wall clock. What it does there sorts it:
- * - an entrance, to rest from unseen, or from anywhere in the first `INTRO_WINDOW_MS`: the decelerating curve, 400 to
- *   650 ms, at most 1.5vmin from rest;
- * - an exit, from rest to unseen: the accelerating curve, 300 ms, at most 0.6vmin, and not an entrance played
- *   backwards. It ends as the spot does, or, inside `exits`, by when that ancestor hides (a story that leaves mid-play);
- *   an element with no entrance of its own (it enters with an ancestor) has none inside an ancestor that leaves;
+ * rest, so it takes no wall clock. Unseen is no opacity, no size, or, for an element in sight at rest, cut away by the
+ * boxes that clip it (a line behind its own edge, a product below the screen): the screen, and each box on its chain of
+ * containing blocks along each axis that box's overflow clips. What it does there sorts it:
+ * - an entrance, to rest by the end of the first `INTRO_WINDOW_MS`, or later inside `exits` (a story's part as the
+ *   story comes on) from no opacity or no size: a decelerating curve (D's, quart- or quint-out, or the stamp), 400 to
+ *   800 ms, at most 12vmin from rest; on an element `heroes` selects (a product, a photo), 600 to 1200 ms, at most
+ *   30vmin, and from off the screen if it likes. An element no larger than a quarter of the screen scales from 0.5 to
+ *   1.35, and its scale may pass rest once by 3% and come back by 0.5%, turning twice at most, both after rest;
+ * - an exit, from rest to unseen: the accelerating curve, 300 ms, at most its role's travel, and not an entrance
+ *   played backwards. It ends as the spot does, or, inside `exits`, by when that ancestor hides (a story that leaves
+ *   mid-play); an element with no entrance of its own (it enters with an ancestor) has none inside an ancestor that
+ *   leaves. The exits that end with the spot are one gesture: those that travel go within 45 degrees of one another;
  * - progress, on an element `progress` selects (a bar or ring that shows time passing, or a marker that moves to the
  *   current item): linear or the standard curve, along one axis only (across, down, a turn, or a fill no larger than
  *   full size), one way each time it runs, any reach, as often as it needs, never back and forth;
@@ -977,20 +1000,20 @@ export const MOTION = {
  * element runs one way, over all its animations. An animation that has already run and kept no fill is named, since
  * it can no longer be read.
  * Each moves only transform and opacity, runs once, goes one way from where it starts to where it ends (no overshoot,
- * through any number of keyframes, on one curve throughout), never rotates but as progress, scales within 0.94 to
- * 1.04 (a reveal along one axis may start from nothing; a push-in over the play of an element covering the screen, to
- * 1.12), and, but for that push-in, never takes an element that rests on screen off it. It is read with its element's
- * ancestors at rest.
+ * through any number of keyframes, on one curve throughout; an entrance's scale as above), never rotates but as
+ * progress, scales within 0.94 to 1.04 but on an entrance (a reveal along one axis may start from nothing; a push-in
+ * over the play of an element covering the screen, to 1.12), and, but for that push-in and a hero's entrance, never
+ * takes an element that rests on screen off it. It is read with its element's ancestors at rest.
  * Keyframe names that no stylesheet defines (`motion`'s `unknown`) are named too.
  */
 export async function motionContract(
   f: Frame,
   durationMs: number,
-  { loops = '.lk-crawl, .lk-ping', progress = '', exits = '' }: { loops?: string; progress?: string; exits?: string } = {},
+  { loops = '.lk-crawl, .lk-ping', progress = '', exits = '', heroes = '' }: { loops?: string; progress?: string; exits?: string; heroes?: string } = {},
 ): Promise<string[]> {
   const { unknown } = await motion(f, durationMs);
   const found = await f.evaluate(
-    ({ durationMs, loops, progress, exits, window, m }) => {
+    ({ durationMs, loops, progress, exits, heroes, window, m }) => {
       const found: string[] = [];
       const name = (el: Element) =>
         `${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? `.${el.className.trim().split(/\s+/).join('.')}` : ''}`;
@@ -1009,9 +1032,48 @@ export async function motionContract(
         }
         return m.multiply(new DOMMatrixReadOnly(st.transform === 'none' ? undefined : st.transform));
       };
-      // Past an edge by no more than an entrance's travel: a bar flush with the bottom may rise into place.
-      const edge = m.inVmin * vmin + 1;
+      // Past an edge by no more than a small move: a bar flush with the bottom may rise into place.
+      const edge = m.moveVmin * vmin + 1;
       const onScreen = (box: DOMRect) => box.left > -edge && box.top > -edge && box.right < innerWidth + edge && box.bottom < innerHeight + edge;
+      // Whether any of the element is left in sight by the screen and every box that clips it: each ancestor on its
+      // chain of containing blocks (an absolute element's skips static boxes, a fixed one's all but a transformed
+      // one), along each axis that box's overflow clips.
+      const inSight = (el: Element) => {
+        const b = el.getBoundingClientRect();
+        let [l, t, r, btm] = [Math.max(0, b.left), Math.max(0, b.top), Math.min(innerWidth, b.right), Math.min(innerHeight, b.bottom)];
+        let position = getComputedStyle(el).position;
+        for (let p = el.parentElement; p; p = p.parentElement) {
+          const st = getComputedStyle(p);
+          const transformed =
+            [st.transform, st.translate, st.scale, st.rotate, st.perspective, st.filter].some((v) => v !== 'none') ||
+            /transform|perspective|filter/.test(st.willChange);
+          if ((position === 'absolute' && st.position === 'static' && !transformed) || (position === 'fixed' && !transformed)) continue;
+          position = st.position;
+          const c = p.getBoundingClientRect();
+          if (st.overflowX !== 'visible') [l, r] = [Math.max(l, c.left), Math.min(r, c.right)];
+          if (st.overflowY !== 'visible') [t, btm] = [Math.max(t, c.top), Math.min(btm, c.bottom)];
+        }
+        return r - l > 0.5 && btm - t > 0.5;
+      };
+      // A value that changes by more than `eps` one way and then the other.
+      const turnsBack = (v: number[], eps: number) => {
+        const steps = v.slice(1).map((x, i) => x - v[i]!);
+        return steps.some((d) => d > eps) && steps.some((d) => d < -eps);
+      };
+      // How many times a value turns back by more than `eps` from the furthest it had gone.
+      const turns = (v: number[], eps: number) => {
+        let [n, way, far] = [0, 0, v[0]!];
+        for (const x of v) {
+          if (way === 0 ? Math.abs(x - far) > eps : (x - far) * way > 0) [way, far] = [Math.sign(x - far), x];
+          else if ((far - x) * way > eps) [n, way, far] = [n + 1, -way, x];
+        }
+        return n;
+      };
+      // The angle, in degrees, each exit that ends with the spot travels at.
+      const gesture: { angle: number; way: string; who: string }[] = [];
+      // Entrance curves as the browser writes them: a `linear()` curve comes back in its own spelling.
+      const spelt = (easing: string) => new KeyframeEffect(null, null, { easing }).getTiming().easing;
+      const enterCurves = new Set([m.easeIn, m.quartOut, m.quintOut, m.stamp].map(spelt));
       // Every keyframe list and timing read before any animation is taken off its element: Chrome lists a CSS
       // animation's keyframes, implicit ones filled in, only as it runs as written.
       const all = document.getAnimations().map((a) => {
@@ -1084,6 +1146,8 @@ export async function motionContract(
           m: matrix(still),
           o: Number(still.opacity),
           onScreen: onScreen(box),
+          inSight: inSight(el),
+          small: box.width * box.height <= (innerWidth * innerHeight) / 4,
           covers: box.left <= 1 && box.top <= 1 && box.right >= innerWidth - 1 && box.bottom >= innerHeight - 1,
         };
         const undo = rest.m.inverse();
@@ -1105,6 +1169,7 @@ export async function motionContract(
             turn: (Math.atan2(r.m12, r.m11) * 180) / Math.PI,
             o: Number(now.opacity),
             onScreen: onScreen(el.getBoundingClientRect()),
+            inSight: !rest.inSight || inSight(el),
           };
         });
         // What shows, every 10 ms through a second at least (a loop or a repeat over all its runs up to 5 s): the
@@ -1151,10 +1216,16 @@ export async function motionContract(
 
         const first = samples[0]!;
         const last = samples.at(-1)!;
-        const unseen = (s: typeof first) => s.o < 0.05 || s.sx < 0.01 || s.sy < 0.01;
+        const hidden = (s: typeof first) => s.o < 0.05 || s.sx < 0.01 || s.sy < 0.01;
+        const unseen = (s: typeof first) => hidden(s) || !s.inSight;
         const atRest = (s: typeof first) =>
           Math.hypot(s.x, s.y) < 0.05 && Math.abs(s.sx - 1) < 0.001 && Math.abs(s.sy - 1) < 0.001 && Math.abs(s.turn) < 0.01 && Math.abs(s.o - rest.o) < 0.001;
         const travel = Math.max(...samples.map((s) => Math.hypot(s.x, s.y))) / vmin;
+        const isHero = heroes !== '' && el.matches(heroes);
+        const reach = isHero ? m.heroVmin : m.inVmin;
+        // An entrance has ended by the window's end; after it, only a part of something that comes on mid-play (inside
+        // `exits`, a story) enters, and from nothing, not from behind an edge. Anything else then is a move mid-play.
+        const entrance = !isProgress && atRest(last) && !atRest(first) && (end <= window || (holder !== null && hidden(first)));
         if (isProgress) {
           if (curves.some((c) => c !== 'linear' && c !== m.easeMove)) found.push(`${who} shows progress on ${curve}`);
           const changes = (['x', 'y', 'sx', 'sy', 'turn'] as const).filter((k) => {
@@ -1171,11 +1242,12 @@ export async function motionContract(
           }
           ways.set(el, way);
           if (samples.some((s) => Math.max(s.sx, s.sy) > 1.001)) found.push(`${who} shows progress past full size`);
-        } else if (atRest(last) && !atRest(first) && (unseen(first) || start < window)) {
+        } else if (entrance) {
           if (!pseudo) entering.add(el);
-          if (dur < m.introMs[0] || dur > m.introMs[1]) found.push(`${who} arrives in ${Math.round(dur)} ms`);
-          if (curve !== m.easeIn) found.push(`${who} arrives on ${curve}`);
-          if (travel > m.inVmin + 0.01) found.push(`${who} travels ${travel.toFixed(1)}vmin`);
+          const [shortest, longest] = isHero ? m.heroMs : m.introMs;
+          if (dur < shortest || dur > longest) found.push(`${who} arrives in ${Math.round(dur)} ms`);
+          if (!enterCurves.has(curve)) found.push(`${who} arrives on ${curve}`);
+          if (travel > reach + 0.01) found.push(`${who} travels ${travel.toFixed(1)}vmin`);
         } else if (atRest(first) && unseen(last) && dur < durationMs / 2) {
           if (!pseudo) leaving.set(el, who);
           if (Math.round(dur) !== m.outroMs) found.push(`${who} leaves in ${Math.round(dur)} ms`);
@@ -1187,37 +1259,60 @@ export async function motionContract(
             const hides = Math.round(Math.min(durationMs, Math.max(...ends)));
             if (end > hides) found.push(`${who} leaves at ${end} ms, after ${name(holder)} hides at ${hides}`);
           } else if (end !== durationMs) found.push(`${who} leaves at ${end} ms, not as the spot ends at ${durationMs}`);
-          if (travel > m.outVmin + 0.01) found.push(`${who} travels ${travel.toFixed(1)}vmin`);
+          if (travel > reach + 0.01) found.push(`${who} travels ${travel.toFixed(1)}vmin`);
           if (String(timing.direction).includes('reverse')) found.push(`${who} leaves by reversing its entrance`);
+          const [dx, dy] = [last.x - first.x, last.y - first.y];
+          if (!holder && Math.hypot(dx, dy) > 0.05)
+            gesture.push({
+              angle: (Math.atan2(dy, dx) * 180) / Math.PI,
+              way: Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up',
+              who,
+            });
         } else if (dur >= durationMs / 2) {
-          if (travel > m.inVmin + 0.01) found.push(`${who} travels ${travel.toFixed(1)}vmin`);
+          if (travel > m.moveVmin + 0.01) found.push(`${who} travels ${travel.toFixed(1)}vmin`);
         } else {
           if (curve !== m.easeMove) found.push(`${who} moves mid-play on ${curve}`);
-          if (travel > m.inVmin + 0.01) found.push(`${who} travels ${travel.toFixed(1)}vmin`);
+          if (travel > m.moveVmin + 0.01) found.push(`${who} travels ${travel.toFixed(1)}vmin`);
           midPlay.set(el, [...(midPlay.get(el) ?? []), travel]);
         }
         // A full-bleed photo's push-in over the play passes the edges by design, and a turning ring's box can; nothing
         // else may.
-        if (!isProgress && rest.onScreen && dur < durationMs / 2 && samples.some((s) => !s.onScreen && !unseen(s))) found.push(`${who} goes off the screen`);
+        if (!isProgress && rest.onScreen && dur < durationMs / 2 && !(isHero && entrance) && samples.some((s) => !s.onScreen && !unseen(s)))
+          found.push(`${who} goes off the screen`);
         for (const k of ['x', 'y', 'sx', 'sy', 'o', 'turn'] as const) {
-          const steps = samples.slice(1).map((s, i) => s[k] - samples[i]![k]);
+          const v = samples.map((s) => s[k]);
           const eps = k === 'x' || k === 'y' ? 0.05 : k === 'turn' ? 0.01 : 0.0005;
-          if (steps.some((d) => d > eps) && steps.some((d) => d < -eps)) found.push(`${who} overshoots in ${k}`);
+          // An entering scale (a stamp) may pass its rest once, by `settle[0]`, then come back past it by `settle[1]`:
+          // it turns at most twice, both after it reaches rest.
+          const side = Math.sign(v[0]! - 1);
+          if (entrance && (k === 'sx' || k === 'sy') && side !== 0) {
+            const at = v.findIndex((x) => (x - 1) * side <= 0.001);
+            const past = Math.max(...v.map((x) => (1 - x) * side));
+            const back = Math.max(0, ...v.slice(at).map((x) => (x - 1) * side));
+            if (turnsBack(v.slice(0, at + 1), eps) || turns(v, eps) > 2 || past > m.settle[0] + 0.0005 || back > m.settle[1])
+              found.push(`${who} overshoots in ${k}`);
+          } else if (turnsBack(v, eps)) found.push(`${who} overshoots in ${k}`);
         }
         if (isProgress) continue;
         if (samples.some((s) => Math.abs(s.turn) > 0.01)) found.push(`${who} rotates`);
-        const top = dur >= durationMs / 2 && rest.covers ? m.pushScale : m.scale[1];
+        const [bottom, top] = entrance && rest.small ? m.enterScale : [m.scale[0], dur >= durationMs / 2 && rest.covers ? m.pushScale : m.scale[1]];
         for (const s of samples) {
           const uniform = Math.abs(s.sx - s.sy) < 0.001;
-          if ((uniform && s.sx < m.scale[0] - 0.001) || Math.max(s.sx, s.sy) > top + 0.001)
+          if ((uniform && s.sx < bottom - 0.001) || Math.max(s.sx, s.sy) > top + 0.001)
             found.push(`${who} scales to ${(uniform && s.sx < 1 ? s.sx : Math.max(s.sx, s.sy)).toFixed(2)}`);
         }
       }
       // Moves add up: two or more on one element are held to one move's travel between them.
       for (const [el, moves] of midPlay) {
         const total = moves.reduce((n, t) => n + t, 0);
-        if (moves.length > 1 && total > m.inVmin + 0.01) found.push(`${name(el)} moves ${total.toFixed(1)}vmin mid-play in all`);
+        if (moves.length > 1 && total > m.moveVmin + 0.01) found.push(`${name(el)} moves ${total.toFixed(1)}vmin mid-play in all`);
       }
+      // The spot's exit is one gesture: whatever travels as it leaves goes within `oneWay` degrees of all the rest.
+      const apart = (a: number, b: number) => Math.abs(((((a - b) % 360) + 540) % 360) - 180);
+      const [split] = gesture.flatMap((g, i) =>
+        gesture.slice(i + 1).flatMap((h) => (apart(g.angle, h.angle) > m.oneWay ? [`${g.way} (${g.who}) and ${h.way} (${h.who})`] : [])),
+      );
+      if (split) found.push(`the exit goes ${split}, not one way`);
       // An element with no entrance of its own enters with an ancestor, so it leaves with it too: its own exit inside
       // one that leaves would lift and fade it twice over.
       for (const [el, who] of leaving)
@@ -1229,7 +1324,7 @@ export async function motionContract(
             }
       return [...new Set(found)];
     },
-    { durationMs, loops, progress, exits, window: INTRO_WINDOW_MS, m: MOTION },
+    { durationMs, loops, progress, exits, heroes, window: INTRO_WINDOW_MS, m: MOTION },
   );
   return [...found, ...unknown.map((u) => `${u}: no such keyframes`)];
 }
