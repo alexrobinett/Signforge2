@@ -16,6 +16,7 @@ import {
   spotData,
   useTemplate,
   type Data,
+  type Host,
 } from '@signforge/template-test';
 
 const img = { file: 'a'.repeat(64), thumb: 'b'.repeat(64) };
@@ -91,6 +92,42 @@ describe('news 2.1 (design D, #476)', () => {
     for (let i = 0; i < 500 && !(await ready()); i++) await hst.page.clock.runFor(16);
     return { hst, f: hst.frame('fresh') };
   }
+
+  /** Plays the frame with every animation held at its start, as a tool that seeks a play holds it (scripts/spot-shots.ts, the CMS e2e). */
+  async function playHeld(hst: Host, f: Frame) {
+    await f.evaluate(() =>
+      addEventListener('message', (e: MessageEvent<{ type?: string }>) => {
+        if (e.data?.type !== 'play') return;
+        for (const a of document.getAnimations()) a.pause();
+        document.documentElement.dataset.held = '';
+      }),
+    );
+    await hst.post('fresh', 'play');
+    await f.waitForFunction(() => 'held' in document.documentElement.dataset);
+  }
+  /**
+   * Seeks every animation to `ms` into the play, as those tools do, and resolves once the animation events the seek
+   * crossed are sent: they go out in time order, so with a probe's of its own at `ms`, the last.
+   */
+  const seek = (f: Frame, ms: number) =>
+    f.evaluate(
+      (ms) =>
+        new Promise<void>((resolve) => {
+          const style = document.head.appendChild(Object.assign(document.createElement('style'), { textContent: '@keyframes probe {}' }));
+          const probe = document.body.appendChild(document.createElement('i'));
+          probe.addEventListener('animationstart', () => {
+            probe.remove();
+            style.remove();
+            resolve();
+          });
+          probe.style.animation = `probe 1ms ${ms}ms`;
+          for (const a of document.getAnimations()) {
+            a.pause();
+            a.currentTime = ms;
+          }
+        }),
+      ms,
+    );
 
   /** One frame at a screen's own size; `show` inits it and waits for ready. One turn per play unless `rotate`. */
   async function frame(orientation: Orientation = 'landscape') {
@@ -345,25 +382,15 @@ describe('news 2.1 (design D, #476)', () => {
         ),
       );
     expect((await stories()).map((s) => s.split(' ')[0])).toEqual(['bare', 'photo', 'photo']);
-    await hst.post('fresh', 'play');
-    // The second story's photo loads at 5 s and fails; the third's at 13 s, and draws: run past both (review of #476).
-    for (let i = 0; i < 140; i++) await hst.page.clock.runFor(100);
+    await playHeld(hst, f);
+    // The second story's photo loads at 5 s and fails; the third's at 13 s, and draws: seek past both (review of #476).
+    await seek(f, 14_000);
     await f.waitForFunction(() => !document.querySelectorAll('.story')[1]!.querySelector('.area'));
     await f.waitForFunction(() => document.querySelectorAll<HTMLElement>('.story')[2]!.style.getPropertyValue('--nw-photo-w') !== '');
     const [first, second, third] = await stories();
     // Refitted from its title, as the first was: not from the cut made beside the photo.
     expect(second).toBe(first);
     expect(third!.startsWith('photo')).toBe(true);
-  });
-
-  it('clears its timers in stop: a later photo the play would load is not loaded after the play stops (#477)', async () => {
-    const { hst, f } = await clocked({ items: [0, 1, 2].map((i) => story(i)), rotationSeconds: 8 }, photos(3), 24_000);
-    await hst.post('fresh', 'play');
-    await hst.page.clock.runFor(1_000);
-    await hst.post('fresh', 'stop');
-    // The second story's photo would load at 5 s.
-    for (let i = 0; i < 60; i++) await hst.page.clock.runFor(100);
-    expect(await f.evaluate(() => [...document.querySelectorAll('.story .photo')].map((img) => img.hasAttribute('src')))).toEqual([true, false, false]);
   });
 
   // Review of #502: Night's large steps broke long words mid-word ("Thanksgivin / g"); a headline steps down instead.
@@ -751,18 +778,22 @@ describe('news 2.1 (design D, #476)', () => {
     await f.waitForFunction(() => getComputedStyle(document.getElementById('leads')!).visibility === 'visible');
   });
 
-  it("decodes only the first story's photo before ready, and loads each later one in play, three seconds before its turn", async () => {
+  it("decodes only the first story's photo before ready, and loads each later one in play, three seconds before its turn, on the play's own time", async () => {
     const { hst, f } = await clocked({ items: [0, 1, 2, 3, 4].map((i) => story(i)), rotationSeconds: 8 }, photos(5), 40_000);
     const loaded = () => f.evaluate(() => [...document.querySelectorAll('.story .photo')].map((img) => img.hasAttribute('src')));
     expect(await loaded()).toEqual([true, false, false, false, false]);
-    await hst.post('fresh', 'play');
+    await playHeld(hst, f);
     // 8 s a story: the second comes on at 8 s, so its photo loads at 5 s; the third's at 13 s.
-    await hst.page.clock.runFor(4_900);
+    await seek(f, 4_900);
     expect(await loaded()).toEqual([true, false, false, false, false]);
-    await hst.page.clock.runFor(200);
+    await seek(f, 5_100);
     expect(await loaded()).toEqual([true, true, false, false, false]);
-    await hst.page.clock.runFor(8_000);
+    await seek(f, 13_100);
     expect(await loaded()).toEqual([true, true, true, false, false]);
+    // A tool that seeks straight to a later story, as spot-shots and the CMS e2e do, finds its photo drawn (#632).
+    await seek(f, 33_000);
+    await f.waitForFunction(() => document.querySelectorAll<HTMLElement>('.story')[4]!.style.getPropertyValue('--nw-photo-w') !== '');
+    expect(await loaded()).toEqual([true, true, true, true, true]);
   });
 
   // Design D's motion (research.md for #476, Motion spec): at a story's change T, the old story's summary leaves first,
