@@ -504,14 +504,16 @@ export const ROWS_PATH_ONLY_JSON_TABLE = 'rowsPath is for json-table and push-ta
 
 export const jsonTableOnly = (f: string, path: string | null | undefined) => path == null || f === 'json-table' || f === 'push-table';
 
-/** A push source's (#86) token and signing secret: made by the caller, as an alert webhook's secret is, so no output holds them. */
-const pushSecret = (what: string) =>
-  z
-    .string()
-    .regex(/^[A-Za-z0-9_-]{32,128}$/, '32 to 128 characters of A-Z, a-z, 0-9, _ and -')
-    // Not a measure of randomness: it refuses only a key no random source makes (32 random bytes in hex or base64url have 16 or more).
-    .refine((v) => new Set(v).size >= 8, 'at least 8 different characters: make it from 32 random bytes')
-    .describe(`A push source's ${what}, made by you`);
+/**
+ * A push source's (#86) token or signing secret: made by the caller, as an alert webhook's secret is, so no output holds
+ * them. Undescribed, to keep the catalogue small: save_data_source's description points to describe(data_source).
+ */
+const pushKey = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{32,128}$/, '32 to 128 characters of A-Z, a-z, 0-9, _ and -')
+  // Not a measure of randomness: it refuses only a key no random source makes (32 random bytes show about 16 different
+  // characters in hex, 25 in base64url).
+  .refine((v) => new Set(v).size >= 8, 'at least 8 different characters: make it from 32 random bytes');
 
 // Strict, as every save is: a field it does not take is refused by name, not dropped (review of #499).
 export const saveDataSourceInput = z.strictObject({
@@ -534,8 +536,8 @@ export const saveDataSourceInput = z.strictObject({
   horizonDays: horizonDays.nullable().optional(),
   rowsPath: rowsPath.nullable().optional(),
   photos: photos.optional(),
-  ingestToken: pushSecret('token').optional(),
-  signingSecret: pushSecret('HMAC key').optional(),
+  ingestToken: pushKey.optional(),
+  signingSecret: pushKey.optional(),
   ifVersion,
   idempotencyKey,
 });

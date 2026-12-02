@@ -288,6 +288,8 @@ function pollErrorWords(code: string): string {
       return 'the file no longer has a column a spot uses';
     case 'not-a-table':
       return 'the JSON is not a list of objects at that path';
+    case 'sheet-not-published':
+      return 'the Google Sheet is no longer published to the web';
     default:
       return `the check failed (${code})`;
   }

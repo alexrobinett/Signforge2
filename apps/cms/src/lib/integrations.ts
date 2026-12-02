@@ -68,7 +68,12 @@ export const CATALOGUE: ConnectorGroup[] = [
       },
       planned('GC', 'Google Calendar', 'Pick calendars and rooms after signing in with Google; no public links.'),
       planned('365', 'Microsoft 365 / Outlook', 'Calendars and room resources from Exchange Online.'),
-      planned('GS', 'Google Sheets', 'A sheet as a menu or price list; one row per item.'),
+      {
+        mono: 'GS',
+        name: 'Google Sheets',
+        does: 'A sheet published to the web as a menu or price list, one row per item: paste its link in a Menu Board spot. Private sheets after signing in come later.',
+        state: 'built',
+      },
       { mono: '{ }', name: 'CSV or JSON URL', does: 'Any file on the web, its rows mapped onto a Menu Board’s items.', state: 'built', kind: 'table' },
       planned('AT', 'Airtable', 'A base and view as rows for menus, rotas or listings.'),
       { mono: 'POST', name: 'Webhook push', does: 'Your system POSTs JSON into a data source when something changes.', state: 'built', kind: 'push' },
@@ -216,6 +221,8 @@ function failureWords(code: string | null): string {
       return 'no longer has a column a spot uses';
     case 'not-a-table':
       return 'is not a list of objects at its path';
+    case 'sheet-not-published':
+      return 'is a Google Sheet that is no longer published to the web';
     case 'sealed-url':
       return 'has an address SignForge can no longer read';
     case 'needs-reconnect':

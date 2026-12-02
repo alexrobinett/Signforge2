@@ -179,6 +179,10 @@ describe('CSV and JSON tables (issue #84)', () => {
     expect(failingWords(source({ name: 'Stock', format: 'json-table', failures: 2, lastError: 'not-a-table' }), clock)).toMatch(
       /^The Stock file is not a list of objects at its path: its last 2 checks failed\./,
     );
+    // A Google Sheet whose owner stopped publishing it (#85).
+    expect(failingWords(source({ name: 'Lunch menu', format: 'csv', failures: 1, lastError: 'sheet-not-published' }), clock)).toMatch(
+      /^The Lunch menu file is a Google Sheet that is no longer published to the web: its last check failed\./,
+    );
   });
 });
 
