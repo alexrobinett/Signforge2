@@ -328,7 +328,8 @@ export const createIntegrationsSlice: SliceCreator<IntegrationsSlice> = (set, ge
       await attempt(async () => {
         await callTool('save_data_source', {
           name: resource.name,
-          format: 'provider',
+          // A Square location, the only resource added here, is a table (its adapter's format).
+          format: 'json-table',
           connectionId: picking.connection.id,
           resource: resource.id,
           idempotencyKey: crypto.randomUUID(),

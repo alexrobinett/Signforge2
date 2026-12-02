@@ -306,7 +306,7 @@ test('fixing the URL clears the failing state after the next poll, and a bound s
 
 test('connected accounts: reconnect and disconnect, a failing read, and what the provider callback sends back', async ({ browser }) => {
   test.setTimeout(150_000);
-  // Google is not configured in dev (each connector ticket adds its own), so the account is put in the run's D1.
+  // An account at a provider this run does not offer (it offers Google Calendar and Square), put in the run's D1.
   const at = Date.now();
   await d1(
     `INSERT INTO connections (id, org_id, provider, account, scopes_json, status, created_by, created_at, updated_at) ` +
@@ -349,8 +349,9 @@ test('connected accounts: reconnect and disconnect, a failing read, and what the
   await confirm.getByRole('button', { name: 'Disconnect' }).click();
   expect((await disconnected).status()).toBe(200);
   await expect(confirm).toBeHidden();
-  // Its last account gone, the card says so, still offering the provider the run connects (Square, e2e/global-setup.ts).
+  // Its last account gone, the card offers the providers this run connects.
   await expect(accounts.getByText('No accounts connected yet.')).toBeVisible();
+  await expect(accounts.getByRole('button', { name: 'Connect Google Calendar' })).toBeVisible();
   await expect(accounts.getByRole('button', { name: 'Connect Square' })).toBeVisible();
   expect((await tool(owner, 'list_connections', {})).connections).toEqual([]);
 

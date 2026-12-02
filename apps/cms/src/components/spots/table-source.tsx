@@ -264,9 +264,8 @@ function TablePicker({ target, ids, sources, boundId }: { target: SourceTarget; 
   const editTable = useAppStore((s) => s.editTable);
   const readTable = useAppStore((s) => s.readTable);
   const addTable = useAppStore((s) => s.addTable);
-  // A push-table (#86) is a table a system pushes, and a Square location (#89) one read through an account: chosen here,
-  // added on the Integrations page. Square's is the only provider here, and its sources are tables.
-  const tables = sources.filter((d) => isTableFormat(d.format) || d.format === 'push-table' || d.format === 'provider');
+  // A push-table (#86) is a table a system pushes: chosen here, added on the Integrations page.
+  const tables = sources.filter((d) => isTableFormat(d.format) || d.format === 'push-table');
   return (
     <div className="flex flex-col gap-3">
       {tables.length > 0 && <SourceChoice target={target} sources={tables} boundId={boundId} id={`${ids}.table`} label="Table" word="table" />}

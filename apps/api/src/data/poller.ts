@@ -12,8 +12,8 @@
  * A place source (#241), which a publish makes for the screens at one place, is polled as any JSON source, from the
  * forecast URL it keeps in plain. No published spot binds it by its id, so only each screen checks its fit.
  *
- * A provider source (`format: 'provider'`) is read through its connection's adapter instead
- * (../connectors): the provider's fixed hosts only, with the connection's grant, refreshed
+ * A provider source (one with a connection) is read through its connection's adapter instead
+ * (../connectors), in the adapter's format, which must be the source's: the provider's fixed hosts only, with the connection's grant, refreshed
  * first when it runs out within REFRESH_MARGIN_MS, or once when the provider refuses the access
  * token (../connectors/grants.ts). A refresh the provider refuses marks the connection `needs_reconnect`, and its sources
  * then fail as `needs-reconnect` without asking the provider again, until a person reconnects it.
@@ -100,7 +100,8 @@ type PollError =
   | 'unfit'
   | 'sheet-not-published'
   | 'missing-column'
-  | 'sealed-url';
+  | 'sealed-url'
+  | 'wrong-format';
 
 /** Thrown for a poll that found something it may not store. */
 class PollFailure extends Error {
@@ -223,7 +224,7 @@ async function pollClaimed(
     const { org, source: row, snapshotVersion } = loaded;
     // The feed URL, or a provider source's resource; a place source's forecast is stored in plain (#241).
     const url = row.placeUrl ?? (await openFeedUrl(env, { orgId, id }, row.urlEncrypted));
-    const host = row.format === 'provider' ? `connection:${row.connectionId}` : url ? new URL(url).hostname : '';
+    const host = row.connectionId ? `connection:${row.connectionId}` : url ? new URL(url).hostname : '';
     // At most PER_HOST at a time per host: each waits for the one PER_HOST places ahead of it.
     const queue = hosts.get(host) ?? [];
     const ahead = queue[queue.length - PER_HOST];
@@ -306,11 +307,7 @@ type Read =
 /** What the source says now: a feed fetched through the guards and converted, or a provider's resource through its adapter. */
 async function read(run: Run, org: OrgScope, row: DataSourceRow, locator: string, photo: PhotoPoll | undefined): Promise<Read> {
   const { format } = row;
-  if (format === 'provider') {
-    if (!row.connectionId) throw new PollFailure('disconnected');
-    const r = reader(run.env, run.connectors, org, await org.connections.get(row.connectionId), run.now, run.grants);
-    return { status: 'ok', data: await r.read((grant) => r.adapter.fetch(locator, grant, r.http)), etag: null, lastModified: null };
-  }
+  if (row.connectionId) return { status: 'ok', data: await providerData(run, org, row, row.connectionId, locator), etag: null, lastModified: null };
   // `claimDueDataSources` never claims one: they are pushed (./ingest.ts).
   if (format === 'push' || format === 'push-table') throw new Error(`a ${format} source is not polled`);
   // A calendar's events depend on the time as well as the feed (past events drop out), so it is fetched whole every time.
@@ -335,9 +332,18 @@ async function read(run: Run, org: OrgScope, row: DataSourceRow, locator: string
   return { status: 'ok', data: convert(format, row, res.body, run.now), ...validated };
 }
 
+/** A provider resource's data, read with the connection's grant (../connectors/grants.ts), shared by the run's sources. */
+async function providerData(run: Run, org: OrgScope, row: DataSourceRow, connectionId: string, resource: string): Promise<unknown> {
+  const r = reader(run.env, run.connectors, org, await org.connections.get(connectionId), run.now, run.grants);
+  // Made with another format (an agent's mistake): its spots would read one shape and get another.
+  if (r.adapter.format !== row.format) throw new PollFailure('wrong-format');
+  const at = { now: run.now, horizonDays: row.horizonDays };
+  return (await r.read((grant) => r.adapter.fetch(resource, grant, r.http, at))).data;
+}
+
 /** The feed body as a snapshot's data, by the source's format. */
 function convert(
-  format: Exclude<DataSourceRow['format'], 'provider' | 'push' | 'push-table'>,
+  format: Exclude<DataSourceRow['format'], 'push' | 'push-table'>,
   { horizonDays, rowsPath }: DataSourceRow,
   body: string,
   now: number,

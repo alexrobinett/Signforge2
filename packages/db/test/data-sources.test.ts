@@ -35,7 +35,7 @@ describe('claimDueDataSources', () => {
 
   it('holds a failing source for its next backoff, at most the cap, and at least the lease', async () => {
     const claim = async (failures: number, refreshS: number, leaseMs = 60_000) => {
-      await a.scope.dataSources.update(a.dataSource, { nextPollAt: NOW - 1, failures, refreshS });
+      await a.scope.dataSources.update(a.dataSource, { nextPollAt: NOW - 1, leasedUntil: null, failures, refreshS });
       await b.scope.dataSources.update(b.dataSource, { nextPollAt: NOW + 1 });
       await claimDueDataSources(env.DB, NOW, { limit: 10, leaseMs, backoffMaxMs: 6 * 3_600_000 });
       return ((await a.scope.dataSources.get(a.dataSource))?.nextPollAt ?? 0) - NOW;
@@ -47,8 +47,8 @@ describe('claimDueDataSources', () => {
   });
 
   it('claims at most the limit, the longest due first', async () => {
-    await a.scope.dataSources.update(a.dataSource, { nextPollAt: 2 });
-    await b.scope.dataSources.update(b.dataSource, { nextPollAt: 1 });
+    await a.scope.dataSources.update(a.dataSource, { nextPollAt: 2, leasedUntil: null });
+    await b.scope.dataSources.update(b.dataSource, { nextPollAt: 1, leasedUntil: null });
     expect(await claimDueDataSources(env.DB, NOW, { limit: 1, leaseMs: 60_000, backoffMaxMs: 6 * 3_600_000 })).toEqual([
       { orgId: 'org-poll-b', id: b.dataSource },
     ]);

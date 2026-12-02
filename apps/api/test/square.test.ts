@@ -69,15 +69,14 @@ describe('connecting a Square seller (#89)', () => {
         scopes: ['ITEMS_READ', 'INVENTORY_READ', 'MERCHANT_PROFILE_READ'],
       }),
     ]);
-    // Renewed weekly, as Square asks, though its access token lasts 30 days.
-    expect(await testScope(env.DB, orgId).connections.get(connectionId)).toMatchObject({ externalId: MERCHANT, status: 'active', expiresAt: clock + 7 * 86_400_000 });
+    expect(await testScope(env.DB, orgId).connections.get(connectionId)).toMatchObject({ externalId: MERCHANT, status: 'active' });
   });
 
   it("lists the seller's open locations to pick from, and never shows or audits a token", async () => {
     expect(await json(await owner.tool('find_connection_resources', { connectionId }))).toEqual({
       resources: [{ id: 'L1MAIN', name: 'Main St', kind: 'Location' }],
     });
-    await json(await owner.tool('save_data_source', { id: 'main-st', name: 'Main St menu', format: 'provider', connectionId, resource: 'L1MAIN' }));
+    await json(await owner.tool('save_data_source', { id: 'main-st', name: 'Main St menu', format: 'json-table', connectionId, resource: 'L1MAIN' }));
     const org = testScope(env.DB, orgId);
     const shown = JSON.stringify([
       await json(await owner.tool('list_connections', {})),
@@ -187,7 +186,7 @@ describe("a Menu board fed by a Square location, kept fresh by Square's webhooks
     await o.scope.dataSources.insert({
       id: SRC,
       name: 'Main St menu',
-      format: 'provider',
+      format: 'json-table',
       connectionId: connection,
       urlEncrypted: await feedUrlSealer(env).seal({ orgId: o.orgId, id: SRC }, 'L1MAIN'),
       refreshS: 300,
@@ -321,6 +320,7 @@ describe("a Menu board fed by a Square location, kept fresh by Square's webhooks
   it("refreshes the grant a week after it was issued, keeping Square's reusable refresh token", async () => {
     const before = (await o.scope.connections.get(connection))!;
     const old = await openGrant(env, before, before.credentialsSealed!);
+    // Renewed weekly, as Square asks, though its access token lasts 30 days.
     expect(before.expiresAt).toBe(NOW + 7 * 86_400_000);
     clock = (before.expiresAt ?? 0) - 60_000;
     await o.scope.dataSources.update(SRC, { nextPollAt: 0 });
@@ -351,7 +351,7 @@ describe('two orgs connected to the same Square seller (#89)', () => {
     const back = square.consent(authorizeUrl, CALLBACK);
     const res = await who.get(`${back.pathname}${back.search}`);
     const connectionId = new URL(res.headers.get('location') ?? '', 'https://x').searchParams.get('connected') ?? '';
-    await json(await who.tool('save_data_source', { id: 'menu', name: 'Menu', format: 'provider', connectionId, resource: 'L1MAIN' }));
+    await json(await who.tool('save_data_source', { id: 'menu', name: 'Menu', format: 'json-table', connectionId, resource: 'L1MAIN' }));
     return { orgId, connectionId };
   };
 

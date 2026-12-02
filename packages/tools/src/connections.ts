@@ -176,8 +176,7 @@ const finishConnection = defineTool({
 
 const disconnect = defineTool({
   name: 'disconnect',
-  description:
-    'Disconnect an account: revoke its grant at the provider where the provider allows it, and delete its credentials. A connection no data source reads through is deleted; one that sources still read through is kept as disconnected, so they say why they fail, until they are deleted or it is reconnected. Returns { deleted, dataSourceIds }.',
+  description: 'Disconnect an account: revoke its grant and delete its credentials (describe(connection)). Returns { deleted, dataSourceIds }.',
   scope: 'content:draft',
   minRole: 'editor',
   mutates: true,
@@ -198,10 +197,9 @@ const disconnect = defineTool({
   },
 });
 
-const findConnectionResources = defineTool({
+const listConnectionResources = defineTool({
   name: 'find_connection_resources',
-  description:
-    "Find what a connected account can read, for a provider source's resource: a Square account's locations. Read from the provider now. Needs the right to publish, as adding the source does; each call counts against the caller's rate limit. Returns { resources: [{ id, name, kind }] }.",
+  description: "What a connection's account can read now, for a provider source's resource (describe(connection)). Returns { resources }.",
   scope: 'content:read',
   minRole: 'editor',
   mutates: false,
@@ -210,7 +208,7 @@ const findConnectionResources = defineTool({
   output: outputs.find_connection_resources,
   example: { connectionId: 'con_example' },
   handler: async ({ org, input, scopes, services: { connectors, rateLimit } }) => {
-    // What an account can read is as private as what it reads (#122).
+    // What an account can read is as private as what it reads (#122): a shared calendar's id is its owner's email.
     if (!scopes.includes('content:publish'))
       throw new ToolError('forbidden', "Reading through a person's connection needs the right to publish: ask someone who may publish to set the source up");
     if (!(await rateLimit('table_read'))) throw new ToolError('rate_limited', 'too many reads; wait a minute and try again');
@@ -218,4 +216,23 @@ const findConnectionResources = defineTool({
   },
 });
 
-export const connectionTools = [listConnections, startConnection, finishConnection, disconnect, findConnectionResources];
+const readConnectionResource = defineTool({
+  name: 'read_connection_resource',
+  description: 'Test-read a resource through a connection, storing nothing (describe(connection)). Returns { format, data, counts }.',
+  scope: 'content:read',
+  minRole: 'editor',
+  mutates: false,
+  needs: ['connectors', 'rateLimit'],
+  input: inputs.read_connection_resource,
+  output: outputs.read_connection_resource,
+  example: { connectionId: 'con_example', resource: 'room-4b@resource.calendar.google.com' },
+  handler: async ({ org, input, scopes, services: { connectors, rateLimit } }) => {
+    // What it reads through a person's connection, it shows: as adding a provider source, only with the right to publish (#122).
+    if (!scopes.includes('content:publish'))
+      throw new ToolError('forbidden', "Reading through a person's connection needs the right to publish: ask someone who may publish to set the source up");
+    if (!(await rateLimit('table_read'))) throw new ToolError('rate_limited', 'too many reads; wait a minute and try again');
+    return connectors.read(org, await requireConnection(org, input.connectionId), input.resource, input.horizonDays);
+  },
+});
+
+export const connectionTools = [listConnections, startConnection, finishConnection, disconnect, listConnectionResources, readConnectionResource];

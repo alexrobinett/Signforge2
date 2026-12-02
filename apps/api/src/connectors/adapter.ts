@@ -6,6 +6,8 @@
  * URLs people type (../data/fetch.ts), and nothing else may be reached with a provider's token.
  */
 
+import type { DataSourceRow } from '@signforge/db';
+
 /** What a connection holds, sealed (./vault.ts). An API key is a grant with no refresh token and no expiry. */
 export interface Grant {
   accessToken: string;
@@ -17,9 +19,19 @@ export interface Grant {
 /**
  * Why a provider request failed, as a source's or a connection's `last_error` records it.
  * `invalid_grant`: the provider refused the grant or the code (RFC 6749 5.2), so the account
- * must be connected again; `unauthorized`: it refused the access token (401).
+ * must be connected again; `unauthorized`: it refused the access token (401); `scope`: the person
+ * granted fewer scopes than the connector reads with (Google lets them untick one).
  */
-export type ProviderErrorCode = 'invalid_grant' | 'unauthorized' | 'host-not-allowed' | 'redirect' | 'timeout' | 'network' | 'http-status' | 'malformed';
+export type ProviderErrorCode =
+  | 'invalid_grant'
+  | 'unauthorized'
+  | 'scope'
+  | 'host-not-allowed'
+  | 'redirect'
+  | 'timeout'
+  | 'network'
+  | 'http-status'
+  | 'malformed';
 
 /** A provider's refusal or failure. Its message is fixed text: never a token, never the provider's body. */
 export class ProviderError extends Error {
@@ -33,13 +45,19 @@ export class ProviderError extends Error {
   }
 }
 
-/** One thing a connection can read, as a person picks it: a Square location. */
+/** One thing a connection can read, as a person picks it: a calendar, a room, a Square location. */
 interface ProviderResource {
   /** What a source names as its resource. */
   id: string;
   name: string;
-  /** What it is, in a few words: "Location". */
+  /** What it is, in a few words: "Room", "Shared calendar", "Location". */
   kind: string;
+}
+
+/** A resource's data as a snapshot holds it, and what reading it came to in counts, for a person testing it (events read, shown, skipped). */
+interface ProviderRead {
+  data: unknown;
+  counts: Record<string, number>;
 }
 
 /** `fetch` as an adapter gets it: to its own hosts only (`providerFetch`). */
@@ -50,6 +68,8 @@ export interface ProviderAdapter {
   provider: string;
   /** The only hosts its requests may reach, over https on the default port. */
   hosts: readonly string[];
+  /** The format of what `fetch` gives, as its sources are made with: a calendar's is `ical`, a `CalendarFeed`. */
+  format: DataSourceRow['format'];
   /** The provider's authorize URL for one authorization: `state`, and the PKCE challenge (S256). */
   authorizeUrl(a: { state: string; codeChallenge: string; redirectUri: string }): string;
   /**
@@ -71,8 +91,11 @@ export interface ProviderAdapter {
   revoke?(grant: Grant, http: ProviderFetch, reach: 'token' | 'account'): Promise<void>;
   /** What the account can read, for a person to pick from. An access token the provider refuses is `unauthorized`. */
   resources(grant: Grant, http: ProviderFetch): Promise<ProviderResource[]>;
-  /** The resource's data, as a snapshot holds it. An access token the provider refuses is `unauthorized`. */
-  fetch(resource: string, grant: Grant, http: ProviderFetch): Promise<unknown>;
+  /**
+   * The resource's data, as a snapshot of `format` holds it, read at `now`; a calendar's events reach `horizonDays`
+   * ahead (null: the feeds' default). An access token the provider refuses is `unauthorized`.
+   */
+  fetch(resource: string, grant: Grant, http: ProviderFetch, at: { now: number; horizonDays: number | null }): Promise<ProviderRead>;
 }
 
 /** Each provider request has as long as a feed fetch, the whole of it. */

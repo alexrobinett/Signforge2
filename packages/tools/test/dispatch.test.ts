@@ -123,6 +123,7 @@ describe('the registry', () => {
       'publish',
       'publish_manifest_to_screen',
       'read',
+      'read_connection_resource',
       'read_table',
       'register_template_version',
       'remove_ai_provider',

@@ -355,14 +355,8 @@ describe('spot bindings', () => {
         { items: { ...items, table: { columns: { name: 'Dish' }, sort: { column: 'Rank' } } } },
         'binding for "items": menu has no column "Dish", "Rank" (it has Item, Price, Section)',
       ],
-      [
-        { items: { ...items, dataSourceId: 'news' } },
-        'binding for "items": news is a news feed, not a table (csv, json-table, push-table, or a provider source once it has read one)',
-      ],
-      [
-        { items: { ...items, dataSourceId: 'weather' } },
-        'binding for "items": weather is a json source, not a table (csv, json-table, push-table, or a provider source once it has read one)',
-      ],
+      [{ items: { ...items, dataSourceId: 'news' } }, 'binding for "items": news is a news feed, not a table (csv, json-table or push-table)'],
+      [{ items: { ...items, dataSourceId: 'weather' } }, 'binding for "items": weather is a json source, not a table (csv, json-table or push-table)'],
       [{ headline: items }, 'binding for "headline" maps a table, which fills a list field only, and "headline" is a text field'],
       [{ items: { ...items, table: { columns: { name: 'Item', size: 'Price' } } } }, 'binding for "items": "size" is not a property of its items (name)'],
       [{ items: { ...items, table: { columns: {} } } }, 'binding for "items" needs a column for "name"'],
@@ -377,25 +371,6 @@ describe('spot bindings', () => {
     await org.dataSources.insert({ id: 'till', name: 'Till', format: 'push-table', urlEncrypted: 'enc:t', refreshS: 300 });
     expect(await ok(call('save_spot', { spotId, bindings: { items: { ...items, dataSourceId: 'till' } } }))).toMatchObject({
       spot: { bindings: { items: { dataSourceId: 'till' } } },
-    });
-    // A provider source (#89) is one once a poll read a table from its provider, and its columns are checked; before, it is refused.
-    const till = await org.connections.insert({ provider: 'square', account: 'Café', scopesJson: '[]', status: 'active', createdBy: 'u' });
-    await org.dataSources.insert({ id: 'square', name: 'Main St', format: 'provider', connectionId: till.id, urlEncrypted: 'enc:s', refreshS: 300 });
-    const square = { items: { ...items, dataSourceId: 'square' } };
-    expect(await call('save_spot', { spotId, bindings: square })).toMatchObject({
-      ok: false,
-      message: expect.stringContaining('square is a provider source, not a table'),
-    });
-    await org.dataSources.putSnapshot('square', {
-      version: 's',
-      fetchedAt: 1,
-      checkedAt: 1,
-      dataJson: JSON.stringify({ columns: ['Item', 'Section'], rows: [['Latte', 'Mains']], prices: {} }),
-    });
-    expect(await ok(call('save_spot', { spotId, bindings: square }))).toMatchObject({ spot: { bindings: { items: { dataSourceId: 'square' } } } });
-    expect(await call('save_spot', { spotId, bindings: { items: { ...square.items, table: { columns: { name: 'Dish' } } } } })).toMatchObject({
-      ok: false,
-      message: expect.stringContaining('square has no column "Dish"'),
     });
   });
 

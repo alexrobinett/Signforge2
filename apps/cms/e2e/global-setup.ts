@@ -277,6 +277,11 @@ export default async function globalSetup() {
         `FEED_STUB_URL:${feeds.url}`,
         '--var',
         `ANTHROPIC_BASE_URL:${anthropic.url}`,
+        // Google Calendar offered, so its setup shows (google-calendar.spec.ts); Google itself is never reached.
+        '--var',
+        'GOOGLE_CALENDAR_CLIENT_ID:e2e-google-client',
+        '--var',
+        'GOOGLE_CALENDAR_CLIENT_SECRET:e2e-google-secret',
         // Square offered, so its accounts can add a location (square.spec.ts); Square itself is never reached.
         '--var',
         'SQUARE_APPLICATION_ID:sandbox-sq0idb-e2e',

@@ -105,23 +105,18 @@ const refreshS = z
   .max(MAX_REFRESH_S)
   .describe(`How often to poll the feed, in seconds, ${MIN_REFRESH_S} to ${MAX_REFRESH_S}`);
 
-const horizonDays = z
-  .number()
-  .int()
-  .min(1)
-  .max(366)
-  .describe('Calendars only: how many days ahead events reach (default 30). A holiday board wants months, a meeting room days');
+const horizonDays = z.number().int().min(1).max(366).describe('Calendars only: days ahead to show (default 30)');
 
-export const photos = z
-  .boolean()
-  .describe("rss only: whether screens get the stories' photos, which the server fetches, checks and stores (default true). False: headlines only");
+export const photos = z.boolean().describe("rss only: whether screens get the stories' photos (default true)");
 
 const resource = z
   .string()
   .trim()
   .min(1)
   .max(1024)
-  .describe('Provider sources only: what to read at the provider, such as a calendar id or a sheet range. Stored encrypted and never shown again');
+  // A dot segment would leave the provider's path for the resource (`/calendars/..` reads `/calendar/v3/events`).
+  .refine((r) => r !== '.' && r !== '..', 'a resource cannot be . or ..')
+  .describe('Provider sources: what to read, such as a calendar id; stored encrypted, never shown again');
 
 /** Slack's incoming-webhook URL (docs.slack.dev, Sending messages using incoming webhooks, read 2026-11-18). */
 const SLACK_WEBHOOK = /^https:\/\/hooks\.slack\.com\/services\/[A-Z0-9]+\/[A-Z0-9]+\/[A-Za-z0-9]+$/;
@@ -498,7 +493,7 @@ const rowsPath = z
   .string()
   .max(200)
   .regex(BINDING_PATH, 'must be a dot path such as data.items')
-  .describe('json-table or push-table only: the dot path to the list of objects, such as data.items. Absent: the document is the list');
+  .describe('json-table or push-table only: the dot path to the list, such as data.items; absent, the document is the list');
 
 export const ROWS_PATH_ONLY_JSON_TABLE = 'rowsPath is for json-table and push-table sources only';
 
@@ -525,14 +520,10 @@ export const saveDataSourceInput = z.strictObject({
     .describe('A new source: the id spots bind with, such as weather; made for you if absent'),
   name: name('data source').optional(),
   format: sourceFormat.optional().describe("A new source's format; fixed once made"),
-  feedUrl: feedUrl.optional().describe('Feeds: the URL, https, on the default port, naming a public host. Stored encrypted and never shown again'),
+  feedUrl: feedUrl.optional().describe('Feeds: the https URL; stored encrypted, never shown again'),
   connectionId: id('connection').optional().describe('A new provider source: the connection to read through'),
   resource: resource.optional(),
-  refreshS: refreshS
-    .optional()
-    .describe(
-      `How often to poll the feed, in seconds, ${MIN_REFRESH_S} to ${MAX_REFRESH_S}; for a new source default ${RSS_REFRESH_S} for rss, ${MIN_REFRESH_S} for the rest`,
-    ),
+  refreshS: refreshS.optional().describe('Seconds between polls'),
   horizonDays: horizonDays.nullable().optional(),
   rowsPath: rowsPath.nullable().optional(),
   photos: photos.optional(),
@@ -735,6 +726,11 @@ export const inputs = {
   }),
   disconnect: z.object({ connectionId: id('connection') }),
   find_connection_resources: z.object({ connectionId: id('connection') }),
+  read_connection_resource: z.object({
+    connectionId: id('connection'),
+    resource: resource.describe('What to read, such as a calendar id'),
+    horizonDays: horizonDays.nullable().default(null),
+  }),
   // ------------------------------------------------------------ data sources
   list_data_sources: z.object({ ...pageInput }),
   get_data_source: z.object({ dataSourceId: id('data source') }),

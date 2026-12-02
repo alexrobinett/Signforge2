@@ -137,6 +137,7 @@ export function squareAdapter(client: { id: string; secret: string }): ProviderA
   return {
     provider: 'square',
     hosts: [host],
+    format: 'json-table',
 
     authorizeUrl({ state }) {
       const url = new URL(`${base}/oauth2/authorize`);
@@ -196,7 +197,8 @@ export function squareAdapter(client: { id: string; secret: string }): ProviderA
         { location_ids: [locationId], states: ['IN_STOCK'], limit: 1000 },
         'counts',
       );
-      return squareMenu({ location, objects: catalog.out, related: catalog.more, counts: counts.out });
+      const data = squareMenu({ location, objects: catalog.out, related: catalog.more, counts: counts.out });
+      return { data, counts: { rows: data.rows.length } };
     },
   };
 }

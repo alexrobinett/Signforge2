@@ -203,7 +203,7 @@ const TAKEOVER_ONLY = ['startsAt', 'endsAt'] as const;
 const saveEntry = defineTool({
   name: 'save_schedule_entry',
   description:
-    "Schedule a playlist, or change a schedule entry's or takeover's draft. Without scheduleEntryId it creates an entry: a playlistId and whom it plays on (target org for every screen, group with groupId, screen with screenId), on the dates, weekdays and daily window given (each in the screen's own time zone; omit them for always); pass an idempotencyKey so a retry cannot create it twice. Which entry wins where they overlap is describe(schedule_entry)'s rules. For a short interruption that cuts in at once, use start_takeover. With scheduleEntryId it changes what you give: the playlist, whom it is aimed at, and for a schedule entry its priority, dates, weekdays and window (null clears one), or for a takeover its startsAt and endsAt (end it early, or extend it to at most 24 hours from its start). Pass the version you read as ifVersion so a change made since is not overwritten. Returns { entry }.",
+    "Schedule a playlist: a playlistId, whom it plays on (target org, group with groupId, screen with screenId), optional dates, weekdays and daily window in the screen's own time zone, and an idempotencyKey. Or change what you give of an entry's or takeover's draft (scheduleEntryId, ifVersion; null clears one). For a short interruption that cuts in at once, use start_takeover. describe(schedule_entry) has which entry wins and what a change may set. Returns { entry }.",
   scope: 'content:draft',
   minRole: 'editor',
   mutates: true,

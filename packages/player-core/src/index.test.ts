@@ -402,7 +402,7 @@ describe('live data', () => {
     expect(sourceStaleS('ical', 300)).toBe(1500);
     expect(sourceStaleS('ical', 3600)).toBe(11_400);
     expect(sourceStaleS('ical', 86_400)).toBe(86_400);
-    for (const format of ['json', 'rss', 'csv', 'json-table', 'provider']) expect(sourceStaleS(format, 300), format).toBeUndefined();
+    for (const format of ['json', 'rss', 'csv', 'json-table']) expect(sourceStaleS(format, 300), format).toBeUndefined();
   });
 
   it('keeps the static value for a live value that does not fit its field, and says why', () => {

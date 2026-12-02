@@ -163,7 +163,7 @@ describe('adding a source from a connection (#89)', () => {
     await store.getState().addResourceSource(ORG, { id: 'L1MAIN', name: 'Main St', kind: 'Location' });
     expect(callTool).toHaveBeenLastCalledWith('save_data_source', {
       name: 'Main St',
-      format: 'provider',
+      format: 'json-table',
       connectionId: 'con_sq',
       resource: 'L1MAIN',
       idempotencyKey: expect.any(String),

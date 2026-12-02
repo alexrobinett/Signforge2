@@ -59,7 +59,7 @@ test('a Square location feeds a Menu Board, and a screen marks what Square has s
   await expect(dialog).toBeHidden();
   const { dataSources } = await tool(page, 'list_data_sources', {});
   const source = dataSources.find((d: { name: string }) => d.name === 'Main St');
-  expect(source).toMatchObject({ format: 'provider', connectionId: connection });
+  expect(source).toMatchObject({ format: 'json-table', connectionId: connection });
   await d1(
     'INSERT INTO data_snapshots (org_id, data_source_id, version, fetched_at, checked_at, data_json) ' +
       `VALUES ('${orgId}', '${source.id}', 'e2e', ${at}, ${at}, '${JSON.stringify(MENU)}')`,

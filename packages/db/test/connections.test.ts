@@ -2,7 +2,7 @@
 // and provider data sources naming a connection.
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { findConnections, NotInOrgError } from '../src/index';
+import { claimDueDataSources, findConnections, NotInOrgError, othersHoldGrant } from '../src/index';
 import { seedTwoOrgs, type Seeded } from '../src/testing';
 
 const NOW = Date.UTC(2026, 10, 18, 12);
@@ -81,7 +81,7 @@ describe('a connection', () => {
   });
 
   it('is named by a data source of its own org only', async () => {
-    const base = { name: 'Cal', format: 'provider' as const, urlEncrypted: 'sealed', refreshS: 300 };
+    const base = { name: 'Cal', format: 'json' as const, urlEncrypted: 'sealed', refreshS: 300 };
     await expect(s.b.scope.dataSources.insert({ ...base, id: 'cal-b', connectionId: s.a.connection })).rejects.toThrow(NotInOrgError);
     await expect(s.b.scope.dataSources.stage.insert({ ...base, id: 'cal-b', connectionId: s.a.connection })).rejects.toThrow(NotInOrgError);
     const own = await s.b.scope.dataSources.insert({ ...base, id: 'cal-b', connectionId: s.b.connection });
@@ -118,10 +118,47 @@ describe('a connection', () => {
   });
 
   it("claims its own org's sources reading through it for a poll now, leased (#89)", async () => {
-    const base = { name: 'Menu', format: 'provider' as const, urlEncrypted: 'sealed', refreshS: 300, nextPollAt: 0 };
+    const base = { name: 'Menu', format: 'json-table' as const, urlEncrypted: 'sealed', refreshS: 300, nextPollAt: 0 };
     await s.a.scope.dataSources.insert({ ...base, id: 'menu-a', connectionId: s.a.connection });
     expect(await s.a.scope.dataSources.claimForConnection(s.a.connection, NOW, 60_000)).toEqual(['menu-a']);
     expect((await s.a.scope.dataSources.get('menu-a'))?.nextPollAt).toBe(NOW + 60_000);
     expect(await s.b.scope.dataSources.claimForConnection(s.a.connection, NOW, 60_000)).toEqual([]);
+  });
+
+  it('claims no source while its lease or gap lasts, making it due instead, which the poll in progress keeps (#89)', async () => {
+    const ds = s.a.scope.dataSources;
+    const conn = await s.a.scope.connections.insert({ provider: 'square', account: 'Café', scopesJson: '[]', status: 'active', createdBy: 'user-a' });
+    await ds.insert({ id: 'menu-lease', name: 'Menu', format: 'json-table', urlEncrypted: 'sealed', refreshS: 300, nextPollAt: 0, connectionId: conn.id });
+    // The cron claims it, leasing it for a minute.
+    expect((await claimDueDataSources(env.DB, NOW, { limit: 100, leaseMs: 60_000, backoffMaxMs: 3_600_000 })).map((c) => c.id)).toContain('menu-lease');
+    const claimed = (await ds.get('menu-lease'))!.nextPollAt;
+    // A webhook within the lease polls nothing, and leaves the source due.
+    expect(await ds.claimForConnection(conn.id, NOW + 5_000, 60_000)).toEqual([]);
+    expect((await ds.get('menu-lease'))?.nextPollAt).toBe(NOW + 5_000);
+    // Nor does the cron, while the lease lasts.
+    expect((await claimDueDataSources(env.DB, NOW + 10_000, { limit: 100, leaseMs: 60_000, backoffMaxMs: 3_600_000 })).map((c) => c.id)).not.toContain('menu-lease');
+    // The poll in progress saves: the source stays due, held for its gap.
+    await ds.savePoll('menu-lease', { source: { nextPollAt: NOW + 300_000, leasedUntil: NOW + 30_000, failures: 0 }, claimedNextPollAt: claimed });
+    expect(await ds.get('menu-lease')).toMatchObject({ nextPollAt: NOW + 5_000, leasedUntil: NOW + 30_000 });
+    expect(await ds.claimForConnection(conn.id, NOW + 20_000, 60_000)).toEqual([]);
+    // Once the gap ends, the cron takes it.
+    expect((await claimDueDataSources(env.DB, NOW + 30_000, { limit: 100, leaseMs: 60_000, backoffMaxMs: 3_600_000 })).map((c) => c.id)).toContain('menu-lease');
+    // A poll whose source nobody made due meanwhile sets its next poll as it says.
+    const next = (await ds.get('menu-lease'))!.nextPollAt;
+    await ds.savePoll('menu-lease', { source: { nextPollAt: NOW + 330_000, leasedUntil: NOW + 60_000 }, claimedNextPollAt: next });
+    expect((await ds.get('menu-lease'))?.nextPollAt).toBe(NOW + 330_000);
+  });
+
+  it('says whether another connection, in any org, holds a grant from the same account, and nothing else (#89)', async () => {
+    const conn = { provider: 'square', account: 'Café', scopesJson: '[]', status: 'active' as const, createdBy: 'user-a', externalId: 'M-HOLD' };
+    const a = await s.a.scope.connections.insert({ ...conn, credentialsSealed: 'sealed-a' });
+    expect(await othersHoldGrant(env.DB, 'square', 'M-HOLD', { orgId: s.a.orgId, id: a.id })).toBe(false);
+    // Disconnected, its credentials gone: it holds none.
+    await s.b.scope.connections.insert({ ...conn, status: 'disconnected' });
+    expect(await othersHoldGrant(env.DB, 'square', 'M-HOLD', { orgId: s.a.orgId, id: a.id })).toBe(false);
+    const b = await s.b.scope.connections.insert({ ...conn, credentialsSealed: 'sealed-b' });
+    expect(await othersHoldGrant(env.DB, 'square', 'M-HOLD', { orgId: s.a.orgId, id: a.id })).toBe(true);
+    expect(await othersHoldGrant(env.DB, 'square', 'M-HOLD', { orgId: s.b.orgId, id: b.id })).toBe(true);
+    expect(await othersHoldGrant(env.DB, 'fake', 'M-HOLD', { orgId: s.a.orgId, id: a.id })).toBe(false);
   });
 });

@@ -164,8 +164,8 @@ const reaches = (shape: unknown, path: string) => readPath(shape, path.replace(/
 
 /**
  * The input's bindings as the contract's, each source one of the org's (`not_found` otherwise)
- * and each path one its feed's shape has. A table binding's source must be a table (a provider source, one whose
- * latest snapshot is), and once it has been read, have every column the mapping names. Undefined when the input has none.
+ * and each path one its feed's shape has. A table binding's source must be a table, and once it
+ * has been read, have every column the mapping names. Undefined when the input has none.
  */
 async function bindingsOf(org: OrgScope, input: z.infer<typeof bindings> | undefined): Promise<Record<string, StoredBinding> | undefined> {
   if (!input) return undefined;
@@ -178,13 +178,10 @@ async function bindingsOf(org: OrgScope, input: z.infer<typeof bindings> | undef
     const format = sources.get(dataSourceId)?.format;
     const feed = isFeedShaped(format) ? FEED_SHAPES[format] : undefined;
     if (table) {
-      // A provider source has its provider's shape: a table once a poll read one (a Square location, #89).
-      const columns = feed === TABLE_SHAPE || format === 'provider' ? await columnsOf(org, dataSourceId) : undefined;
-      if (feed !== TABLE_SHAPE && !columns)
-        problems.push(
-          `binding for "${field}": ${dataSourceId} is ${feed?.what ?? `a ${format} source`}, not a table (csv, json-table, push-table, or a provider source once it has read one)`,
-        );
+      if (feed !== TABLE_SHAPE)
+        problems.push(`binding for "${field}": ${dataSourceId} is ${feed?.what ?? `a ${format} source`}, not a table (csv, json-table or push-table)`);
       else {
+        const columns = await columnsOf(org, dataSourceId);
         const missing = columns ? missingColumns(columns, table) : [];
         if (missing.length)
           problems.push(`binding for "${field}": ${dataSourceId} has no column ${missing.map((c) => `"${c}"`).join(', ')} (it has ${columns?.join(', ')})`);

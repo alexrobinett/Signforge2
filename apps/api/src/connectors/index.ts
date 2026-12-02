@@ -7,6 +7,7 @@ import { othersHoldGrant } from '@signforge/db';
 import { type Connectors, ToolError } from '@signforge/tools';
 import { b64url } from '../data/cipher';
 import { type ProviderAdapter, ProviderError, providerFetch } from './adapter';
+import { googleCalendar } from './google-calendar';
 import { GrantError, type Reader, reader } from './grants';
 import { square } from './square';
 import { openGrant, openVerifier, sealGrant, sealVerifier } from './vault';
@@ -16,7 +17,7 @@ import { openGrant, openVerifier, sealGrant, sealVerifier } from './vault';
  * not configured. Each connector ticket (Google Calendar, Sheets, Square, Slack) adds its own;
  * tests use a fake provider (test/fake-provider.ts).
  */
-const ADAPTERS: readonly ((env: Env) => ProviderAdapter | undefined)[] = [square];
+const ADAPTERS: readonly ((env: Env) => ProviderAdapter | undefined)[] = [googleCalendar, square];
 
 /** The path the providers send the browser back to (api/connections.ts), registered with each provider's OAuth client. */
 export const CALLBACK_PATH = '/api/connections/callback';
@@ -71,6 +72,7 @@ export function connectorsFor(env: Env, deps: ConnectorDeps, redirectUri: string
   };
   return {
     providers: deps.adapters.map((a) => a.provider),
+    formats: Object.fromEntries(deps.adapters.map((a) => [a.provider, a.format])),
 
     begin: async (provider, authorization, state) => {
       const adapter = adapterOf(provider);
@@ -116,6 +118,15 @@ export function connectorsFor(env: Env, deps: ConnectorDeps, redirectUri: string
       through(
         () => reader(env, deps, org, connection, Date.now()),
         (r) => r.read((grant) => r.adapter.resources(grant, r.http)),
+      ),
+
+    read: (org, connection, resource, horizonDays) =>
+      through(
+        () => reader(env, deps, org, connection, Date.now()),
+        async (r) => {
+          const at = { now: Date.now(), horizonDays };
+          return { format: r.adapter.format, ...(await r.read((grant) => r.adapter.fetch(resource, grant, r.http, at))) };
+        },
       ),
   };
 }
