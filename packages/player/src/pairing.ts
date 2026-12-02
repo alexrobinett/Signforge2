@@ -16,6 +16,8 @@ import {
 } from '@signforge/contract';
 
 const POLL_MS = 5000;
+/** Each half of the code's crossfade to a new place under reduced motion. */
+const FADE_MS = 600;
 
 export interface PairingOptions {
   /** The API's device base, `https://<api>/v1/device`. */
@@ -119,14 +121,24 @@ class CodeView {
     this.el.replaceChildren();
   }
 
-  /** A random place that keeps the card on screen. */
+  /**
+   * A random place that keeps the card on screen. The first placement is a new card's first style,
+   * so it is not animated; later ones glide (index.html), or under reduced motion fade out, jump
+   * and fade in.
+   */
   private move(): void {
     const card = this.el.firstElementChild as HTMLElement | null;
     if (!card) return;
-    const x = 10 + Math.random() * 80;
-    const y = 15 + Math.random() * 70;
-    card.style.left = `${x}%`;
-    card.style.top = `${y}%`;
-    card.style.transform = `translate(-${x}%, -${y}%)`;
+    const place = () => {
+      card.style.setProperty('--x', String(Math.random()));
+      card.style.setProperty('--y', String(Math.random()));
+    };
+    if (!card.style.getPropertyValue('--x') || !matchMedia('(prefers-reduced-motion: reduce)').matches) return place();
+    const out = card.animate({ opacity: [1, 0] }, { duration: FADE_MS, fill: 'forwards' });
+    void out.finished.then(() => {
+      place();
+      card.animate({ opacity: [0, 1] }, { duration: FADE_MS });
+      out.cancel();
+    });
   }
 }
