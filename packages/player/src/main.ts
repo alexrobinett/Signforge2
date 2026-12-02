@@ -19,6 +19,9 @@
  *                 ?transition=cut|crossfade|fade|fade<ms>|<ms>  override the playlist transition (testing): a
  *                                 crossfade or fade is 500 ms unless given, a bare <ms> is a crossfade, anything else
  *                                 stops the player at load (src/transition-override.ts)
+ *                 ?rotate=90|270  a portrait screen: turn the page a quarter clockwise (90) or anticlockwise (270), with the
+ *                                 output left as the panel's own. Turning the output instead costs the Pi's compositor a draw
+ *                                 of every frame (#709). Anything else stops the player at load
  *                 ?supervisor=<url>  the device supervisor that powers the panel (default http://127.0.0.1:8091)
  *                 ?source=preview  the CMS editor's preview: play drafts the framing CMS page posts (src/preview.ts)
  *                 ?pairmove=<seconds> how often the pairing code moves (default 60; testing)
@@ -102,6 +105,11 @@ const POLL_OVERRIDE = query.has('poll');
 const STALL_OVERRIDE_MS = query.get('stall') ? Number(query.get('stall')) * 1000 : undefined;
 // Refused at load: a measurement that asked for a transition must not play another.
 const TRANSITION_OVERRIDE = parseTransitionOverride(query.get('transition'));
+const ROTATE = query.get('rotate');
+if (ROTATE !== null) {
+  if (ROTATE !== '90' && ROTATE !== '270') throw new Error(`?rotate=${ROTATE}: expected 90 or 270`);
+  document.documentElement.dataset.rotate = ROTATE;
+}
 /** The longest a spot waits for its data feeds' first load. */
 const DATA_WAIT_MS = 3000;
 const SUPERVISOR = query.get('supervisor') ?? 'http://127.0.0.1:8091';

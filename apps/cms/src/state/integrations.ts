@@ -1,6 +1,8 @@
 /**
- * The Integrations page (issue #80): the sources dialog of one kind (add a feed, change a
- * source's URL, switch a news feed's photos off or on, delete one) and connecting accounts at a provider. The sources and connections
+ * The Integrations page (issue #80): the sources dialog of one kind (add a feed or a push source, change a
+ * source's URL, make a push source's keys again, switch a news feed's photos off or on, delete one) and connecting
+ * accounts at a provider. A push source's token and secret (#86) are made here, sent once, and kept in `issued`
+ * only until the person says they saved them. The sources and connections
  * themselves are Query data (src/queries/integrations.ts); each action invalidates what it changed.
  * The page's filter and search are in its URL.
  */
@@ -13,14 +15,23 @@ import type { SliceCreator } from './store';
 /** A new calendar's look-ahead, as `save_data_source` defaults it. */
 const DEFAULT_HORIZON_DAYS = 30;
 
-/** What the add form makes: feeds by address. Weather is made from a place, in the spot editor (#79). */
-type AddableFormat = Extract<SourceFormat, 'rss' | 'ical'>;
+/** What the add form makes: feeds by address, and push sources. Weather is made from a place, in the spot editor (#79). */
+type AddableFormat = Extract<SourceFormat, 'rss' | 'ical' | 'push' | 'push-table'>;
 
 interface NewSource {
   name: string;
   feedUrl: string;
   /** Null while the field is empty. */
   horizonDays: number | null;
+  /** A push source's: any JSON, or rows for a Menu Board. */
+  pushFormat: Extract<SourceFormat, 'push' | 'push-table'>;
+}
+
+/** A push source's keys, as just made: shown once. */
+interface IssuedKeys {
+  sourceId: string;
+  token: string;
+  secret: string;
 }
 
 interface IntegrationsState {
@@ -38,6 +49,10 @@ interface IntegrationsState {
   settingPhotos: { id: string; photos: boolean } | null;
   /** The source whose deletion is being confirmed: its address is sealed, so it cannot be had back. */
   deleting: ListedSource | null;
+  /** The keys of the push source just added or given new keys, until the person has saved them. */
+  issued: IssuedKeys | null;
+  /** The push source whose new keys are being confirmed: its old ones stop working at once. */
+  rotating: string | null;
   /** The connection whose disconnection is being confirmed: getting it back needs the provider's consent again. */
   disconnecting: ConnectionView | null;
   /** What is happening to which connection (a provider's name for a new one). */
@@ -59,6 +74,12 @@ export interface IntegrationsSlice {
   changeSourceUrl: (orgId: string, source: ListedSource) => Promise<void>;
   /** Whether screens get a news feed's story photos, sent with the version the page read. */
   setSourcePhotos: (orgId: string, source: ListedSource, photos: boolean) => Promise<void>;
+  /** Asks before a push source gets new keys; null takes the question back. */
+  askToRotateKeys: (sourceId: string | null) => void;
+  /** Gives the push source a new token and secret, sent with the version the page read; the old ones stop working. */
+  rotateKeys: (orgId: string, source: ListedSource) => Promise<void>;
+  /** The person saved the keys: they are not shown again. */
+  dismissKeys: () => void;
   /** Opens the confirmation for one source; null closes it. */
   askToDeleteSource: (source: ListedSource | null) => void;
   /** Deletes the source being confirmed. Refused while a spot binds it: the refusal says which. */
@@ -83,7 +104,17 @@ type OpenedDialog = 'sources' | 'delete' | 'disconnect';
 /** The Sources dialog's element id: where focus goes from a confirm over it once its opener is gone. */
 export const SOURCES_DIALOG = 'sources-dialog';
 
-const initialNewSource: NewSource = { name: '', feedUrl: '', horizonDays: DEFAULT_HORIZON_DAYS };
+const initialNewSource: NewSource = { name: '', feedUrl: '', horizonDays: DEFAULT_HORIZON_DAYS, pushFormat: 'push' };
+
+/** 32 random bytes in base64url after `prefix`: what `save_data_source` asks of a push source's token and secret. */
+function randomKey(prefix: string): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return `${prefix}${btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')}`;
+}
+const newKeys = () => ({ token: randomKey('sfpush_'), secret: randomKey('whsec_') });
 
 const initial: IntegrationsState = {
   dialog: null,
@@ -94,6 +125,8 @@ const initial: IntegrationsState = {
   pending: false,
   error: null,
   settingPhotos: null,
+  issued: null,
+  rotating: null,
   deleting: null,
   disconnecting: null,
   connecting: null,
@@ -151,6 +184,19 @@ export const createIntegrationsSlice: SliceCreator<IntegrationsSlice> = (set, ge
     addSource: (orgId, format) =>
       attempt(async () => {
         const { name, feedUrl, horizonDays } = get().integrations.newSource;
+        if (format === 'push' || format === 'push-table') {
+          const { token, secret } = newKeys();
+          const { dataSource } = await callTool('save_data_source', {
+            name: name.trim() || 'Push source',
+            format,
+            ingestToken: token,
+            signingSecret: secret,
+            idempotencyKey: crypto.randomUUID(),
+          });
+          await refresh(orgId);
+          integrations((s) => ({ ...s, adding: false, newSource: initialNewSource, pending: false, issued: { sourceId: dataSource.id, token, secret } }));
+          return;
+        }
         const url = feedUrl.trim();
         await callTool('save_data_source', {
           // Never the address itself: a private calendar's is a secret, and the name is shown.
@@ -190,6 +236,21 @@ export const createIntegrationsSlice: SliceCreator<IntegrationsSlice> = (set, ge
       );
       integrations((s) => ({ ...s, settingPhotos: null }));
     },
+
+    askToRotateKeys: (rotating) => integrations((s) => ({ ...s, rotating, error: null })),
+
+    rotateKeys: (orgId, source) =>
+      attempt(
+        async () => {
+          const { token, secret } = newKeys();
+          await callTool('save_data_source', { dataSourceId: source.id, ingestToken: token, signingSecret: secret, ifVersion: source.version });
+          await refresh(orgId);
+          integrations((s) => ({ ...s, rotating: null, pending: false, issued: { sourceId: source.id, token, secret } }));
+        },
+        (err) => (isStale(err) ? 'This changed since you opened it. Close this and open it again to see it.' : toolMessage(err)),
+      ),
+
+    dismissKeys: () => integrations((s) => ({ ...s, issued: null })),
 
     askToDeleteSource: (deleting) => {
       opened('delete', deleting !== null);

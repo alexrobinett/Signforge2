@@ -10,6 +10,7 @@
  *   A message with a call that failed is retried; a screen told twice syncs twice, and one never
  *   told syncs within 5 minutes anyway.
  */
+import { manifestSummary } from './device/manifests';
 import { screenObject, type PublishNotice } from './device/screens';
 
 /** The dispatcher's `publishLock` for an org: hold the org's lock while `run` runs. */
@@ -26,11 +27,21 @@ export function publishLock(env: Pick<Env, 'ORGS'>, orgId: string) {
   };
 }
 
-/** The queue's consumer: tell every screen of a message at once, and retry a message whose calls did not all reach their screen. */
-export async function deliverNotices(batch: MessageBatch<PublishNotice>, env: Pick<Env, 'SCREENS'>): Promise<void> {
+/**
+ * The queue's consumer: tell every screen of a message at once, and retry a message whose calls did not all reach their
+ * screen. A push's message (#86) tells only the screens whose manifest reads its source.
+ */
+export async function deliverNotices(batch: MessageBatch<PublishNotice>, env: Pick<Env, 'SCREENS' | 'BLOBS'>): Promise<void> {
   await Promise.all(
     batch.messages.map(async (message) => {
-      const told = await Promise.allSettled(message.body.screens.map((s) => screenObject(env, s.screenId).manifest(s.manifestId)));
+      const { screens, source } = message.body;
+      const reads = async (s: { screenId: string; manifestId: string }) =>
+        !source || !!(await manifestSummary(env.BLOBS, source.orgId, s.screenId, s.manifestId))?.dataSources.has(source.id);
+      const told = await Promise.allSettled(
+        screens.map(async (s) => {
+          if (await reads(s)) await screenObject(env, s.screenId).manifest(s.manifestId);
+        }),
+      );
       const failed = told.filter((t) => t.status === 'rejected');
       if (!failed.length) return message.ack();
       console.warn(`[publish] ${failed.length} of ${told.length} screens could not be told; retrying`, failed[0]?.reason);

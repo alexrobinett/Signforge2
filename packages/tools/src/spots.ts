@@ -136,7 +136,7 @@ function placeProblems(m: TemplateManifest, bindings: Record<string, StoredBindi
 }
 
 /**
- * What a news (`rss`), calendar (`ical`) or table (`csv`, `json-table`) source's snapshot holds,
+ * What a news (`rss`), calendar (`ical`) or table (`csv`, `json-table`, `push-table`) source's snapshot holds,
  * one row of each list: the server converts those feeds to the contract's `NewsFeed`,
  * `CalendarFeed` and `TableFeed`, so a path the shape lacks never finds a value. A JSON source's
  * shape is its feed's, unknown until it is polled.
@@ -147,6 +147,7 @@ const FEED_SHAPES = {
   ical: { what: 'a calendar feed', shape: { events: [{ title: '', start: '', end: '', allDay: false, location: '', organizer: '' }] } },
   csv: TABLE_SHAPE,
   'json-table': TABLE_SHAPE,
+  'push-table': TABLE_SHAPE,
 } as const;
 const isFeedShaped = (format: string | undefined): format is keyof typeof FEED_SHAPES => format !== undefined && Object.hasOwn(FEED_SHAPES, format);
 
@@ -178,7 +179,7 @@ async function bindingsOf(org: OrgScope, input: z.infer<typeof bindings> | undef
     const feed = isFeedShaped(format) ? FEED_SHAPES[format] : undefined;
     if (table) {
       if (feed !== TABLE_SHAPE)
-        problems.push(`binding for "${field}": ${dataSourceId} is ${feed?.what ?? `a ${format} source`}, not a table (csv or json-table)`);
+        problems.push(`binding for "${field}": ${dataSourceId} is ${feed?.what ?? `a ${format} source`}, not a table (csv, json-table or push-table)`);
       else {
         const columns = await columnsOf(org, dataSourceId);
         const missing = columns ? missingColumns(columns, table) : [];

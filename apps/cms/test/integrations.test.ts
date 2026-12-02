@@ -7,7 +7,9 @@ import {
   failingWords,
   type ListedSource,
   hasAddress,
+  isPush,
   KIND_WORD,
+  pushExample,
   shows,
   sourcesOf,
   sourceState,
@@ -137,8 +139,8 @@ describe('the catalogue', () => {
   const all = CATALOGUE.flatMap((g) => g.items);
   const count = (show: Parameters<typeof shows>[1], sources: ListedSource[] = []) => all.filter((c) => shows(c, show, '', sources)).length;
 
-  it("has the board's connectors: 6 built, 16 planned and 4 for later", () => {
-    expect([count('all'), count('built'), count('planned'), count('later')]).toEqual([26, 6, 16, 4]);
+  it("has the board's connectors: 7 built, 15 planned and 4 for later", () => {
+    expect([count('all'), count('built'), count('planned'), count('later')]).toEqual([26, 7, 15, 4]);
   });
 
   it('counts a built connector as connected once the org has a source of its kind', () => {
@@ -181,5 +183,38 @@ describe('CSV and JSON tables (issue #84)', () => {
     expect(failingWords(source({ name: 'Lunch menu', format: 'csv', failures: 1, lastError: 'sheet-not-published' }), clock)).toMatch(
       /^The Lunch menu file is a Google Sheet that is no longer published to the web: its last check failed\./,
     );
+  });
+});
+
+describe('push sources (issue #86)', () => {
+  const row = CATALOGUE.flatMap((g) => g.items).find((c) => c.name === 'Webhook push');
+  const till = source({ id: 'till', name: 'Till', format: 'push-table', nextPollAt: null, lastCheckedAt: null });
+
+  it('are built, one catalogue row for both formats, with no address to type', () => {
+    expect(row).toMatchObject({ state: 'built', kind: 'push' });
+    const free = source({ id: 'queue', format: 'push', nextPollAt: null });
+    expect(row && sourcesOf(row, [till, free, source()]).map((s) => s.id)).toEqual(['till', 'queue']);
+    expect(isPush(till) && isPush(free) && !isPush(source())).toBe(true);
+    expect(hasAddress(till)).toBe(false);
+  });
+
+  it('say the last push, or that none came yet, and a refused one in words', () => {
+    expect(sourceState(till, clock)).toEqual({ word: 'no push yet', tone: 'waiting' });
+    expect(sourceState({ ...till, lastCheckedAt: NOW - 60_000 }, clock)).toEqual({ word: 'last push 9:39 AM', tone: 'ok' });
+    const refused = { ...till, failures: 2, lastError: 'missing-column', lastCheckedAt: Date.parse('2026-11-18T15:05:00Z') };
+    expect(sourceState(refused, clock)).toEqual({ word: 'refused 2×', tone: 'failing' });
+    expect(failingWords(refused, clock)).toBe(
+      'The Till source sent rows without a column a spot uses: its last 2 pushes were refused. Its screens show the 7:05 AM copy.',
+    );
+    // Screens hold a push until the next one, however old (#86).
+    expect(failingWords({ ...refused, lastCheckedAt: NOW - 25 * 3_600_000 }, clock)).toContain('Its screens show the Tue 8:40 AM copy.');
+  });
+
+  it('give a curl example on this address, signed by the recipe, with the keys from the environment', () => {
+    const example = pushExample('https://cms.example', till);
+    expect(example).toContain("curl -X POST 'https://cms.example/v1/ingest/till'");
+    expect(example).toContain('-H "Authorization: Bearer $INGEST_TOKEN"');
+    expect(example).toContain(`printf '%s.%s' "$TS" "$BODY" | openssl dgst -sha256 -hmac "$SIGNING_SECRET"`);
+    expect(example).toContain(`BODY='[{"Item":"Soup","Price":"4.50"}]'`);
   });
 });
