@@ -196,6 +196,9 @@ describe('a signed push', () => {
       [SRC, '{"rows": 1}', 'not-a-table'],
       [SRC, menu([{ Item: 'Pho' } as { Item: string; Price: string }]), 'missing-column'],
       ['free', '{"queue":', 'malformed'],
+      // Nested past the stack's depth, from a caller who signs: refused, not a 500.
+      ['free', `${'['.repeat(30_000)}${']'.repeat(30_000)}`, 'malformed'],
+      [SRC, `${'['.repeat(30_000)}${']'.repeat(30_000)}`, 'not-a-table'],
     ];
     for (const [i, [id, body, reason]] of cases.entries()) {
       const res = await push(id, { body, at: NOW + 10_000 + i * 1000 });

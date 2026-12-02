@@ -127,7 +127,9 @@ export async function ingest(env: IngestEnv, request: Request, id: string, clock
     // Decided once saved, not on arrival: a nudge sent while this push was read and saved carried the old data.
     await nudge(env, org, id, init.manifests, clock());
     return Response.json({ version: fetchedAt }, { status: 202 });
-  } catch (e) {
+  } catch (caught) {
+    // A document nested past the stack's depth, which reading or measuring it recurses into, is malformed, not a 500.
+    const e = caught instanceof RangeError ? new Refused('malformed', { cause: caught }) : caught;
     if (!(e instanceof Refused || e instanceof FeedError)) throw e;
     await org.dataSources.savePoll(id, { source: { nextPollAt: 0, failures: row.failures + 1, lastError: e.code } });
     return Response.json({ error: 'the data was refused; the last good copy stays', reason: e.code }, { status: 422 });

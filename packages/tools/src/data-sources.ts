@@ -26,6 +26,12 @@ const PROVIDER_FIELDS =
   'a provider source takes connectionId and resource; a push source ingestToken and signingSecret, together; any other format feedUrl only';
 const NOT_POLLED = 'a push source is not polled: it takes no refreshS';
 
+/** A pair whose token is its secret: the token goes with every push, so the HMAC key would too. */
+const samePushKeys = (v: { ingestToken?: string; signingSecret?: string }) =>
+  v.ingestToken !== undefined && v.ingestToken === v.signingSecret
+    ? invalidFields('the ingestToken and signingSecret must differ: the token goes with every push, the secret never', 'signingSecret')
+    : undefined;
+
 const PUSH_FIELDS = ['ingestToken', 'signingSecret'] as const;
 const isPush = (format: string) => PUSH_FORMATS.some((f) => f === format);
 
@@ -192,7 +198,7 @@ function newSourceOf(input: z.infer<typeof saveDataSourceInput>): { refused: Too
         ...(['name', 'format'] as const).filter((k) => input[k] === undefined),
       ),
     };
-  const refused = formatRefusal(input, format);
+  const refused = formatRefusal(input, format) ?? samePushKeys(input);
   if (refused) return { refused };
   const locator = locatorOf({ ...input, format });
   if (!locator) return { refused: invalidFields(PROVIDER_FIELDS, ...locatorPaths(input, format)) };
@@ -211,6 +217,8 @@ export function sourceRefusal(input: z.infer<typeof saveDataSourceInput>, curren
   const fixed = (['id', 'format', 'connectionId'] as const).filter((k) => input[k] !== undefined);
   if (fixed.length)
     return invalidFields(`a data source's ${fixed.join(', ')} ${fixed.length > 1 ? 'are' : 'is'} fixed once made: add another source for another`, ...fixed);
+  const same = samePushKeys(input);
+  if (same) return same;
   if (current === undefined) return undefined;
   const refused = formatRefusal(input, current);
   if (refused) return refused;

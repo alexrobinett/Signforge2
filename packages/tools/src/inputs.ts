@@ -509,6 +509,8 @@ const pushSecret = (what: string) =>
   z
     .string()
     .regex(/^[A-Za-z0-9_-]{32,128}$/, '32 to 128 characters of A-Z, a-z, 0-9, _ and -')
+    // Not a measure of randomness: it refuses only a key no random source makes (32 random bytes in hex or base64url have 16 or more).
+    .refine((v) => new Set(v).size >= 8, 'at least 8 different characters: make it from 32 random bytes')
     .describe(`A push source's ${what}, made by you`);
 
 // Strict, as every save is: a field it does not take is refused by name, not dropped (review of #499).

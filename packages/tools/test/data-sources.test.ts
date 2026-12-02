@@ -526,8 +526,8 @@ describe("a person's change that reaches screens with no publish (owner decision
 });
 
 describe('push sources (#86)', () => {
-  const TOKEN = 'tok_'.padEnd(43, 'a');
-  const SECRET = 'sec_'.padEnd(43, 'b');
+  const TOKEN = 'tok_0123456789abcdefghijklmnopqrstuvwxyz';
+  const SECRET = 'sec_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
   let p: SeededOrg;
   let pusher: Caller;
   const push = async <T = any>(name: string, input: unknown): Promise<T> => {
@@ -544,7 +544,7 @@ describe('push sources (#86)', () => {
     const { dataSource } = await push('save_data_source', { id: 'till', name: 'Till', format: 'push', ingestToken: TOKEN, signingSecret: SECRET });
     expect(dataSource).toMatchObject({ id: 'till', format: 'push', nextPollAt: null, failures: 0 });
     expect((await p.scope.dataSources.get('till'))?.urlEncrypted).toBe(`sealed:push-org/till:${JSON.stringify({ token: TOKEN, secret: SECRET })}`);
-    const rotated = { ingestToken: 'new_'.padEnd(43, 'c'), signingSecret: 'new_'.padEnd(43, 'd') };
+    const rotated = { ingestToken: 'new_token_0123456789abcdefghijklmnopq', signingSecret: 'new_secret_0123456789ABCDEFGHIJKLMNOP' };
     await push('save_data_source', { dataSourceId: 'till', ...rotated });
     expect((await p.scope.dataSources.get('till'))?.urlEncrypted).toContain(rotated.signingSecret);
     const seen = JSON.stringify([dataSource, await push('list_data_sources', {}), await push('get_data_source', { dataSourceId: 'till' })]);
@@ -579,5 +579,20 @@ describe('push sources (#86)', () => {
     expect(await paths({ name: 'x', format: 'json', feedUrl: 'https://a.example.com/', signingSecret: SECRET })).toEqual(['signingSecret']);
     expect(await paths({ dataSourceId: 'till', signingSecret: SECRET })).toEqual(['ingestToken', 'signingSecret']);
     expect(await paths({ dataSourceId: 'till', feedUrl: 'https://a.example.com/' })).toEqual(['feedUrl']);
+  });
+
+  it('refuses a token equal to the secret, which would put the HMAC key in every request, and keys of fewer than 8 different characters', async () => {
+    const refusal = async (input: Record<string, unknown>) => {
+      const r = await dispatch(registry, 'save_data_source', input, pusher);
+      if (r.ok) throw new Error('saved');
+      return { message: r.message, paths: (r.details as { path: string }[]).map((d) => d.path) };
+    };
+    expect(await refusal({ name: 'x', format: 'push', ingestToken: SECRET, signingSecret: SECRET })).toEqual({
+      message: expect.stringContaining('must differ'),
+      paths: ['signingSecret'],
+    });
+    expect((await refusal({ dataSourceId: 'till', ingestToken: TOKEN, signingSecret: TOKEN })).paths).toEqual(['signingSecret']);
+    expect((await refusal({ name: 'x', format: 'push', ingestToken: 'abcdefg'.repeat(5), signingSecret: SECRET })).paths).toEqual(['ingestToken']);
+    expect((await refusal({ name: 'x', format: 'push', ingestToken: TOKEN, signingSecret: 'a'.repeat(32) })).paths).toEqual(['signingSecret']);
   });
 });
