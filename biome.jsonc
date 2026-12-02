@@ -2,7 +2,15 @@
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true, "defaultBranch": "master" },
   "files": {
-    "includes": ["**", "!**/worker-configuration.d.ts", "!**/routeTree.gen.ts", "!packages/cli/test/golden", "!spike/pi-perf", "!spike/rive-promo", "!examples/stress-v2/portrait/media"]
+    "includes": [
+      "**",
+      "!**/worker-configuration.d.ts",
+      "!**/routeTree.gen.ts",
+      "!packages/cli/test/golden",
+      "!spike/pi-perf",
+      "!spike/rive-promo",
+      "!examples/stress-v2/portrait/media"
+    ]
   },
   "formatter": { "includes": ["**", "!**/*.md"], "indentStyle": "space", "indentWidth": 2, "lineWidth": 160 },
   "javascript": { "formatter": { "quoteStyle": "single" } },
