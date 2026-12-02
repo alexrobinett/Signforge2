@@ -2,6 +2,10 @@
 
 A takeover for emergencies and notices. What it draws and why are in `docs/template-spec.md` (Alert).
 
+## Moving a spot to 2.0.0 (#465)
+
+2.0.0 gives a headline in Thai, Burmese, Arabic, Hebrew or Vietnamese the line height its fonts need, so a wrapped headline's marks no longer paint into its other lines. English and other Latin headlines look exactly as on 1.3.1. Every text field takes at most three marks on one character, where 1.x took four, so the version is a major one. Move each spot with a Version move (`save_spot` with 2.0.0's `templateVersionId`, or **Use version** in the spot editor) and publish. The save refuses a spot with four marks on a character until they are cut to three.
+
 ## Moving a spot to 1.1.0 (#230)
 
 1.1.0 draws the QR code at 40vmin, so a link of up to 213 bytes scans from 2 m on a 55-inch panel. 1.0.x draws it at 23vmin. A spot keeps the template version it was made on until someone moves it (a Version move: `save_spot` with another `templateVersionId`, or Use version in the spot editor). Seeding 1.1.0 adds it beside 1.0.x, and every 1.0.x spot keeps the small code until it is moved and published.
