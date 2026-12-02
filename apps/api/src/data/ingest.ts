@@ -3,8 +3,9 @@
  * updates a `push` or `push-table` source at once, instead of a poll reading it. The request carries
  *
  * - `Authorization: Bearer <ingest token>`,
- * - `SignForge-Timestamp: <Unix seconds>`, within `REPLAY_WINDOW_S` of the server's clock and later than the last
- *   push's (409 if not: a captured push sent again cannot roll back a newer one),
+ * - `SignForge-Timestamp: <Unix seconds>`, within `REPLAY_WINDOW_S` of the server's clock and not older than the last
+ *   push's (409 if older: a captured push sent again cannot roll back a newer one; one signed in the same second is
+ *   taken, so a burst keeps its last push),
  * - `SignForge-Signature: v1=<hex HMAC-SHA256 of "<timestamp>.<body>" under the signing secret>`
  *   (the outgoing webhook's recipe, ../deliveries.ts),
  * - `Content-Type: application/json` and a body of at most `MAX_SNAPSHOT_BYTES`.
@@ -108,7 +109,7 @@ export async function ingest(env: IngestEnv, request: Request, id: string, clock
   // Deleted since its credentials were read.
   if (!row) return refuse(404, 'no such push source');
   // The window alone would let a captured push be sent again within it, rolling back a newer one.
-  if (!(await org.dataSources.claimPush(id, Number(timestamp)))) return refuse(409, 'SignForge-Timestamp must be later than the last push taken');
+  if (!(await org.dataSources.claimPush(id, Number(timestamp)))) return refuse(409, 'SignForge-Timestamp must not be older than the last push taken');
   try {
     const data = read(row.format, row.rowsPath, body);
     if (snapshotBytes(data) > MAX_SNAPSHOT_BYTES) throw new Refused('too-large');

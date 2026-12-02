@@ -2291,15 +2291,15 @@ export function scoped(d1: D1Database, orgId: string) {
           .orderBy(asc(s.dataSources.id))
           .all(),
       /**
-       * Take a signed push's timestamp (#86) as push source `dataSourceId`'s latest: true if it is later than the last
-       * one taken, false for a replay (or no such source), writing nothing. One statement, so two pushes cannot both take it.
+       * Take a signed push's timestamp (#86) as push source `dataSourceId`'s latest: true if it is not older than the last
+       * one taken, false for an older one (or no such source), writing nothing. One statement, so two pushes cannot both take it.
        */
       claimPush: async (dataSourceId: string, signedAt: number) => {
         const ds = s.dataSources;
         const taken = await db
           .update(ds)
           .set({ pushSignedAt: signedAt })
-          .where(and(eq(ds.orgId, orgId), eq(ds.id, dataSourceId), or(isNull(ds.pushSignedAt), lt(ds.pushSignedAt, signedAt))))
+          .where(and(eq(ds.orgId, orgId), eq(ds.id, dataSourceId), or(isNull(ds.pushSignedAt), lte(ds.pushSignedAt, signedAt))))
           .returning({ id: ds.id })
           .get();
         return taken !== undefined;

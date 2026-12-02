@@ -253,25 +253,34 @@ describe('a push refused before its signature is trusted', () => {
     expect(JSON.parse((await other.scope.dataSources.snapshot(SRC))!.dataJson)).toMatchObject({ rows: [['Theirs', '1']] });
   });
 
-  it('refuses with 409 a push signed no later than the last one taken, writing nothing and nudging no one: a replay cannot roll it back', async () => {
+  it('refuses with 409 a push signed earlier than the last one taken, writing nothing and nudging no one: a replay cannot roll it back', async () => {
     const { push, sent } = world();
     await addPushSource(o, 'replayed', 'push');
     const a = { body: '{"price":1}', at: NOW + 7_200_000 };
     expect((await push('replayed', a)).status).toBe(202);
-    expect((await push('replayed', { body: '{"price":2}', at: a.at + 60_000 })).status).toBe(202);
+    const latest = { body: '{"price":2}', at: a.at + 60_000 };
+    const taken = await push('replayed', latest);
+    expect(taken.status).toBe(202);
     const before = await stateOf(o, 'replayed');
     const told = sent.length;
-    // The first request again, its signature still good and inside the window, and the latest again.
-    for (const replay of [
-      { ...a, at: a.at + 120_000, timestamp: String(a.at / 1000) },
-      { body: '{"price":2}', at: a.at + 120_000, timestamp: String(a.at / 1000 + 60) },
-    ]) {
-      const res = await push('replayed', replay);
-      expect([res.status, await res.json()]).toEqual([409, { error: 'SignForge-Timestamp must be later than the last push taken' }]);
-    }
+    // The first request again, its signature still good and inside the window.
+    const res = await push('replayed', { ...a, at: a.at + 120_000, timestamp: String(a.at / 1000) });
+    expect([res.status, await res.json()]).toEqual([409, { error: 'SignForge-Timestamp must not be older than the last push taken' }]);
     expect(await stateOf(o, 'replayed')).toEqual(before);
+    // The latest again, as a sender retries it after a timeout: taken, the same version, and only its check time moves.
+    const again = await push('replayed', { ...latest, at: a.at + 120_000, timestamp: String(latest.at / 1000) });
+    expect([again.status, await again.json()]).toEqual([202, await taken.json()]);
+    expect(await o.scope.dataSources.snapshot('replayed')).toEqual({ ...before.snapshot, checkedAt: a.at + 120_000 });
     expect(JSON.parse(before.snapshot!.dataJson)).toEqual({ price: 2 });
     expect(sent).toHaveLength(told);
+  });
+
+  it('takes each of a burst of pushes signed in one second, keeping the last', async () => {
+    const { push } = world();
+    await addPushSource(o, 'burst', 'push');
+    const at = NOW + 9_000_000;
+    for (const [i, price] of [1, 2, 3].entries()) expect((await push('burst', { body: `{"price":${price}}`, at: at + i * 100 })).status).toBe(202);
+    expect(JSON.parse((await o.scope.dataSources.snapshot('burst'))!.dataJson)).toEqual({ price: 3 });
   });
 
   it('counts pushes per source once the token is known, and refuses one over the limit with Retry-After, writing nothing', async () => {
