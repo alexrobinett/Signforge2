@@ -83,7 +83,13 @@ export const CATALOGUE: ConnectorGroup[] = [
     name: 'Point of sale and menus',
     why: 'Prices, stock and sold-out items straight from the till.',
     items: [
-      planned('SQ', 'Square', 'Item prices and sold-out flags for menu boards.'),
+      {
+        mono: 'SQ',
+        name: 'Square',
+        does: "A location's items, prices and sold-out flags for menu boards, fresh within seconds. Connect a Square account, then add a location.",
+        state: 'built',
+        kind: 'provider',
+      },
       planned('TO', 'Toast', 'Menus, prices and 86’d items for restaurants.'),
       planned('SH', 'Shopify', 'Product prices and stock for promos.'),
       planned('CL', 'Clover', 'Inventory prices and stock levels.'),

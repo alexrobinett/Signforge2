@@ -135,3 +135,50 @@ describe('push sources (#86)', () => {
     expect(store.getState().integrations.issued).toBeNull();
   });
 });
+
+describe('adding a source from a connection (#89)', () => {
+  beforeEach(() => void vi.stubGlobal('document', { activeElement: null }));
+  afterEach(() => void vi.unstubAllGlobals());
+  const connection = {
+    id: 'con_sq',
+    provider: 'square',
+    account: 'Corner Café',
+    scopes: [],
+    status: 'active' as const,
+    expiresAt: null,
+    createdBy: 'u',
+    lastError: null,
+    createdAt: 0,
+    updatedAt: 0,
+  };
+
+  it("lists the connection's locations, then adds the one picked as a provider source and closes", async () => {
+    const { store, invalidate } = makeStore();
+    callTool.mockResolvedValueOnce({ resources: [{ id: 'L1MAIN', name: 'Main St', kind: 'Location' }] });
+    await store.getState().pickResource(connection);
+    expect(callTool).toHaveBeenLastCalledWith('find_connection_resources', { connectionId: 'con_sq' });
+    expect(store.getState().integrations.picking).toEqual({ connection, resources: [{ id: 'L1MAIN', name: 'Main St', kind: 'Location' }] });
+
+    callTool.mockResolvedValueOnce({ dataSource: { id: 'main-st' } });
+    await store.getState().addResourceSource(ORG, { id: 'L1MAIN', name: 'Main St', kind: 'Location' });
+    expect(callTool).toHaveBeenLastCalledWith('save_data_source', {
+      name: 'Main St',
+      format: 'provider',
+      connectionId: 'con_sq',
+      resource: 'L1MAIN',
+      idempotencyKey: expect.any(String),
+    });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: dataSourceKeys.all(ORG), exact: true });
+    expect(store.getState().integrations.picking).toBeNull();
+  });
+
+  it('says why the locations could not be read, and keeps the dialog open', async () => {
+    const { store } = makeStore();
+    callTool.mockRejectedValueOnce(new Refusal('conflict', 'the provider no longer accepts this connection; connect the account again'));
+    await store.getState().pickResource(connection);
+    expect(store.getState().integrations).toMatchObject({
+      picking: { connection, resources: null },
+      error: 'the provider no longer accepts this connection; connect the account again',
+    });
+  });
+});

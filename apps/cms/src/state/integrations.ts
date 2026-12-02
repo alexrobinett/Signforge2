@@ -1,12 +1,13 @@
 /**
  * The Integrations page (issue #80): the sources dialog of one kind (add a feed or a push source, change a
  * source's URL, make a push source's keys again, switch a news feed's photos off or on, delete one) and connecting
- * accounts at a provider. A push source's token and secret (#86) are made here, sent once, and kept in `issued`
+ * accounts at a provider, and adding a source from one of a connection's resources (a Square location, #89). A push source's token and secret (#86) are made here, sent once, and kept in `issued`
  * only until the person says they saved them. The sources and connections
  * themselves are Query data (src/queries/integrations.ts); each action invalidates what it changed.
  * The page's filter and search are in its URL.
  */
 import type { ConnectionView, ListedSource, SourceFormat, SourceKind } from '~/lib/integrations';
+import type { ToolOutput } from '@signforge/tools/outputs';
 import { callTool, isStale, Refusal, toolMessage } from '~/lib/tools';
 import { connectionKeys } from '~/queries/integrations';
 import { dataSourceKeys } from '~/queries/spots';
@@ -58,7 +59,11 @@ interface IntegrationsState {
   /** What is happening to which connection (a provider's name for a new one). */
   connecting: { id: string; doing: 'connect' | 'disconnect' } | null;
   connectError: string | null;
+  /** The connection a source is being added from, and what it can read (null while that is read); null while closed. */
+  picking: { connection: ConnectionView; resources: ConnectionResource[] | null } | null;
 }
+
+type ConnectionResource = ToolOutput<'find_connection_resources'>['resources'][number];
 
 export interface IntegrationsSlice {
   integrations: IntegrationsState;
@@ -90,6 +95,10 @@ export interface IntegrationsSlice {
   askToDisconnect: (connection: ConnectionView | null) => void;
   /** Disconnects the connection being confirmed. */
   disconnect: (orgId: string) => Promise<void>;
+  /** Opens the dialog that adds a source from one of what the connection can read, read from the provider now; null closes it. */
+  pickResource: (connection: ConnectionView | null) => Promise<void>;
+  /** Adds a source reading `resource` through the connection being picked from. */
+  addResourceSource: (orgId: string, resource: ConnectionResource) => Promise<void>;
   /**
    * A dialog closed (its `onCloseAutoFocus`): focus goes back to what opened it while that can take it;
    * else, from a confirm over the Sources dialog, to that dialog (its deleted row's button is gone, or
@@ -99,7 +108,7 @@ export interface IntegrationsSlice {
   focusBack: (dialog: OpenedDialog, e: Event) => void;
 }
 
-type OpenedDialog = 'sources' | 'delete' | 'disconnect';
+type OpenedDialog = 'sources' | 'delete' | 'disconnect' | 'pick';
 
 /** The Sources dialog's element id: where focus goes from a confirm over it once its opener is gone. */
 export const SOURCES_DIALOG = 'sources-dialog';
@@ -131,6 +140,7 @@ const initial: IntegrationsState = {
   disconnecting: null,
   connecting: null,
   connectError: null,
+  picking: null,
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -299,6 +309,33 @@ export const createIntegrationsSlice: SliceCreator<IntegrationsSlice> = (set, ge
       } catch (err) {
         integrations((s) => ({ ...s, connecting: null, connectError: toolMessage(err) }));
       }
+    },
+
+    async pickResource(connection) {
+      opened('pick', connection !== null);
+      integrations((s) => ({ ...s, picking: connection && { connection, resources: null }, pending: false, error: null }));
+      if (!connection) return;
+      await attempt(async () => {
+        const { resources } = await callTool('find_connection_resources', { connectionId: connection.id });
+        // Closed, or opened on another connection, while it was read.
+        integrations((s) => (s.picking?.connection.id === connection.id ? { ...s, picking: { connection, resources }, pending: false } : s));
+      });
+    },
+
+    async addResourceSource(orgId, resource) {
+      const picking = get().integrations.picking;
+      if (!picking) return;
+      await attempt(async () => {
+        await callTool('save_data_source', {
+          name: resource.name,
+          format: 'provider',
+          connectionId: picking.connection.id,
+          resource: resource.id,
+          idempotencyKey: crypto.randomUUID(),
+        });
+        await refresh(orgId);
+        integrations((s) => ({ ...s, picking: null, pending: false }));
+      });
     },
   };
 };
