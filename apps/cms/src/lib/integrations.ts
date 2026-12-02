@@ -21,8 +21,10 @@ export const kindOf = ({ format, connectionId }: Pick<ListedSource, 'format' | '
 /** An account the org connected at a provider, as `list_connections` lists it; never its credentials. */
 export type ConnectionView = ToolOutput<'list_connections'>['connections'][number];
 
-/** A provider's name as people write it: `google` is Google. */
-export const providerName = (provider: string) => provider.charAt(0).toUpperCase() + provider.slice(1);
+const PROVIDER_NAMES: Record<string, string> = { 'google-calendar': 'Google Calendar' };
+
+/** A provider's name as people write it: `google-calendar` is Google Calendar, `square` Square. */
+export const providerName = (provider: string) => PROVIDER_NAMES[provider] ?? provider.charAt(0).toUpperCase() + provider.slice(1);
 
 type ConnectorState = 'built' | 'planned' | 'later';
 
@@ -34,6 +36,8 @@ export interface Connector {
   state: ConnectorState;
   /** A built connector that makes data sources: the kind of the sources it makes. */
   kind?: SourceKind;
+  /** A connector set up on a page of its own once its provider is offered here: the provider, and the page. */
+  setup?: { provider: string; to: '/integrations/google-calendar' };
 }
 
 interface ConnectorGroup {
@@ -60,7 +64,14 @@ export const CATALOGUE: ConnectorGroup[] = [
         state: 'built',
         kind: 'ical',
       },
-      planned('GC', 'Google Calendar', 'Pick calendars and rooms after signing in with Google; no public links.'),
+      {
+        mono: 'GC',
+        name: 'Google Calendar',
+        does: 'Pick calendars and rooms after signing in with Google; no public links. Into the Agenda and Room status templates.',
+        state: 'built',
+        kind: 'provider',
+        setup: { provider: 'google-calendar', to: '/integrations/google-calendar' },
+      },
       planned('365', 'Microsoft 365 / Outlook', 'Calendars and room resources from Exchange Online.'),
       planned('GS', 'Google Sheets', 'A sheet as a menu or price list; one row per item.'),
       { mono: '{ }', name: 'CSV or JSON URL', does: 'Any file on the web, its rows mapped onto a Menu Board’s items.', state: 'built', kind: 'table' },

@@ -137,8 +137,8 @@ describe('the catalogue', () => {
   const all = CATALOGUE.flatMap((g) => g.items);
   const count = (show: Parameters<typeof shows>[1], sources: ListedSource[] = []) => all.filter((c) => shows(c, show, '', sources)).length;
 
-  it("has the board's connectors: 5 built, 17 planned and 4 for later", () => {
-    expect([count('all'), count('built'), count('planned'), count('later')]).toEqual([26, 5, 17, 4]);
+  it("has the board's connectors: 6 built (Google Calendar since #87), 16 planned and 4 for later", () => {
+    expect([count('all'), count('built'), count('planned'), count('later')]).toEqual([26, 6, 16, 4]);
   });
 
   it('counts a built connector as connected once the org has a source of its kind', () => {

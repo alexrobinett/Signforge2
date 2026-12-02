@@ -17,6 +17,7 @@ import { createAgentDrawerSlice, type AgentDrawerSlice } from './agent-drawer';
 import { createAssetsSlice, type AssetsSlice } from './assets';
 import { createAuditSlice, type AuditSlice } from './audit';
 import { createBrandKitsSlice, type BrandKitsSlice } from './brand-kits';
+import { createCalendarSetupSlice, type CalendarSetupSlice } from './calendar-setup';
 import { createConnectSlice, type ConnectSlice } from './connect';
 import { createGroupsSlice, type GroupsSlice } from './groups';
 import { createIntegrationsSlice, type IntegrationsSlice } from './integrations';
@@ -48,6 +49,7 @@ export type AppState = UiSlice &
   PlaylistEditorSlice &
   SpotSourceSlice &
   IntegrationsSlice &
+  CalendarSetupSlice &
   AuditSlice &
   BrandKitsSlice &
   PublishingSlice &
@@ -88,6 +90,7 @@ export function createAppStore(deps: StoreDeps): AppStore {
     ...createPlaylistEditorSlice(set, get, deps),
     ...createBrandKitsSlice(set, get, deps),
     ...createIntegrationsSlice(set, get, deps),
+    ...createCalendarSetupSlice(set, get, deps),
     ...createAuditSlice(set, get, deps),
     ...createPublishingSlice(set, get, deps),
     ...createScheduleSlice(set, get, deps),
