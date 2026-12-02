@@ -28,11 +28,18 @@ const connectors: Connectors = {
   finish: async (_provider, authorization, code, connection) => {
     if (refuseCode) throw new ToolError('invalid_input', 'the provider refused the code (invalid_grant)');
     expect(authorization.verifierSealed).toBe(`verifier-for:${authorization.orgId}/${authorization.stateHash}`);
-    return { credentialsSealed: `grant:${connection.orgId}/${connection.id}:${code}`, account: 'facilities@example.test', scopes: ['read'], expiresAt: 1_000 };
+    return {
+      credentialsSealed: `grant:${connection.orgId}/${connection.id}:${code}`,
+      account: 'facilities@example.test',
+      externalId: 'ACCOUNT-1',
+      scopes: ['read'],
+      expiresAt: 1_000,
+    };
   },
   revoke: async (_provider, connection, credentialsSealed) => {
     revoked.push(`${connection.id}:${credentialsSealed}`);
   },
+  resources: async (org, connection) => [{ id: `${org.orgId}/${connection.id}`, name: 'Main St', kind: 'Location' }],
 };
 
 const callerOf = (org: SeededOrg, role: Caller['role'], userId: string): Caller => ({
@@ -95,7 +102,10 @@ describe('connecting an account', () => {
       createdBy: 'user-editor',
     });
     expect(JSON.stringify(connection)).not.toContain('grant:');
-    expect(await owner.org.connections.get(connection.id)).toMatchObject({ credentialsSealed: `grant:${o.orgId}/${connection.id}:the-code` });
+    expect(await owner.org.connections.get(connection.id)).toMatchObject({
+      credentialsSealed: `grant:${o.orgId}/${connection.id}:the-code`,
+      externalId: 'ACCOUNT-1',
+    });
 
     // A replay of the same state.
     expect(await result('finish_connection', { oauthState, code: 'the-code' }, editor)).toMatchObject({ ok: false, error: 'not_found' });
@@ -252,5 +262,16 @@ describe('a provider data source', () => {
       error: 'not_found',
       message: expect.stringContaining(other.connection),
     });
+  });
+});
+
+describe('finding what a connection can read (#89)', () => {
+  it("lists its resources for a member who may publish, through the org's own connection only", async () => {
+    const connection = await connect();
+    expect(await call('find_connection_resources', { connectionId: connection.id })).toEqual({
+      resources: [{ id: `${o.orgId}/${connection.id}`, name: 'Main St', kind: 'Location' }],
+    });
+    expect(await result('find_connection_resources', { connectionId: connection.id }, stranger)).toMatchObject({ ok: false, error: 'not_found' });
+    expect(await result('find_connection_resources', { connectionId: connection.id }, viewer)).toMatchObject({ ok: false, error: 'forbidden' });
   });
 });

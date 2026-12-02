@@ -1137,6 +1137,17 @@ export const outputs = {
     expiresAt: z.number(),
   }),
   finish_connection: z.object({ connection: connectionOutput }),
+  find_connection_resources: z.object({
+    resources: z
+      .array(
+        z.object({
+          id: z.string().describe("A source's resource"),
+          name: z.string(),
+          kind: z.string().describe('What it is: Location'),
+        }),
+      )
+      .describe('What the account can read'),
+  }),
   disconnect: z.object({
     deleted: z.boolean().describe('Whether the connection is gone; false while data sources read through it'),
     dataSourceIds: z.array(z.string()).describe('The data sources that read through it, which now fail as disconnected'),

@@ -156,6 +156,7 @@ const finishConnection = defineTool({
     const connection = write(
       org.connections.stage.update(target, {
         account: grant.account,
+        externalId: grant.externalId,
         scopesJson: JSON.stringify(grant.scopes),
         credentialsSealed: grant.credentialsSealed,
         expiresAt: grant.expiresAt,
@@ -193,4 +194,24 @@ const disconnect = defineTool({
   },
 });
 
-export const connectionTools = [listConnections, startConnection, finishConnection, disconnect];
+const findConnectionResources = defineTool({
+  name: 'find_connection_resources',
+  description:
+    "Find what a connected account can read, for a provider source's resource: a Square account's locations. Read from the provider now. Needs the right to publish, as adding the source does; each call counts against the caller's rate limit. Returns { resources: [{ id, name, kind }] }.",
+  scope: 'content:read',
+  minRole: 'editor',
+  mutates: false,
+  needs: ['connectors', 'rateLimit'],
+  input: inputs.find_connection_resources,
+  output: outputs.find_connection_resources,
+  example: { connectionId: 'con_example' },
+  handler: async ({ org, input, scopes, services: { connectors, rateLimit } }) => {
+    // What an account can read is as private as what it reads (#122).
+    if (!scopes.includes('content:publish'))
+      throw new ToolError('forbidden', "Reading through a person's connection needs the right to publish: ask someone who may publish to set the source up");
+    if (!(await rateLimit('table_read'))) throw new ToolError('rate_limited', 'too many reads; wait a minute and try again');
+    return { resources: await connectors.resources(org, await requireConnection(org, input.connectionId)) };
+  },
+});
+
+export const connectionTools = [listConnections, startConnection, finishConnection, disconnect, findConnectionResources];

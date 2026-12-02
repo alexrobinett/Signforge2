@@ -8,8 +8,9 @@ import { type Connectors, registry } from '../src';
 export const connectors: Connectors = {
   providers: ['google'],
   begin: async (_provider, _authorization, state) => ({ authorizeUrl: `https://accounts.test/authorize?state=${state}`, verifierSealed: 'sealed-verifier' }),
-  finish: async () => ({ credentialsSealed: 'sealed-grant', account: 'someone@example.test', scopes: ['read'], expiresAt: null }),
+  finish: async () => ({ credentialsSealed: 'sealed-grant', account: 'someone@example.test', externalId: null, scopes: ['read'], expiresAt: null }),
   revoke: async () => undefined,
+  resources: async () => [{ id: 'cal-1', name: 'Rooms', kind: 'Calendar' }],
 };
 
 /** A pending authorization of `orgId`'s, started by `actorId`, for finish_connection's example state. */

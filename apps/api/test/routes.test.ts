@@ -50,6 +50,8 @@ const WRITERS: Record<string, string> = {
     'the player promote workflow (#628): moves a player_releases row to stable, or with dryRun reads only (releases.test.ts); not audited, as register',
   'POST /v1/ingest/:id':
     "a system's push into one push data source (#86): its snapshot and its failures, as a poll writes them, behind that source's token and signature (ingest.test.ts); not audited, as a poll is not: the source's owner made the token, and the snapshot is the record",
+  'POST /v1/webhooks/square':
+    "Square's signed webhook (#89): the newest event taken on each connection to the seller it names, then a poll of their sources, as the cron's writes it (square.test.ts); not audited, as a poll is not",
 };
 /** Middleware each tree mounts on its whole prefix. A wildcard on any other path is a route and fails. */
 const MIDDLEWARE = new Set(['ALL /api/*', 'ALL /v1/device/*', 'ALL /admin/*', 'ALL /v1/player-releases/*']);
@@ -209,8 +211,9 @@ describe('requests', () => {
       };
       const input = Object.fromEntries(Object.entries(example).map(([k, v]) => [k, orgIds[k] ?? v]));
       const res = await owner.tool(tool.name, input);
-      // find_places and read_table ask a third party, here a closed port (vitest.config.ts): only that they write nothing counts.
-      if (tool.name !== 'find_places' && tool.name !== 'read_table') expect(res.status, tool.name).toBe(200);
+      // find_places and read_table ask a third party, here a closed port (vitest.config.ts), and find_connection_resources reads
+      // through a connection the example does not name: only that they write nothing counts.
+      if (!['find_places', 'read_table', 'find_connection_resources'].includes(tool.name)) expect(res.status, tool.name).toBe(200);
       expect(ours(), tool.name).toEqual([]);
     }
 

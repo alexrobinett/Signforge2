@@ -100,6 +100,7 @@ export const NEVER_OFFERED: ReadonlySet<string> = new Set([
   // Connections: a provider's OAuth, and its data afterwards.
   'list_connections',
   'disconnect',
+  'find_connection_resources',
   // Code that runs on screens.
   'register_template_version',
 ]);

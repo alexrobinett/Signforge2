@@ -109,8 +109,9 @@ export function fakeProvider({ rotateRefreshTokens = false }: { rotateRefreshTok
       const { grant, scopes } = await client.exchange(a, http, now);
       const me = await http(`https://${API}/v1/me`, { headers: { authorization: `Bearer ${grant.accessToken}` } });
       const { email }: { email: string } = await me.json();
-      return { grant, scopes, account: email };
+      return { grant, scopes, account: email, externalId: null };
     },
+    resources: async () => [...resources.keys()].map((id) => ({ id, name: id, kind: 'Resource' })),
     fetch: async (resource, grant, http) => {
       const res = await http(`https://${API}/v1/resources/${encodeURIComponent(resource)}`, { headers: { authorization: `Bearer ${grant.accessToken}` } });
       if (res.status === 401) throw new ProviderError('unauthorized', 'the provider refused the access token');

@@ -77,6 +77,7 @@ describe('the registry', () => {
       'describe',
       'disconnect',
       'finalize_upload',
+      'find_connection_resources',
       'find_places',
       'finish_connection',
       'get_agent_draft',

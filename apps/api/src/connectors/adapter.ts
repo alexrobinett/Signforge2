@@ -33,6 +33,15 @@ export class ProviderError extends Error {
   }
 }
 
+/** One thing a connection can read, as a person picks it: a Square location. */
+interface ProviderResource {
+  /** What a source names as its resource. */
+  id: string;
+  name: string;
+  /** What it is, in a few words: "Location". */
+  kind: string;
+}
+
 /** `fetch` as an adapter gets it: to its own hosts only (`providerFetch`). */
 export type ProviderFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -43,16 +52,21 @@ export interface ProviderAdapter {
   hosts: readonly string[];
   /** The provider's authorize URL for one authorization: `state`, and the PKCE challenge (S256). */
   authorizeUrl(a: { state: string; codeChallenge: string; redirectUri: string }): string;
-  /** The grant for an authorization code, and the account it is for and the scopes it grants. */
+  /**
+   * The grant for an authorization code, the account it is for (its name, and the provider's own id for it where the
+   * provider's webhooks name it, else null) and the scopes it grants.
+   */
   exchange(
     a: { code: string; codeVerifier: string; redirectUri: string },
     http: ProviderFetch,
     now: number,
-  ): Promise<{ grant: Grant; account: string; scopes: string[] }>;
+  ): Promise<{ grant: Grant; account: string; externalId: string | null; scopes: string[] }>;
   /** A fresh access token. A grant the provider refuses is `invalid_grant`. */
   refresh(grant: Grant, http: ProviderFetch, now: number): Promise<Grant>;
   /** Revoke the grant at the provider. Absent for a provider that cannot. */
   revoke?(grant: Grant, http: ProviderFetch): Promise<void>;
+  /** What the account can read, for a person to pick from. An access token the provider refuses is `unauthorized`. */
+  resources(grant: Grant, http: ProviderFetch): Promise<ProviderResource[]>;
   /** The resource's data, as a snapshot holds it. An access token the provider refuses is `unauthorized`. */
   fetch(resource: string, grant: Grant, http: ProviderFetch): Promise<unknown>;
 }

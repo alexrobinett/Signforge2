@@ -52,6 +52,15 @@ interface ConnectorSettings {
    * changing it loses every connection's credentials (each then needs reconnecting).
    */
   CONNECTION_KEY?: string;
+  /**
+   * Square's application id (src/connectors/square.ts), from the owner's Square Developer Console: a sandbox
+   * application's starts `sandbox-`, and reaches Square's sandbox. Unset: Square is not offered.
+   */
+  SQUARE_APPLICATION_ID?: string;
+  /** Its application secret, for revoking a seller's grant. A secret. */
+  SQUARE_APPLICATION_SECRET?: string;
+  /** The signature key of the application's webhook subscription (src/connectors/square-webhook.ts). A secret. Unset: webhooks are refused. */
+  SQUARE_WEBHOOK_SIGNATURE_KEY?: string;
 }
 /** The built-in agent's model providers (src/agent). */
 interface AgentSettings {

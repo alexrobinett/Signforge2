@@ -145,10 +145,18 @@ export interface Connectors {
     authorization: { orgId: string; stateHash: string; verifierSealed: string },
     code: string,
     connection: { orgId: string; id: string },
-  ): Promise<{ credentialsSealed: string; account: string; scopes: string[]; expiresAt: number | null }>;
+  ): Promise<{ credentialsSealed: string; account: string; externalId: string | null; scopes: string[]; expiresAt: number | null }>;
   /** Revoke the sealed grant at the provider, where it can. A failure there is logged, not thrown: the credentials are deleted anyway. */
   revoke(provider: string, connection: { orgId: string; id: string }, credentialsSealed: string): Promise<void>;
+  /**
+   * What the connection can read, for a person to pick a source's resource from (a Square account's locations), read
+   * from the provider now with its grant, refreshed first where it runs out. A connection that cannot be read
+   * through, or a provider that fails, is a `ToolError`.
+   */
+  resources(org: OrgScope, connection: ConnectionRow): Promise<{ id: string; name: string; kind: string }[]>;
 }
+
+type ConnectionRow = NonNullable<Awaited<ReturnType<OrgScope['connections']['get']>>>;
 
 /** What a test of an org's key came to: the models the provider offers it, or why it could not be reached, in a word. */
 export type AiProviderTest = { ok: true; models: string[] } | { ok: false; problem: 'refused' | 'busy' | 'unreachable' | 'blocked' };
@@ -315,7 +323,8 @@ export interface ToolContext<I, D extends DataScope = OrgScope, N extends Servic
  * What the adapter counts against a rate limit, keyed by what it knows of the caller (the API: the
  * member and the address). `pairing_claim`: every claim of a pairing code, right or wrong.
  * `place_search`: every `find_places`, each a request to a third party's free service.
- * `table_read`: every `read_table`, each a fetch of a URL the caller typed.
+ * `table_read`: every `read_table`, each a fetch of a URL the caller typed, and every read through a connection now
+ * (`find_connection_resources`).
  * `chat_turn`: every turn of the agent's drawer (#267), each one to several model requests, counted
  * apart from the org's daily turns so one person cannot spend them all in a minute.
  * `page_read`: every link the agent's fill reads (#263, #314), a fetch of a URL the caller pasted, which

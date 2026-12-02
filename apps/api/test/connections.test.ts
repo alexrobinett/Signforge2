@@ -7,7 +7,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { ProviderError, type ProviderFetch, providerFetch } from '../src/connectors/adapter';
 import { oauth2 } from '../src/connectors/oauth';
 import { openGrant, sealGrant } from '../src/connectors/vault';
-import { pollDataSources, REFRESH_MARGIN_MS } from '../src/data/poller';
+import { REFRESH_MARGIN_MS } from '../src/connectors/grants';
+import { pollDataSources } from '../src/data/poller';
 import { Client, email, testApp } from './client';
 import { fakeProvider } from './fake-provider';
 
