@@ -65,7 +65,8 @@ describe('a reply over /mcp that is no finished turn', () => {
       expect(record.errors, JSON.stringify(body)).toEqual(['model_unreadable']);
       expect(record.modelCalls).toBe(1);
     }
-  });
+    // Four whole tasks over /mcp, each with its own org: past vitest's 5 s on a busy CI runner (PR #730's run).
+  }, 30_000);
 });
 
 describe("the tasks' checks", () => {
