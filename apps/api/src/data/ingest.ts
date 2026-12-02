@@ -3,9 +3,9 @@
  * updates a `push` or `push-table` source at once, instead of a poll reading it. The request carries
  *
  * - `Authorization: Bearer <ingest token>`,
- * - `SignForge-Timestamp: <Unix seconds>`, within `REPLAY_WINDOW_S` of the server's clock and not older than the last
- *   push's (409 if older: a captured push sent again cannot roll back a newer one; one signed in the same second is
- *   taken, so a burst keeps its last push),
+ * - `SignForge-Timestamp: <Unix seconds>`, at most `REPLAY_WINDOW_S` behind the server's clock and `MAX_AHEAD_S` ahead,
+ *   and not older than the last push's (409 if older: a captured push sent again cannot roll back a newer one; one
+ *   signed in the same second is taken, so a burst keeps its last push),
  * - `SignForge-Signature: v1=<hex HMAC-SHA256 of "<timestamp>.<body>" under the signing secret>`
  *   (the outgoing webhook's recipe, ../deliveries.ts),
  * - `Content-Type: application/json` and a body of at most `MAX_SNAPSHOT_BYTES`.
@@ -36,8 +36,14 @@ import { openFeedUrl } from './cipher';
 import { sha256Hex } from './feed-photos';
 import { computeBoundFields } from './poller';
 
-/** How far a push's timestamp may be from the server's clock, either way: an older one is a replay. */
+/** How far a push's timestamp may be behind the server's clock: an older one is a replay. */
 const REPLAY_WINDOW_S = 300;
+/**
+ * How far a push's timestamp may be ahead of the server's clock. A push taken holds off every one signed earlier, so a
+ * sender's clock running this fast delays its next on-time pushes by this much at most (#724). A clock kept by NTP is
+ * within a second; 30 s also takes one left to drift for weeks, and is three of the nudge's 10 s gaps.
+ */
+const MAX_AHEAD_S = 30;
 
 type IngestEnv = Pick<Env, 'DB' | 'DATA_SOURCE_KEY' | 'ENVIRONMENT' | 'INGEST_LIMIT' | 'ORGS' | 'PUBLISH_NOTICES'>;
 
@@ -106,8 +112,9 @@ export async function ingest(env: IngestEnv, request: Request, id: string, clock
   const body = new TextDecoder().decode(bytes);
 
   const timestamp = request.headers.get('signforge-timestamp') ?? '';
-  if (!/^\d{1,12}$/.test(timestamp) || Math.abs(now / 1000 - Number(timestamp)) > REPLAY_WINDOW_S)
-    return refused('clock', 401, `SignForge-Timestamp must be the Unix time in seconds, within ${REPLAY_WINDOW_S} s of now`);
+  const ahead = Number(timestamp) - now / 1000;
+  if (!/^\d{1,12}$/.test(timestamp) || ahead < -REPLAY_WINDOW_S || ahead > MAX_AHEAD_S)
+    return refused('clock', 401, `SignForge-Timestamp must be the Unix time in seconds, at most ${REPLAY_WINDOW_S} s old and ${MAX_AHEAD_S} s ahead`);
   const signature = /^v1=([0-9a-f]{64})$/i.exec(request.headers.get('signforge-signature') ?? '')?.[1] ?? '';
   if (!(await same(signature.toLowerCase(), await hmacHex(secret, `${timestamp}.${body}`))))
     return refused('signature', 401, 'SignForge-Signature does not match the body and timestamp');
