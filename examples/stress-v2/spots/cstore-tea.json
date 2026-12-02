@@ -1,0 +1,20 @@
+{
+  "name": "Iced tea 2 for $5",
+  "kind": "template",
+  "template": "cstore-promo",
+  "durationMs": 5000,
+  "data": {
+    "quantity": "2",
+    "price": "5",
+    "points": "500",
+    "promo": "Any 2 iced teas",
+    "product": "Iced Tea",
+    "detail": "Peach, lemon or green, 1 L",
+    "disclaimer": "Members earn double points this week."
+  },
+  "assets": {
+    "imageLeft": "bottle-green.svg",
+    "imageCenter": "bottle-orange.svg",
+    "imageRight": "bottle-green.svg"
+  }
+}
