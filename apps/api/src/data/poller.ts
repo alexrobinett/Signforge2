@@ -286,7 +286,7 @@ async function read(run: Run, org: OrgScope, row: DataSourceRow, locator: string
   const validators = skipValidators ? {} : { etag: row.etag, lastModified: row.lastModified };
   const res = await guardedFetch(locator, validators, run.guards).catch((e: unknown) => {
     // Google refusing a sheet's CSV is the sheet not published, which its owner can change (#85).
-    if (e instanceof FetchError && sheetNotPublished(locator, e.status)) throw new PollFailure('sheet-not-published', { cause: e });
+    if (format === 'csv' && e instanceof FetchError && sheetNotPublished(locator, e)) throw new PollFailure('sheet-not-published', { cause: e });
     throw e;
   });
   if (res.status === 'not-modified') {

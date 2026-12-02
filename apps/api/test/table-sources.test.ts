@@ -220,11 +220,11 @@ describe("a Google Sheet's link (#85)", () => {
   const SERVED = 'https://doc-00-48-sheets.googleusercontent.com/pub/x/y/1796219875000/1/*/e@2PACX-1vRKr?gid=1310204758&single=true&output=csv';
 
   /** Google as it answered on 2026-12-02: a published tab, a 307 to googleusercontent.com and the CSV there; otherwise `refused`. */
-  const google = (refused?: number): FetchGuards => ({
+  const google = (refused?: number, body = '<!DOCTYPE html><html>Sign in</html>'): FetchGuards => ({
     resolve: async () => ['142.250.80.46'],
     fetch: async (input) => {
       const url = String(input instanceof Request ? input.url : input);
-      if (url === SHEET && refused) return new Response('<!DOCTYPE html><html>Sign in</html>', { status: refused, headers: { 'content-type': 'text/html' } });
+      if (url === SHEET && refused) return new Response(body, { status: refused, headers: { 'content-type': 'text/html' } });
       if (url === SHEET) return new Response(null, { status: 307, headers: { location: SERVED } });
       if (url === SERVED) return new Response('First name,State,Join date\r\nAnn,WI,2/2/1990\r\n', { headers: { 'content-type': 'text/csv; charset=utf-8' } });
       return new Response('nope', { status: 404 });
@@ -253,6 +253,32 @@ describe("a Google Sheet's link (#85)", () => {
     await expect(tableReader({ ...google(), fetch: async () => new Response('', { status: 401 }) }).read({ url: URL_, format: 'csv' })).rejects.toMatchObject({
       details: { reason: 'http-status' },
     });
+  });
+
+  it("says a 403, Cloudflare's refusal or a JSON read's refusal as the address's own error, not as an unpublished sheet", async () => {
+    const reason = (guards: FetchGuards, format: 'csv' | 'json-table') =>
+      tableReader(guards)
+        .read({ url: SHEET, format })
+        .catch((e: { details: { reason: string } }) => e.details.reason);
+    expect(await reason(google(403), 'csv')).toBe('http-status');
+    expect(await reason(google(403, 'error code: 1003'), 'csv')).toBe('blocked-address');
+    expect(await reason(google(401), 'json-table')).toBe('http-status');
+  });
+
+  it('fails a polled JSON source at a sheet link Google refuses as an HTTP error', async () => {
+    await o.scope.dataSources.update(src, { nextPollAt: Number.MAX_SAFE_INTEGER });
+    const id = 'tables-org-sheet-json';
+    await o.scope.dataSources.insert({
+      id,
+      name: 'Sheet as JSON',
+      format: 'json-table',
+      urlEncrypted: await feedUrlSealer(env).seal({ orgId: o.orgId, id }, SHEET),
+      refreshS: 300,
+      nextPollAt: NOW,
+    });
+    await poll(google(401), NOW);
+    expect(await o.scope.dataSources.get(id)).toMatchObject({ failures: 1, lastError: 'http-status' });
+    await o.scope.dataSources.update(id, { nextPollAt: Number.MAX_SAFE_INTEGER });
   });
 
   it('fails a polled sheet that stopped being published as sheet-not-published, keeping what it had', async () => {

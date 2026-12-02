@@ -35,7 +35,7 @@ export function tableReader(guards: FetchGuards): TableReader {
         return table;
       } catch (e) {
         if (!(e instanceof FetchError || e instanceof FeedError)) throw e;
-        const reason = e instanceof FetchError && sheetNotPublished(url, e.status) ? 'sheet-not-published' : e.code;
+        const reason = format === 'csv' && e instanceof FetchError && sheetNotPublished(url, e) ? 'sheet-not-published' : e.code;
         // biome-ignore lint/style/useErrorCause: the cause is passed, in the options argument; the rule reads only the second argument.
         throw new ToolError('invalid_input', `Could not read the table: ${WHY[reason] ?? e.message}`, { reason }, false, { cause: e });
       }

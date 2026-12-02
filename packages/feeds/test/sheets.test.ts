@@ -19,6 +19,12 @@ describe('a Google Sheets link as a CSV URL', () => {
     [`https://docs.google.com/spreadsheets/u/1/d/${ID}/view`, `${SHEET}/export?format=csv`],
     [`${SHEET}`, `${SHEET}/export?format=csv`],
     [`${SHEET}/export?format=xlsx&gid=3`, `${SHEET}/export?format=csv&gid=3`],
+    // Google honours an export link's range, so a source reading part of a tab keeps reading that part.
+    [`${SHEET}/export?format=csv&gid=3&range=A1:B3`, `${SHEET}/export?format=csv&gid=3&range=A1%3AB3`],
+    // An older Publish link carries the sheet's own id; a published sheet need not be shared by link, so it stays published.
+    [`${SHEET}/pub?output=csv`, `${SHEET}/pub?output=csv`],
+    [`${SHEET}/pub?gid=5&single=true&output=csv`, `${SHEET}/pub?gid=5&single=true&output=csv`],
+    [`${SHEET}/pubhtml`, `${SHEET}/pub?output=csv`],
   ])('reads %s as %s', (link, csv) => {
     expect(sheetCsvUrl(link)).toBe(csv);
   });
@@ -40,9 +46,13 @@ describe('a Google Sheets link as a CSV URL', () => {
   });
 
   it("names Google's refusals of a sheet's CSV URL, and only those", () => {
-    for (const status of [401, 403, 404, 410]) expect(sheetNotPublished(`${PUB}/pub?output=csv`, status), String(status)).toBe(true);
-    expect(sheetNotPublished(`${SHEET}/export?format=csv`, 500)).toBe(false);
-    expect(sheetNotPublished('https://example.com/menu.csv', 401)).toBe(false);
-    expect(sheetNotPublished(`${SHEET}/export?format=csv`, undefined)).toBe(false);
+    const answered = (status: number) => ({ code: 'http-status', status });
+    for (const status of [401, 404, 410]) expect(sheetNotPublished(`${PUB}/pub?output=csv`, answered(status)), String(status)).toBe(true);
+    // Google was never seen answering 403 for a sheet; Cloudflare refusing the address is one, and so says that.
+    expect(sheetNotPublished(`${PUB}/pub?output=csv`, answered(403))).toBe(false);
+    expect(sheetNotPublished(`${PUB}/pub?output=csv`, { code: 'blocked-address', status: 403 })).toBe(false);
+    expect(sheetNotPublished(`${SHEET}/export?format=csv`, answered(500))).toBe(false);
+    expect(sheetNotPublished('https://example.com/menu.csv', answered(401))).toBe(false);
+    expect(sheetNotPublished(`${SHEET}/export?format=csv`, { code: 'timeout' })).toBe(false);
   });
 });

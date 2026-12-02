@@ -16,6 +16,7 @@
  */
 import { type LiveSourceDef, readPath, type TableFeed, type TemplateManifest } from '@signforge/contract';
 import { madeBySpotEditor, type WeatherUnits } from '@signforge/compiler/weather';
+import { sheetCsvUrl } from '@signforge/feeds';
 import { bindAll, type PlaceView, placeModeOf, type TableFormat, weatherSource, weatherToKeep, weatherToReuse, withPlaceMode } from '~/lib/live-data';
 import type { SpotView } from '~/lib/spots';
 import { callTool, Refusal, toolMessage } from '~/lib/tools';
@@ -301,7 +302,7 @@ export const createSpotSourceSlice: SliceCreator<SpotSourceSlice> = (set, get, {
         const url = tableUrl.trim();
         const id = await create(t.orgId, {
           // Never the address itself, as for a feed: it may be a secret. A Google Sheet's host would name every sheet alike (#85).
-          name: tableName.trim() || (URL.canParse(url) ? new URL(url).hostname.replace(/^docs\.google\.com$/, 'Google Sheet') : 'Table'),
+          name: tableName.trim() || (sheetCsvUrl(url) ? 'Google Sheet' : URL.canParse(url) ? new URL(url).hostname : 'Table'),
           format: tableFormat,
           feedUrl: url,
           ...(tableFormat === 'json-table' && rowsPath.trim() ? { rowsPath: rowsPath.trim() } : {}),
