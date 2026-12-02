@@ -90,6 +90,14 @@ describe('connecting a Google account', () => {
     expect(google.liveRefreshTokens()).toHaveLength(live);
     expect((await json(await owner.tool('list_connections', {}))).connections).toHaveLength(1);
   });
+
+  it('refuses an answer that names no primary calendar, rather than an account with no name', async () => {
+    const { authorizeUrl } = await json(await owner.tool('start_connection', { provider: 'google-calendar' }));
+    const back = google.consent(authorizeUrl, { account: '' });
+    const res = await owner.get(`${back.pathname}${back.search}`);
+    expect(new URL(res.headers.get('location') ?? '', 'https://api.test').searchParams.get('connectionError')).toBeTruthy();
+    expect((await json(await owner.tool('list_connections', {}))).connections).toHaveLength(1);
+  });
 });
 
 describe('a Google calendar as an agenda source', () => {
@@ -163,7 +171,14 @@ describe('a Google calendar as an agenda source', () => {
       timeMax: new Date(now + 14 * DAY).toISOString(),
       eventTypes: 'default',
     });
-    expect(asked?.get('fields')).not.toMatch(/description|email/);
+    expect(asked?.get('fields')).not.toMatch(/description|email|nextPageToken/);
+  });
+
+  it('refuses a resource of . or .., which would leave the calendar path', async () => {
+    for (const resource of ['.', '..', ' .. ']) {
+      const res = await owner.tool('read_connection_resource', { connectionId, resource });
+      expect(res.status, resource).toBe(400);
+    }
   });
 
   it('reads a calendar now for the setup, with what it skipped, storing nothing', async () => {

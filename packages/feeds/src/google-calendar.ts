@@ -9,7 +9,7 @@ type CalendarEvent = CalendarFeed['events'][number];
  * and the only ones the API asks Google for (its `fields` mask): never a description, an
  * attendee's address or the organiser's.
  */
-export const GOOGLE_EVENT_FIELDS = 'items(status,visibility,summary,location,start,end,organizer/displayName,attendees(self,responseStatus)),nextPageToken';
+export const GOOGLE_EVENT_FIELDS = 'items(status,visibility,summary,location,start,end,organizer/displayName,attendees(self,responseStatus))';
 
 export interface GoogleCalendarOptions {
   /** The moment the events are read at. Events that have ended by then are dropped. */

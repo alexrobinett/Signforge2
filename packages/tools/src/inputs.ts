@@ -121,6 +121,8 @@ const resource = z
   .trim()
   .min(1)
   .max(1024)
+  // A dot segment would leave the provider's path for the resource (`/calendars/..` reads `/calendar/v3/events`).
+  .refine((r) => r !== '.' && r !== '..', 'a resource cannot be . or ..')
   .describe('Provider sources only: what to read at the provider, such as a calendar id or a sheet range. Stored encrypted and never shown again');
 
 /** Slack's incoming-webhook URL (docs.slack.dev, Sending messages using incoming webhooks, read 2026-11-18). */

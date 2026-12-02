@@ -74,8 +74,9 @@ export function googleCalendar(env: Pick<Env, 'GOOGLE_CALENDAR_CLIENT_ID' | 'GOO
         throw new ProviderError('scope', 'the account did not grant both calendar scopes');
       }
       // The primary calendar's id is the account's address: the one thing shown of it.
-      const primary = await getJson(http, grant, `${API}/users/me/calendarList/primary?fields=id`);
-      return { grant, scopes, account: typeof primary.id === 'string' ? primary.id : '' };
+      const { id } = await getJson(http, grant, `${API}/users/me/calendarList/primary?fields=id`);
+      if (typeof id !== 'string' || !id) throw new ProviderError('malformed', "Google's answer named no primary calendar");
+      return { grant, scopes, account: id };
     },
 
     async resources(grant, http) {
