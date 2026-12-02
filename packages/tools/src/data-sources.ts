@@ -9,6 +9,7 @@
  */
 import type { DataSnapshot } from '@signforge/contract';
 import { type DataSourceRow, newId, type OrgScope, published } from '@signforge/db';
+import { sheetCsvUrl } from '@signforge/feeds';
 import { staleAge } from '@signforge/player-core';
 import type { z } from 'zod';
 import { page } from './paging';
@@ -25,6 +26,9 @@ const PROVIDER_FIELDS = 'a provider source takes connectionId and resource, and 
 /** What a new source reads: a provider source a resource through its connection, a feed its URL; none if it is given the other's fields. */
 const locatorOf = (v: { format: string; feedUrl?: string; connectionId?: string; resource?: string }) =>
   (v.format === 'provider' ? !v.feedUrl && v.connectionId && v.resource : !v.connectionId && !v.resource && v.feedUrl) || undefined;
+
+/** The URL a source of `format` reads for the one given: a Google Sheets link, for a csv source, its tab's CSV export (#85). */
+const readUrl = (format: string, url: string) => (format === 'csv' ? (sheetCsvUrl(url) ?? url) : url);
 
 /** How many place sources stand in for each source (#241): the places screens show now; one kept only for Undo is not counted. */
 async function placeCounts(org: OrgScope): Promise<Map<string, number>> {
@@ -171,7 +175,7 @@ function newSourceOf(input: z.infer<typeof saveDataSourceInput>): { refused: Too
   if (refused) return { refused };
   const locator = locatorOf({ ...input, format });
   if (!locator) return { refused: invalidFields(PROVIDER_FIELDS, ...locatorPaths(input, format)) };
-  return { name, format, locator };
+  return { name, format, locator: readUrl(format, locator) };
 }
 
 /**
@@ -196,7 +200,7 @@ export function sourceRefusal(input: z.infer<typeof saveDataSourceInput>, curren
 
 const saveDataSource = defineTool({
   name: 'save_data_source',
-  description: `Add a feed the server polls for spots to bind to, or change one. Without dataSourceId it adds one: a name, a format, and a feedUrl (a provider source: a connectionId and its resource); at most ${MAX_DATA_SOURCES} per organization. The first poll runs within a minute; it polls every refreshS seconds after, by default every ${RSS_REFRESH_S} for rss and ${MIN_REFRESH_S} for the rest. Pass an idempotencyKey so a retry cannot add it twice. With dataSourceId it changes what you give: its name, feed URL (a provider source: its resource), refresh, calendar look-ahead, a json-table's rows path (null clears either) or whether a news feed's photos are shown; a new URL or resource is polled afresh within a minute. A source's format and connection are fixed once made. Pass the version you read as ifVersion so a change made since is not overwritten. Returns { dataSource }.`,
+  description: `Add a feed the server polls for spots to bind to, or change one. Without dataSourceId it adds one: a name, a format, and a feedUrl (a provider source: a connectionId and its resource; a csv source's may be a Google Sheets link, which reads its tab's CSV); at most ${MAX_DATA_SOURCES} per organization. The first poll runs within a minute; it polls every refreshS seconds after, by default every ${RSS_REFRESH_S} for rss and ${MIN_REFRESH_S} for the rest. Pass an idempotencyKey so a retry cannot add it twice. With dataSourceId it changes what you give: its name, feed URL (a provider source: its resource), refresh, calendar look-ahead, a json-table's rows path (null clears either) or whether a news feed's photos are shown; a new URL or resource is polled afresh within a minute. A source's format and connection are fixed once made. Pass the version you read as ifVersion so a change made since is not overwritten. Returns { dataSource }.`,
   scope: 'content:draft',
   minRole: 'editor',
   mutates: true,
@@ -258,7 +262,7 @@ const saveDataSource = defineTool({
     if (refused) throw refused;
     // A new feed, or new rows in it, starts clean: the old one's validators and failures say nothing about it.
     // Feed photos' own read-afresh rule (packages/db `feed-photos.ts`) resets the rest when `photos` or the URL changes.
-    const locator = input.feedUrl ?? input.resource;
+    const locator = input.feedUrl === undefined ? input.resource : readUrl(row.format, input.feedUrl);
     const clean = { etag: null, lastModified: null, failures: 0, lastError: null, nextPollAt: 0 };
     const fresh = {
       ...(locator ? { urlEncrypted: await feedUrls.seal({ orgId: org.orgId, id: row.id }, locator), ...clean } : {}),
@@ -315,7 +319,7 @@ const findPlaces = defineTool({
 const readTable = defineTool({
   name: 'read_table',
   description:
-    "Read a CSV or JSON table at a URL now, as the poller would read it as a csv or json-table source, to see its columns and rows before adding it or mapping its columns onto a list field. Nothing is stored. Each read counts against the caller's rate limit; over it, rate_limited. A file that cannot be read is invalid_input, saying why. Returns { table: { columns, rows } }.",
+    "Read a CSV or JSON table at a URL now, as the poller would read it as a csv or json-table source (for csv, a Google Sheets link reads its tab's CSV: the sheet must be published to the web, or shared so anyone with the link can view it), to see its columns and rows before adding it or mapping its columns onto a list field. Nothing is stored. Each read counts against the caller's rate limit; over it, rate_limited. A file that cannot be read is invalid_input, saying why. Returns { table: { columns, rows } }.",
   scope: 'content:read',
   minRole: 'viewer',
   mutates: false,
@@ -326,7 +330,7 @@ const readTable = defineTool({
   example: { feedUrl: 'https://example.com/menu.csv', format: 'csv' },
   handler: async ({ input, services: { tables, rateLimit } }) => {
     if (!(await rateLimit('table_read'))) throw new ToolError('rate_limited', 'too many table reads; wait a minute and try again');
-    return { table: await tables.read({ url: input.feedUrl, format: input.format, rowsPath: input.rowsPath }) };
+    return { table: await tables.read({ url: readUrl(input.format, input.feedUrl), format: input.format, rowsPath: input.rowsPath }) };
   },
 });
 

@@ -137,3 +137,31 @@ describe('a spot whose shared source cannot be made', () => {
     expect(p.error()).toMatch(/Could not reach SignForge/);
   });
 });
+
+describe("a table source's default name (#85)", () => {
+  /** The name save_data_source is asked for when a Menu Board spot adds `url`, read as `format`, unnamed. */
+  async function named(url: string, format: 'csv' | 'json-table') {
+    const { manifest } = base('menu-board');
+    const live = Object.values(liveSources(manifest.live!))[0]!;
+    const { queryClient } = watchedQueries();
+    const store = createStore<SpotSourceSlice & { readTables: Record<string, never> }>()((set, get) => ({
+      ...createSpotSourceSlice(set as never, get as never, { queryClient } as never),
+      readTables: {},
+      editSpot: () => {},
+    }));
+    const target = { orgId: ORG, spot: { id: 'spot_1', bindings: {} }, manifest, live, source: 'default' } as never;
+    callTool.mockImplementation(async (name: string, input: { id: string }) =>
+      name === 'read_table' ? { table: { columns: ['Name'], rows: [['Tea']] } } : { dataSource: { id: input.id } },
+    );
+    store.getState().editTable(target, { tableUrl: url, tableFormat: format });
+    await store.getState().readTable(target);
+    await store.getState().addTable(target);
+    return callTool.mock.calls.find(([name]) => name === 'save_data_source')?.[1].name;
+  }
+
+  it('is Google Sheet for a sheet link, and the host for any other Google Docs link', async () => {
+    expect(await named('https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit#gid=0', 'csv')).toBe('Google Sheet');
+    callTool.mockReset();
+    expect(await named('https://docs.google.com/document/d/abc/export?format=json', 'json-table')).toBe('docs.google.com');
+  });
+});

@@ -286,8 +286,8 @@ function TablePicker({ target, ids, sources, boundId }: { target: SourceTarget; 
                 aria-describedby={`${ids}.table-url-help`}
               />
               <p id={`${ids}.table-url-help`} className="text-sm text-muted-foreground">
-                An https link to a CSV file with a header row, or to JSON: a published spreadsheet, a file on your site. It is stored encrypted and never shown
-                again.
+                An https link to a CSV file with a header row, to JSON, or to a Google Sheet. A sheet must be published to the web (File &gt; Share &gt; Publish
+                to web, with the tab you want): anyone with that link can read the tab. The link is stored encrypted and never shown again.
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
