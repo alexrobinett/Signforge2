@@ -13,22 +13,28 @@ export type ListedSource = ToolOutput<'list_data_sources'>['dataSources'][number
 
 export type SourceFormat = ListedSource['format'];
 
-/** What the page groups sources by: their format, with a CSV and a JSON table one kind (issue #84), and the two a system pushes another (#86). */
-export type SourceKind = Exclude<SourceFormat, 'csv' | 'json-table' | 'push' | 'push-table'> | 'table' | 'push';
-export function kindOf(format: SourceFormat): SourceKind {
+/**
+ * What the page groups sources by: their format, with a CSV and a JSON table one kind (issue #84), the two a system
+ * pushes another (#86), and those read through an account apart.
+ */
+export type SourceKind = Exclude<SourceFormat, 'csv' | 'json-table' | 'push' | 'push-table'> | 'table' | 'push' | 'provider';
+export function kindOf({ format, connectionId }: Pick<ListedSource, 'format' | 'connectionId'>): SourceKind {
+  if (connectionId !== null) return 'provider';
   if (format === 'csv' || format === 'json-table') return 'table';
   if (format === 'push' || format === 'push-table') return 'push';
   return format;
 }
 
 /** A source a system pushes to (#86), never polled. */
-export const isPush = (s: Pick<ListedSource, 'format'>) => kindOf(s.format) === 'push';
+export const isPush = (s: Pick<ListedSource, 'format' | 'connectionId'>) => kindOf(s) === 'push';
 
 /** An account the org connected at a provider, as `list_connections` lists it; never its credentials. */
 export type ConnectionView = ToolOutput<'list_connections'>['connections'][number];
 
-/** A provider's name as people write it: `google` is Google. */
-export const providerName = (provider: string) => provider.charAt(0).toUpperCase() + provider.slice(1);
+const PROVIDER_NAMES: Record<string, string> = { 'google-calendar': 'Google Calendar' };
+
+/** A provider's name as people write it: `google-calendar` is Google Calendar, `square` Square. */
+export const providerName = (provider: string) => PROVIDER_NAMES[provider] ?? provider.charAt(0).toUpperCase() + provider.slice(1);
 
 type ConnectorState = 'built' | 'planned' | 'later';
 
@@ -40,6 +46,8 @@ export interface Connector {
   state: ConnectorState;
   /** A built connector that makes data sources: the kind of the sources it makes. */
   kind?: SourceKind;
+  /** A connector set up on a page of its own once its provider is offered here: the provider, and the page. */
+  setup?: { provider: string; to: '/integrations/google-calendar' };
 }
 
 interface ConnectorGroup {
@@ -66,7 +74,14 @@ export const CATALOGUE: ConnectorGroup[] = [
         state: 'built',
         kind: 'ical',
       },
-      planned('GC', 'Google Calendar', 'Pick calendars and rooms after signing in with Google; no public links.'),
+      {
+        mono: 'GC',
+        name: 'Google Calendar',
+        does: 'Pick calendars and rooms after signing in with Google; no public links. Into the Agenda and Room status templates.',
+        state: 'built',
+        kind: 'provider',
+        setup: { provider: 'google-calendar', to: '/integrations/google-calendar' },
+      },
       planned('365', 'Microsoft 365 / Outlook', 'Calendars and room resources from Exchange Online.'),
       {
         mono: 'GS',
@@ -131,7 +146,7 @@ export type Show = (typeof SHOW)[number];
 export const isShow = (v: unknown): v is Show => SHOW.some((s) => s === v);
 
 /** The sources a connector made. */
-export const sourcesOf = (c: Connector, sources: readonly ListedSource[]) => (c.kind ? sources.filter((s) => kindOf(s.format) === c.kind) : []);
+export const sourcesOf = (c: Connector, sources: readonly ListedSource[]) => (c.kind ? sources.filter((s) => kindOf(s) === c.kind) : []);
 
 /** Whether the connector passes the filter and the search. */
 export function shows(c: Connector, show: Show, q: string, sources: readonly ListedSource[]): boolean {
@@ -146,7 +161,7 @@ export function shows(c: Connector, show: Show, q: string, sources: readonly Lis
  * The format of a source, as the page names it. A plain JSON source is weather: Open-Meteo is the
  * only one the CMS makes, and agents that add another see it named so too. A JSON table is JSON.
  */
-export const KIND_WORD: Record<SourceFormat, string> = {
+export const KIND_WORD: Record<SourceFormat | 'provider', string> = {
   rss: 'RSS',
   json: 'Weather',
   ical: 'iCal',
@@ -156,6 +171,9 @@ export const KIND_WORD: Record<SourceFormat, string> = {
   push: 'Push',
   'push-table': 'Push',
 };
+
+/** A source's format as the page names it, one read through an account as that. */
+export const kindWord = (s: Pick<ListedSource, 'format' | 'connectionId'>) => KIND_WORD[s.connectionId !== null ? 'provider' : s.format];
 
 const NOUN: Record<SourceKind, [one: string, many: string]> = {
   rss: ['feed', 'feeds'],
@@ -229,6 +247,8 @@ function failureWords(code: string | null): string {
       return 'needs its account connected again';
     case 'disconnected':
       return 'reads through an account that was disconnected';
+    case 'wrong-format':
+      return 'was made in another format than its account gives';
     case null:
       return 'fails its check';
     default:
@@ -271,7 +291,7 @@ export function sourceState(s: ListedSource, clock: Clock): { word: string; tone
  */
 export function failingWords(s: ListedSource, clock: Clock): string {
   const push = isPush(s);
-  const what = `The ${s.name} ${s.format === 'json' ? 'forecast' : NOUN[kindOf(s.format)][0]} ${push ? pushFailureWords(s.lastError) : failureWords(s.lastError)}`;
+  const what = `The ${s.name} ${s.format === 'json' && s.connectionId === null ? 'forecast' : NOUN[kindOf(s)][0]} ${push ? pushFailureWords(s.lastError) : failureWords(s.lastError)}`;
   const checks = push
     ? s.failures === 1
       ? 'its last push was refused'
@@ -296,7 +316,8 @@ export const FIX_WORD = { rss: 'Fix the feed URL', ical: 'Fix the iCal URL', csv
  * in the spot editor, which names and reuses it by them, so a typed address would make it serve
  * another place.
  */
-export const hasAddress = (s: Pick<ListedSource, 'format'>): s is { format: keyof typeof FIX_WORD } => s.format in FIX_WORD;
+export const hasAddress = <S extends Pick<ListedSource, 'format' | 'connectionId'>>(s: S): s is S & { format: keyof typeof FIX_WORD } =>
+  s.connectionId === null && s.format in FIX_WORD;
 
 /** Where the page came back from a provider's consent (the API's callback), in words; null for none. */
 export function connectionNotice(search: { connected?: string; connectionError?: string }, connections: readonly ConnectionView[]): string | null {

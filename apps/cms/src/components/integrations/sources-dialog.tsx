@@ -71,7 +71,7 @@ export function SourcesDialog({ orgId, sources, clock, canManage }: { orgId: str
   const openSources = useAppStore((st) => st.openSources);
   const focusBack = useAppStore((st) => st.focusBack);
   const format = s.dialog;
-  const mine = format ? sources.filter((x) => kindOf(x.format) === format) : [];
+  const mine = format ? sources.filter((x) => kindOf(x) === format) : [];
 
   return (
     <Dialog open={format !== null} onOpenChange={(open) => !open && openSources(null)}>
@@ -121,7 +121,7 @@ function SourceItem({ orgId, source, clock, canManage }: { orgId: string; source
   // Screens follow a source's address and settings with no publish: only someone who may publish changes them (owner
   // decision on #424). Shown, unavailable, with why, to one who may manage but not publish.
   const canPublish = useCanPublish();
-  const locked = canManage && !canPublish && (source.format === 'rss' || isPush(source) || (source.format !== 'provider' && hasAddress(source)));
+  const locked = canManage && !canPublish && (source.format === 'rss' || isPush(source) || hasAddress(source));
   const whyId = `source-why-${source.id}`;
   const submit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -173,7 +173,6 @@ function SourceItem({ orgId, source, clock, canManage }: { orgId: string; source
         </p>
       )}
       {canManage &&
-        source.format !== 'provider' &&
         // The address form only for one who may publish: another never gets a form whose Save is refused.
         (editing && hasAddress(source) && canPublish ? (
           <form onSubmit={submit} className="space-y-2">

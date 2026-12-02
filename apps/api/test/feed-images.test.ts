@@ -1576,7 +1576,7 @@ describe('budgets, resilience and cleanup', () => {
       );
       await org.scope.connections.update(org.connection, { credentialsSealed, expiresAt });
       await org.scope.dataSources.update(org.dataSource, {
-        format: 'provider',
+        format: 'json',
         connectionId: org.connection,
         urlEncrypted: await feedUrlSealer(env).seal({ orgId: org.orgId, id: org.dataSource }, 'rooms'),
         nextPollAt: NOW - 1,
