@@ -186,6 +186,17 @@ function pushFailureWords(code: string | null): string {
       return 'sent data that does not fit the spots using it';
     case 'missing-column':
       return 'sent rows without a column a spot uses';
+    // Refused before its data was read (#724).
+    case 'signature':
+      return 'sent a push whose signature does not match its signing secret';
+    case 'clock':
+      return 'sent a push stamped more than 5 minutes behind the time or 30 s ahead of it';
+    case 'older':
+      return 'sent a push signed before one already taken';
+    case 'content-type':
+      return 'sent a body not marked application/json';
+    case 'rate-limited':
+      return 'pushed more than 60 times a minute';
     case null:
       return 'sent data SignForge refused';
     default:
@@ -255,7 +266,10 @@ export function clockTime(at: number, { timezone, locale, now }: Clock): string 
 /** The source's state in a few words, for its row: its last good time, or that it is waiting or failing. */
 export function sourceState(s: ListedSource, clock: Clock): { word: string; tone: 'ok' | 'waiting' | 'failing' } {
   if (isPush(s)) {
-    if (s.failures > 0) return { word: `refused ${s.failures}×`, tone: 'failing' };
+    if (s.failures > 0) {
+      const last = s.pushRefusedAt === null ? '' : `, last ${clockTime(s.pushRefusedAt, clock)}`;
+      return { word: `refused ${s.failures}×${last}`, tone: 'failing' };
+    }
     return s.lastCheckedAt === null ? { word: 'no push yet', tone: 'waiting' } : { word: `last push ${clockTime(s.lastCheckedAt, clock)}`, tone: 'ok' };
   }
   if (s.failures > 0) return { word: `failed ${s.failures}×`, tone: 'failing' };

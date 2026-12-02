@@ -89,6 +89,7 @@ const viewOf = (d: DataSourceRow): z.infer<typeof dataSourceOutput> => ({
   nextPollAt: d.nextPollAt === 0 ? null : d.nextPollAt,
   failures: d.failures,
   lastError: d.lastError,
+  pushRefusedAt: d.pushRefusedAt,
   version: d.rowVersion,
   createdAt: d.createdAt,
   updatedAt: d.updatedAt,
