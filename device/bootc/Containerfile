@@ -1,3 +1,14 @@
+# cage, the kiosk's compositor, with HDR10 output (cage-hdr.patch, README "HDR"), built against this Fedora's wlroots.
+# The release is pinned by its checksum; a wlroots that cage 0.3.1 cannot build against fails here, not on a screen.
+FROM quay.io/fedora/fedora-bootc:44 AS cage
+COPY cage-hdr.patch /tmp/
+RUN dnf -y install gcc meson patch wlroots-devel wayland-devel wayland-protocols-devel libxkbcommon-devel pixman-devel libdrm-devel \
+ && curl -fsSL -o /tmp/cage.tar.gz https://github.com/cage-kiosk/cage/releases/download/v0.3.1/cage-0.3.1.tar.gz \
+ && echo 'edafc173b6f56a3e1564933e272a54aaa9fe158d330e6a415d57b44ab880fe2b  /tmp/cage.tar.gz' | sha256sum -c \
+ && tar -C /tmp -xzf /tmp/cage.tar.gz && cd /tmp/cage-0.3.1 \
+ && patch -p1 < /tmp/cage-hdr.patch \
+ && meson setup -Dman-pages=disabled build && ninja -C build
+
 FROM quay.io/fedora/fedora-bootc:44
 
 # The device API's base here is a placeholder: CI sets the real one (docs/ci.md, "Device OS image").
@@ -19,6 +30,8 @@ COPY rootfs/ /
 # and `player` (dist/player). Its content link is what players/<v>/content is on a Pi.
 COPY --from=pi supervisor.py updater.py player_web.py wifi_setup.py player-release.pub player-release.floor /usr/lib/signforge/
 COPY --from=player . /usr/share/signforge/player/
+# The Fedora cage package stays for its libraries (wlroots); the kiosk runs this one.
+COPY --from=cage /tmp/cage-0.3.1/build/cage /usr/lib/signforge/cage
 RUN ln -s /var/home/kiosk/signforge/content /usr/share/signforge/player/content
 
 # printf, not sed: a SignForge URL carries ? and &.
