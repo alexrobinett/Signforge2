@@ -11,6 +11,7 @@ import { parseCsv, parseJsonTable, readCsv, type TableOptions } from './table';
 
 export { FeedError, LIMITS, type FeedErrorCode } from './errors';
 export { rendition } from './renditions';
+export { sheetCsvUrl, sheetNotPublished } from './sheets';
 export { FEED_URL_PROBLEMS, feedUrlProblem, type FeedUrlProblem } from './url';
 export {
   parseCalendar,
