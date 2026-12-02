@@ -21,6 +21,13 @@ interface Meeting {
 }
 
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+/**
+ * How long past its duration a spot can stay on screen without a new prepare: the player holds it while its successor
+ * prepares, and while a failing successor is tried again, or another spot is, up to five tries before the player pauses
+ * (packages/player/src/playback.ts). Each try waits at most 3 s for its data and 2 s for the spot to be ready.
+ */
+const LATE_MS = 30_000;
 
 const WORDS: Record<Look, [free: string, busy: string]> = {
   pop: ['Free!', 'Busy'],
@@ -174,14 +181,17 @@ defineTemplate({
     else drop('.next');
 
     // The clock's time sets the width the name has beside it, and the stacked name the height the schedule has. Pop's
-    // clock holds the width of its widest time (one hour digit or two, AM or PM), so no tick ("9:59" to "10:00")
-    // narrows the name fitted beside it (#665). Its digits are tabular: one layout per shape of the time.
+    // clock holds the width of the widest time this play can show, to its end and a late successor's start, so no tick
+    // ("9:59" to "10:00") narrows the name fitted beside it (#665). Its digits are tabular, so the time's shape changes
+    // only with the hour: one layout per hour the play reaches, and one in most plays.
     const clock = el('.clock');
     if (look === 'pop' && clock) {
+      const end = now.getTime() + ctx.durationMs + LATE_MS;
       const shapes = new Map<string, Date>();
-      for (let h = 0; h < 24; h++) {
-        const d = new Date(now.getTime() + h * 60 * MINUTE);
-        shapes.set(at(d).replace(/\d/g, '0'), d);
+      for (let t = now.getTime(); ; t = Math.min(t + HOUR, end)) {
+        const d = new Date(t);
+        shapes.set(at(d).replace(/\p{Nd}/gu, '0'), d);
+        if (t === end) break;
       }
       let widest = 0;
       for (const d of shapes.values()) {

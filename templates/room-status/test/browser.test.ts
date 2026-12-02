@@ -481,7 +481,8 @@ describe('room status (#199)', () => {
       // Three lines at the name's size (#665): it steps down to two, whole.
       ['Main Hall Multipurpose Room West', { room: 'Main Hall Multipurpose Room West', floor: '3' }],
       ['Harbour Room', { floor: '3' }],
-      // The default name, beside its seats at "3:00 PM", is cut beside them at "10:00 PM", which the line is fitted to.
+      // The default name keeps its seats beside it at "3:00 PM" (#665): the clock holds the widest time of this play, not
+      // the day's ("10:00 AM", beside which it stacks).
       ['Harbour Room', {}],
       ['Studio 4', { room: 'Studio 4' }],
     ] as const) {
@@ -506,7 +507,7 @@ describe('room status (#199)', () => {
       'Conference room in the east wing: whole, 2 line(s), facts under',
       'Main Hall Multipurpose Room West: whole, 2 line(s), facts under',
       'Harbour Room: whole, 1 line(s), facts under',
-      'Harbour Room: whole, 1 line(s), facts under',
+      'Harbour Room: whole, 1 line(s), facts beside',
       'Studio 4: whole, 1 line(s), facts beside',
     ]);
   });
