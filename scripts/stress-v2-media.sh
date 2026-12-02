@@ -76,6 +76,7 @@ if [ "$1" = --generate ]; then
   reel av1-2160p60 3840:2160 60 -c:v libsvtav1 -preset 8 -b:v 20M
   for f in river-4k snow-4k kitchen-4k berries-1080 strawberries-1080 ember-4k aurora-4k; do cp "$content/$f.jpg" "$ladder/"; done
   for f in archivo/600 archivo/800 inter/400 inter/600; do cp "$root/fonts/${f%/*}/${f#*/}-normal.woff2" "$ladder/${f%/*}-${f#*/}.woff2"; done
+  for f in archivo inter; do cp "$root/fonts/$f/OFL.txt" "$ladder/$f-OFL.txt"; done
 
   # HDR10: two scenes graded straight into PQ on BT.2020 at 16 bits (this ffmpeg has no zscale): signal v in 0..1 maps to
   # 203 nits (HDR reference white) at 0.85 along a 2.2 curve, then on up to 1500 nits, so the brightest detail, the

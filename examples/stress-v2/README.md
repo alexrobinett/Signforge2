@@ -48,7 +48,7 @@ Locally, serve a directory holding the player build and the content beside it (`
 
 ## How to run it on a device
 
-The content goes in the device's content directory, beside what it was sent, and the player loads it from there: `http://127.0.0.1:8090/index.html?debug=1&hud=0&content=./content/stress-v2`. Take the device lock first (`device/pi/pi-lock.sh`), and stop `signforge-soak` on a Pi (it zeroes the frame counters every minute).
+The content goes in the device's content directory, beside what it was sent, and the player loads it from there: `http://127.0.0.1:8090/index.html?debug=1&hud=0&content=./content/stress-v2`. Take the device lock first (`device/pi/pi-lock.sh`), and stop `signforge-soak` (it zeroes the frame counters every minute) and `signforge-supervisor` (its mode watch sets the output back to its own mode, 4K60 on the N100 rig, and its watchdog restarts a kiosk whose page stops beating); start both again when done.
 
 | | Copy the content to | Start the live data | Load it |
 | --- | --- | --- | --- |

@@ -1,0 +1,41 @@
+"""ladder.py's score and decoder reading: python3 -m unittest discover -s spike/stress-v2 -p 'test_*.py'"""
+import unittest
+from ladder import decoders, score_text
+
+STEPS = [1, 2, 4, 8]
+
+
+def run(results, score, **kw):
+    return {"track": "photo", "state": "done", "steps": STEPS, "score": score, "results": [{"step": s, "pass": p} for s, p in results], **kw}
+
+
+class Score(unittest.TestCase):
+    def test_the_last_step_held_before_a_miss(self):
+        self.assertEqual(score_text(run([(1, True), (2, True), (4, False)], 2)), "2")
+
+    def test_holding_the_top_step_says_at_least(self):
+        self.assertEqual(score_text(run([(1, True), (2, True), (4, True), (8, True)], 8)), "≥8")
+
+    def test_nothing_held(self):
+        self.assertEqual(score_text(run([(1, False)], None)), "0")
+
+    def test_hdr_counts_the_steps_held(self):
+        r = {"track": "hdr", "state": "done", "score": None, "results": [{"pass": True}, {"pass": False}]}
+        self.assertEqual(score_text(r), "1/2 held")
+
+    def test_unsupported_and_error(self):
+        self.assertEqual(score_text({"track": "html", "state": "unsupported"}), "unsupported")
+        self.assertEqual(score_text({"track": "html", "state": "error"}), "error")
+
+
+class Decoders(unittest.TestCase):
+    def test_names_each_players_decoder(self):
+        ev = lambda pid, **props: {"method": "Media.playerPropertiesChanged",
+                                   "params": {"playerId": pid, "properties": [{"name": k, "value": v} for k, v in props.items()]}}
+        events = [ev("a", kFrameUrl="x"), ev("a", kVideoDecoderName="VaapiVideoDecoder", kIsPlatformVideoDecoder="true"),
+                  ev("b", kVideoDecoderName="Dav1dVideoDecoder", kIsPlatformVideoDecoder="false"), {"method": "Page.loadEventFired", "params": {}}]
+        self.assertEqual(decoders(events), [{"decoder": "VaapiVideoDecoder", "platform": True}, {"decoder": "Dav1dVideoDecoder", "platform": False}])
+
+
+if __name__ == "__main__":
+    unittest.main()

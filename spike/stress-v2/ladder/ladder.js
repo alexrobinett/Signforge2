@@ -170,6 +170,7 @@ tracks.video = async () => {
   return {
     steps: [1, 2, 3, 4, 6, 9],
     info: { decode },
+    video: (n) => ({ streams: n, fps }),
     async enter(n) {
       const [cols, rows] = layouts[n];
       wall.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
@@ -328,7 +329,7 @@ tracks.webgl = async () => {
     requestAnimationFrame(draw);
   };
   requestAnimationFrame(draw);
-  return {
+  const track = {
     steps: [10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000],
     info: { renderer },
     async enter(next) {
@@ -336,6 +337,11 @@ tracks.webgl = async () => {
       gl.uniform1f(uGain, gain(n));
     },
   };
+  // A lost context draws nothing while the frames keep coming: it fails the step it happens in, and every one after.
+  c.addEventListener('webglcontextlost', () => {
+    track.lost = 'the WebGL context was lost';
+  });
+  return track;
 };
 
 tracks.webgpu = async () => {
@@ -440,13 +446,21 @@ tracks.webgpu = async () => {
     requestAnimationFrame(draw);
   };
   requestAnimationFrame(draw);
-  return {
+  const track = {
     steps: [10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000],
     info,
     async enter(next) {
       n = next;
     },
   };
+  // As for WebGL: a lost device or a GPU error draws nothing while the frames keep coming.
+  device.lost.then((l) => {
+    track.lost = `the WebGPU device was lost: ${l.message || l.reason}`;
+  });
+  device.addEventListener('uncapturederror', (e) => {
+    track.lost ??= `WebGPU error: ${e.error.message}`;
+  });
+  return track;
 };
 
 // HTML-in-canvas: real DOM cards (photo, type, price) laid out inside the canvas and drawn into it every frame, each
@@ -609,6 +623,7 @@ tracks.hdr = async () => {
     steps,
     stopOnFail: false,
     info: { probe },
+    video: (step) => ({ streams: step.endsWith('crossfade') ? 2 : 1, fps: 30 }),
     async enter(step) {
       const [codec, mode] = step.split(' ');
       videos.forEach((v) => v.remove());
@@ -638,12 +653,14 @@ async function run() {
     return;
   }
   Object.assign(state.info, t.info);
+  state.options = { settle: SETTLE / 1000, measure: MEASURE / 1000, all: ALL };
   const steps = q.get('steps')
     ? q
         .get('steps')
         .split(',')
         .map((s) => (Number.isNaN(Number(s)) ? s : Number(s)))
     : t.steps;
+  state.steps = steps;
   hud(steps);
   // No animation frames means nothing can be measured: a hidden or covered window, or a display that is asleep.
   for (let waited = 0; !frames.interval; waited += 100) {
@@ -652,7 +669,7 @@ async function run() {
   }
   state.info.frameIntervalMs = Number(frames.interval.toFixed(3));
   state.state = 'running';
-  // One measured window: frames counted as the player counts them, and what the decoders dropped meanwhile.
+  // One measured window: frames counted as the player counts them, and the decoders' counts over the same time.
   const measure = async (phase) => {
     const q0 = t.quality?.();
     frames.phase = phase;
@@ -660,18 +677,17 @@ async function run() {
     const m = frames.by[phase] ?? { count: 0, dropped: 0, maxMs: 0, stalls: 0, deltas: [] };
     const q1 = t.quality?.();
     return {
-      frames: m.count,
+      count: m.count,
       dropped: m.dropped,
-      droppedPct: Number(pct(m).toFixed(2)),
-      worstMs: m.maxMs,
+      maxMs: m.maxMs,
+      stalls: m.stalls,
       // A display that changes its refresh rate while this plays (a Mac's ProMotion with video, say) shows here as a
       // median frame far from the interval measured at the start; a kiosk's fixed 60 Hz does not.
       medianMs: m.deltas.length ? Number(m.deltas.sort((a, b) => a - b)[m.deltas.length >> 1].toFixed(2)) : null,
-      stalls: m.stalls,
-      ...(q0 ? { videoDecoded: q1.decoded - q0.decoded, videoDropped: q1.dropped - q0.dropped } : {}),
+      ...(q0 ? { decoded: q1.decoded - q0.decoded, decoderDropped: q1.dropped - q0.dropped } : {}),
     };
   };
-  const held = (w) => w.droppedPct <= 1 && w.worstMs <= 50;
+  const judge = (step, windows) => ladderVerdict({ windows, intervalMs: frames.interval, measureMs: MEASURE, video: t.video?.(step), lost: t.lost });
   let missed = false;
   for (const step of steps) {
     state.step = step;
@@ -680,21 +696,27 @@ async function run() {
     await t.enter(step);
     await sleep(SETTLE);
     show(short(step), `Measuring for ${MEASURE / 1000} s`);
-    const r = { step, ...(await measure(`measure ${step}`)) };
+    const windows = [await measure(`measure ${step}`)];
+    let v = judge(step, windows);
+    // A step that misses is measured once more and judged on both windows together, so a one-off hiccup is diluted
+    // but a second window never passes a step alone.
+    if (!v.pass && t.stopOnFail !== false && !ALL) {
+      show(short(step), 'Missed: measuring again to confirm');
+      windows.push(await measure(`again ${step}`));
+      v = judge(step, windows);
+    }
     const e = frames.by[`enter ${step}`] ?? { count: 0, dropped: 0, maxMs: 0 };
-    Object.assign(r, {
+    const r = {
+      step,
+      ...v,
+      windows,
       enterDroppedPct: Number(pct(e).toFixed(2)),
       enterWorstMs: e.maxMs,
+      // The output as the page sees it at this step: a supervisor that sets the mode back changes it mid-run.
+      screen: `${screen.width}x${screen.height}@${devicePixelRatio}`,
+      viewport: `${innerWidth}x${innerHeight}`,
       heapMb: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,
-    });
-    r.pass = held(r);
-    // A step that misses is measured once more, so a one-off hiccup (another page's GPU context going away, say) does
-    // not set the score: it fails only when both windows miss. Both are kept.
-    if (!r.pass && t.stopOnFail !== false && !ALL) {
-      show(short(step), 'Missed: measuring again to confirm');
-      r.again = await measure(`again ${step}`);
-      r.pass = held(r.again);
-    }
+    };
     state.results.push(r);
     if (r.pass && !missed) state.score = step;
     missed ||= !r.pass;
@@ -706,7 +728,7 @@ async function run() {
   const passed = state.results.filter((r) => r.pass).length;
   show(
     state.score === null ? '0' : short(state.score),
-    t.stopOnFail === false || ALL ? `${passed} of ${state.results.length} held` : `Capacity: the last step that held (≤1% dropped, no frame over 50 ms)`,
+    t.stopOnFail === false || ALL ? `${passed} of ${state.results.length} held` : `Capacity: the last step that held`,
   );
 }
 run().catch((e) => {

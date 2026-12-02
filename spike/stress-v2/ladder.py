@@ -2,50 +2,94 @@
 """Climb the capacity ladder (ladder/index.html) on the kiosk's page and report each track's score.
 
   ladder.py [--tracks photo,video,canvas2d,webgl,webgpu,html,hdr] [--codecs h264-2160p30,...]
-            [--settle 4] [--measure 10] [--page URL] [--out ladder.jsonl]
+            [--settle 4] [--measure 10] [--page URL] [--ssh root@device] [--size WxH] [--all] [--out ladder.jsonl]
 
 It takes the kiosk's page (the player on :8090) over CDP, as device/pi/isolate.py does, loads the ladder there once per
 track (and per codec for the video wall), waits for the page to finish, and puts the kiosk back on its URL at the end.
-The page does the measuring, counting frames as the player does; a step passes with at most 1% dropped and no frame
-over 50 ms (a step that misses is measured again, and fails only if both windows miss), and a track's score is the
-last step that passed. The HDR track runs every step and reports its probe.
+The page measures (ladder/verdict.js says when a step holds); a track's score is the last step that held, "≥" when
+it held the top step. The HDR track runs every step. DevTools' Media domain names the decoder each video played on.
 
-SF_CDP is where DevTools listens (127.0.0.1:9222). From a Mac: `ssh -L 9222:127.0.0.1:9222 <device>` first.
-One run measures one output mode: run it again after changing the mode (1080p, 4K, portrait). On a desktop, --size
-draws the page at that size at a device pixel ratio of 1 (DevTools' device metrics), whatever the window, for a
-reference run at 1920x1080 or 3840x2160; the display's own refresh rate still sets the frame budget.
+Stop signforge-supervisor and signforge-soak first (and start them after): the ladder page does not beat the
+supervisor's /alive, so it restarts the kiosk 30 s into a run, and the soak logger zeroes the counters.
+
+SF_CDP is where DevTools listens (127.0.0.1:9222). From a Mac: `ssh -L 9222:127.0.0.1:9222 <device>` first, and pass
+--ssh <device> so each step records the output's mode as the compositor has it (wlr-randr): a supervisor or a hotplug
+that changes the mode mid-run shows there. One run measures one output mode: run it again after changing it.
+On a desktop, --size draws the page at that size at a device pixel ratio of 1, whatever the window, for a reference run;
+the display's own refresh rate still sets the frame budget.
 """
-import argparse, json, sys, time
+import argparse, json, statistics, sys, time
 from cdp import Page
+from host import MODE_SH, parse_mode, run_sh
 
 TRACKS = ["photo", "video", "canvas2d", "webgl", "webgpu", "html", "hdr"]
 CODECS = ["h264-1080p30", "h264-1080p60", "h264-2160p30", "h264-2160p60", "hevc-2160p30", "hevc-2160p60", "av1-2160p30", "av1-2160p60"]
 STEPS = {"photo": 7, "video": 6, "canvas2d": 6, "webgl": 7, "webgpu": 7, "html": 7, "hdr": 6}
+LOST = (ConnectionError, OSError)
 
 
 def short(n):
     return n if not isinstance(n, (int, float)) else f"{n / 1e6:g}M" if n >= 1e6 else f"{n / 1e3:g}k" if n >= 1e3 else str(n)
 
 
-def climb(p, url, track, timeout):
+def score_text(r):
+    """A run's score as the summary prints it."""
+    if r["state"] in ("unsupported", "error"):
+        return r["state"]
+    results = r.get("results", [])
+    if r["track"] == "hdr" or r.get("options", {}).get("all"):
+        return f"{sum(x['pass'] for x in results)}/{len(results)} held" + (f", score {short(r['score'])}" if r["track"] != "hdr" and r.get("score") is not None else "")
+    if r.get("score") is None:
+        return "0"
+    # Held every step up to the top: the box's capacity is at least that, not that.
+    top = r.get("steps", [None])[-1]
+    return f"≥{short(r['score'])}" if r["score"] == top and all(x["pass"] for x in results) else short(r["score"])
+
+
+def decoders(events):
+    """The decoder each media player in these events used: [{decoder, platform}] (platform: hardware, through the OS)."""
+    by = {}
+    for e in events:
+        if e["method"] != "Media.playerPropertiesChanged":
+            continue
+        props = {x["name"]: x["value"] for x in e["params"]["properties"]}
+        d = by.setdefault(e["params"]["playerId"], {})
+        if "kVideoDecoderName" in props:
+            d["decoder"] = props["kVideoDecoderName"]
+        if "kIsPlatformVideoDecoder" in props:
+            d["platform"] = props["kIsPlatformVideoDecoder"] in (True, "true")
+    return [d for d in by.values() if "decoder" in d]
+
+
+def climb(p, url, track, timeout, ssh):
+    """The page's __ladder once it has finished, with the decoders it used and, given ssh, the output mode per step."""
     # A blank page between tracks, so the last track's GPU context is gone before this one measures.
     p.call("Page.navigate", url="about:blank")
     time.sleep(3)
+    p.drain()
     p.call("Page.navigate", url=url)
     time.sleep(2)
     end = time.time() + timeout
-    last = {"track": track, "results": []}
+    last, events, modes = {"track": track, "results": []}, [], []
     while time.time() < end:
         try:
             s = json.loads(p.ev("window.__ladder ? JSON.stringify(window.__ladder) : 'null'") or "null")
         except RuntimeError:
             s = None
-        if s and s["state"] in ("done", "unsupported", "error"):
-            return s
-        last = s or last
+        events += p.drain()
+        if s:
+            while ssh and len(modes) < len(s["results"]):
+                out, err = run_sh(MODE_SH, ssh, timeout=15)
+                modes.append(parse_mode(out) or err)
+            last = s
+            if s["state"] in ("done", "unsupported", "error"):
+                break
         time.sleep(2)
-    # What it measured before it stalled, and the step it stalled on.
-    return {**last, "state": "error", "reason": f"not finished within {timeout:.0f} s, at step {last.get('step')}"}
+    else:
+        last = {**last, "state": "error", "reason": f"not finished within {timeout:.0f} s, at step {last.get('step')}"}
+    for r, m in zip(last.get("results", []), modes):
+        r["outputMode"] = m
+    return {**last, "decoders": decoders(events)}
 
 
 def main():
@@ -55,6 +99,7 @@ def main():
     a.add_argument("--settle", type=float, default=4)
     a.add_argument("--measure", type=float, default=10)
     a.add_argument("--page", default="http://127.0.0.1:8090/content/ladder/index.html")
+    a.add_argument("--ssh", help="the device, for its output mode (wlr-randr) at every step")
     a.add_argument("--out", default="ladder.jsonl")
     a.add_argument("--size", help="WxH: draw at this size, DPR 1 (a desktop reference run)")
     a.add_argument("--all", action="store_true", help="measure every step, past the first miss")
@@ -63,9 +108,11 @@ def main():
     unknown = [t for t in tracks if t not in TRACKS]
     if unknown:
         sys.exit(f"ladder.py: no track {', '.join(unknown)}; the tracks are {', '.join(TRACKS)}")
+    options = {k: getattr(args, k) for k in ("settle", "measure", "all", "size", "ssh", "page")}
 
     p = Page(":8090/")
     back = p.ev("location.href")
+    p.call("Media.enable")
     if args.size:
         w, h = (int(x) for x in args.size.split("x"))
         p.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
@@ -75,32 +122,50 @@ def main():
             for codec in args.codecs.split(",") if track == "video" else [None]:
                 url = (f"{args.page}?track={track}&settle={args.settle:g}&measure={args.measure:g}" + (f"&codec={codec}" if codec else "")
                        + ("&all=1" if args.all else ""))
-                s = climb(p, url, track, (args.settle + args.measure + 15) * STEPS[track] + 90)
+                try:
+                    s = climb(p, url, track, (args.settle + 2 * args.measure + 15) * STEPS[track] + 90, args.ssh)
+                except LOST as e:
+                    # The kiosk restarted (the supervisor, if it is running) or Chromium went away: say so and stop.
+                    s = {"track": track, "codec": codec, "state": "error", "reason": f"lost the page: {e}", "results": []}
                 runs.append(s)
                 with open(args.out, "a") as fh:
-                    fh.write(json.dumps({"time": time.strftime("%Y-%m-%dT%H:%M:%S"), **s}) + "\n")
-                print(f"\n{track}{' ' + codec if codec else ''}: {s['state']}{' (' + s['reason'] + ')' if s.get('reason') else ''}", flush=True)
+                    fh.write(json.dumps({"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "runOptions": options, **s}) + "\n")
+                print(f"\n{track}{' ' + codec if codec else ''}: {s['state']}{' (' + s['reason'] + ')' if s.get('reason') else ''}"
+                      f"  frame {s.get('info', {}).get('frameIntervalMs')} ms", flush=True)
                 for r in s.get("results", []):
-                    video = f"  video {r['videoDropped']}/{r['videoDecoded']} dropped" if "videoDecoded" in r else ""
-                    again = r.get("again")
-                    again = f"  again {again['droppedPct']:.2f}% worst {again['worstMs']} ms" if again else ""
-                    print(f"  {short(r['step']):>14}  {r['droppedPct']:6.2f}%  worst {r['worstMs']:4d} ms  median {r.get('medianMs')} ms  stalls {r['stalls']:3d}"
-                          f"  entering {r['enterDroppedPct']:6.2f}%{video}{again}  {'pass' if r['pass'] else 'FAIL'}", flush=True)
+                    video = f"  decoders {r['videoDropped']}/{r['videoDecoded']} dropped" if "videoDecoded" in r else ""
+                    print(f"  {short(r['step']):>14}  frames {r['frames']:5d}  {r['droppedPct']:6.2f}%  worst {r['worstMs']:4d} ms"
+                          f"  windows {len(r['windows'])}  {r['screen']}{' ' + str(r['outputMode']) if r.get('outputMode') else ''}{video}"
+                          f"  {'pass' if r['pass'] else 'FAIL: ' + '; '.join(r['reasons'])}", flush=True)
+                if s.get("decoders"):
+                    print("  decoders: " + ", ".join(sorted({f"{d['decoder']} ({'platform' if d.get('platform') else 'software'})" for d in s["decoders"]})), flush=True)
+                if s.get("reason", "").startswith("lost the page"):
+                    raise ConnectionError(s["reason"])
+    except LOST:
+        pass
     finally:
-        if args.size:
-            p.call("Emulation.clearDeviceMetricsOverride")
-        p.call("Page.navigate", url=back)
+        # Put the kiosk back, if it is still there to put back; never let this hide what was measured.
+        try:
+            if args.size:
+                p.call("Emulation.clearDeviceMetricsOverride")
+            p.call("Page.navigate", url=back)
+        except (LOST, RuntimeError) as e:
+            print(f"could not put the kiosk back on {back}: {e}", file=sys.stderr)
 
     info = next((r["info"] for r in runs if r.get("info")), {})
-    print(f"\nscreen {info.get('screen')} (viewport {info.get('viewport')}, dpr {info.get('dpr')}), frame {info.get('frameIntervalMs')} ms")
+    print(f"\nscreen {info.get('screen')} (viewport {info.get('viewport')}, dpr {info.get('dpr')})")
     print(f"browser {info.get('ua')}")
+    intervals = [r["info"]["frameIntervalMs"] for r in runs if r.get("info", {}).get("frameIntervalMs")]
+    if intervals:
+        mid = statistics.median(intervals)
+        odd = [f"{r['track']}{' ' + r['codec'] if r.get('codec') else ''} {r['info']['frameIntervalMs']} ms" for r in runs
+               if r.get("info", {}).get("frameIntervalMs") and abs(r["info"]["frameIntervalMs"] - mid) > 0.1 * mid]
+        print(f"frame interval {mid} ms (median of tracks)" + (f"; DIFFERENT, so not comparable: {', '.join(odd)}" if odd else ""))
     for r in runs:
         extra = {k: v for k, v in r.get("info", {}).items() if k in ("renderer", "adapter", "api", "decode", "probe")}
         if extra:
             print(f"{r['track']}{' ' + r['codec'] if r.get('codec') else ''}: {json.dumps(extra)}")
-    score = lambda r: ("unsupported" if r["state"] == "unsupported" else "error" if r["state"] == "error" else
-                       f"{sum(x['pass'] for x in r['results'])}/{len(r['results'])} held" if r["track"] == "hdr" else short(r["score"] or 0))
-    print("SCORE " + " | ".join(f"{r['track']}{' ' + r['codec'] if r.get('codec') else ''} {score(r)}" for r in runs))
+    print("SCORE " + " | ".join(f"{r['track']}{' ' + r['codec'] if r.get('codec') else ''} {score_text(r)}" for r in runs))
 
 
 if __name__ == "__main__":

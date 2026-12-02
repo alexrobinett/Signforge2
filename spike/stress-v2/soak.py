@@ -4,46 +4,68 @@
   soak.py [--hours 2] [--every 5] [--url PLAYER_URL] [--ssh root@device] [--out soak.jsonl]
 
 Every `every` seconds it reads and zeroes the player's frame counters (__sf, as device/pi/soak.py does), and reads the
-device's sensors: CPU package temperature, the cores' frequencies and Intel's throttle counters, the i915 GPU frequency,
-or on a Pi vcgencmd's temperature, ARM and V3D clocks and throttle flags; and Chromium's memory. One JSON line a sample.
-At the end, or on Ctrl-C, it prints a summary: did it throttle, from when, and the dropped frames before and after.
+device's sensors: CPU package temperature, each core's clock and load, Intel's thermal throttle counters, the i915 GPU's
+clock, maximum and busy share, or on a Pi vcgencmd's temperature, clocks and throttle flags; Chromium's memory; and the
+output's mode. One JSON line a sample. At the end, or on Ctrl-C, it prints a summary: were the clocks held back (busy
+cores or a busy GPU under 75% of their maximum: on a 6 W N100 or N5100 the power limit, PL1, does this without any
+thermal counter moving), from when, the drops before and after, thermal events apart, and kiosk restarts.
+
+Stop signforge-soak (the old logger zeroes the counters every minute) and signforge-supervisor (its mode watch sets
+the output back to its own mode, 4K on the N100 rig, and its watchdog restarts a kiosk whose page does not beat), and
+start both again after. A kiosk restart is still logged as an event, and the soak reloads --url after it.
 
 --url loads the player there first (for example http://127.0.0.1:8090/index.html?debug=1&hud=0&content=./content/stress-v2);
 without it the kiosk's page plays what it plays. --ssh reads the sensors on that host, for a run from a Mac through
 `ssh -L 9222:127.0.0.1:9222 <device>` (SF_CDP sets the DevTools address); without it they are read on this machine.
 """
-import argparse, json, signal, subprocess, sys, time
+import argparse, json, signal, time
 from cdp import Page
+from host import MODE_SH, parse_mode, run_sh
+
+# A busy core or GPU below this share of its maximum clock counts as held back, by power (PL1) or heat. Below 100%
+# because the all-core turbo sits under the single-core maximum (cpuinfo_max_freq) on these chips.
+LIMIT = 0.75
+BUSY = 0.5
 
 # One shell round trip per sample, the same on every box; a source the box lacks prints nothing.
 SENSORS = r"""
+[ -r /proc/uptime ] && echo "uptime $(cut -d' ' -f1 /proc/uptime)"
 for z in /sys/class/thermal/thermal_zone*; do [ -r $z/temp ] && echo "zone $(cat $z/type) $(cat $z/temp)"; done
-for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq; do [ -r $f ] && echo "cpufreq $(cat $f)"; done
+for c in /sys/devices/system/cpu/cpu[0-9]*; do f=$c/cpufreq/scaling_cur_freq; [ -r $f ] && echo "cpufreq ${c##*cpu} $(cat $f)"; done
+[ -r /proc/stat ] && grep '^cpu[0-9]' /proc/stat | sed 's/^/stat /'
 f=/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq; [ -r $f ] && echo "cpumax $(cat $f)"
 for f in /sys/devices/system/cpu/cpu[0-9]*/thermal_throttle/package_throttle_count; do [ -r $f ] && echo "pkgthrottle $(cat $f)"; done
 for f in /sys/devices/system/cpu/cpu[0-9]*/thermal_throttle/core_throttle_count; do [ -r $f ] && echo "corethrottle $(cat $f)"; done
-for f in /sys/class/drm/card*/gt_cur_freq_mhz; do [ -r $f ] && echo "gpufreq $(cat $f)" && break; done
-for f in /sys/class/drm/card*/gt_max_freq_mhz; do [ -r $f ] && echo "gpumax $(cat $f)" && break; done
+for d in /sys/class/drm/card[0-9]; do
+  [ -r $d/gt_cur_freq_mhz ] || continue
+  echo "gpufreq $(cat $d/gt_cur_freq_mhz)"
+  [ -r $d/gt_RP0_freq_mhz ] && echo "gpumax $(cat $d/gt_RP0_freq_mhz)" || echo "gpumax $(cat $d/gt_max_freq_mhz)"
+  for r in $d/gt/gt0/rc6_residency_ms $d/power/rc6_residency_ms; do [ -r $r ] && echo "gpurc6 $(cat $r)" && break; done
+  break
+done
 if command -v vcgencmd >/dev/null; then
   echo "pi $(vcgencmd measure_temp) $(vcgencmd measure_clock arm) $(vcgencmd measure_clock v3d) $(vcgencmd get_throttled)"
 fi
 ps -eo rss=,comm= | awk 'tolower($2) ~ /chrom/ {s += $1; n++} END {if (n) print "chromium", s, n}'
 awk '/MemAvailable/ {print "memavail", $2}' /proc/meminfo 2>/dev/null
-"""
+""" + MODE_SH
 
 PLAYER = ("(() => { const s = {spot: __sf.spot, played: __sf.played, skipped: __sf.skipped, frames: __sf.frames,"
-          " byPhase: __sf.byPhase, stalls: __sf.stalls.length, heap: __sf.heapMb, err: __sf.lastError};"
+          " byPhase: __sf.byPhase, stalls: __sf.stalls.length, heap: __sf.heapMb, err: __sf.lastError,"
+          " up: Math.round(performance.now() / 1000), screen: `${screen.width}x${screen.height}@${devicePixelRatio}`};"
           " __sf.frames = {count: 0, dropped: 0, maxMs: 0}; __sf.byPhase = {}; __sf.stalls.length = 0; return JSON.stringify(s); })()")
 
 
 def parse_sensors(text):
     """The sensor script's output as one flat record; a reading the box does not have is left out."""
-    out, freqs, pkg, core = {}, [], [], []
+    out, cores, stat, pkg, core = {}, {}, {}, [], []
     for line in text.splitlines():
         f = line.split()
         if not f:
             continue
-        if f[0] == "zone" and len(f) == 3:
+        if f[0] == "uptime":
+            out["uptimeS"] = float(f[1])
+        elif f[0] == "zone" and len(f) == 3:
             c = int(f[2]) / 1000
             # Intel's package sensor when there is one, else the hottest zone (the Pi's cpu-thermal, an x86 acpitz).
             if f[1] == "x86_pkg_temp":
@@ -51,7 +73,11 @@ def parse_sensors(text):
             elif out.get("tempSource") != "x86_pkg_temp" and c > out.get("cpuTempC", -1):
                 out["cpuTempC"], out["tempSource"] = c, f[1]
         elif f[0] == "cpufreq":
-            freqs.append(int(f[1]) // 1000)
+            cores[f[1]] = int(f[2]) // 1000
+        elif f[0] == "stat":
+            # cpuN user nice system idle iowait irq softirq steal: idle and iowait are not busy.
+            v = [int(x) for x in f[2:10]]
+            stat[f[1][3:]] = [sum(v) - v[3] - v[4], sum(v)]
         elif f[0] == "cpumax":
             out["cpuMaxMhz"] = int(f[1]) // 1000
         elif f[0] == "pkgthrottle":
@@ -62,38 +88,69 @@ def parse_sensors(text):
             out["gpuMhz"] = int(f[1])
         elif f[0] == "gpumax":
             out["gpuMaxMhz"] = int(f[1])
+        elif f[0] == "gpurc6":
+            out["gpuRc6Ms"] = int(f[1])
         elif f[0] == "pi":
             kv = dict(x.split("=", 1) for x in f[1:] if "=" in x)
             out["cpuTempC"], out["tempSource"] = float(kv["temp"].rstrip("'C")), "vcgencmd"
             clocks = [int(x.split("=")[1]) // 1_000_000 for x in f[1:] if x.startswith("frequency(")]
             if len(clocks) == 2:
-                freqs, out["gpuMhz"] = [clocks[0]], clocks[1]
+                out["armMhz"], out["gpuMhz"] = clocks
             out["piThrottled"] = kv.get("throttled")
         elif f[0] == "chromium":
             out["chromiumRssMb"], out["chromiumProcs"] = round(int(f[1]) / 1024), int(f[2])
         elif f[0] == "memavail":
             out["memAvailableMb"] = round(int(f[1]) / 1024)
-    if freqs:
-        out["cpuMhzMean"], out["cpuMhzMin"] = round(sum(freqs) / len(freqs)), min(freqs)
+    if cores:
+        out["coreMhz"] = cores
+        out["cpuMhzMean"], out["cpuMhzMin"] = round(sum(cores.values()) / len(cores)), min(cores.values())
+    if stat:
+        out["cpuStat"] = stat
     if pkg:
         out["pkgThrottleCount"] = max(pkg)
     if core:
         out["coreThrottleCount"] = sum(core)
+    out["outputMode"] = parse_mode(text)
     return out
 
 
-def throttled(prev, cur):
-    """Why this sample counts as throttled, or None. Throttle counters that rose, or a Pi's flags saying it is now."""
+def clocks(prev, cur):
+    """The busy cores' clock and the busy GPU's clock against their maxima, from two samples: what the verdict reads."""
+    out = {}
+    stat0, stat1, mhz, top = prev.get("cpuStat", {}), cur.get("cpuStat", {}), cur.get("coreMhz", {}), cur.get("cpuMaxMhz")
+    busy = []
+    for n, (b1, t1) in stat1.items():
+        if n in stat0 and n in mhz and t1 > stat0[n][1] and (b1 - stat0[n][0]) / (t1 - stat0[n][1]) > BUSY:
+            busy.append(mhz[n])
+    if busy and top:
+        out["busyCores"], out["busyCoreClockPct"] = len(busy), round(100 * sum(busy) / len(busy) / top)
+    if "gpuRc6Ms" in prev and "gpuRc6Ms" in cur and cur.get("uptimeS", 0) > prev.get("uptimeS", 0):
+        # The GPU is busy for the time it was not in RC6, its idle state.
+        idle = (cur["gpuRc6Ms"] - prev["gpuRc6Ms"]) / (1000 * (cur["uptimeS"] - prev["uptimeS"]))
+        out["gpuBusyPct"] = max(0, round(100 * (1 - idle)))
+        if cur.get("gpuMaxMhz"):
+            out["gpuClockPct"] = round(100 * cur["gpuMhz"] / cur["gpuMaxMhz"])
+    return out
+
+
+def limited(cur):
+    """Why this sample counts as clock-limited (by power or heat), or None: busy cores or a busy GPU well under their
+    maximum clock, or a Pi's flags saying it is under-voltage, capped or throttled now."""
     why = []
-    for k in ("pkgThrottleCount", "coreThrottleCount"):
-        if k in cur and k in prev and cur[k] > prev[k]:
-            why.append(f"{k} +{cur[k] - prev[k]}")
+    if cur.get("busyCoreClockPct") is not None and cur["busyCoreClockPct"] < 100 * LIMIT:
+        why.append(f"{cur['busyCores']} busy cores at {cur['busyCoreClockPct']}% of {cur['cpuMaxMhz']} MHz")
+    if cur.get("gpuBusyPct", 0) > 100 * BUSY and cur.get("gpuClockPct") is not None and cur["gpuClockPct"] < 100 * LIMIT:
+        why.append(f"GPU {cur['gpuBusyPct']}% busy at {cur['gpuClockPct']}% of {cur['gpuMaxMhz']} MHz")
     flags = cur.get("piThrottled")
-    if flags:
-        bits = int(flags, 16)
-        # 0x2 ARM frequency capped, 0x4 throttled now, 0x8 soft temperature limit now (vcgencmd get_throttled).
-        if bits & 0xE:
-            why.append(f"vcgencmd throttled={flags}")
+    # 0x1 under-voltage, 0x2 ARM frequency capped, 0x4 throttled, 0x8 soft temperature limit, all now (get_throttled).
+    if flags and int(flags, 16) & 0xF:
+        why.append(f"vcgencmd throttled={flags}")
+    return ", ".join(why) or None
+
+
+def thermal(prev, cur):
+    """Intel's thermal throttle counters that rose since the last sample, or None. Power limits do not move them."""
+    why = [f"{k} +{cur[k] - prev[k]}" for k in ("pkgThrottleCount", "coreThrottleCount") if k in cur and k in prev and cur[k] > prev[k]]
     return ", ".join(why) or None
 
 
@@ -104,33 +161,45 @@ def dropped_pct(rows):
 
 
 def summary(rows):
-    """Plain lines: the temperature and clocks over the run, whether and when it throttled, and the drops around it."""
+    """Plain lines: the run, the temperature and clocks, whether and when the clocks were held back, the drops on either
+    side, thermal events, and the page's own events (kiosk restarts)."""
     ok = [r for r in rows if r.get("frames") is not None]
     if not ok:
         return ["no samples"]
     t0 = ok[0]["t"]
     mins = lambda r: f"{(r['t'] - t0) / 60:.1f} min"
-    temps = [r["cpuTempC"] for r in ok if "cpuTempC" in r]
     lines = [f"{len(ok)} samples over {mins(ok[-1])}; dropped {dropped_pct(ok)}% overall, worst frame {max(r['worstMs'] for r in ok)} ms"]
+    modes = sorted({str(r.get("outputMode") or r.get("screen")) for r in ok})
+    lines.append(f"Output mode: {', '.join(modes)}" + ("  (CHANGED during the run)" if len(modes) > 1 else ""))
+    temps = [r["cpuTempC"] for r in ok if "cpuTempC" in r]
     if temps:
         lines.append(f"CPU temperature {min(temps):.1f} to {max(temps):.1f} C (from {ok[0].get('tempSource')})")
-    for key, name in (("cpuMhzMean", "CPU clock, mean of cores"), ("gpuMhz", "GPU clock")):
-        v = [r[key] for r in ok if key in r]
+    for key, name in (("busyCoreClockPct", "Busy cores' clock, % of max"), ("gpuClockPct", "GPU clock, % of max"), ("cpuMhzMean", "CPU clock, mean of cores, MHz")):
+        v = [r[key] for r in ok if r.get(key) is not None]
         if v:
             q = max(1, len(v) // 10)
-            lines.append(f"{name}: first tenth {round(sum(v[:q]) / q)} MHz, last tenth {round(sum(v[-q:]) / q)} MHz, lowest {min(v)} MHz")
+            lines.append(f"{name}: first tenth {round(sum(v[:q]) / q)}, last tenth {round(sum(v[-q:]) / q)}, lowest {min(v)}")
     mem = [r["chromiumRssMb"] for r in ok if "chromiumRssMb" in r]
     if mem:
         lines.append(f"Chromium memory {mem[0]} MB at the start, {mem[-1]} MB at the end, {max(mem)} MB at most")
-    first = next((r for r in ok if r.get("throttled")), None)
-    if not first:
-        lines.append("Throttled: no (no throttle counter rose; on a Pi, no throttle flag was set)")
-        return lines
-    n = sum(1 for r in ok if r.get("throttled"))
-    before = [r for r in ok if r["t"] < first["t"]]
-    after = [r for r in ok if r["t"] >= first["t"]]
-    lines.append(f"Throttled: yes, first at {mins(first)} ({first['throttled']}), in {n} of {len(ok)} samples")
-    lines.append(f"Dropped before it {dropped_pct(before) if before else '-'}%, from it on {dropped_pct(after)}%")
+    first = next((r for r in ok if r.get("limited")), None)
+    if first:
+        n = sum(1 for r in ok if r.get("limited"))
+        before = [r for r in ok if r["t"] < first["t"]]
+        lines.append(f"Clock-limited (power or heat): yes, first at {mins(first)} ({first['limited']}), in {n} of {len(ok)} samples")
+        lines.append(f"Dropped before it {dropped_pct(before) if before else '-'}%, from it on {dropped_pct([r for r in ok if r['t'] >= first['t']])}%")
+    elif any(r.get("busyCoreClockPct") is not None or r.get("gpuClockPct") is not None or r.get("piThrottled") for r in ok):
+        lines.append(f"Clock-limited (power or heat): no (busy cores and a busy GPU stayed at {round(100 * LIMIT)}% of their maximum or more)")
+    else:
+        lines.append("Clock-limited (power or heat): not judged, no clock or load readings (pass --ssh <device> from a Mac)")
+    heat = [r for r in ok if r.get("thermal")]
+    lines.append(f"Thermal throttle events: in {len(heat)} samples, first at {mins(heat[0])} ({heat[0]['thermal']})" if heat else "Thermal throttle events: none")
+    events = [r for r in rows if r.get("event")]
+    if events:
+        lines.append("Events: " + "; ".join(f"{mins(r)} {r['event']}" for r in events))
+    errors = [r for r in rows if r.get("sensorError")]
+    if errors:
+        lines.append(f"Sensors unread in {len(errors)} samples (first: {errors[0]['sensorError']})")
     return lines
 
 
@@ -142,14 +211,17 @@ def main():
     a.add_argument("--ssh")
     a.add_argument("--out", default="soak.jsonl")
     args = a.parse_args()
-    read = (["ssh", "-o", "BatchMode=yes", args.ssh, "sh", "-s"] if args.ssh else ["sh", "-s"])
 
-    p = Page(":8090/")
-    if args.url:
-        p.call("Page.navigate", url=args.url)
-        time.sleep(10)
-    p.ev(PLAYER)
-    rows, prev = [], {}
+    def connect():
+        page = Page(":8090/")
+        if args.url:
+            page.call("Page.navigate", url=args.url)
+            time.sleep(10)
+        page.ev(PLAYER)
+        return page
+
+    p = connect()
+    rows, prev, up = [], {}, None
     stop = []
     signal.signal(signal.SIGINT, lambda *_: stop.append(1))
     end = time.time() + args.hours * 3600
@@ -157,24 +229,41 @@ def main():
         time.sleep(args.every)
         row = {"t": round(time.time(), 1), "time": time.strftime("%Y-%m-%dT%H:%M:%S")}
         try:
+            if p is None:
+                p = connect()
+                row["event"] = "page back" + (f", loaded {args.url}" if args.url else "")
             s = json.loads(p.ev(PLAYER))
+            if up is not None and s["up"] < up:
+                # A new page: the kiosk restarted (its supervisor, a crash) and plays its own URL.
+                row["event"] = f"kiosk restarted, page up {s['up']} s"
+                if args.url:
+                    p.call("Page.navigate", url=args.url)
+                    row["event"] += f", loaded {args.url}"
+            up = s["up"]
             f = s["frames"]
             row.update(spot=s["spot"], played=s["played"], skipped=s["skipped"], frames=f["count"], dropped=f["dropped"],
                        droppedPct=round(100 * f["dropped"] / max(1, f["count"] + f["dropped"]), 2), worstMs=f["maxMs"],
-                       stalls=s["stalls"], heapMb=s["heap"], lastError=s["err"],
+                       stalls=s["stalls"], heapMb=s["heap"], lastError=s["err"], screen=s["screen"],
                        byPhase={k: round(100 * v["dropped"] / max(1, v["count"] + v["dropped"]), 2) for k, v in s["byPhase"].items()})
-        except Exception as e:
-            row["error"] = f"player: {e}"
-        r = subprocess.run(read, input=SENSORS, capture_output=True, text=True, timeout=30)
-        row.update(parse_sensors(r.stdout))
-        row["throttled"] = throttled(prev, row)
-        prev = row
+        except (ConnectionError, OSError, RuntimeError, StopIteration, ValueError) as e:
+            # The page went away (a kiosk restart) or is not there yet: an event, then try again next sample.
+            row["event"] = f"page lost: {e}"
+            p, up = None, None
+        out, err = run_sh(SENSORS, args.ssh)
+        if err:
+            row["sensorError"] = err
+        row.update(parse_sensors(out))
+        row.update(clocks(prev, row))
+        row["limited"], row["thermal"] = limited(row), thermal(prev, row)
+        prev = row if not err else prev
         rows.append(row)
         with open(args.out, "a") as fh:
-            fh.write(json.dumps(row) + "\n")
+            fh.write(json.dumps({k: v for k, v in row.items() if k not in ("cpuStat",)}) + "\n")
         print(f"{row['time']}  {row.get('spot', '?'):18s} drop {row.get('droppedPct', '-'):>6}%  worst {row.get('worstMs', '-'):>4} ms"
-              f"  {row.get('cpuTempC', '-')} C  cpu {row.get('cpuMhzMean', '-')} MHz  gpu {row.get('gpuMhz', '-')} MHz"
-              f"  chromium {row.get('chromiumRssMb', '-')} MB{'  THROTTLED ' + row['throttled'] if row['throttled'] else ''}", flush=True)
+              f"  {row.get('cpuTempC', '-')} C  busy cores {row.get('busyCoreClockPct', '-')}%  gpu {row.get('gpuMhz', '-')} MHz"
+              f"  {row.get('outputMode') or row.get('screen', '')}  chromium {row.get('chromiumRssMb', '-')} MB"
+              f"{'  LIMITED ' + row['limited'] if row['limited'] else ''}{'  THERMAL ' + row['thermal'] if row['thermal'] else ''}"
+              f"{'  ' + row['event'] if row.get('event') else ''}{'  ' + row['sensorError'] if row.get('sensorError') else ''}", flush=True)
     print("\n".join(["", "SUMMARY"] + summary(rows)))
 
 

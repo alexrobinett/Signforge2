@@ -33,6 +33,7 @@ class Page:
         if b" 101 " not in head.split(b"\r\n")[0]:
             raise ConnectionError(head.decode(errors="replace").split("\r\n")[0])
         self.n = 0
+        self.events = []
 
     def _read(self, n):
         buf = b""
@@ -73,7 +74,9 @@ class Page:
         self._send(json.dumps({"id": self.n, "method": method, "params": params}))
         while True:
             m = json.loads(self._recv())
-            if m.get("id") == self.n:
+            if "method" in m:
+                self.events.append(m)
+            elif m.get("id") == self.n:
                 if "error" in m:
                     raise RuntimeError(f"{method}: {m['error'].get('message')}")
                 return m.get("result", {})
@@ -84,6 +87,11 @@ class Page:
         if "exceptionDetails" in r:
             raise RuntimeError(r["exceptionDetails"].get("exception", {}).get("description") or r["exceptionDetails"].get("text"))
         return r.get("result", {}).get("value")
+
+    def drain(self):
+        """The events DevTools sent since the last drain (Media.enable's, say), oldest first."""
+        out, self.events = self.events, []
+        return out
 
     def close(self):
         self.sock.close()
