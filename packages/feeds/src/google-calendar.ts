@@ -76,7 +76,7 @@ function organizerOf(v: unknown): string {
  * A Google calendar's events (the `items` of Events: list, read with `singleEvents`, so a recurring
  * event comes as its instances) as a CalendarFeed: those not over by `now` that start within the
  * horizon, soonest first. A cancelled event, and one the calendar's own account declined, is
- * skipped. A private (or confidential) event shows as "Booked" with its time alone: its title,
+ * skipped. An event that is not `default` or `public` (private, confidential) shows as "Booked" with its time alone: its title,
  * place and organiser are dropped here, before anything is stored or sent.
  */
 export function googleCalendarFeed(items: readonly unknown[], options: GoogleCalendarOptions): { feed: CalendarFeed; counts: GoogleCalendarCounts } {
@@ -98,7 +98,8 @@ export function googleCalendarFeed(items: readonly unknown[], options: GoogleCal
     if (!start || !end || start.allDay !== end.allDay) continue;
     const overMs = end.allDay ? end.ms + LAST_ZONE_MS : Math.max(end.ms, start.ms);
     if (overMs <= nowMs || start.ms >= endMs) continue;
-    const hidden = item.visibility === 'private' || item.visibility === 'confidential';
+    // An allow-list: a visibility Google adds later hides, not shows. Absent is `default`, which Google may leave out.
+    const hidden = !(item.visibility === undefined || item.visibility === 'default' || item.visibility === 'public');
     if (hidden) counts.private++;
     out.push({
       title: hidden ? PRIVATE_TITLE : text(item.summary) || 'Untitled',

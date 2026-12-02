@@ -50,6 +50,20 @@ describe('a Google calendar as a CalendarFeed', () => {
     expect(counts).toMatchObject({ shown: 2, private: 2 });
   });
 
+  it('shows a title only for default and public visibility: one Google adds later is Booked', () => {
+    const { feed } = googleCalendarFeed(
+      [
+        event({ summary: 'Default', visibility: 'default' }),
+        event({ summary: 'Public', visibility: 'public' }),
+        event({ summary: 'Absent' }),
+        event({ summary: 'Some new visibility', visibility: 'secret' }),
+        event({ summary: 'Not a string', visibility: 1 }),
+      ],
+      { now },
+    );
+    expect(feed.events.map((e) => e.title).sort()).toEqual(['Absent', 'Booked', 'Booked', 'Default', 'Public']);
+  });
+
   it('skips cancelled events and those the calendar declined, but not those another attendee declined', () => {
     const { feed, counts } = googleCalendarFeed(
       [
