@@ -184,7 +184,7 @@ ol {
   white-space: nowrap;
 }
 [data-look='pop'] .room {
-  font-size: 6.6vmin;
+  font-size: calc(6.6vmin * var(--fit, 1));
   line-height: 1.05;
 }
 [data-look='pop'] .facts,
@@ -1034,7 +1034,7 @@ ol {
   clip-path: polygon(0 0, 100% 50%, 0 100%);
 }
 /* A name too long for Pop's portrait line (main.ts) takes it to itself, on two lines if it needs them, over the seats
-   and floor. */
+   and floor, and steps down (`--fit`) where it needs three. */
 [data-look='pop'] .ident.stacked {
   flex-wrap: wrap;
   row-gap: 1vmin;

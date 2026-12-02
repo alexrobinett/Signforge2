@@ -478,6 +478,8 @@ describe('room status (#199)', () => {
     for (const [name, facts] of [
       [long.room, long],
       [long.room, { room: long.room, floor: '3' }],
+      // Three lines at the name's size (#665): it steps down to two, whole.
+      ['Main Hall Multipurpose Room West', { room: 'Main Hall Multipurpose Room West', floor: '3' }],
       ['Harbour Room', { floor: '3' }],
       // The default name, beside its seats at "3:00 PM", is cut beside them at "10:00 PM", which the line is fitted to.
       ['Harbour Room', {}],
@@ -502,6 +504,7 @@ describe('room status (#199)', () => {
     expect(found).toEqual([
       'Conference room in the east wing: whole, 2 line(s), facts under',
       'Conference room in the east wing: whole, 2 line(s), facts under',
+      'Main Hall Multipurpose Room West: whole, 2 line(s), facts under',
       'Harbour Room: whole, 1 line(s), facts under',
       'Harbour Room: whole, 1 line(s), facts under',
       'Studio 4: whole, 1 line(s), facts beside',
@@ -526,7 +529,7 @@ describe('room status (#199)', () => {
           const cut = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + Number.parseFloat(getComputedStyle(el).fontSize) / 2;
           return `${document.querySelector('.time')!.textContent}: ${el.clientWidth} by ${el.clientHeight} px, ${cut ? 'cut' : 'whole'}`;
         });
-      const rooms = ['Harbour Room', 'Conference room in the east wing'];
+      const rooms = ['Harbour Room', 'Conference room in the east wing', 'Main Hall Multipurpose Room West'];
       for (const [i, room] of rooms.entries()) {
         // 9:59:30 on the screen, then 30 s and more on: "10:00".
         await hst.init('fresh', spotData(t().manifest, { look: 'pop', room, floor: '3', events: today }), {}, before, undefined, false, 300_000, 'UTC');

@@ -192,9 +192,14 @@ defineTemplate({
     }
     render(ctx);
     // Pop's portrait line is too narrow for a long name beside its seats and floor, and cut it to its first letters
-    // (#618): such a name takes the line to itself, two if it needs them, and the seats and floor go under it.
+    // (#618): such a name takes the line to itself, two if it needs them, and the seats and floor go under it. One that
+    // needs three steps down, to 70% at least, before the clamp cuts it (#665).
     const name = el('.room')!;
-    if (look === 'pop' && ctx.root.dataset.orientation === 'portrait' && name.scrollWidth > name.clientWidth) el('.ident')!.classList.add('stacked');
+    if (look === 'pop' && ctx.root.dataset.orientation === 'portrait' && name.scrollWidth > name.clientWidth) {
+      el('.ident')!.classList.add('stacked');
+      const em = Number.parseFloat(getComputedStyle(name).fontSize);
+      for (let fit = 95; fit >= 70 && name.scrollHeight > name.clientHeight + em / 2; fit -= 5) name.style.setProperty('--fit', String(fit / 100));
+    }
 
     const schedule = el('.schedule');
     if (allDay.length) put('.allday', `All day: ${allDay.map((b) => b.title).join(' · ')}`);
