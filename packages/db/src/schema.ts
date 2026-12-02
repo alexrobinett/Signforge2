@@ -1246,9 +1246,7 @@ export const dataSources = sqliteTable(
   (t) => [
     primaryKey({ columns: [t.orgId, t.id] }),
     // A push names its source by id alone (`findPushSources`): ids are per org, so this is not unique.
-    index('data_sources_push_id')
-      .on(t.id)
-      .where(sql`${t.format} IN ('push', 'push-table')`),
+    index('data_sources_push_id').on(t.id).where(sql`${t.format} IN ('push', 'push-table')`),
   ],
 );
 

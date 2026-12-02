@@ -9,8 +9,13 @@
  * - **The agent's daily turns** (#263): one call per turn against the org's ceiling, so turns taken
  *   at once cannot pass it, and a turn costs no D1 write.
  * - **The drawer's confirmation cards** (#269, src/agent/confirm.ts), each pressed once.
+ * - **When each push source's screens are next told to sync** (#86, src/data/ingest.ts): at most one nudge a
+ *   `NUDGE_GAP_MS`, so a system pushing fast costs its screens one sync each that often, not one a push.
  */
 import { DurableObject } from 'cloudflare:workers';
+
+/** The least time between two nudges for one push source's screens. */
+export const NUDGE_GAP_MS = 10_000;
 
 /** How long a publish may hold the lock before another may take it. */
 const LEASE_MS = 60_000;
@@ -103,6 +108,21 @@ export class OrgObject extends DurableObject<Env> {
     const record = await this.ctx.storage.get<Confirmation>(`confirm:${token}`);
     if (record) await this.ctx.storage.delete(`confirm:${token}`);
     return record;
+  }
+
+  /**
+   * When to tell the screens of push source `sourceId` to sync for a push saved by `now`: now, or once
+   * `NUDGE_GAP_MS` has passed since the last nudge. Undefined when a nudge is already due after `now`: it
+   * comes after this push was saved, so its screens get this push too.
+   */
+  async nudgeAt(sourceId: string, now: number): Promise<number | undefined> {
+    const key = `nudge:${sourceId}`;
+    // Read and written with no other await between: the input gate lets no other push in.
+    const last = await this.ctx.storage.get<number>(key);
+    if (last !== undefined && last > now) return undefined;
+    const at = last === undefined ? now : Math.max(now, last + NUDGE_GAP_MS);
+    await this.ctx.storage.put(key, at);
+    return at;
   }
 
   /** Give the lock back. A token whose lease ran out and was taken releases nothing. */

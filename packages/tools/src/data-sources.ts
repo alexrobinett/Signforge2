@@ -27,7 +27,7 @@ const PROVIDER_FIELDS =
 const NOT_POLLED = 'a push source is not polled: it takes no refreshS';
 
 const PUSH_FIELDS = ['ingestToken', 'signingSecret'] as const;
-const isPush = (format: string) => (PUSH_FORMATS as readonly string[]).includes(format);
+const isPush = (format: string) => PUSH_FORMATS.some((f) => f === format);
 
 /** A push source's locator: its token and secret, sealed together. */
 const pushLocator = (v: { ingestToken?: string; signingSecret?: string }) =>
