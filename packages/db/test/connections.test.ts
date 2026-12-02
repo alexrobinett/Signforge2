@@ -2,7 +2,7 @@
 // and provider data sources naming a connection.
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { NotInOrgError } from '../src/index';
+import { findConnections, NotInOrgError } from '../src/index';
 import { seedTwoOrgs, type Seeded } from '../src/testing';
 
 const NOW = Date.UTC(2026, 10, 18, 12);
@@ -88,5 +88,40 @@ describe('a connection', () => {
     expect(own).toMatchObject({ connectionId: s.b.connection });
     expect((await s.b.scope.dataSources.usingConnection(s.b.connection)).map((d) => d.id)).toEqual(['cal-b']);
     expect(await s.a.scope.dataSources.usingConnection(s.b.connection)).toEqual([]);
+  });
+
+  it("is found by the provider's id for its account in every org that connected it, while active (#89)", async () => {
+    const conn = { provider: 'square', account: 'Café', scopesJson: '[]', status: 'active' as const, createdBy: 'user-a', externalId: 'MERCHANT1' };
+    const a = await s.a.scope.connections.insert(conn);
+    const b = await s.b.scope.connections.insert(conn);
+    await s.b.scope.connections.insert({ ...conn, status: 'needs_reconnect' });
+    await s.a.scope.connections.insert({ ...conn, externalId: 'MERCHANT2' });
+    expect(new Set(await findConnections(env.DB, 'square', 'MERCHANT1'))).toEqual(
+      new Set([
+        { orgId: s.a.orgId, id: a.id },
+        { orgId: s.b.orgId, id: b.id },
+      ]),
+    );
+    expect(await findConnections(env.DB, 'fake', 'MERCHANT1')).toEqual([]);
+  });
+
+  it('takes a webhook newer than the newest it took, never an older or the same one, and none while not active (#89)', async () => {
+    const c = s.a.scope.connections;
+    const row = await c.insert({ provider: 'square', account: 'Café', scopesJson: '[]', status: 'active', createdBy: 'user-a', externalId: 'M3' });
+    expect(await c.claimEvent(row.id, 1_000)).toBe(true);
+    expect(await c.claimEvent(row.id, 1_000)).toBe(false);
+    expect(await c.claimEvent(row.id, 999)).toBe(false);
+    expect(await c.claimEvent(row.id, 1_001)).toBe(true);
+    expect(await s.b.scope.connections.claimEvent(row.id, 2_000)).toBe(false);
+    const gone = await c.insert({ provider: 'square', account: 'Café', scopesJson: '[]', status: 'disconnected', createdBy: 'user-a' });
+    expect(await c.claimEvent(gone.id, 1_000)).toBe(false);
+  });
+
+  it("claims its own org's sources reading through it for a poll now, leased (#89)", async () => {
+    const base = { name: 'Menu', format: 'provider' as const, urlEncrypted: 'sealed', refreshS: 300, nextPollAt: 0 };
+    await s.a.scope.dataSources.insert({ ...base, id: 'menu-a', connectionId: s.a.connection });
+    expect(await s.a.scope.dataSources.claimForConnection(s.a.connection, NOW, 60_000)).toEqual(['menu-a']);
+    expect((await s.a.scope.dataSources.get('menu-a'))?.nextPollAt).toBe(NOW + 60_000);
+    expect(await s.b.scope.dataSources.claimForConnection(s.a.connection, NOW, 60_000)).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 /**
- * The lookups made before the org is known: which sources the data-source poller should read, and
- * which push sources (#86) an ingest names. Each returns a source's org and id (and a push source's
+ * The lookups made before the org is known: which sources the data-source poller should read,
+ * which push sources (#86) an ingest names, and which connections a provider's webhook names (#89). Each returns a source's org and id (and a push source's
  * sealed credentials, which only its own org's key and id open), and nothing else; the rest goes
  * through `scoped(db, orgId)` with the org this returns.
  */
@@ -58,5 +58,18 @@ export async function findPushSources(d1: D1Database, id: string) {
     .select({ orgId: t.orgId, id: t.id, credentialsSealed: t.urlEncrypted })
     .from(t)
     .where(and(eq(t.id, id), sql`${t.format} IN ('push', 'push-table')`))
+    .all();
+}
+
+/**
+ * The active connections at `provider` to the account it calls `externalId` (Square's merchant id), in any org: one
+ * account may be connected by several. Reads the index `connections_external_id`.
+ */
+export async function findConnections(d1: D1Database, provider: string, externalId: string) {
+  const t = s.connections;
+  return drizzle(d1)
+    .select({ orgId: t.orgId, id: t.id })
+    .from(t)
+    .where(and(eq(t.provider, provider), eq(t.externalId, externalId), eq(t.status, 'active')))
     .all();
 }

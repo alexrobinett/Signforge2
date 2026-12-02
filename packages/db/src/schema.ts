@@ -1441,10 +1441,17 @@ export const connections = sqliteTable(
     createdBy: text('created_by').notNull(),
     /** Why the provider last refused, as a category (`invalid_grant`), never its body. */
     lastError: text('last_error'),
+    /**
+     * The provider's own id for the account, which its webhooks name (Square's merchant id, #89): not a secret. Null
+     * for a provider without webhooks.
+     */
+    externalId: text('external_id'),
+    /** When the newest webhook taken for it was sent, by the provider's clock (ms): an older or the same one is a replay. */
+    lastEventAt: integer('last_event_at'),
     createdAt: created(),
     updatedAt: updated(),
   },
-  (t) => [uniqueIndex('connections_org_id_uq').on(t.orgId, t.id)],
+  (t) => [uniqueIndex('connections_org_id_uq').on(t.orgId, t.id), index('connections_external_id').on(t.provider, t.externalId)],
 );
 
 /**

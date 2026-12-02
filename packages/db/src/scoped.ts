@@ -2282,6 +2282,19 @@ export function scoped(d1: D1Database, orgId: string) {
           locales: screenLocales.length ? screenLocales.map((r) => r.locale) : [settings[0]?.locale ?? null],
         };
       },
+      /**
+       * Claim the sources reading through `connectionId` for a poll now (a webhook's, #89), as `claimDueDataSources`
+       * does: their next poll moved `leaseMs` on, so a run that overlaps does not fetch them too. Their ids.
+       */
+      claimForConnection: async (connectionId: string, now: number, leaseMs: number) =>
+        (
+          await db
+            .update(s.dataSources)
+            .set({ nextPollAt: now + leaseMs })
+            .where(and(eq(s.dataSources.orgId, orgId), eq(s.dataSources.connectionId, connectionId)))
+            .returning({ id: s.dataSources.id })
+            .all()
+        ).map((r) => r.id),
       /** The sources that read through `connectionId`. */
       usingConnection: (connectionId: string) =>
         db
@@ -2420,6 +2433,18 @@ export function scoped(d1: D1Database, orgId: string) {
         changeGrant(id, from, { ...grant, status: 'active', lastError: null }),
       /** The provider refused the grant the poller read: a person must connect it again. */
       markNeedsReconnect: (id: string, from: string, lastError: string) => changeGrant(id, from, { status: 'needs_reconnect', lastError }),
+      /**
+       * Take a webhook sent at `sentAt` (the provider's clock, ms) for active connection `id` (#89): true if it is newer
+       * than the newest taken, false for an older or the same one (a replay), or for a connection not active. One
+       * statement, so two deliveries of one event cannot both take it.
+       */
+      claimEvent: async (id: string, sentAt: number) =>
+        (await db
+          .update(cn)
+          .set({ lastEventAt: sentAt })
+          .where(and(eq(cn.orgId, orgId), eq(cn.id, id), eq(cn.status, 'active'), or(isNull(cn.lastEventAt), lt(cn.lastEventAt, sentAt))))
+          .returning({ id: cn.id })
+          .get()) !== undefined,
       authorizations: {
         ...authorizations,
         /** The live authorization whose state hashes to `stateHash`, in this org. */
