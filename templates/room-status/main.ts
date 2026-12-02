@@ -56,8 +56,7 @@ const span = (minutes: number) => {
 };
 
 /** Text that follows the time: the clock and how long is left. It changes once a minute; a tick only writes what changed. */
-function render(ctx: TemplateContext): void {
-  const now = clockNow();
+function render(ctx: TemplateContext, now = clockNow()): void {
   const set = (sel: string, text: string) => {
     const el = document.querySelector(sel);
     if (el && el.textContent !== text) el.textContent = text;
@@ -174,7 +173,23 @@ defineTemplate({
     if (after) put('.next', `Next at ${at(after.start)}: ${after.title}`);
     else drop('.next');
 
-    // The clock's time sets the width the name has beside it, and the stacked name the height the schedule has.
+    // The clock's time sets the width the name has beside it, and the stacked name the height the schedule has. Pop's
+    // clock holds the width of its widest time (one hour digit or two, AM or PM), so no tick ("9:59" to "10:00")
+    // narrows the name fitted beside it (#665). Its digits are tabular: one layout per shape of the time.
+    const clock = el('.clock');
+    if (look === 'pop' && clock) {
+      const shapes = new Map<string, Date>();
+      for (let h = 0; h < 24; h++) {
+        const d = new Date(now.getTime() + h * 60 * MINUTE);
+        shapes.set(at(d).replace(/\d/g, '0'), d);
+      }
+      let widest = 0;
+      for (const d of shapes.values()) {
+        render(ctx, d);
+        widest = Math.max(widest, clock.scrollWidth);
+      }
+      clock.style.minWidth = `${widest}px`;
+    }
     render(ctx);
     // Pop's portrait line is too narrow for a long name beside its seats and floor, and cut it to its first letters
     // (#618): such a name takes the line to itself, two if it needs them, and the seats and floor go under it.

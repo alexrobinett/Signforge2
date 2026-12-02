@@ -218,6 +218,8 @@ ol {
   font-family: var(--lk-font-display);
   font-weight: 700;
   font-size: 4.26vmin;
+  /* Its min-width, the widest time's (main.ts), puts the time at its column's end. */
+  text-align: end;
 }
 [data-look='pop'] .status {
   grid-area: word;
