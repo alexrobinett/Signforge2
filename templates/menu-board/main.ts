@@ -37,8 +37,8 @@ defineTemplate({
     await document.fonts.ready;
     // New data while the faces loaded: the SDK put a fresh body in place and inits again.
     if (document.body !== page) throw new Error('new data replaced this prepare');
-    // Long names wrap, and ten or twelve rows of them run past the screen's foot (#616): the rows' type steps down, to
-    // 70% at least, then the rows that still do not fit go from the end.
+    // Any board whose rows overflow the list area, such as ten rows of long names, which ran past the screen's foot
+    // (#616): the rows' type steps down, to 70% at least, then the rows that still do not fit go from the end.
     // By layout, not painted boxes, so the rows' intros do not count. A board with no rows yet has none to fit.
     const over = () => {
       const last = list.querySelector<HTMLElement>('.item:last-child');
