@@ -43,6 +43,7 @@ None of them waits for the network. The player is offline-first and plays its ca
    - cloud-init off after the first boot (`cloud-init=disabled` in `cmdline.txt`).
 
    Together with the unit ordering, the first spot after boot comes 21 to 22 s after the kernel starts, against 37 to 46 s before.
+5. A portrait screen: add `rotate=90` to the kiosk URL (`rotate=270` if the picture comes out upside down) and leave the output untransformed. Don't turn it with `wlr-randr --transform`: then cage draws every changed frame again instead of scanning Chromium's out, and a crossfade drops about a fifth of its frames (RESULTS.md, A portrait crossfade, #709).
 
 Left as Raspberry Pi OS ships them, each for a measured reason given in RESULTS.md: `hdmi_enable_4kp60=1` (it also runs the GPU at 550 MHz rather than 500), the 512 MB CMA pool, zram swap, the persistent journal and the apt and man-db timers.
 
@@ -56,4 +57,5 @@ Left as Raspberry Pi OS ships them, each for a measured reason given in RESULTS.
   - A build measured beside the deployed one goes under the version served, `~/signforge/players/<version>/<dir>/` (reached at `/<dir>/`), and goes with it at the next deploy or update.
   - Clear the HTTP cache and bypass the service worker before measuring a new build (`bench.py` does both).
   - Stop `signforge-soak` while measuring, because it zeroes the frame counters every minute.
+  - Measure portrait as a portrait screen runs: the output untransformed and `&rotate=90` on the spot spec. Portrait rows in RESULTS.md before #709 turned the output, so they include cage's pass.
 - One user at a time: `sh pi-lock.sh take|status|release`. The N100 test rig takes the same lock: `SF_PI=signforge-n100 sh pi-lock.sh …`. How to use it is in [`device/n100/README.md`](../n100/README.md).
