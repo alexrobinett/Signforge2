@@ -553,7 +553,7 @@ export const PUSH_FORMATS = ['push', 'push-table'] as const;
 export const sourceFormat = z
   .enum(['json', 'ical', 'rss', ...TABLE_FORMATS, 'provider', ...PUSH_FORMATS])
   .describe(
-    "json passes through; ical becomes a CalendarFeed, rss (RSS 2.0 or Atom) a NewsFeed, csv (with a header row) and json-table (a list of objects) a TableFeed; provider reads a resource through a connection, shaped by the connection's provider. push and push-table are not polled: a system POSTs signed JSON to /v1/ingest/<id>, push kept as it is and push-table read as a json-table",
+    "json passes through; ical becomes a CalendarFeed, rss (RSS 2.0 or Atom) a NewsFeed, csv (with a header row) and json-table (a list of objects) a TableFeed; provider reads a resource through a connection, shaped by the connection's provider; push and push-table are pushed to, not polled",
   );
 
 export const dataSourceOutput = z.object({
@@ -571,7 +571,7 @@ export const dataSourceOutput = z.object({
     .string()
     .nullable()
     .describe(
-      'Why the last poll failed, as a category (timeout, http-status, private-address, ...; for a provider source needs-reconnect or disconnected; for a push source why its last signed push was refused: malformed, not-a-table, too-large, unfit or missing-column)',
+      'Why the last poll failed, as a category (timeout, http-status, private-address, ...; for a provider source needs-reconnect or disconnected; for a push source why its last push was refused)',
     ),
   version: version.describe('Moves on when the source is changed (not with polls); pass it as ifVersion to update only what you read'),
   createdAt: z.number(),

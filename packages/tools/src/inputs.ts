@@ -498,7 +498,7 @@ const rowsPath = z
   .string()
   .max(200)
   .regex(BINDING_PATH, 'must be a dot path such as data.items')
-  .describe('json-table and push-table only: the dot path to the list of objects, such as data.items. Absent: the document is the list');
+  .describe('json-table or push-table only: the dot path to the list of objects, such as data.items. Absent: the document is the list');
 
 export const ROWS_PATH_ONLY_JSON_TABLE = 'rowsPath is for json-table and push-table sources only';
 
@@ -509,9 +509,7 @@ const pushSecret = (what: string) =>
   z
     .string()
     .regex(/^[A-Za-z0-9_-]{32,128}$/, '32 to 128 characters of A-Z, a-z, 0-9, _ and -')
-    .describe(
-      `A push source's ${what}, which you make and keep: 32 to 128 random characters of A-Z, a-z, 0-9, _ and -, such as 32 random bytes in base64url. A new push source needs both; giving both again rotates them. Stored encrypted and never shown again`,
-    );
+    .describe(`A push source's ${what}, made by you`);
 
 // Strict, as every save is: a field it does not take is refused by name, not dropped (review of #499).
 export const saveDataSourceInput = z.strictObject({
@@ -534,8 +532,8 @@ export const saveDataSourceInput = z.strictObject({
   horizonDays: horizonDays.nullable().optional(),
   rowsPath: rowsPath.nullable().optional(),
   photos: photos.optional(),
-  ingestToken: pushSecret('ingest token, sent as Authorization: Bearer <token>').optional(),
-  signingSecret: pushSecret('signing secret, the HMAC-SHA256 key of each push').optional(),
+  ingestToken: pushSecret('token').optional(),
+  signingSecret: pushSecret('HMAC key').optional(),
   ifVersion,
   idempotencyKey,
 });
