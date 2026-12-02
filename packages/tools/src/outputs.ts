@@ -549,9 +549,9 @@ const kitResult = z.object({ brandKit: brandKitOutput });
 
 export const TABLE_FORMATS = ['csv', 'json-table'] as const;
 export const sourceFormat = z
-  .enum(['json', 'ical', 'rss', ...TABLE_FORMATS, 'provider'])
+  .enum(['json', 'ical', 'rss', ...TABLE_FORMATS])
   .describe(
-    "json passes through; ical becomes a CalendarFeed, rss (RSS 2.0 or Atom) a NewsFeed, csv (with a header row) and json-table (a list of objects) a TableFeed; provider reads a resource through a connection, shaped by the connection's provider",
+    "json passes through; ical becomes a CalendarFeed, rss (RSS 2.0 or Atom) a NewsFeed, csv (with a header row) and json-table (a list of objects) a TableFeed. A provider source (connectionId) has the format its provider gives: a Google calendar (google-calendar) is ical",
   );
 
 export const dataSourceOutput = z.object({

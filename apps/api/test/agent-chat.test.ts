@@ -1451,7 +1451,7 @@ describe('confirmation cards (#269)', () => {
     expect(
       await cardFor('save_data_source', {
         name: 'Rota',
-        format: 'provider',
+        format: 'json',
         connectionId: 'con_rota',
         resource: 'Rota!A1:D20',
         idempotencyKey: 'rota-key-0001',
@@ -1494,7 +1494,7 @@ describe('confirmation cards (#269)', () => {
         calls: [
           {
             name: 'save_data_source',
-            input: { id: 'rota', name: 'Rota', format: 'provider', connectionId: 'con_rota', resource, idempotencyKey: 'rota-key-0001' },
+            input: { id: 'rota', name: 'Rota', format: 'json', connectionId: 'con_rota', resource, idempotencyKey: 'rota-key-0001' },
           },
         ],
       },

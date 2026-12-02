@@ -202,13 +202,18 @@ describe('table sources', () => {
     };
     expect(await fields({ name: 'Menu', feedUrl: 'https://menu.example.com/a.csv' })).toEqual({ error: 'invalid_input', paths: ['format'] });
     expect(await fields({ format: 'csv', feedUrl: 'https://menu.example.com/a.csv', ifVersion: 1 })).toEqual({ error: 'invalid_input', paths: ['ifVersion'] });
-    expect(await fields({ name: 'Menu', format: 'csv', connectionId: 'con_x', resource: 'A1' })).toEqual({
+    // A source read through a connection takes no address.
+    expect(await fields({ name: 'Menu', format: 'csv', feedUrl: 'https://menu.example.com/a.csv', connectionId: 'con_x', resource: 'A1' })).toEqual({
       error: 'invalid_input',
-      paths: ['feedUrl', 'connectionId', 'resource'],
+      paths: ['feedUrl'],
+    });
+    expect(await fields({ name: 'Menu', format: 'csv', feedUrl: 'https://menu.example.com/a.csv', resource: 'A1' })).toEqual({
+      error: 'invalid_input',
+      paths: ['resource'],
     });
     // A feed with no feedUrl, and a provider source with no resource: each points at what is missing (#507).
     expect(await fields({ name: 'Menu', format: 'csv' })).toEqual({ error: 'invalid_input', paths: ['feedUrl'] });
-    expect(await fields({ name: 'Rota', format: 'provider', connectionId: 'con_x' })).toEqual({ error: 'invalid_input', paths: ['resource'] });
+    expect(await fields({ name: 'Rota', format: 'json', connectionId: 'con_x' })).toEqual({ error: 'invalid_input', paths: ['resource'] });
     await call('save_data_source', { id: 'paths', name: 'Paths', format: 'csv', feedUrl: 'https://menu.example.com/p.csv' });
     expect(await fields({ dataSourceId: 'paths', format: 'json' })).toEqual({ error: 'invalid_input', paths: ['format'] });
     expect(await fields({ dataSourceId: 'paths', horizonDays: 9 })).toEqual({ error: 'invalid_input', paths: ['horizonDays'] });
@@ -440,7 +445,7 @@ describe("an agent's change that reaches screens with no publish (#122, review o
 
   it("refuses a draft-only agent a new provider source, which reads a resource through a person's connection; a feed it may add", async () => {
     expect(
-      await change('save_data_source', { name: 'Sheet', format: 'provider', connectionId: 'con_any', resource: 'Payroll!A1:Z99' }, agent('owner', drafts)),
+      await change('save_data_source', { name: 'Sheet', format: 'json', connectionId: 'con_any', resource: 'Payroll!A1:Z99' }, agent('owner', drafts)),
     ).toMatchObject({ ok: false, error: 'forbidden', message: expect.stringContaining('needs the right to publish') });
     expect(await change('save_data_source', { name: 'News', format: 'rss', feedUrl: 'https://news.example.com/rss' }, agent('owner', drafts))).toMatchObject({
       ok: true,
@@ -497,7 +502,7 @@ describe("a person's change that reaches screens with no publish (owner decision
       expect(await sealedOf('menu')).toBe(before);
       expect(await dispatch(registry, 'save_data_source', { dataSourceId: 'menu', name: 'Menu board' }, editor())).toMatchObject({ ok: true });
       expect(
-        await dispatch(registry, 'save_data_source', { name: 'Sheet', format: 'provider', connectionId: 'con_any', resource: 'Menu!A1:B9' }, editor()),
+        await dispatch(registry, 'save_data_source', { name: 'Sheet', format: 'json', connectionId: 'con_any', resource: 'Menu!A1:B9' }, editor()),
       ).toMatchObject({ ok: false, error: 'forbidden' });
       // A feed of its own an editor may still add: nothing shows it until a spot binding it is published.
       expect(await dispatch(registry, 'save_data_source', { name: 'News', format: 'rss', feedUrl: 'https://news.example.com/rss' }, editor())).toMatchObject({

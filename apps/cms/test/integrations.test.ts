@@ -98,7 +98,7 @@ describe('a source in words', () => {
   });
 
   it("words a provider source's failure as what to do about its account", () => {
-    const rooms = source({ format: 'provider', name: 'Rooms', connectionId: 'con_1', failures: 3, lastError: 'needs-reconnect' });
+    const rooms = source({ format: 'json', name: 'Rooms', connectionId: 'con_1', failures: 3, lastError: 'needs-reconnect' });
     expect(failingWords(rooms, clock)).toBe('The Rooms source needs its account connected again: its last 3 checks failed. Its screens show the 7:05 AM copy.');
   });
 

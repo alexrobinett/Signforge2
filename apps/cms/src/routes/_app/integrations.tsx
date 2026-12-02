@@ -35,8 +35,8 @@ import {
   hasAddress,
   weatherFixWords,
   isShow,
-  KIND_WORD,
   kindOf,
+  kindWord,
   type ListedSource,
   providerName,
   SHOW,
@@ -297,7 +297,7 @@ function FailingSources({ sources, clock, canManage, canFix }: { sources: Listed
     <Alert key={s.id} variant="destructive" role="alert" aria-labelledby={`failing-${s.id}`}>
       <TriangleAlertIcon aria-hidden />
       <AlertTitle id={`failing-${s.id}`} className="wrap-anywhere">
-        {KIND_WORD[s.format]} · {s.name}
+        {kindWord(s)} · {s.name}
       </AlertTitle>
       <AlertDescription className="text-foreground">
         <p>
@@ -311,7 +311,7 @@ function FailingSources({ sources, clock, canManage, canFix }: { sources: Listed
             type="button"
             variant={s.id === first ? 'default' : 'outline'}
             className="mt-1 justify-self-start"
-            onClick={() => openSources(kindOf(s.format), { editing: s.id })}
+            onClick={() => openSources(kindOf(s), { editing: s.id })}
           >
             {FIX_WORD[s.format]}
             <span className="sr-only"> for {s.name}</span>
@@ -358,7 +358,7 @@ function FeedingNow({
             return (
               <div key={s.id} className="contents">
                 <dt className="min-w-0 break-words">
-                  {KIND_WORD[s.format]} · {s.name}
+                  {kindWord(s)} · {s.name}
                   {/* A weather source on each screen's place (#241): one source, polled once for each place its screens are at. */}
                   {s.places > 0 && <span className="text-muted-foreground"> · covers {s.places === 1 ? '1 place' : `${s.places} places`}</span>}
                 </dt>

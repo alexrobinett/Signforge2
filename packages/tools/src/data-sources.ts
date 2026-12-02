@@ -3,7 +3,8 @@
  * sources); spots bind fields to paths in its snapshots. The feed URL can be a secret (a private
  * calendar), so it is sealed before it is stored and never shown again. A provider source reads
  * a resource (a calendar id, a sheet range) through one of the org's connections
- * (./connections.ts) instead of a URL; its resource is sealed the same way. A `csv` or
+ * (./connections.ts) instead of a URL, in the format its provider gives (a Google calendar is
+ * `ical`); its resource is sealed the same way. A `csv` or
  * `json-table` source is a table, whose rows a spot maps onto a list field (`read_table` shows
  * one before it is added).
  */
@@ -20,11 +21,11 @@ import { inputs, jsonTableOnly, MIN_REFRESH_S, ROWS_PATH_ONLY_JSON_TABLE, RSS_RE
 const MAX_DATA_SOURCES = 10;
 
 const PHOTOS_ONLY_RSS = 'photos is for rss sources only';
-const PROVIDER_FIELDS = 'a provider source takes connectionId and resource, and no feedUrl; any other format takes feedUrl only';
+const PROVIDER_FIELDS = 'a provider source takes connectionId and resource, and no feedUrl; any other source takes feedUrl only';
 
 /** What a new source reads: a provider source a resource through its connection, a feed its URL; none if it is given the other's fields. */
-const locatorOf = (v: { format: string; feedUrl?: string; connectionId?: string; resource?: string }) =>
-  (v.format === 'provider' ? !v.feedUrl && v.connectionId && v.resource : !v.connectionId && !v.resource && v.feedUrl) || undefined;
+const locatorOf = (v: { feedUrl?: string; connectionId?: string; resource?: string }) =>
+  (v.connectionId ? !v.feedUrl && v.resource : !v.resource && v.feedUrl) || undefined;
 
 /** How many place sources stand in for each source (#241): the places screens show now; one kept only for Undo is not counted. */
 async function placeCounts(org: OrgScope): Promise<Map<string, number>> {
@@ -150,11 +151,11 @@ function formatRefusal(input: z.infer<typeof saveDataSourceInput>, format: DataS
   return undefined;
 }
 
-/** The fields a new source of `format` gets wrong for what it reads: those missing for it, and those of the other kind given. */
-const locatorPaths = (input: z.infer<typeof saveDataSourceInput>, format: DataSourceFormat) =>
-  format === 'provider'
-    ? [...(input.feedUrl !== undefined ? ['feedUrl'] : []), ...(['connectionId', 'resource'] as const).filter((k) => input[k] === undefined)]
-    : [...(input.feedUrl === undefined ? ['feedUrl'] : []), ...(['connectionId', 'resource'] as const).filter((k) => input[k] !== undefined)];
+/** The fields a new source gets wrong for what it reads: those missing for it, and those of the other kind given. */
+const locatorPaths = (input: z.infer<typeof saveDataSourceInput>) =>
+  input.connectionId !== undefined
+    ? [...(input.feedUrl !== undefined ? ['feedUrl'] : []), ...(input.resource === undefined ? ['resource'] : [])]
+    : [...(input.feedUrl === undefined ? ['feedUrl'] : []), ...(input.resource !== undefined ? ['resource'] : [])];
 
 /** A new source as save_data_source adds it, its name, format and what it reads; or why not. */
 function newSourceOf(input: z.infer<typeof saveDataSourceInput>): { refused: ToolError } | { name: string; format: DataSourceFormat; locator: string } {
@@ -169,8 +170,8 @@ function newSourceOf(input: z.infer<typeof saveDataSourceInput>): { refused: Too
     };
   const refused = formatRefusal(input, format);
   if (refused) return { refused };
-  const locator = locatorOf({ ...input, format });
-  if (!locator) return { refused: invalidFields(PROVIDER_FIELDS, ...locatorPaths(input, format)) };
+  const locator = locatorOf(input);
+  if (!locator) return { refused: invalidFields(PROVIDER_FIELDS, ...locatorPaths(input)) };
   return { name, format, locator };
 }
 
@@ -178,7 +179,10 @@ function newSourceOf(input: z.infer<typeof saveDataSourceInput>): { refused: Too
  * Why save_data_source refuses this input, on what it gives alone and, for a change, the source's format: the agent
  * drawer's card asks it too, so it never offers a press that can only be refused (#507).
  */
-export function sourceRefusal(input: z.infer<typeof saveDataSourceInput>, current?: DataSourceFormat): ToolError | undefined {
+export function sourceRefusal(
+  input: z.infer<typeof saveDataSourceInput>,
+  current?: { format: DataSourceFormat; connectionId: string | null },
+): ToolError | undefined {
   if (input.dataSourceId === undefined) {
     const made = newSourceOf(input);
     return 'refused' in made ? made.refused : undefined;
@@ -187,10 +191,10 @@ export function sourceRefusal(input: z.infer<typeof saveDataSourceInput>, curren
   if (fixed.length)
     return invalidFields(`a data source's ${fixed.join(', ')} ${fixed.length > 1 ? 'are' : 'is'} fixed once made: add another source for another`, ...fixed);
   if (current === undefined) return undefined;
-  const refused = formatRefusal(input, current);
+  const refused = formatRefusal(input, current.format);
   if (refused) return refused;
-  if (current === 'provider' && input.feedUrl !== undefined) return invalidFields(PROVIDER_FIELDS, 'feedUrl');
-  if (current !== 'provider' && input.resource !== undefined) return invalidFields(PROVIDER_FIELDS, 'resource');
+  if (current.connectionId !== null && input.feedUrl !== undefined) return invalidFields(PROVIDER_FIELDS, 'feedUrl');
+  if (current.connectionId === null && input.resource !== undefined) return invalidFields(PROVIDER_FIELDS, 'resource');
   return undefined;
 }
 
@@ -222,7 +226,7 @@ const saveDataSource = defineTool({
       const { name, format, locator } = made;
       // A provider source reads whatever its resource names through a person's connection, and get_data_source shows what it
       // read: it is added only with the right to publish, by a person or an agent (#122; for people too, owner decision on #424).
-      if (format === 'provider')
+      if (input.connectionId !== undefined)
         publishRight("Reading a new resource through a person's connection needs the right to publish: ask someone who may publish to add it");
       const existing = await org.dataSources.list();
       if (existing.length >= MAX_DATA_SOURCES)
@@ -254,7 +258,7 @@ const saveDataSource = defineTool({
     // to the commit, for an agent (#122, reviews of #419) and a person alike (owner decision on #424). A name reaches no screen.
     if (reachesScreens(input))
       publishRight('Changing a data source needs the right to publish: screens follow its changes with no publish. Its name alone may change');
-    const refused = sourceRefusal(input, row.format);
+    const refused = sourceRefusal(input, row);
     if (refused) throw refused;
     // A new feed, or new rows in it, starts clean: the old one's validators and failures say nothing about it.
     // Feed photos' own read-afresh rule (packages/db `feed-photos.ts`) resets the rest when `photos` or the URL changes.

@@ -102,6 +102,7 @@ export function fakeProvider({ rotateRefreshTokens = false }: { rotateRefreshTok
   const adapter: ProviderAdapter = {
     provider: 'fake',
     hosts: [AUTH, API],
+    format: 'json',
     authorizeUrl: client.authorizeUrl,
     refresh: client.refresh,
     revoke: client.revoke,

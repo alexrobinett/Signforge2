@@ -12,8 +12,8 @@
  * A place source (#241), which a publish makes for the screens at one place, is polled as any JSON source, from the
  * forecast URL it keeps in plain. No published spot binds it by its id, so only each screen checks its fit.
  *
- * A provider source (`format: 'provider'`) is read through its connection's adapter instead
- * (../connectors): the provider's fixed hosts only, with the connection's grant, refreshed
+ * A provider source (one with a connection) is read through its connection's adapter instead
+ * (../connectors), in the adapter's format, which must be the source's: the provider's fixed hosts only, with the connection's grant, refreshed
  * first when it runs out within REFRESH_MARGIN_MS, or once when the provider refuses the access
  * token. A refresh the provider refuses marks the connection `needs_reconnect`, and its sources
  * then fail as `needs-reconnect` without asking the provider again, until a person reconnects it.
@@ -95,7 +95,8 @@ type PollError =
   | 'sealed-credentials'
   | 'needs-reconnect'
   | 'disconnected'
-  | 'provider-unavailable';
+  | 'provider-unavailable'
+  | 'wrong-format';
 
 /** Thrown for a poll that found something it may not store. */
 class PollFailure extends Error {
@@ -197,7 +198,7 @@ export async function pollDataSources(
     const { org, source: row, snapshotVersion } = loaded;
     // The feed URL, or a provider source's resource; a place source's forecast is stored in plain (#241).
     const url = row.placeUrl ?? (await openFeedUrl(env, { orgId, id }, row.urlEncrypted));
-    const host = row.format === 'provider' ? `connection:${row.connectionId}` : url ? new URL(url).hostname : '';
+    const host = row.connectionId ? `connection:${row.connectionId}` : url ? new URL(url).hostname : '';
     // At most PER_HOST at a time per host: each waits for the one PER_HOST places ahead of it.
     const queue = hosts.get(host) ?? [];
     const ahead = queue[queue.length - PER_HOST];
@@ -275,10 +276,7 @@ type Read =
 /** What the source says now: a feed fetched through the guards and converted, or a provider's resource through its adapter. */
 async function read(run: Run, org: OrgScope, row: DataSourceRow, locator: string, photo: PhotoPoll | undefined): Promise<Read> {
   const { format } = row;
-  if (format === 'provider') {
-    if (!row.connectionId) throw new PollFailure('disconnected');
-    return { status: 'ok', data: await providerData(run, org, row.connectionId, locator), etag: null, lastModified: null };
-  }
+  if (row.connectionId) return { status: 'ok', data: await providerData(run, org, row, row.connectionId, locator), etag: null, lastModified: null };
   // A calendar's events depend on the time as well as the feed (past events drop out), so it is fetched whole every time.
   // An RSS source reads whole whenever Feed photos says its next poll cannot take a 304.
   const skipValidators = format === 'ical' || Boolean(photo?.read.readWhole);
@@ -298,13 +296,16 @@ async function read(run: Run, org: OrgScope, row: DataSourceRow, locator: string
 }
 
 /** A provider resource's data, read with the connection's grant. */
-async function providerData(run: Run, org: OrgScope, connectionId: string, resource: string): Promise<unknown> {
+async function providerData(run: Run, org: OrgScope, row: DataSourceRow, connectionId: string, resource: string): Promise<unknown> {
   const conn = await org.connections.get(connectionId);
   if (!conn?.credentialsSealed || conn.status === 'disconnected') throw new PollFailure('disconnected');
   // Refused once already: asking again would only be refused again, every poll.
   if (conn.status === 'needs_reconnect') throw new PollFailure('needs-reconnect');
   const adapter = run.connectors.adapters.find((a) => a.provider === conn.provider);
   if (!adapter) throw new PollFailure('provider-unavailable');
+  // Made with another format (an agent's mistake): its spots would read one shape and get another.
+  if (adapter.format !== row.format) throw new PollFailure('wrong-format');
+  const at = { now: run.now, horizonDays: row.horizonDays };
   const http = providerFetch(adapter, run.connectors.fetch);
   const sealed = conn.credentialsSealed;
   const shared = (key: string, make: () => Promise<Held>) => {
@@ -317,12 +318,12 @@ async function providerData(run: Run, org: OrgScope, connectionId: string, resou
   };
   const held = await shared(conn.id, () => usableGrant(run, org, conn, adapter, http, sealed));
   try {
-    return await adapter.fetch(resource, held.grant, http);
+    return await adapter.fetch(resource, held.grant, http, at);
   } catch (e) {
     if (!(e instanceof ProviderError && e.code === 'unauthorized')) throw e;
     // Refused before its time (revoked, or expired early): refresh once, over what this run stored, and try once more.
     const fresh = await shared(`${conn.id}!`, () => refreshed(run, org, conn, adapter, http, held));
-    return adapter.fetch(resource, fresh.grant, http);
+    return adapter.fetch(resource, fresh.grant, http, at);
   }
 }
 
@@ -362,7 +363,7 @@ async function refreshed(run: Run, org: OrgScope, conn: Connection, adapter: Pro
 }
 
 /** The feed body as a snapshot's data, by the source's format. */
-function convert(format: Exclude<DataSourceRow['format'], 'provider'>, { horizonDays, rowsPath }: DataSourceRow, body: string, now: number): unknown {
+function convert(format: DataSourceRow['format'], { horizonDays, rowsPath }: DataSourceRow, body: string, now: number): unknown {
   switch (format) {
     case 'json':
       try {

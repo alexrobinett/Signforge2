@@ -201,7 +201,7 @@ describe('disconnecting', () => {
 
   it('keeps a connection a source reads through, disconnected and without credentials', async () => {
     const c = await connect();
-    await call('save_data_source', { id: 'rooms', name: 'Rooms', format: 'provider', connectionId: c.id, resource: 'calendar-1' });
+    await call('save_data_source', { id: 'rooms', name: 'Rooms', format: 'json', connectionId: c.id, resource: 'calendar-1' });
     expect(await call('disconnect', { connectionId: c.id })).toEqual({ deleted: false, dataSourceIds: ['rooms'] });
     expect(await owner.org.connections.get(c.id)).toMatchObject({ status: 'disconnected', credentialsSealed: null });
     // Nothing left to revoke the second time; deleted once its source is.
@@ -217,11 +217,11 @@ describe('a provider data source', () => {
     const { dataSource } = await call('save_data_source', {
       id: 'sheet',
       name: 'Prices',
-      format: 'provider',
+      format: 'json',
       connectionId: o.connection,
       resource: 'sheet-abc!A1:C20',
     });
-    expect(dataSource).toMatchObject({ id: 'sheet', format: 'provider', connectionId: o.connection });
+    expect(dataSource).toMatchObject({ id: 'sheet', format: 'json', connectionId: o.connection });
     expect(JSON.stringify(dataSource)).not.toContain('sheet-abc');
     expect(await owner.org.dataSources.get('sheet')).toMatchObject({ urlEncrypted: `sealed:${o.orgId}/sheet:sheet-abc!A1:C20` });
     expect(JSON.stringify(await owner.org.auditLog.list({ limit: 100 }))).not.toContain('sheet-abc');
@@ -233,9 +233,9 @@ describe('a provider data source', () => {
 
   it('takes a connection and a resource, and no feed URL; a feed takes the opposite', async () => {
     const bad = [
-      { id: 'x1', name: 'x', format: 'provider', connectionId: o.connection },
-      { id: 'x2', name: 'x', format: 'provider', resource: 'r' },
-      { id: 'x3', name: 'x', format: 'provider', connectionId: o.connection, resource: 'r', feedUrl: 'https://example.com/a' },
+      { id: 'x1', name: 'x', format: 'json', connectionId: o.connection },
+      { id: 'x2', name: 'x', format: 'json', resource: 'r' },
+      { id: 'x3', name: 'x', format: 'json', connectionId: o.connection, resource: 'r', feedUrl: 'https://example.com/a' },
       { id: 'x4', name: 'x', format: 'json', feedUrl: 'https://example.com/a', connectionId: o.connection, resource: 'r' },
     ];
     for (const input of bad) expect(await result('save_data_source', input), input.id).toMatchObject({ ok: false, error: 'invalid_input' });
@@ -247,7 +247,7 @@ describe('a provider data source', () => {
   });
 
   it("cannot read through another org's connection", async () => {
-    expect(await result('save_data_source', { name: 'x', format: 'provider', connectionId: other.connection, resource: 'r' })).toMatchObject({
+    expect(await result('save_data_source', { name: 'x', format: 'json', connectionId: other.connection, resource: 'r' })).toMatchObject({
       ok: false,
       error: 'not_found',
       message: expect.stringContaining(other.connection),

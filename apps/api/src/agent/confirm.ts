@@ -436,7 +436,7 @@ export const CONFIRMABLE: Readonly<Record<string, Confirmable>> = {
     tools: ['save_data_source'],
     input: ofRegistry('save_data_source'),
     description: describedAs('save_data_source'),
-    needsPublish: (called) => (called.dataSourceId === undefined ? called.format === 'provider' : reachesScreens(called)),
+    needsPublish: (called) => (called.dataSourceId === undefined ? called.connectionId !== undefined : reachesScreens(called)),
     async make(org, called) {
       // Refused now, not at the press, when the press could only be refused (#507).
       const refuse = (refused: ToolError | undefined) => {
@@ -464,7 +464,7 @@ export const CONFIRMABLE: Readonly<Record<string, Confirmable>> = {
       }
       const source = await org.dataSources.get(str(called.dataSourceId));
       if (!source) throw new CardProblem(`no data source ${str(called.dataSourceId)}`);
-      refuse(sourceRefusal(asked, source.format));
+      refuse(sourceRefusal(asked, source));
       return {
         input: { ...called, ifVersion: source.rowVersion },
         withheld: resourceLines(called),

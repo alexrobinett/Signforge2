@@ -6,6 +6,8 @@
  * URLs people type (../data/fetch.ts), and nothing else may be reached with a provider's token.
  */
 
+import type { DataSourceRow } from '@signforge/db';
+
 /** What a connection holds, sealed (./vault.ts). An API key is a grant with no refresh token and no expiry. */
 export interface Grant {
   accessToken: string;
@@ -41,6 +43,8 @@ export interface ProviderAdapter {
   provider: string;
   /** The only hosts its requests may reach, over https on the default port. */
   hosts: readonly string[];
+  /** The format of what `fetch` gives, as its sources are made with: a calendar's is `ical`, a `CalendarFeed`. */
+  format: DataSourceRow['format'];
   /** The provider's authorize URL for one authorization: `state`, and the PKCE challenge (S256). */
   authorizeUrl(a: { state: string; codeChallenge: string; redirectUri: string }): string;
   /** The grant for an authorization code, and the account it is for and the scopes it grants. */
@@ -53,8 +57,11 @@ export interface ProviderAdapter {
   refresh(grant: Grant, http: ProviderFetch, now: number): Promise<Grant>;
   /** Revoke the grant at the provider. Absent for a provider that cannot. */
   revoke?(grant: Grant, http: ProviderFetch): Promise<void>;
-  /** The resource's data, as a snapshot holds it. An access token the provider refuses is `unauthorized`. */
-  fetch(resource: string, grant: Grant, http: ProviderFetch): Promise<unknown>;
+  /**
+   * The resource's data, as a snapshot of `format` holds it, read at `now`; a calendar's events reach `horizonDays`
+   * ahead (null: the feeds' default). An access token the provider refuses is `unauthorized`.
+   */
+  fetch(resource: string, grant: Grant, http: ProviderFetch, at: { now: number; horizonDays: number | null }): Promise<unknown>;
 }
 
 /** Each provider request has as long as a feed fetch, the whole of it. */
