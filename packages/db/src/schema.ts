@@ -1238,6 +1238,8 @@ export const dataSources = sqliteTable(
     failures: integer('failures').notNull().default(0),
     /** An error category, never the upstream body. */
     lastError: text('last_error'),
+    /** A push source's (#86): the SignForge-Timestamp of its last signed push, Unix seconds. One signed no later is a replay, refused. */
+    pushSignedAt: integer('push_signed_at'),
     /** Moves on when someone changes the source, not with polls. */
     rowVersion: rowVersion(),
     createdAt: created(),

@@ -1627,6 +1627,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "push_signed_at": {
+          "name": "push_signed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "row_version": {
           "name": "row_version",
           "type": "integer",

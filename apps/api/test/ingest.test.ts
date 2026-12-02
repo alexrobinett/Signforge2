@@ -160,12 +160,15 @@ describe('a signed push', () => {
   it('keeps the version of the same data, and orders a change in the same millisecond after it', async () => {
     const { push } = world();
     expect(await (await push(SRC, { body: menu([{ Item: 'Pho', Price: '12' }]), at: NOW + 1000 })).json()).toEqual({ version: NOW });
-    expect(await (await push(SRC, { body: menu([{ Item: 'Pho', Price: '13' }]), at: NOW })).json()).toEqual({ version: NOW + 1 });
+    // Signed later, as every push must be, but saved by a server clock back at NOW.
+    expect(await (await push(SRC, { body: menu([{ Item: 'Pho', Price: '13' }]), at: NOW, timestamp: String(NOW / 1000 + 2) })).json()).toEqual({
+      version: NOW + 1,
+    });
   });
 
   it('stays current until the next push: a sync a day later confirms the snapshot as of then, so the screen shows it', async () => {
     const { push } = world();
-    expect((await push(SRC, { body: menu([{ Item: 'Bun', Price: '4' }]), at: NOW + 2000 })).status).toBe(202);
+    expect((await push(SRC, { body: menu([{ Item: 'Bun', Price: '4' }]), at: NOW + 3000 })).status).toBe(202);
     const later = NOW + 25 * 3_600_000;
     vi.useFakeTimers({ toFake: ['Date'] });
     onTestFinished(() => {
@@ -173,11 +176,11 @@ describe('a signed push', () => {
     });
     vi.setSystemTime(later);
     const { snapshots }: SyncResponse = await syncAs(credential, syncBody());
-    expect(snapshots).toMatchObject([{ id: SRC, version: NOW + 2000, checkedAt: new Date(later).toISOString() }]);
+    expect(snapshots).toMatchObject([{ id: SRC, version: NOW + 3000, checkedAt: new Date(later).toISOString() }]);
     const items = resolveSpotData(spot, manifest.fields, new Map(snapshots.map((s) => [s.id, s])), later, true, 'en-US').data.items;
     expect(items).toEqual([expect.objectContaining({ name: 'Bun', price: '4' })]);
-    const held: SyncResponse = await syncAs(credential, syncBody({ seq: 1, snapshots: { [SRC]: NOW + 2000 } }));
-    expect(held.checked).toMatchObject({ [SRC]: { version: NOW + 2000, checkedAt: new Date(later).toISOString() } });
+    const held: SyncResponse = await syncAs(credential, syncBody({ seq: 1, snapshots: { [SRC]: NOW + 3000 } }));
+    expect(held.checked).toMatchObject({ [SRC]: { version: NOW + 3000, checkedAt: new Date(later).toISOString() } });
   });
 
   it('keeps any JSON as it is in a push source', async () => {
@@ -194,8 +197,8 @@ describe('a signed push', () => {
       [SRC, menu([{ Item: 'Pho' } as { Item: string; Price: string }]), 'missing-column'],
       ['free', '{"queue":', 'malformed'],
     ];
-    for (const [id, body, reason] of cases) {
-      const res = await push(id, { body });
+    for (const [i, [id, body, reason]] of cases.entries()) {
+      const res = await push(id, { body, at: NOW + 10_000 + i * 1000 });
       expect([res.status, await res.json()]).toEqual([422, { error: 'the data was refused; the last good copy stays', reason }]);
       expect(await o.scope.dataSources.get(id)).toMatchObject({ lastError: reason, failures: 1 });
       await o.scope.dataSources.update(id, { failures: 0, lastError: null });
@@ -247,6 +250,24 @@ describe('a push refused before its signature is trusted', () => {
     expect(JSON.parse((await other.scope.dataSources.snapshot(SRC))!.dataJson)).toMatchObject({ rows: [['Theirs', '1']] });
   });
 
+  it('refuses with 409 a push signed no later than the last one taken, writing nothing and nudging no one: a replay cannot roll it back', async () => {
+    const { push, sent } = world();
+    await addPushSource(o, 'replayed', 'push');
+    const a = { body: '{"price":1}', at: NOW + 7_200_000 };
+    expect((await push('replayed', a)).status).toBe(202);
+    expect((await push('replayed', { body: '{"price":2}', at: a.at + 60_000 })).status).toBe(202);
+    const before = await stateOf(o, 'replayed');
+    const told = sent.length;
+    // The first request again, its signature still good and inside the window, and the latest again.
+    for (const replay of [{ ...a, at: a.at + 120_000, timestamp: String(a.at / 1000) }, { body: '{"price":2}', at: a.at + 120_000, timestamp: String(a.at / 1000 + 60) }]) {
+      const res = await push('replayed', replay);
+      expect([res.status, await res.json()]).toEqual([409, { error: 'SignForge-Timestamp must be later than the last push taken' }]);
+    }
+    expect(await stateOf(o, 'replayed')).toEqual(before);
+    expect(JSON.parse(before.snapshot!.dataJson)).toEqual({ price: 2 });
+    expect(sent).toHaveLength(told);
+  });
+
   it('counts pushes per source once the token is known, and refuses one over the limit with Retry-After, writing nothing', async () => {
     const { push, limited } = world(() => false);
     await push('nope');
@@ -282,10 +303,10 @@ describe('the nudge', () => {
     // Another before it: that nudge comes after this push was saved.
     expect(await delays('3', at + 5_000)).toEqual([]);
     expect(await delays('3', at + 30_000)).toEqual([]);
-    expect(await delays('4', at + 30_000)).toEqual([0]);
+    expect(await delays('4', at + 31_000)).toEqual([0]);
     // One that arrives before a nudge falls due and is saved after it is sent gets a nudge of its own.
-    expect(await delays('5', at + 33_000)).toEqual([7]);
-    expect(await delays('6', at + 39_900, at + 40_100)).toEqual([10]);
+    expect(await delays('5', at + 34_000)).toEqual([7]);
+    expect(await delays('6', at + 40_900, at + 41_100)).toEqual([10]);
   });
 
   it("tells only the screens whose desired manifest reads the source, and those in another org's message never", async () => {
