@@ -81,7 +81,7 @@ describe('a connection', () => {
   });
 
   it('is named by a data source of its own org only', async () => {
-    const base = { name: 'Cal', format: 'provider' as const, urlEncrypted: 'sealed', refreshS: 300 };
+    const base = { name: 'Cal', format: 'json' as const, urlEncrypted: 'sealed', refreshS: 300 };
     await expect(s.b.scope.dataSources.insert({ ...base, id: 'cal-b', connectionId: s.a.connection })).rejects.toThrow(NotInOrgError);
     await expect(s.b.scope.dataSources.stage.insert({ ...base, id: 'cal-b', connectionId: s.a.connection })).rejects.toThrow(NotInOrgError);
     const own = await s.b.scope.dataSources.insert({ ...base, id: 'cal-b', connectionId: s.b.connection });

@@ -27,6 +27,14 @@ const STRIDE = 1 / 16;
 /** A line may stand this far past its region's edge, for sub-pixel layout: never a whole pixel. */
 const SLACK = 0.5;
 
+/**
+ * A headline whose marks stand past its tight line (#465): a letter of any script but Latin, Greek, Cyrillic and the CJK
+ * ones (Thai, Burmese, Arabic, Hebrew), or one with two marks or more (Vietnamese, once decomposed). A font-metric override
+ * cannot keep Latin at 1.02 instead: a line's height then rounds to whole pixels, and English moves.
+ */
+const TALL =
+  /[^\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Common}\p{Script=Inherited}]|\p{M}{2}/u;
+
 type Side = 'top' | 'bottom';
 /**
  * Whether the text of `region` lies inside its box on the sides text can run out of: left and right, line by line
@@ -114,6 +122,7 @@ defineTemplate({
     root.style.setProperty('--ground', severity.ground);
     root.style.setProperty('--ink', severity.ink);
     document.getElementById('label')!.textContent = severity.label;
+    document.querySelector('.headline')!.toggleAttribute('data-tall', TALL.test(String(data.headline).normalize('NFD')));
     document.getElementById('ends')!.textContent = `Ends at ${String(data.endsAt)}`;
 
     // The look kit's toggle convention (docs/template-spec.md, Looks): a mark on the root, and what

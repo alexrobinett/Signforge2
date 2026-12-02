@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { effectiveScopes, type Grant, grantOf, permits } from './dispatch';
 import { agentTimeProperties, applyTimes, type TimePlan, timePlan } from './agent-times';
 import { outputs } from './outputs';
-import { describeInput, inputs, READ_TYPE_NAMES, type ReadType, readInput } from './inputs';
+import { describeInput, inputs, MIN_REFRESH_S, READ_TYPE_NAMES, type ReadType, RSS_REFRESH_S, readInput } from './inputs';
 import { type AnyTool, defineTool, ToolError, type ToolContext, type ToolServices } from './tool';
 
 type Row = Record<string, unknown>;
@@ -132,15 +132,14 @@ export const READ_TYPES = {
   brand_kit: {
     about: 'brand kits: colors, fonts, logo, where they apply',
     rules:
-      "Leave out onPrimary and onAccent to have them derived for 4.5:1 contrast; pairs below 4.5:1 come back as warnings. The organization's first kit becomes its default. The default kit is the kit of every screen with no choice of its own and none from its groups (assign_brand_kit chooses one). Screens get a kit's change at the next publish, by anyone, as kits have no drafts; a save's result says which screens it will reach. So an agent changes or assigns kits only with content:publish; a person needs content:draft.",
+      "Leave out onPrimary and onAccent to have them derived for 4.5:1 contrast; pairs below 4.5:1 come back as warnings. In a change, null derives onPrimary or onAccent again, takes the template's font, or removes the logo; a logo is an SVG or PNG image asset. The organization's first kit becomes its default. The default kit is the kit of every screen with no choice of its own and none from its groups (assign_brand_kit chooses one). Screens get a kit's change at the next publish, by anyone, as kits have no drafts; a save's result says which screens it will reach. So an agent changes or assigns kits only with content:publish; a person needs content:draft.",
     list: { tool: 'list_brand_kits', items: 'brandKits' },
     get: { tool: 'get_brand_kit', id: 'brandKitId', item: 'brandKit', maxIds: 9 },
     summary: ['id', 'name', 'colors', 'displayFont', 'bodyFont', 'isDefault', 'version'],
   },
   data_source: {
     about: 'live data sources (feeds, tables, weather); full with ids adds the latest snapshot',
-    rules:
-      "A weather source made from a place (id weather-<place>-<units>-<hash>) can follow each screen's place: a spot binding its fields with place: 'screen' shows, on each screen with a place, that place's forecast, and on a screen without one this source's, as the fallback. The publish polls one forecast per place (rounded to a tenth of a degree), shared by every screen and spot there, and lists none of them: the source's places counts those screens show now, not one kept only for Undo. A source made from a feed URL shows only its own place. A push or push-table source is not polled: a system POSTs its JSON (push kept as it is, push-table read as a json-table) to /v1/ingest/<id> on the CMS's address, with Authorization: Bearer <ingestToken>, SignForge-Timestamp (Unix seconds, at most 5 minutes behind the server's clock and 30 s ahead, and not older than the last push's) and SignForge-Signature: v1=<hex HMAC-SHA256 of \"<timestamp>.<body>\" under the signingSecret>; screens that show it sync within seconds, and its data stays current until the next push. Make the ingestToken and signingSecret each 32 random bytes in base64url (32 to 128 of A-Z, a-z, 0-9, _ and -, two different values); a new push source needs both, both again rotate them, and neither is ever shown again.",
+    rules: `A weather source made from a place (id weather-<place>-<units>-<hash>) can follow each screen's place: a spot binding its fields with place: 'screen' shows, on each screen with a place, that place's forecast, and on a screen without one this source's, as the fallback. The publish polls one forecast per place (rounded to a tenth of a degree), shared by every screen and spot there, and lists none of them: the source's places counts those screens show now, not one kept only for Undo. A source made from a feed URL shows only its own place. A new source is polled within a minute, then every refreshS seconds (default ${RSS_REFRESH_S} for rss, ${MIN_REFRESH_S} for the rest); a new URL, resource or rows path is polled afresh within a minute, and null clears horizonDays or rowsPath. A csv source's feedUrl may be a Google Sheets link, read as its tab's CSV. A provider source reads a resource through one of the org's connections (describe(connection)) instead of a URL, in its provider's format. A source's format and connection are fixed once made. A push or push-table source is not polled: a system POSTs its JSON (push kept as it is, push-table read as a json-table) to /v1/ingest/<id> on the CMS's address, with Authorization: Bearer <ingestToken>, SignForge-Timestamp (Unix seconds, at most 5 minutes behind the server's clock and 30 s ahead, and not older than the last push's) and SignForge-Signature: v1=<hex HMAC-SHA256 of "<timestamp>.<body>" under the signingSecret>; screens that show it sync within seconds, and its data stays current until the next push. Make the ingestToken and signingSecret each 32 random bytes in base64url (32 to 128 of A-Z, a-z, 0-9, _ and -, two different values); a new push source needs both, both again rotate them, and neither is ever shown again.`,
     list: { tool: 'list_data_sources', items: 'dataSources' },
     get: { tool: 'get_data_source', id: 'dataSourceId', item: 'dataSource', maxIds: 18 },
     summary: ['id', 'name', 'format', 'refreshS', 'lastError', 'version'],
@@ -167,7 +166,7 @@ export const READ_TYPES = {
   schedule_entry: {
     about: 'schedule entries and takeovers: which playlist plays where and when',
     rules:
-      "What a screen plays, from the next publish: of the entries that apply to it now (in its own time zone, within their dates, days and window), the highest priority wins, and a takeover's is above every entry's. On a tie the more specific target wins (screen, then group, then org), then the later startsAt, so of two takeovers aimed alike the newer wins. Where none applies, the organization's default playlist. A published takeover cuts in at once, ending the spot on screen, and ends on time with the network down; once over it is left out of every publish and deleted at the next. A takeover's playlist changed later reaches a screen at the end of the spot on screen.",
+      "What a screen plays, from the next publish: of the entries that apply to it now (in its own time zone, within their dates, days and window), the highest priority wins, and a takeover's is above every entry's. On a tie the more specific target wins (screen, then group, then org), then the later startsAt, so of two takeovers aimed alike the newer wins. Where none applies, the organization's default playlist. A published takeover cuts in at once, ending the spot on screen, and ends on time with the network down; once over it is left out of every publish and deleted at the next. A takeover's playlist changed later reaches a screen at the end of the spot on screen. A change may set the playlist and whom it is aimed at, and for a schedule entry its priority, dates, weekdays and window, or for a takeover its startsAt and endsAt (end it early, or extend it to at most 24 hours from its start).",
     list: { tool: 'list_schedule_entries', items: 'entries' },
     summary: [
       'id',
@@ -204,6 +203,8 @@ export const READ_TYPES = {
   },
   connection: {
     about: "connections to a provider's data",
+    rules:
+      "Only a person connects an account, in the CMS. A provider source reads a resource (a Google calendar's id) through a connection, in its provider's format (google-calendar: ical): find_connection_resources lists what the account can read, read_connection_resource reads one now as the poller would and stores nothing (a calendar's private events as Booked, with no title, place or organiser, and counts of the events read, shown, private and skipped as declined or cancelled), and save_data_source adds it with connectionId and resource. Both reads, like adding the source, need the right to publish, and each counts against the caller's rate limit. disconnect revokes the grant at the provider where it allows it and deletes the credentials: a connection no source reads through is deleted, and one that sources still read through is kept as disconnected, so they say why they fail, until they are deleted or it is reconnected.",
     list: { tool: 'list_connections', items: 'connections' },
     summary: ['id', 'provider', 'account', 'status', 'lastError'],
   },

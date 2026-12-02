@@ -15,6 +15,8 @@ export interface OAuthClient {
   clientId: string;
   clientSecret: string;
   scopes: readonly string[];
+  /** The provider's own authorize parameters, beyond the RFCs' (Google's `access_type`). */
+  authorizeParams?: Readonly<Record<string, string>>;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
@@ -79,6 +81,7 @@ export function oauth2(client: OAuthClient) {
       url.searchParams.set('state', state);
       url.searchParams.set('code_challenge', codeChallenge);
       url.searchParams.set('code_challenge_method', 'S256');
+      for (const [k, v] of Object.entries(client.authorizeParams ?? {})) url.searchParams.set(k, v);
       return url.href;
     },
 
