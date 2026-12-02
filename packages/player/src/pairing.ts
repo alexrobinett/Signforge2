@@ -129,9 +129,10 @@ class CodeView {
   private move(): void {
     const card = this.el.firstElementChild as HTMLElement | null;
     if (!card) return;
+    // Kept off the outer 5% of the room: a TV's overscan can crop that much of each edge.
     const place = () => {
-      card.style.setProperty('--x', String(Math.random()));
-      card.style.setProperty('--y', String(Math.random()));
+      card.style.setProperty('--x', String(0.05 + Math.random() * 0.9));
+      card.style.setProperty('--y', String(0.05 + Math.random() * 0.9));
     };
     if (!card.style.getPropertyValue('--x') || !matchMedia('(prefers-reduced-motion: reduce)').matches) return place();
     const out = card.animate({ opacity: [1, 0] }, { duration: FADE_MS, fill: 'forwards' });
