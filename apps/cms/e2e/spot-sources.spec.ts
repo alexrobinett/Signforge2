@@ -163,7 +163,9 @@ test('a news spot: add a feed by its address, see the headlines live, and edit n
   await form.getByLabel('Address').fill('https://feeds.example.com/world.rss');
   await form.getByLabel('Name', { exact: true }).last().fill('World desk');
   await form.getByRole('button', { name: 'Add feed' }).click();
-  await expect(form.getByText('World desk')).toBeVisible();
+  // The bound feed's card. Until the bind lands, the org's list can land first and the picker offers the feed by name, in
+  // its two hidden selects (ours and Radix's): two hidden matches, which fail a strict check at once, not on retry (#722).
+  await expect(form.getByText('World desk').filter({ visible: true })).toBeVisible();
   await expect(page.getByText(/Saved \d/)).toBeVisible();
   const { dataSources } = await tool(page, 'list_data_sources', {});
   const feed = dataSources.find((d: { name: string }) => d.name === 'World desk');
@@ -216,7 +218,7 @@ test('a news spot: add a feed by its address, see the headlines live, and edit n
   await form.getByLabel('Address').fill('https://feeds.example.com/local.rss');
   await form.getByLabel('Name', { exact: true }).last().fill('Local desk');
   await form.getByRole('button', { name: 'Add feed' }).click();
-  await expect(form.getByText('Local desk')).toBeVisible();
+  await expect(form.getByText('Local desk').filter({ visible: true })).toBeVisible();
   await expect(page.getByText(/Saved \d/)).toBeVisible();
   // A save sends its cleanup's deletes before it says Saved (`dropUnbound`, src/state/spot-editor.ts).
   const deletes: string[] = [];
@@ -255,7 +257,7 @@ test('a template with two sources: a place for the weather and a feed for the ne
   await news.getByLabel('Address').fill('https://feeds.example.com/frame.rss');
   await news.getByLabel('Name', { exact: true }).fill('Frame desk');
   await news.getByRole('button', { name: 'Add feed' }).click();
-  await expect(news.getByText('Frame desk')).toBeVisible();
+  await expect(news.getByText('Frame desk').filter({ visible: true })).toBeVisible();
   await expect(weather.getByText('Weather, Atlanta, Georgia, United States (°F, mph)')).toBeVisible();
   await expect(page.getByText(/Saved \d/)).toBeVisible();
   const feed = (await tool(page, 'list_data_sources', {})).dataSources.find((d: { name: string }) => d.name === 'Frame desk');
