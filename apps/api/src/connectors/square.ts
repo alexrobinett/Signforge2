@@ -7,8 +7,10 @@
  * - The code flow, for a confidential client: the token endpoint takes the application secret, and its refresh token is
  *   reusable and never expires (Square's "a server-side app should use the code flow"). Square's PKCE flow cannot be
  *   mixed with it, and its refresh tokens are single-use and last 90 days, so a refresh whose answer is lost would
- *   strand the connection. The code stays bound to its authorization by the foundation's `state`, which only the person
- *   who started it, in that org, can finish within 10 minutes; the PKCE verifier the foundation makes is not sent.
+ *   strand the connection. The foundation's `state` closes login CSRF: only the person who started it, in that org,
+ *   can finish it within 10 minutes. It does not bind the code, which the PKCE verifier the foundation makes (not
+ *   sent) would have: a stolen unused code is limited by Square's rules alone (it works once, for 5 minutes, only with
+ *   the application secret, and comes back only to the registered redirect URL), the residue of the code flow.
  * - Token requests are JSON, `client_id` in the body, and the answer's lifetime is `expires_at` (ISO 8601): 30 days.
  *   Square asks that tokens be renewed every 7 days or less, so the grant runs out, for the refresh, 7 days after it
  *   was issued (`RENEW_MS`).

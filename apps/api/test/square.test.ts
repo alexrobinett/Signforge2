@@ -309,6 +309,43 @@ describe("a Menu board fed by a Square location, kept fresh by Square's webhooks
     expect(await board()).toEqual([expect.objectContaining({ name: 'Croissant' }), expect.objectContaining({ name: 'Scone', soldOut: false })]);
   });
 
+  it("leaves due a source that a webhook made due while the cron's poll of it was reading Square", async () => {
+    clock += 60_000;
+    let release = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    let reading = () => {};
+    const searching = new Promise<void>((r) => {
+      reading = r;
+    });
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      if (new URL(new Request(input).url).pathname === '/v2/catalog/search') {
+        reading();
+        await held;
+      }
+      return square.fetch(input, init);
+    };
+    // Due for the cron's five-minute poll.
+    await o.scope.dataSources.update(SRC, { nextPollAt: clock });
+    const cron = pollDataSources(pollEnv, { now: clock, connectors: { adapters: [adapter], fetch } });
+    await searching;
+    expect(await hook(await signedEvent(HOOK_URL, KEY, event('inventory.count.updated', clock)), clock + 1_000)).toEqual({
+      status: 200,
+      body: { polled: 1 },
+    });
+    release();
+    await cron;
+    // The event came after the poll began reading, so the poll's save keeps the source due, not five minutes away, and
+    // the cron reads Square again once the gap ends.
+    expect((await o.scope.dataSources.get(SRC))?.nextPollAt).toBeLessThanOrEqual(clock + 1_000);
+    const searches = () => square.requests.filter((r) => r.path === '/v2/catalog/search').length;
+    const before = searches();
+    clock += 30_000;
+    await pollDataSources(pollEnv, { now: clock, connectors });
+    expect(searches() - before).toBe(3);
+  });
+
   it('takes a body signed over its bytes as sent, and refuses one over 256 kB unread', async () => {
     clock += 60_000;
     // A byte-order mark: decoding drops it, so a signature checked over the decoded text would not match.
