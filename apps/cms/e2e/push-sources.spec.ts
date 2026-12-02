@@ -1,6 +1,6 @@
 // Webhook push (#86): an owner adds a push source on the Integrations page and copies its keys, shown once; a Menu
 // Board spot binds its rows and plays on a real test screen; a system's signed push reaches that screen within
-// seconds, through the nudge socket (the screen's own sync is 5 minutes away), and an unsigned one is refused.
+// seconds, through the nudge socket (the screen's own sync is 5 minutes away), and an unsigned one is refused and shown so.
 // The push is signed with the clock of this machine, which the dev API shares: the replay window is 5 minutes.
 import { createHmac } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
@@ -80,8 +80,41 @@ test('a push source takes a signed push to a screen in seconds, and refuses an u
   const push = (body: string, headers: Record<string, string>) =>
     page.request.post(`/v1/ingest/${sourceId}`, { data: body, headers: { 'content-type': 'application/json', ...headers } });
   const body = JSON.stringify([{ Item: 'Pho special', Price: '12.50' }]);
-  const unsigned = await push(body, { authorization: `Bearer ${token}` });
+  // Stamped now, so the signature is what it lacks.
+  const unsigned = await push(body, { authorization: `Bearer ${token}`, 'signforge-timestamp': String(Math.floor(Date.now() / 1000)) });
   expect(unsigned.status()).toBe(401);
+  // Its token matched, so the source shows it refused, and when (#724), with the fix a bad signature needs.
+  const desktopAndPhone = async (name: string) => {
+    await shots(page, name);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shots(page, `${name}-phone`);
+    await page.setViewportSize({ width: 1280, height: 720 });
+  };
+  await page.reload();
+  await hydrated(page);
+  const banner = page.getByRole('alert').filter({ hasText: 'Till' });
+  await expect(banner).toContainText('sent a push whose signature does not match its signing secret');
+  await expect(banner).toContainText("someone else has this source's token: make new keys");
+  await banner.scrollIntoViewIfNeeded();
+  await desktopAndPhone('724-push-refused-banner');
+  await page.getByRole('button', { name: 'Manage Webhook push' }).click();
+  const refused = page.getByRole('dialog', { name: 'Webhook push' });
+  await expect(refused.getByText(/^refused 1×, last /)).toBeVisible();
+  await desktopAndPhone('724-push-refused');
+  await refused.getByText('Example with curl').click();
+  const bounds = refused.getByText("more than 5 minutes behind the server's clock or 30 s ahead of it is refused");
+  await bounds.scrollIntoViewIfNeeded();
+  await expect(bounds).toBeVisible();
+  await desktopAndPhone('724-push-bounds');
+  await page.keyboard.press('Escape');
+  // The spot editor says why in words too.
+  await page.goto(`/spots/${spot.id}`);
+  await hydrated(page);
+  const why = page.getByText("The first check failed: a push's signature did not match the source's signing secret.", { exact: false });
+  await why.scrollIntoViewIfNeeded();
+  await expect(why).toBeVisible();
+  await desktopAndPhone('724-spot-push-refused');
+  await page.goto('/integrations');
 
   const timestamp = String(Math.floor(Date.now() / 1000));
   const pushed = await push(body, {

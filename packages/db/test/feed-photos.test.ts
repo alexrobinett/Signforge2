@@ -133,7 +133,7 @@ describe('a poll and a delivery at once', () => {
       checkedAt: NOW,
       photos: { read },
     });
-    expect(saved).toEqual({ held: [] });
+    expect(saved).toMatchObject({ held: [] });
     expect(await source(id)).toMatchObject({ etag: null, lastModified: null, nextPollAt: NOW, photoGeneration: read.generation + 1 });
   });
 
@@ -185,7 +185,7 @@ describe('a poll and a delivery at once', () => {
       checkedAt: NOW,
       photos: { read: await pollReads(id, NOW), hold: { again: [url], fresh: [], budget: DEFAULT_PHOTO_BUDGET } },
     });
-    expect(held).toEqual({ held: [url] });
+    expect(held).toMatchObject({ held: [url] });
 
     await o.scope.feedPhotos.delivered(url, { result: 'failed', now: NOW + 1, checked: checked!, error: 'timeout', passing: true });
     await o.scope.feedPhotos.delivered(url, { result: 'unchanged', now: NOW + 1, sourceId: id, checked: checked! });
@@ -219,7 +219,7 @@ describe('the photos switch during a poll', () => {
 
     const read = await pollReads(id, NOW + 5 * MIN);
     await o.scope.dataSources.update(id, { photos: false });
-    expect(await pollSaves(id, read, [{ url, image: copy('d') }], { again: [], fresh: [fresh] })).toEqual({ held: [] });
+    expect(await pollSaves(id, read, [{ url, image: copy('d') }], { again: [], fresh: [fresh] })).toEqual({ held: [], saved: false });
 
     expect(await o.scope.feedPhotos.get([fresh])).toEqual([]);
     expect(await o.scope.dataSources.snapshot(id)).toEqual(before);
@@ -268,7 +268,7 @@ describe('the sweep and a delivery at once', () => {
         source: { nextPollAt: NOW + 5 * MIN, failures: 0, lastError: null },
         photos: { read: await pollReads(id, NOW), hold: { again: [replaced], fresh: [], budget: DEFAULT_PHOTO_BUDGET } },
       }),
-    ).toEqual({ held: [replaced] });
+    ).toMatchObject({ held: [replaced] });
     await stored(replaced, id, 'g', NOW);
     await o.scope.dataSources.putSnapshot(id, {
       version: 'shown',

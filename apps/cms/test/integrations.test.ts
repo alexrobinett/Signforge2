@@ -32,6 +32,7 @@ const source = (over: Partial<ListedSource> = {}): ListedSource => ({
   nextPollAt: NOW + 60_000,
   failures: 0,
   lastError: null,
+  pushRefusedAt: null,
   version: 1,
   createdAt: 0,
   updatedAt: 0,
@@ -203,6 +204,12 @@ describe('push sources (issue #86)', () => {
     expect(sourceState({ ...till, lastCheckedAt: NOW - 60_000 }, clock)).toEqual({ word: 'last push 9:39 AM', tone: 'ok' });
     const refused = { ...till, failures: 2, lastError: 'missing-column', lastCheckedAt: Date.parse('2026-11-18T15:05:00Z') };
     expect(sourceState(refused, clock)).toEqual({ word: 'refused 2×', tone: 'failing' });
+    // A refusal once the token matched, before the data was read, says when (#724).
+    const unsigned = { ...refused, failures: 1, lastError: 'signature', pushRefusedAt: NOW - 120_000 };
+    expect(sourceState(unsigned, clock)).toEqual({ word: 'refused 1×, last 9:38 AM', tone: 'failing' });
+    expect(failingWords(unsigned, clock)).toBe(
+      'The Till source sent a push whose signature does not match its signing secret: its last push was refused. Its screens show the 7:05 AM copy.',
+    );
     expect(failingWords(refused, clock)).toBe(
       'The Till source sent rows without a column a spot uses: its last 2 pushes were refused. Its screens show the 7:05 AM copy.',
     );
