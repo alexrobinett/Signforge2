@@ -46,8 +46,9 @@ export function fakeGoogle() {
 
   const api = (url: URL, account: string): Response | undefined => {
     const p = url.searchParams;
-    // An empty account stands for an answer with no id.
-    if (url.pathname === '/calendar/v3/users/me/calendarList/primary') return json(account ? { id: account } : {});
+    // An empty account stands for an answer with no id, and `unavailable` for Google failing the lookup.
+    if (url.pathname === '/calendar/v3/users/me/calendarList/primary')
+      return account === 'unavailable' ? json({ error: { code: 503 } }, 503) : json(account ? { id: account } : {});
     if (url.pathname === '/calendar/v3/users/me/calendarList') {
       listReads.push(p);
       const min = ROLES.indexOf(p.get('minAccessRole') ?? 'freeBusyReader');

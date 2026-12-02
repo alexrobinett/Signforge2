@@ -91,11 +91,16 @@ describe('connecting a Google account', () => {
     expect((await json(await owner.tool('list_connections', {}))).connections).toHaveLength(1);
   });
 
-  it('refuses an answer that names no primary calendar, rather than an account with no name', async () => {
+  it.for([
+    ['names no primary calendar, rather than an account with no name', ''],
+    ['fails the primary calendar lookup', 'unavailable'],
+  ])('refuses an account when Google %s, and revokes what it granted', async ([, account]) => {
+    const live = google.liveRefreshTokens().length;
     const { authorizeUrl } = await json(await owner.tool('start_connection', { provider: 'google-calendar' }));
-    const back = google.consent(authorizeUrl, { account: '' });
+    const back = google.consent(authorizeUrl, { account });
     const res = await owner.get(`${back.pathname}${back.search}`);
     expect(new URL(res.headers.get('location') ?? '', 'https://api.test').searchParams.get('connectionError')).toBeTruthy();
+    expect(google.liveRefreshTokens()).toHaveLength(live);
     expect((await json(await owner.tool('list_connections', {}))).connections).toHaveLength(1);
   });
 });
