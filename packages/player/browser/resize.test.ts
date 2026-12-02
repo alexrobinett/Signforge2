@@ -156,4 +156,14 @@ parent.postMessage({ sf: 1, type: 'loaded' }, '*');
     expect(s.skipped).toBe(1);
     expect(s.lastError).toBe('a: refit failed: template error: fixture refit failed');
   });
+
+  it('fits a template to the page turned by ?rotate=, on an output left landscape (#709)', async () => {
+    for (const rotate of ['90', '270']) {
+      const p = await h.openPlayer((s) => s.publish(h.content([{ id: 'a', durationMs: 60_000 }])), { rotate });
+      // The wrapper's box on the screen is the turned portrait frame.
+      await expect
+        .poll(() => fitted(p.page), { timeout: 15_000 })
+        .toMatchObject({ viewport: '540x960 portrait', inits: '1', playing: '1', wrapper: '960x540' });
+    }
+  });
 });

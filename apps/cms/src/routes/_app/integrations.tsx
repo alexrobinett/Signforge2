@@ -33,6 +33,7 @@ import {
   FIX_WORD,
   failingWords,
   hasAddress,
+  isPush,
   weatherFixWords,
   isShow,
   KIND_WORD,
@@ -221,13 +222,13 @@ function IntegrationsPage() {
 }
 
 /**
- * What a connector's row offers: Manage (or View) its sources, Connect a feed or a calendar, or nothing.
- * Feeds and calendars are added here by their address; weather from a place, in a weather spot; a table in a menu board spot.
+ * What a connector's row offers: Manage (or View) its sources, Connect a feed, a calendar or a push source, or nothing.
+ * Feeds and calendars are added here by their address, push sources by name; weather from a place, in a weather spot; a table in a menu board spot.
  */
 function actionOf(c: Connector, sources: ListedSource[], canManage: boolean) {
   if (!c.kind) return null;
   if (sourcesOf(c, sources).length) return canManage ? 'Manage' : 'View';
-  return canManage && (c.kind === 'rss' || c.kind === 'ical') ? 'Connect' : null;
+  return canManage && (c.kind === 'rss' || c.kind === 'ical' || c.kind === 'push') ? 'Connect' : null;
 }
 
 function ConnectorRow({
@@ -305,6 +306,7 @@ function FailingSources({ sources, clock, canManage, canFix }: { sources: Listed
           {s.spots.length > 0 && ` It feeds ${s.spots.length === 1 ? 'the spot' : 'the spots'} ${s.spots.map((x) => x.name).join(', ')}.`}
         </p>
         {s.format === 'json' && <p>{weatherFixWords(s)}</p>}
+        {isPush(s) && <p>The fix is in the system that pushes it: its next push that fits clears this.</p>}
         {canManage && !canFix && hasAddress(s) && <p className="text-sm">Only an owner can fix its address here: screens follow it without a publish.</p>}
         {canFix && hasAddress(s) && (
           <Button

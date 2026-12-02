@@ -280,6 +280,8 @@ async function read(run: Run, org: OrgScope, row: DataSourceRow, locator: string
     if (!row.connectionId) throw new PollFailure('disconnected');
     return { status: 'ok', data: await providerData(run, org, row.connectionId, locator), etag: null, lastModified: null };
   }
+  // `claimDueDataSources` never claims one: they are pushed (./ingest.ts).
+  if (format === 'push' || format === 'push-table') throw new Error(`a ${format} source is not polled`);
   // A calendar's events depend on the time as well as the feed (past events drop out), so it is fetched whole every time.
   // An RSS source reads whole whenever Feed photos says its next poll cannot take a 304.
   const skipValidators = format === 'ical' || Boolean(photo?.read.readWhole);
@@ -367,7 +369,12 @@ async function refreshed(run: Run, org: OrgScope, conn: Connection, adapter: Pro
 }
 
 /** The feed body as a snapshot's data, by the source's format. */
-function convert(format: Exclude<DataSourceRow['format'], 'provider'>, { horizonDays, rowsPath }: DataSourceRow, body: string, now: number): unknown {
+function convert(
+  format: Exclude<DataSourceRow['format'], 'provider' | 'push' | 'push-table'>,
+  { horizonDays, rowsPath }: DataSourceRow,
+  body: string,
+  now: number,
+): unknown {
   switch (format) {
     case 'json':
       try {
@@ -393,7 +400,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
  * was published), in each locale the org's screens play in, so the poller refuses only what no
  * screen would keep; each screen checks again in its own (`snapshotFit`).
  */
-function computeBoundFields(
+export function computeBoundFields(
   rows: readonly { id: string; publishedJson: string; manifestJson: string | null }[],
   locales: readonly (string | null)[],
 ): Map<string, BoundField[]> {

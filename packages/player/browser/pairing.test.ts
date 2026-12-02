@@ -106,6 +106,22 @@ it('the code is placed at once, then glides on transform to a new place on scree
   }
 });
 
+it('keeps the code on screen as it moves on a page turned by ?rotate= (#709)', async () => {
+  const p = await h.openPlayer(
+    (server) => (server.supervisorCredential = undefined),
+    (server) => ({ ...atRest(server), rotate: '90' }),
+    {
+      clockAt: new Date('2026-12-01T12:00:00Z'),
+    },
+  );
+  await p.until((s) => s.pairing !== '');
+  expect(onScreen(await settle(p))).toBe(true);
+  for (let i = 0; i < 6; i++) {
+    await p.page.clock.runFor(MOVE_MS);
+    expect(onScreen(await settle(p))).toBe(true);
+  }
+});
+
 it('under reduced motion the code fades out and in at its new place instead of travelling', async () => {
   const p = await h.openPlayer((server) => (server.supervisorCredential = undefined), atRest, {
     clockAt: new Date('2026-12-01T12:00:00Z'),

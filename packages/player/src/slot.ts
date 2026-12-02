@@ -34,8 +34,9 @@ const orientationOf = (w: number, h: number): Orientation => (w >= h ? 'landscap
  * letterboxed at the shape it does support, over the background it declares (`background`).
  */
 function fitTo(t: TemplateManifest): { orientation: Orientation; viewport: { width: number; height: number }; background?: string } {
-  const sw = innerWidth,
-    sh = innerHeight;
+  // The body's size, not the window's: `?rotate=` turns the body (index.html).
+  const sw = document.body.clientWidth,
+    sh = document.body.clientHeight;
   const screenIs = orientationOf(sw, sh);
   const orientation = t.orientations.includes(screenIs) ? screenIs : t.orientations[0]!;
   if (orientation === screenIs) return { orientation, viewport: { width: sw, height: sh } };
