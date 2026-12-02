@@ -172,6 +172,26 @@ describe('summaries (#202)', () => {
     expect(summaries([description])).toEqual([summary]);
   });
 
+  it('cuts unspaced text with one early space between letters, not at that space (#718)', () => {
+    const lead = '新华社 北京';
+    expect(summaries([`${lead}${'电'.repeat(300)}`])).toEqual([`${lead}${'电'.repeat(NEWS_SUMMARY_MAX - 1 - lead.length)}…`]);
+  });
+
+  it('cuts on a space only when it keeps most of the limit (#718)', () => {
+    const half = NEWS_SUMMARY_MAX / 2;
+    expect(summaries([`${'电'.repeat(half + 1)} ${'电'.repeat(300)}`])).toEqual([`${'电'.repeat(half + 1)}…`]);
+    expect(summaries([`${'电'.repeat(half)} ${'电'.repeat(300)}`])).toEqual([`${'电'.repeat(half)} ${'电'.repeat(NEWS_SUMMARY_MAX - 2 - half)}…`]);
+  });
+
+  it.each([
+    ['a letter under combining accents', 'e', '́'],
+    ['a supplementary letter under supplementary marks', '𝒜', '\u{1D167}'],
+  ])('cuts a first grapheme longer than the limit between code points, keeping the letter (#718): %s', (_case, letter, mark) => {
+    const [cut] = summaries([`${letter}${mark.repeat(400)} next`]);
+    const marks = Math.floor((NEWS_SUMMARY_MAX - 1 - letter.length) / mark.length);
+    expect(cut).toBe(`${letter}${mark.repeat(marks)}…`);
+  });
+
   it('reads a description of unclosed scripts and tags in linear time', () => {
     for (const body of ['<script '.repeat(100_000), '<script>'.repeat(100_000), '<p '.repeat(150_000)])
       expect(inLinearTime(() => parseNews(rss(`<item><title>x</title><description><![CDATA[${body}]]></description></item>`)))).toBe(true);
