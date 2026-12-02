@@ -10,7 +10,7 @@ A spike, not a shipped template. Three tools that tell x86 mini PCs apart where 
 | `soak.py` | Plays the torture playlist (`examples/stress-v2`) for hours and logs drops, temperatures, clocks and Chromium's memory |
 | `cdp.py` | A DevTools client with no `websocket` module, which the MeLE's OS and a stock Mac do not have |
 | `host.py` | The device's shell, here or over one ssh connection kept open (ControlMaster), and its output mode (`wlr-randr`) |
-| `test_soak.py`, `test_ladder.py` | `soak.py`'s sensors and verdicts on recorded Pi and x86 output, `ladder.py`'s scores and decoders: `python3 -m unittest discover -s spike/stress-v2 -p 'test_*.py'` |
+| `test_soak.py`, `test_ladder.py`, `test_host.py` | `soak.py`'s sensors and verdicts on recorded Pi and x86 output, `ladder.py`'s scores and decoders, the check for services that spoil a run: `python3 -m unittest discover -s spike/stress-v2 -p 'test_*.py'` |
 
 ## The ladder
 
@@ -70,9 +70,17 @@ It writes one JSON line per sample (`soak.jsonl`). A kiosk restart, or a page it
 
 ## How to run
 
-Fetch the media first (`sh scripts/stress-v2-media.sh`), copy the ladder to the device's content directory, and take the device lock (`device/pi/pi-lock.sh`). Then stop `signforge-supervisor` and `signforge-soak` (`sudo systemctl stop …`; as root on the MeLE), and start them again when done:
+Fetch the media first (`sh scripts/stress-v2-media.sh`), copy the ladder to the device's content directory, and take the device lock (`device/pi/pi-lock.sh`). Then hold `signforge-supervisor` and `signforge-soak` off for the run, as root (`sudo` on the Pi):
 - the supervisor restarts the kiosk 30 s after the player's last beat, and the ladder page never beats; its mode watch also sets the output back to its own mode (the N100 rig's is 4K60);
 - the old soak logger zeroes the frame counters every minute.
+
+Mask them, not only stop them: the kiosk unit `Wants=` the supervisor, so a kiosk restart (a flag change, a crash) starts it again mid-run. `--runtime` keeps the mask in `/run`, so a reboot clears it. `ladder.py` and `soak.py` refuse to start while either runs.
+
+```sh
+systemctl mask --runtime signforge-supervisor signforge-soak && systemctl stop signforge-supervisor signforge-soak
+# after the run
+systemctl unmask --runtime signforge-supervisor signforge-soak && systemctl start signforge-supervisor   # and signforge-soak where it ran (the Pi, the N100 rig; the MeLE has none)
+```
 
 ```sh
 rsync -a --checksum spike/stress-v2/ladder/ <device>:signforge/content/ladder/   # MeLE: root@<mele>:/var/home/kiosk/signforge/content/ladder/, then chown -R kiosk:kiosk
