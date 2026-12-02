@@ -1,0 +1,38 @@
+{
+  "name": "Market prices, live",
+  "kind": "template",
+  "template": "menu-board",
+  "durationMs": 5000,
+  "data": {
+    "title": "Market today",
+    "subtitle": "Prices change through the day",
+    "footnote": "Prices per pound unless marked.",
+    "theme": "dark",
+    "items": [
+      {
+        "name": "Honeycrisp apples",
+        "description": "Valley orchards",
+        "price": "$2.49",
+        "tag": "New"
+      },
+      {
+        "name": "Heirloom tomatoes",
+        "description": "Mixed colours",
+        "price": "$3.99",
+        "tag": ""
+      },
+      {
+        "name": "Sourdough loaf",
+        "description": "Baked this morning",
+        "price": "$6.00",
+        "tag": ""
+      }
+    ]
+  },
+  "bindings": {
+    "items": {
+      "source": "prices",
+      "path": "items"
+    }
+  }
+}

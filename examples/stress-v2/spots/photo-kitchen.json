@@ -1,0 +1,15 @@
+{
+  "name": "Photo promo, 4K kitchen",
+  "kind": "template",
+  "template": "photo-promo",
+  "durationMs": 5000,
+  "data": {
+    "eyebrow": "Made here",
+    "headline": "Hot and ready",
+    "body": "Breakfast sandwiches, all day long",
+    "price": "$4.49"
+  },
+  "assets": {
+    "photo": "kitchen-4k.jpg"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "Today's bookings, live calendar",
+  "kind": "template",
+  "template": "agenda",
+  "durationMs": 5000,
+  "data": {
+    "title": "Harbour Room",
+    "subtitle": "Today and tomorrow"
+  },
+  "bindings": {
+    "events": {
+      "source": "rooms",
+      "path": "events"
+    }
+  }
+}

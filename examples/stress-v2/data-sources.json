@@ -1,0 +1,6 @@
+{
+  "weather": { "url": "https://feeds.example.com/stress-v2/weather.json", "refreshS": 60 },
+  "news": { "url": "https://feeds.example.com/stress-v2/news.rss", "format": "rss", "refreshS": 60 },
+  "rooms": { "url": "https://feeds.example.com/stress-v2/rooms.ics", "format": "ical", "refreshS": 60, "horizonDays": 7 },
+  "prices": { "url": "https://feeds.example.com/stress-v2/prices.json", "refreshS": 60 }
+}

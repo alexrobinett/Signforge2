@@ -12,3 +12,5 @@ spike/pi-perf/rejected-media/*.mp4
 spike/pi-perf/results/shots
 __pycache__/
 *.pyc
+examples/stress-v2/media/
+spike/stress-v2/ladder/media/

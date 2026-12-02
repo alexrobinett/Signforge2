@@ -1,0 +1,29 @@
+{
+  "name": "Torture loop",
+  "transition": {
+    "type": "crossfade",
+    "ms": 600
+  },
+  "items": [
+    "video-aurora",
+    "video-ember",
+    "cstore-energy",
+    "photo-river",
+    "news-live",
+    "cstore-sport",
+    "announcement",
+    "info-frame",
+    "video-bloom",
+    "menu-live",
+    "cstore-tea",
+    "weather-live",
+    "still-ember",
+    "countdown",
+    "photo-kitchen",
+    "room-status",
+    "cstore-water",
+    "still-aurora",
+    "agenda",
+    "photo-berries"
+  ]
+}

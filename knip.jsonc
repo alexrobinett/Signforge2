@@ -7,8 +7,9 @@
   // A system binary the CLI runs for video probes, not a package.
   "ignoreBinaries": ["ffprobe"],
   "workspaces": {
-    // Hand-run scripts (`tsx scripts/<name>.ts`).
-    ".": { "entry": ["scripts/*.ts"] },
+    // Hand-run scripts (`tsx scripts/<name>.ts`). The stress-v2 ladder's scripts are loaded by its HTML page, and its
+    // verdict test is run by `node --test`.
+    ".": { "entry": ["scripts/*.ts", "spike/stress-v2/ladder/*.{js,mjs}"] },
     // The Worker entry (wrangler.jsonc names `main` per environment, which knip's plugin misses: its
     // exports include the Durable Object classes). auth.config.ts and the `auth` package are the
     // Better Auth CLI (`pnpm exec auth generate --config auth.config.ts`).
