@@ -11,28 +11,28 @@ const NOON = Date.UTC(2026, 10, 25, 12);
 const hello = (role: Role): Task => ({ id: 'catalogue', prompt: 'Hello', role, script: { mcp: () => [], drawer: () => [] }, check: () => undefined });
 
 /**
- * Measured with a Google Sheets link as a CSV source's address (#85), the Version move (#451: save_spot's templateVersionId and dropped, register_template_version's semver), the screen place (#241: update_screen's and claim_screen's place, a binding's place, a source's places), the second description pass (publish's guards and held drafts, save_spot's defaults and sample copy, start_upload's file and upload reference in describe), the description pass (publish, save_spot, save_brand_kit, start_upload and start_takeover's rules in describe), #345 PR 6's reference text moved into describe's rules, PR 5's delete, takeover, start_upload and finalize_upload, publish_manifest_to_screen made people-only and the connection tools listed only where a provider can be connected, PR 4's save_spot, save_playlist, save_schedule_entry, save_brand_kit and save_data_source, PR 3's update_screen, screen_command and save_group, PR 2's read and describe, which stand for each type's own read, and PR 1's trims: no `$schema`, id pattern or safe-integer bound in any input, short ifVersion and
+ * Measured with a Google calendar source as `ical` with a connection (#87), a Google Sheets link as a CSV source's address (#85), the Version move (#451: save_spot's templateVersionId and dropped, register_template_version's semver), the screen place (#241: update_screen's and claim_screen's place, a binding's place, a source's places), the second description pass (publish's guards and held drafts, save_spot's defaults and sample copy, start_upload's file and upload reference in describe), the description pass (publish, save_spot, save_brand_kit, start_upload and start_takeover's rules in describe), #345 PR 6's reference text moved into describe's rules, PR 5's delete, takeover, start_upload and finalize_upload, publish_manifest_to_screen made people-only and the connection tools listed only where a provider can be connected, PR 4's save_spot, save_playlist, save_schedule_entry, save_brand_kit and save_data_source, PR 3's update_screen, screen_command and save_group, PR 2's read and describe, which stand for each type's own read, and PR 1's trims: no `$schema`, id pattern or safe-integer bound in any input, short ifVersion and
  * idempotencyKey texts, and only the cards a role can press in the drawer. /mcp's is tools/list as the eval's client hands it to Anthropic: name, description and
  * input schema, without the annotations. The drawer's carries TanStack AI's own fields (`type`, `cache_control`) and no
  * `$schema`, so it differs from the audit's count, which was built from chat.ts's lists.
  */
 const MODEL_FACING: Record<Arm, Record<Role, Size>> = {
   mcp: {
-    owner: { tools: 30, bytes: 54_951, tokens: 13_116 },
-    editor: { tools: 27, bytes: 49_013, tokens: 11_696 },
+    owner: { tools: 30, bytes: 54_940, tokens: 13_114 },
+    editor: { tools: 27, bytes: 49_002, tokens: 11_694 },
     viewer: { tools: 6, bytes: 7703, tokens: 1765 },
   },
   drawer: {
-    owner: { tools: 18, bytes: 26_139, tokens: 6076 },
-    editor: { tools: 16, bytes: 24_720, tokens: 5774 },
+    owner: { tools: 18, bytes: 26_128, tokens: 6074 },
+    editor: { tools: 16, bytes: 24_709, tokens: 5772 },
     viewer: { tools: 10, bytes: 14_774, tokens: 3471 },
   },
 };
 
 /** /mcp's tools/list, with PR 1's trims, each tool's title, each type's own read listed as `read` (#345 PR 2), PR 3's screen writes, PR 4's content saves and PR 5's merges. */
 const DISCOVERY: Record<Role, Size> = {
-  owner: { tools: 30, bytes: 58_175, tokens: 13_906 },
-  editor: { tools: 27, bytes: 51_897, tokens: 12_405 },
+  owner: { tools: 30, bytes: 58_164, tokens: 13_904 },
+  editor: { tools: 27, bytes: 51_886, tokens: 12_403 },
   viewer: { tools: 6, bytes: 8331, tokens: 1921 },
 };
 
