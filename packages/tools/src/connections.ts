@@ -196,7 +196,7 @@ const disconnect = defineTool({
 const listConnectionResources = defineTool({
   name: 'find_connection_resources',
   description:
-    "Find what a connected account can read, for a provider source's resource: a Google account's calendars and room calendars it can see events on. Read from the provider now; each call counts against the caller's rate limit. Returns { resources: [{ id, name, kind }] }.",
+    "Find what a connected account can read, for a provider source's resource: a Google account's calendars and room calendars it can see events on. Read from the provider now. Needs the right to publish, as adding the source does; each call counts against the caller's rate limit. Returns { resources: [{ id, name, kind }] }.",
   scope: 'content:read',
   minRole: 'editor',
   mutates: false,
@@ -204,7 +204,10 @@ const listConnectionResources = defineTool({
   input: inputs.find_connection_resources,
   output: outputs.find_connection_resources,
   example: { connectionId: 'con_example' },
-  handler: async ({ org, input, services: { connectors, rateLimit } }) => {
+  handler: async ({ org, input, scopes, services: { connectors, rateLimit } }) => {
+    // A shared calendar's id is its owner's email: what the account sees is as private as what it reads (#122).
+    if (!scopes.includes('content:publish'))
+      throw new ToolError('forbidden', "Reading through a person's connection needs the right to publish: ask someone who may publish to set the source up");
     if (!(await rateLimit('table_read'))) throw new ToolError('rate_limited', 'too many reads; wait a minute and try again');
     return { resources: await connectors.resources(org, await requireConnection(org, input.connectionId)) };
   },

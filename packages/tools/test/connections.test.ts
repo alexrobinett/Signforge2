@@ -263,12 +263,36 @@ describe('a provider data source', () => {
 });
 
 describe('reading through a connection now, to set a source up', () => {
-  it('lists what the account can read, for editors', async () => {
+  it('lists what the account can read, only for those who may publish', async () => {
     expect(await call('find_connection_resources', { connectionId: o.connection }, editor)).toEqual({
       resources: [{ id: `calendar-of:${o.connection}`, name: 'Room 4B', kind: 'Room' }],
     });
     expect(await result('find_connection_resources', { connectionId: o.connection }, viewer)).toMatchObject({ ok: false, error: 'forbidden' });
     expect(await result('find_connection_resources', { connectionId: other.connection })).toMatchObject({ ok: false, error: 'not_found' });
+    // A shared calendar's id is a person's email: read-only agents of an owner or an editor see none.
+    const readOnly = (member: Caller, userId: string): Caller => ({
+      ...member,
+      actor: { kind: 'agent', id: `agt_${userId}`, clientId: 'some-agent' },
+      scopes: ['content:read'],
+      member: userId,
+      agentLimiter: unlimited,
+    });
+    for (const caller of [readOnly(owner, 'user-owner'), readOnly(editor, 'user-editor')])
+      expect(await result('find_connection_resources', { connectionId: o.connection }, caller)).toMatchObject({
+        ok: false,
+        error: 'forbidden',
+        message: expect.stringContaining('right to publish'),
+      });
+  });
+
+  it('lists nothing for an editor in an org where editors do not publish', async () => {
+    expect(await result('update_org_settings', { editorsPublish: false })).toMatchObject({ ok: true });
+    onTestFinished(async () => void (await call('update_org_settings', { editorsPublish: true })));
+    for (const [name, input] of [
+      ['find_connection_resources', { connectionId: o.connection }],
+      ['read_connection_resource', { connectionId: o.connection, resource: 'room' }],
+    ] as const)
+      expect(await result(name, input, editor), name).toMatchObject({ ok: false, error: 'forbidden', message: expect.stringContaining('right to publish') });
   });
 
   it('reads a resource as a source of it would be read, only for those who may publish', async () => {
