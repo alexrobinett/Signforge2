@@ -206,6 +206,8 @@ describe('push sources (issue #86)', () => {
     expect(failingWords(refused, clock)).toBe(
       'The Till source sent rows without a column a spot uses: its last 2 pushes were refused. Its screens show the 7:05 AM copy.',
     );
+    // Screens hold a push until the next one, however old (#86).
+    expect(failingWords({ ...refused, lastCheckedAt: NOW - 25 * 3_600_000 }, clock)).toContain('Its screens show the Tue 8:40 AM copy.');
   });
 
   it('give a curl example on this address, signed by the recipe, with the keys from the environment', () => {

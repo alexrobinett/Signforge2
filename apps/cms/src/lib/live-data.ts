@@ -216,8 +216,14 @@ export async function weatherSource(live: LiveSourceDef, place: PlaceView, asked
   };
 }
 
-/** How long screens keep a source's data with no confirmed check (#624): a calendar's minutes, or a day. */
-export const keepsFor = (source: { format: string; refreshS: number }) => (sourceStaleS(source.format, source.refreshS) ?? SNAPSHOT_STALE_MS / 1000) * 1000;
+/**
+ * How long screens keep a source's data with no confirmed check (#624): a calendar's minutes, or a day. A push
+ * source's, for good: sync sends it as checked now, since a system may push only when something changes (#86).
+ */
+export const keepsFor = (source: { format: string; refreshS: number }) =>
+  source.format === 'push' || source.format === 'push-table'
+    ? Number.POSITIVE_INFINITY
+    : (sourceStaleS(source.format, source.refreshS) ?? SNAPSHOT_STALE_MS / 1000) * 1000;
 
 /** `keepsFor` in words: "a day", or how many minutes or hours. */
 export const keepsForWords = (source: { format: string; refreshS: number }) => (keepsFor(source) === SNAPSHOT_STALE_MS ? 'a day' : ago(keepsFor(source)));
@@ -240,7 +246,9 @@ export function freshness(source: DataSourceView, snapshot: SnapshotView | null,
   const since = now - Date.parse(snapshot.checkedAt);
   if (!isFresh(source, snapshot, now)) return `Not confirmed for ${ago(since)}: screens show the fallback values.`;
   const when = since < 60_000 ? 'Checked just now.' : `Checked ${ago(since)} ago.`;
-  return failing ? `${when} The last check failed: ${failing}. Screens keep this data for ${keepsForWords(source)}, then show the fallback values.` : when;
+  if (!failing) return when;
+  const keeps = keepsFor(source) === Number.POSITIVE_INFINITY ? 'until the next good push' : `for ${keepsForWords(source)}, then show the fallback values`;
+  return `${when} The last check failed: ${failing}. Screens keep this data ${keeps}.`;
 }
 
 /** WMO weather codes, as Open-Meteo sends them, in words. */
