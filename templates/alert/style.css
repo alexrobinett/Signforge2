@@ -216,6 +216,10 @@ body {
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
+/* A script whose marks stand past that tight line (main.ts) takes its lines' height from its fonts' own metrics (#465). */
+.headline[data-tall] {
+  line-height: normal;
+}
 .instructions {
   max-width: 111vmin;
   font-size: calc(4.26vmin * var(--scale) * var(--fit));
