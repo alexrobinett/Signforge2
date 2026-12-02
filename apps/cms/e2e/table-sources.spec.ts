@@ -257,4 +257,16 @@ test("a Google Sheet's link: one published reads its tab; one not published says
   await expect(form.getByText('Checked just now.')).toBeVisible();
   await stageSettled(page);
   await shots(page, '47-spot-source-sheet-mapped');
+
+  // At a phone's width, the help and the refusal wrap: no sideways scroll.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await form.getByRole('button', { name: 'Change source' }).click();
+  await form.getByRole('button', { name: 'From a CSV or JSON link' }).click();
+  await form.getByLabel('Address').fill('https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit#gid=0');
+  await form.getByRole('button', { name: 'Read the file' }).click();
+  await expect(form.getByText(/^Could not read the table: Google will not share the sheet/)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await axe(page);
+  await shots(page, '48-spot-source-sheet-not-published-phone');
+  await page.setViewportSize({ width: 1920, height: 1200 });
 });
