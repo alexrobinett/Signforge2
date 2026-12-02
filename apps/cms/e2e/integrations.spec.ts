@@ -306,7 +306,7 @@ test('fixing the URL clears the failing state after the next poll, and a bound s
 
 test('connected accounts: reconnect and disconnect, a failing read, and what the provider callback sends back', async ({ browser }) => {
   test.setTimeout(150_000);
-  // No provider is configured in dev (each connector ticket adds its own), so the account is put in the run's D1.
+  // Google is not configured in dev (each connector ticket adds its own), so the account is put in the run's D1.
   const at = Date.now();
   await d1(
     `INSERT INTO connections (id, org_id, provider, account, scopes_json, status, created_by, created_at, updated_at) ` +
@@ -349,8 +349,9 @@ test('connected accounts: reconnect and disconnect, a failing read, and what the
   await confirm.getByRole('button', { name: 'Disconnect' }).click();
   expect((await disconnected).status()).toBe(200);
   await expect(confirm).toBeHidden();
-  // Its last account gone and no provider to connect here, the card goes.
-  await expect(accounts).toHaveCount(0);
+  // Its last account gone, the card says so, still offering the provider the run connects (Square, e2e/global-setup.ts).
+  await expect(accounts.getByText('No accounts connected yet.')).toBeVisible();
+  await expect(accounts.getByRole('button', { name: 'Connect Square' })).toBeVisible();
   expect((await tool(owner, 'list_connections', {})).connections).toEqual([]);
 
   // The page's 30-second read fails (no server function answers): it says its sources are not current, until a good read.

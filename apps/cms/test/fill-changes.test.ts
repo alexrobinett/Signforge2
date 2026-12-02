@@ -69,6 +69,19 @@ describe('fillChanges', () => {
     const before = { ...BEFORE, items: BEFORE.items.map((r) => ({ ...r, note: 'Oat milk' })) };
     expect(fillChanges(FIELDS, before, BEFORE)).toEqual([]);
   });
+
+  it("says nothing of a cell a row lacked that the update writes as its default, as Menu board's sold-out flag (#89)", () => {
+    const fields: Record<string, FieldDef> = {
+      items: {
+        type: 'list',
+        label: 'Items',
+        item: { ...(FIELDS.items as Extract<FieldDef, { type: 'list' }>).item, soldOut: { type: 'boolean', label: 'Sold out', default: false } },
+      },
+    };
+    const after = { ...AFTER, items: AFTER.items.map((r) => ({ ...r, soldOut: false })) };
+    expect(fillChanges(fields, BEFORE, after)).toMatchObject([{ changed: [{ name: 'Latte', cells: [{ column: 'price' }] }] }]);
+    expect(fillChanges(fields, BEFORE, { ...BEFORE, items: BEFORE.items.map((r) => ({ ...r, soldOut: false })) })).toEqual([]);
+  });
 });
 
 describe('alsoOn', () => {
