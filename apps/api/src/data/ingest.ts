@@ -81,8 +81,9 @@ class Refused extends Error {
   }
 }
 
-/** Handle one push to source `id` at `now`. */
-export async function ingest(env: IngestEnv, request: Request, id: string, now: number): Promise<Response> {
+/** Handle one push to source `id`, by the server's `clock`. */
+export async function ingest(env: IngestEnv, request: Request, id: string, clock: () => number): Promise<Response> {
+  const now = clock();
   const token = /^Bearer[ ]+(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
   const found = token === undefined ? undefined : await sourceFor(env, id, token);
   if (!found) return refuse(404, 'no such push source');
@@ -120,7 +121,8 @@ export async function ingest(env: IngestEnv, request: Request, id: string, now: 
     // Screens take a snapshot newer than theirs: two pushes in one millisecond still order.
     const fetchedAt = Math.max(now, (previous?.fetchedAt ?? 0) + 1);
     await org.dataSources.savePoll(id, { source: ok, snapshot: { version, fetchedAt, checkedAt: now, dataJson } });
-    await nudge(env, org, id, init.manifests, now);
+    // Decided once saved, not on arrival: a nudge sent while this push was read and saved carried the old data.
+    await nudge(env, org, id, init.manifests, clock());
     return Response.json({ version: fetchedAt }, { status: 202 });
   } catch (e) {
     if (!(e instanceof Refused || e instanceof FeedError)) throw e;

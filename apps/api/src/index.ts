@@ -57,7 +57,7 @@ app.route('/api', createApi());
 app.route('/admin', admin);
 app.route('/v1/player-releases', releases);
 // Pushes into a data source (#86): the token and signature are the whole credential; no session counts.
-app.post('/v1/ingest/:id', (c) => ingest(c.env, c.req.raw, c.req.param('id'), Date.now()));
+app.post('/v1/ingest/:id', (c) => ingest(c.env, c.req.raw, c.req.param('id'), Date.now));
 app.route('/', mcp);
 
 const FIVE_MIN_MS = 5 * 60_000;

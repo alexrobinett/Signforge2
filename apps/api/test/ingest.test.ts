@@ -36,6 +36,8 @@ interface Push {
   timestamp?: string;
   signature?: string | null;
   contentType?: string;
+  /** The server's clock once the snapshot is saved, when not `at`. */
+  savedAt?: number;
 }
 
 /** A push as a system sends it, signed at `at` (the server's clock too, unless `serverAt`). */
@@ -71,7 +73,10 @@ function world(allowed = () => true) {
     } as RateLimit,
     PUBLISH_NOTICES: { sendBatch: async (m: MessageSendRequest<PublishNotice>[]) => void sent.push(...m) } as unknown as Queue<PublishNotice>,
   };
-  const push = async (id: string, p: Push = {}) => ingest(pushEnv, await signed(id, p), id, p.at ?? NOW);
+  const push = async (id: string, p: Push = {}) => {
+    const times = [p.at ?? NOW, p.savedAt ?? p.at ?? NOW];
+    return ingest(pushEnv, await signed(id, p), id, () => times.shift() ?? times[0]!);
+  };
   return { push, sent, limited };
 }
 
@@ -265,9 +270,9 @@ describe('the nudge', () => {
     // A source of its own, so no earlier push's nudge counts.
     await addPushSource(o, 'nudged', 'push');
     const at = NOW + 3_600_000;
-    const delays = async (body: string, t: number) => {
+    const delays = async (body: string, t: number, savedAt = t) => {
       sent.length = 0;
-      expect((await push('nudged', { body, at: t })).status).toBe(202);
+      expect((await push('nudged', { body, at: t, savedAt })).status).toBe(202);
       return sent.map((m) => m.delaySeconds ?? 0);
     };
     expect(await delays('1', at)).toEqual([0]);
@@ -278,6 +283,9 @@ describe('the nudge', () => {
     expect(await delays('3', at + 5_000)).toEqual([]);
     expect(await delays('3', at + 30_000)).toEqual([]);
     expect(await delays('4', at + 30_000)).toEqual([0]);
+    // One that arrives before a nudge falls due and is saved after it is sent gets a nudge of its own.
+    expect(await delays('5', at + 33_000)).toEqual([7]);
+    expect(await delays('6', at + 39_900, at + 40_100)).toEqual([10]);
   });
 
   it("tells only the screens whose desired manifest reads the source, and those in another org's message never", async () => {
