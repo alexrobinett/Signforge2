@@ -6,7 +6,9 @@
  * (./connections.ts) instead of a URL, in the format its provider gives (a Google calendar is
  * `ical`); its resource is sealed the same way. A `csv` or
  * `json-table` source is a table, whose rows a spot maps onto a list field (`read_table` shows
- * one before it is added).
+ * one before it is added). A `push` or `push-table` source (#86) is not polled: a system POSTs
+ * signed JSON to it (apps/api src/data/ingest.ts). Its ingest token and signing secret are made by
+ * the caller, sealed together as its locator, and never in any output.
  */
 import type { DataSnapshot } from '@signforge/contract';
 import { type DataSourceRow, newId, type OrgScope, published } from '@signforge/db';
@@ -15,18 +17,49 @@ import { staleAge } from '@signforge/player-core';
 import type { z } from 'zod';
 import { page } from './paging';
 import { defineTool, invalidFields, notFound, ToolError, type ToolContext } from './tool';
-import { type dataSourceOutput, outputs, type sourceFormat } from './outputs';
+import { type dataSourceOutput, outputs, PUSH_FORMATS, type sourceFormat } from './outputs';
 import { inputs, jsonTableOnly, MIN_REFRESH_S, ROWS_PATH_ONLY_JSON_TABLE, RSS_REFRESH_S, type saveDataSourceInput } from './inputs';
 
 /** Per org (docs/backend-plan.md, Data sources, Limits). */
 const MAX_DATA_SOURCES = 10;
 
 const PHOTOS_ONLY_RSS = 'photos is for rss sources only';
-const PROVIDER_FIELDS = 'a provider source takes connectionId and resource, and no feedUrl; any other source takes feedUrl only';
+const PROVIDER_FIELDS =
+  'a provider source takes connectionId and resource; a push source ingestToken and signingSecret, together; any other format feedUrl only';
+const NOT_POLLED = 'a push source is not polled: it takes no refreshS';
 
-/** What a new source reads: a provider source a resource through its connection, a feed its URL; none if it is given the other's fields. */
-const locatorOf = (v: { feedUrl?: string; connectionId?: string; resource?: string }) =>
-  (v.connectionId ? !v.feedUrl && v.resource : !v.resource && v.feedUrl) || undefined;
+/** A pair whose token is its secret: the token goes with every push, so the HMAC key would too. */
+const samePushKeys = (v: { ingestToken?: string; signingSecret?: string }) =>
+  v.ingestToken !== undefined && v.ingestToken === v.signingSecret
+    ? invalidFields('the ingestToken and signingSecret must differ: the token goes with every push, the secret never', 'signingSecret')
+    : undefined;
+
+const PUSH_FIELDS = ['ingestToken', 'signingSecret'] as const;
+const isPush = (format: string) => PUSH_FORMATS.some((f) => f === format);
+
+/** A push source's locator: its token and secret, sealed together. */
+const pushLocator = (v: { ingestToken?: string; signingSecret?: string }) =>
+  v.ingestToken && v.signingSecret ? JSON.stringify({ token: v.ingestToken, secret: v.signingSecret }) : undefined;
+
+type LocatorInput = { format: string; feedUrl?: string; connectionId?: string; resource?: string; ingestToken?: string; signingSecret?: string };
+
+/**
+ * The fields that say what a source of `format` reads, and those it must not be given. A provider source is one with a
+ * connection, in its provider's format; a push source never has one.
+ */
+function locatorFields(format: string, viaConnection: boolean): { takes: readonly (keyof LocatorInput)[]; refuses: readonly (keyof LocatorInput)[] } {
+  if (isPush(format)) return { takes: PUSH_FIELDS, refuses: ['feedUrl', 'connectionId', 'resource'] };
+  if (viaConnection) return { takes: ['connectionId', 'resource'], refuses: ['feedUrl', ...PUSH_FIELDS] };
+  return { takes: ['feedUrl'], refuses: ['connectionId', 'resource', ...PUSH_FIELDS] };
+}
+
+/** What a new source reads: a provider source a resource through its connection, a push source its sealed pair, a feed its URL; none if it is given another kind's fields. */
+function locatorOf(v: LocatorInput): string | undefined {
+  const { takes, refuses } = locatorFields(v.format, v.connectionId !== undefined);
+  if (refuses.some((k) => v[k] !== undefined) || takes.some((k) => v[k] === undefined)) return undefined;
+  if (v.connectionId !== undefined) return v.resource;
+  return isPush(v.format) ? pushLocator(v) : v.feedUrl;
+}
 
 /** The URL a source of `format` reads for the one given: a Google Sheets link, for a csv source, its tab's CSV export (#85). */
 const readUrl = (format: string, url: string) => (format === 'csv' ? (sheetCsvUrl(url) ?? url) : url);
@@ -152,14 +185,15 @@ function formatRefusal(input: z.infer<typeof saveDataSourceInput>, format: DataS
   if (!calendarOnly(format, input.horizonDays)) return invalidFields(HORIZON_ONLY_ICAL, 'horizonDays');
   if (!jsonTableOnly(format, input.rowsPath)) return invalidFields(ROWS_PATH_ONLY_JSON_TABLE, 'rowsPath');
   if (!rssOnly(format, input.photos)) return invalidFields(PHOTOS_ONLY_RSS, 'photos');
+  if (isPush(format) && input.refreshS !== undefined) return invalidFields(NOT_POLLED, 'refreshS');
   return undefined;
 }
 
-/** The fields a new source gets wrong for what it reads: those missing for it, and those of the other kind given. */
-const locatorPaths = (input: z.infer<typeof saveDataSourceInput>) =>
-  input.connectionId !== undefined
-    ? [...(input.feedUrl !== undefined ? ['feedUrl'] : []), ...(input.resource === undefined ? ['resource'] : [])]
-    : [...(input.feedUrl === undefined ? ['feedUrl'] : []), ...(input.resource !== undefined ? ['resource'] : [])];
+/** The fields a new source of `format` gets wrong for what it reads: those missing for it, and those of another kind given. */
+function locatorPaths(input: z.infer<typeof saveDataSourceInput>, format: DataSourceFormat): string[] {
+  const { takes, refuses } = locatorFields(format, input.connectionId !== undefined);
+  return [...takes.filter((k) => input[k] === undefined), ...refuses.filter((k) => input[k] !== undefined)];
+}
 
 /** A new source as save_data_source adds it, its name, format and what it reads; or why not. */
 function newSourceOf(input: z.infer<typeof saveDataSourceInput>): { refused: ToolError } | { name: string; format: DataSourceFormat; locator: string } {
@@ -172,10 +206,10 @@ function newSourceOf(input: z.infer<typeof saveDataSourceInput>): { refused: Too
         ...(['name', 'format'] as const).filter((k) => input[k] === undefined),
       ),
     };
-  const refused = formatRefusal(input, format);
+  const refused = formatRefusal(input, format) ?? samePushKeys(input);
   if (refused) return { refused };
-  const locator = locatorOf(input);
-  if (!locator) return { refused: invalidFields(PROVIDER_FIELDS, ...locatorPaths(input)) };
+  const locator = locatorOf({ ...input, format });
+  if (!locator) return { refused: invalidFields(PROVIDER_FIELDS, ...locatorPaths(input, format)) };
   return { name, format, locator: input.connectionId ? locator : readUrl(format, locator) };
 }
 
@@ -194,17 +228,23 @@ export function sourceRefusal(
   const fixed = (['id', 'format', 'connectionId'] as const).filter((k) => input[k] !== undefined);
   if (fixed.length)
     return invalidFields(`a data source's ${fixed.join(', ')} ${fixed.length > 1 ? 'are' : 'is'} fixed once made: add another source for another`, ...fixed);
+  const same = samePushKeys(input);
+  if (same) return same;
   if (current === undefined) return undefined;
   const refused = formatRefusal(input, current.format);
   if (refused) return refused;
-  if (current.connectionId !== null && input.feedUrl !== undefined) return invalidFields(PROVIDER_FIELDS, 'feedUrl');
-  if (current.connectionId === null && input.resource !== undefined) return invalidFields(PROVIDER_FIELDS, 'resource');
+  const { refuses } = locatorFields(current.format, current.connectionId !== null);
+  const wrong = refuses.filter((k) => input[k] !== undefined);
+  if (wrong.length) return invalidFields(PROVIDER_FIELDS, ...wrong);
+  // Rotated as a pair: one alone would be sealed beside a secret no tool can read back.
+  const given = PUSH_FIELDS.filter((k) => input[k] !== undefined);
+  if (given.length === 1) return invalidFields('a push source rotates its ingestToken and signingSecret together: give both', ...PUSH_FIELDS);
   return undefined;
 }
 
 const saveDataSource = defineTool({
   name: 'save_data_source',
-  description: `Add a feed the server polls for spots to bind to, or change one. Without dataSourceId it adds one: a name, a format, and a feedUrl (a provider source: a connectionId and its resource; a csv source's may be a Google Sheets link, which reads its tab's CSV); at most ${MAX_DATA_SOURCES} per organization. The first poll runs within a minute; it polls every refreshS seconds after, by default every ${RSS_REFRESH_S} for rss and ${MIN_REFRESH_S} for the rest. Pass an idempotencyKey so a retry cannot add it twice. With dataSourceId it changes what you give: its name, feed URL (a provider source: its resource), refresh, calendar look-ahead, a json-table's rows path (null clears either) or whether a news feed's photos are shown; a new URL or resource is polled afresh within a minute. A source's format and connection are fixed once made. Pass the version you read as ifVersion so a change made since is not overwritten. Returns { dataSource }.`,
+  description: `Add a feed the server polls for spots to bind to, or change one. Without dataSourceId it adds one: a name, a format, and a feedUrl (a provider source: a connectionId and its resource; a csv source's may be a Google Sheets link, which reads its tab's CSV); at most ${MAX_DATA_SOURCES} per organization. The first poll runs within a minute; it polls every refreshS seconds after, by default every ${RSS_REFRESH_S} for rss and ${MIN_REFRESH_S} for the rest. Pass an idempotencyKey so a retry cannot add it twice. With dataSourceId it changes what you give: its name, feed URL (a provider source: its resource), refresh, calendar look-ahead, a json-table's rows path (null clears either) or whether a news feed's photos are shown; a new URL or resource is polled afresh within a minute. A source's format and connection are fixed once made. Push formats take ingestToken and signingSecret instead (describe(data_source)). Pass the version you read as ifVersion so a change made since is not overwritten. Returns { dataSource }.`,
   scope: 'content:draft',
   minRole: 'editor',
   mutates: true,
@@ -232,7 +272,8 @@ const saveDataSource = defineTool({
       // read: it is added only with the right to publish, by a person or an agent (#122; for people too, owner decision on #424).
       if (input.connectionId !== undefined) {
         publishRight("Reading a new resource through a person's connection needs the right to publish: ask someone who may publish to add it");
-        // Its spots would read one shape and get another. The poller's `wrong-format` stays the backstop (a deployment without connectors).
+        // Its spots would read one shape and get another. Without the connector its poll fails as `provider-unavailable`, and once
+        // the provider's client is configured the poller's `wrong-format` is the backstop.
         const provider = (await org.connections.get(input.connectionId))?.provider;
         const providerFormat = provider === undefined ? undefined : connectors?.formats[provider];
         if (providerFormat !== undefined && providerFormat !== format) throw invalidFields(`a ${provider} source's format is ${providerFormat}`, 'format');
@@ -271,7 +312,7 @@ const saveDataSource = defineTool({
     if (refused) throw refused;
     // A new feed, or new rows in it, starts clean: the old one's validators and failures say nothing about it.
     // Feed photos' own read-afresh rule (packages/db `feed-photos.ts`) resets the rest when `photos` or the URL changes.
-    const locator = input.feedUrl === undefined ? input.resource : readUrl(row.format, input.feedUrl);
+    const locator = input.feedUrl === undefined ? (input.resource ?? pushLocator(input)) : readUrl(row.format, input.feedUrl);
     const clean = { etag: null, lastModified: null, failures: 0, lastError: null, nextPollAt: 0 };
     const fresh = {
       ...(locator ? { urlEncrypted: await feedUrls.seal({ orgId: org.orgId, id: row.id }, locator), ...clean } : {}),

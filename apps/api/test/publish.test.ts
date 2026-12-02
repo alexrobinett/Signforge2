@@ -89,7 +89,7 @@ describe('the queue', () => {
       retry: () => void outcome.push(`${id} retry`),
     });
     const batch = { messages: [message('one', ['scr_a', 'scr_b']), message('two', ['scr_c', 'scr_down'])] } as unknown as MessageBatch<PublishNotice>;
-    await deliverNotices(batch, { SCREENS });
+    await deliverNotices(batch, { SCREENS, BLOBS: env.BLOBS });
     expect(told.sort()).toEqual(['scr_a:m', 'scr_b:m', 'scr_c:m']);
     expect(outcome.sort()).toEqual(['one ack', 'two retry']);
   });

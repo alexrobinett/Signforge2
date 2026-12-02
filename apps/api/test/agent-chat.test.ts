@@ -1484,6 +1484,31 @@ describe('confirmation cards (#269)', () => {
     }
   });
 
+  it('offers no card to add or rotate a push source: its keys are made in the browser, never by the model (review of #720)', async () => {
+    const ask: { called?: Record<string, unknown> } = {};
+    const s = await setup({ steps: (body) => (body.messages.length === 1 ? { calls: [{ name: 'save_data_source', input: ask.called }] } : ANSWER) });
+    await s.scope.dataSources.insert({ id: 'till', name: 'Till', format: 'push-table', urlEncrypted: 'sealed', refreshS: 300 });
+    const before = await s.scope.dataSources.get('till');
+    const keys = { ingestToken: 'tok_0123456789abcdefghijklmnopqrstuvwxyz', signingSecret: 'whsec_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ' };
+    for (const called of [
+      { name: 'Till', format: 'push-table', ...keys, idempotencyKey: 'till-key-0001' },
+      { name: 'Queue', format: 'push', ...keys, idempotencyKey: 'queue-key-0001' },
+      { dataSourceId: 'till', ...keys },
+    ]) {
+      ask.called = called;
+      const all = await raw(await s.ask('q'));
+      expect(
+        all.some((e) => e.name === CHAT_EVENTS.confirm),
+        JSON.stringify(called),
+      ).toBe(false);
+      expect(all.at(-1), JSON.stringify(called)).toMatchObject({ type: 'RUN_ERROR', code: 'unreadable', message: expect.stringMatching(/Integrations page/) });
+    }
+    expect(await s.scope.dataSources.get('till')).toEqual(before);
+    // Renaming one gives its keys to no one: its card can be pressed.
+    ask.called = { dataSourceId: 'till', name: 'Till board' };
+    expect(pressOf(await raw(await s.ask('q')), 'q').card).toMatchObject({ token: expect.any(String), why: null });
+  });
+
   it("keeps a provider's resource out of the audit row, and audits a source refused in its handler, writing nothing", async () => {
     const steps: Step[] = [];
     const s = await setup({ steps });

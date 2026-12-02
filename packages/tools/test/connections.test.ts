@@ -261,7 +261,7 @@ describe('a provider data source', () => {
       message: expect.stringContaining("a fake source's format is json"),
     });
     expect(await owner.org.dataSources.get('cal')).toBeUndefined();
-    // Without connectors the tool is still offered, and the poller's wrong-format is what refuses it.
+    // Without connectors the tool is still offered, and the poller fails the source as provider-unavailable.
     const { connectors: _, ...rest } = owner.services;
     const bare: Caller = { ...owner, services: rest };
     expect(await call('save_data_source', { id: 'cal', name: 'x', format: 'ical', connectionId: o.connection, resource: 'r' }, bare)).toMatchObject({

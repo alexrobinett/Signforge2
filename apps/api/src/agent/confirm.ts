@@ -12,7 +12,7 @@
  * the member, so their role and scopes are checked as they press, and the audit row carries the card's
  * summary (`Caller.confirmed`).
  */
-import type { OrgScope } from '@signforge/db';
+import { type OrgScope, PUSH_FORMATS } from '@signforge/db';
 import {
   type Caller,
   dispatch,
@@ -443,6 +443,9 @@ export const CONFIRMABLE: Readonly<Record<string, Confirmable>> = {
         if (refused) throw new CardProblem(refused.message, { cause: refused });
       };
       const asked = saveDataSourceInput.parse(called);
+      // A push source's keys would be a model's idea of random, kept in the chat; a person's browser makes them.
+      if (PUSH_FORMATS.some((f) => f === asked.format) || asked.ingestToken !== undefined || asked.signingSecret !== undefined)
+        throw new CardProblem("a push source's keys are made in the browser: add it, or rotate its keys, on the Integrations page");
       refuse(sourceRefusal(asked));
       if (called.dataSourceId === undefined) {
         const minutes = Math.max(1, Math.round(Number(called.refreshS ?? 60) / 60));

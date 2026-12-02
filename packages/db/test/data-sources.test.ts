@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { claimDueDataSources } from '../src/index';
+import { claimDueDataSources, findPushSources } from '../src/index';
 import { seedOrg, type SeededOrg } from '../src/testing';
 
 let a: SeededOrg;
@@ -52,6 +52,50 @@ describe('claimDueDataSources', () => {
     expect(await claimDueDataSources(env.DB, NOW, { limit: 1, leaseMs: 60_000, backoffMaxMs: 6 * 3_600_000 })).toEqual([
       { orgId: 'org-poll-b', id: b.dataSource },
     ]);
+  });
+});
+
+describe('push sources (#86)', () => {
+  it('are never claimed for a poll, and an ingest finds them by id in any org, and no other format', async () => {
+    await a.scope.dataSources.update(a.dataSource, { nextPollAt: NOW + 1 });
+    await b.scope.dataSources.update(b.dataSource, { nextPollAt: NOW + 1 });
+    await a.scope.dataSources.insert({ id: 'till', name: 'Till', format: 'push', urlEncrypted: 'sealed:a', refreshS: 300, nextPollAt: 0 });
+    await b.scope.dataSources.insert({ id: 'till', name: 'Till', format: 'push-table', urlEncrypted: 'sealed:b', refreshS: 300, nextPollAt: 0 });
+    await b.scope.dataSources.insert({ id: 'menu', name: 'Menu', format: 'json-table', urlEncrypted: 'enc:m', refreshS: 300, nextPollAt: NOW + 1 });
+
+    const claimed = await claimDueDataSources(env.DB, NOW, { limit: 100, leaseMs: 60_000, backoffMaxMs: 6 * 3_600_000 });
+    expect(claimed.filter((c) => c.orgId.startsWith('org-poll-'))).toEqual([]);
+    const found = (await findPushSources(env.DB, 'till')).filter((r) => r.orgId.startsWith('org-poll-'));
+    expect(found.sort((x, y) => x.orgId.localeCompare(y.orgId))).toEqual([
+      { orgId: 'org-poll-a', id: 'till', credentialsSealed: 'sealed:a' },
+      { orgId: 'org-poll-b', id: 'till', credentialsSealed: 'sealed:b' },
+    ]);
+    expect(await findPushSources(env.DB, 'menu')).toEqual([]);
+    await a.scope.dataSources.delete('till');
+    await b.scope.dataSources.delete('till');
+    await b.scope.dataSources.delete('menu');
+  });
+
+  it("are found through the partial index data_sources_push_id, not a scan of every org's sources", async () => {
+    // Any caller with a bearer token runs this lookup before a check: the query as sent must match the index's WHERE.
+    const sent: { sql: string; params: unknown[] }[] = [];
+    const recording = new Proxy(env.DB, {
+      get: (db, key) =>
+        key === 'prepare'
+          ? (sql: string) => {
+              const statement = db.prepare(sql);
+              return new Proxy(statement, {
+                get: (st, k) => (k === 'bind' ? (...params: unknown[]) => (sent.push({ sql, params }), st.bind(...params)) : Reflect.get(st, k, st)),
+              });
+            }
+          : Reflect.get(db, key, db),
+    });
+    await findPushSources(recording, 'till');
+    expect(sent).toHaveLength(1);
+    const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${sent[0]!.sql}`)
+      .bind(...sent[0]!.params)
+      .all<{ detail: string }>();
+    expect(plan.results.map((r) => r.detail)).toEqual([expect.stringContaining('USING INDEX data_sources_push_id')]);
   });
 });
 

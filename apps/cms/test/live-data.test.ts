@@ -11,6 +11,7 @@ import {
   type DataSourceView,
   freshness,
   guessMapping,
+  isFresh,
   rowTitles,
   sameWeather,
   tableRows,
@@ -33,6 +34,14 @@ describe("a source's freshness, by the age screens keep it (#624)", () => {
     );
     expect(freshness(failing('ical'), snapshot('2026-11-18T17:10:00Z'), NOW)).toBe('Not confirmed for 30 min: screens show the fallback values.');
     expect(freshness(failing('csv'), snapshot('2026-11-18T17:15:00Z'), NOW)).toContain('Screens keep this data for a day');
+  });
+
+  it("keeps a push source's data until the next push, however old (#86)", () => {
+    const lastPush = snapshot('2026-11-17T16:40:00Z');
+    for (const format of ['push', 'push-table']) {
+      expect(isFresh(failing(format), lastPush, NOW)).toBe(true);
+      expect(freshness(failing(format), lastPush, NOW)).toMatch(/^Checked 25 h ago\. .*Screens keep this data until the next good push\.$/);
+    }
   });
 
   it('calls a check fresh when the browser clock is behind the server (review of #630)', () => {

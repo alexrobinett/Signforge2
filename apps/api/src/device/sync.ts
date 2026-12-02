@@ -21,7 +21,7 @@ import {
   type DisplayOverride,
   type SyncResponse,
 } from '@signforge/contract';
-import { platform, scoped, type DeviceScreen } from '@signforge/db';
+import { platform, PUSH_FORMATS, scoped, type DeviceScreen } from '@signforge/db';
 import { boundImageHashes, hasBoundListImage, snapshotFit, staleAge } from '@signforge/player-core';
 import { liveOverride, type ScreenHeartbeat, sha256Hex } from '@signforge/tools';
 import type { Context } from 'hono';
@@ -68,6 +68,7 @@ async function snapshotsFor(
   includeBlobs: boolean,
   first: ReadonlySet<string>,
   last: DeviceScreen['lastPhotos'],
+  now: number,
 ): Promise<
   Pick<SyncResponse, 'snapshots' | 'checked' | 'blobs'> & { missing: number; fresh: number; sent: string[]; repeat: string[]; fetched: boolean; retry: boolean }
 > {
@@ -97,7 +98,8 @@ async function snapshotsFor(
   const sent: string[] = [];
   const repeat: string[] = [];
   for (const r of rows) {
-    const checkedAt = new Date(r.checkedAt).toISOString();
+    // A push source's data is current until the next push (#86): a system may push only when something changes.
+    const checkedAt = new Date(PUSH_FORMATS.some((f) => f === r.format) ? now : r.checkedAt).toISOString();
     // From the source as it is now, not as it was published: a new poll interval reaches the screen with this reply (#624).
     const age = staleAge(r);
     if (r.fetchedAt === held[r.dataSourceId]) checked[r.dataSourceId] = { version: r.fetchedAt, checkedAt, ...age };
@@ -193,6 +195,7 @@ export async function syncRoute(c: Context<DeviceEnv>): Promise<Response> {
     playable,
     playing?.dataSources ?? new Set(),
     last,
+    now,
   );
   const asked = snapshotsOut.blobs ?? [];
   // Soon again while more are missing than this reply asks for, and the screen now holds a photo the last reply asked

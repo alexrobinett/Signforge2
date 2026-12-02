@@ -548,10 +548,12 @@ const kitResult = z.object({ brandKit: brandKitOutput });
 // ------------------------------------------------------------------ data sources
 
 export const TABLE_FORMATS = ['csv', 'json-table'] as const;
+/** Pushed to (#86), never polled: packages/db's `PUSH_FORMATS`, which `viewOf` holds this to. */
+export const PUSH_FORMATS = ['push', 'push-table'] as const;
 export const sourceFormat = z
-  .enum(['json', 'ical', 'rss', ...TABLE_FORMATS])
+  .enum(['json', 'ical', 'rss', ...TABLE_FORMATS, ...PUSH_FORMATS])
   .describe(
-    'json passes through; ical becomes a CalendarFeed, rss (RSS 2.0 or Atom) a NewsFeed, csv (with a header row) and json-table (a list of objects) a TableFeed. A provider source (connectionId) has the format its provider gives: a Google calendar (google-calendar) is ical',
+    'json passes through; ical becomes a CalendarFeed, rss (RSS 2.0 or Atom) a NewsFeed, csv (with a header row) and json-table (a list of objects) a TableFeed; push and push-table: pushed, not polled. A provider source (connectionId) has its provider\'s format: a Google calendar is ical',
   );
 
 export const dataSourceOutput = z.object({
@@ -561,14 +563,16 @@ export const dataSourceOutput = z.object({
   connectionId: z.string().nullable().describe('A provider source: the connection it reads through'),
   refreshS: z.number(),
   horizonDays: z.number().nullable(),
-  rowsPath: z.string().nullable().describe('A json-table source: the path to its list of objects; null for the whole document'),
+  rowsPath: z.string().nullable().describe('A json-table or push-table source: the path to its list of objects; null for the whole document'),
   photos: z.boolean().describe("An rss source: whether screens get its stories' photos. False for every other format"),
   nextPollAt: z.number().nullable().describe('When the poller next reads it; null when due at its next round (new, or just changed)'),
   failures: z.number().describe('Polls in a row that failed; the poller backs off, up to 6 hours'),
   lastError: z
     .string()
     .nullable()
-    .describe('Why the last poll failed, as a category (timeout, http-status, private-address, ...; for a provider source needs-reconnect or disconnected)'),
+    .describe(
+      'Why the last poll or push failed, as a category (timeout, http-status, private-address, ...; for a provider source needs-reconnect or disconnected)',
+    ),
   version: version.describe('Moves on when the source is changed (not with polls); pass it as ifVersion to update only what you read'),
   createdAt: z.number(),
   updatedAt: z.number(),
