@@ -478,8 +478,13 @@ describe('room status (#199)', () => {
     for (const [name, facts] of [
       [long.room, long],
       [long.room, { room: long.room, floor: '3' }],
+      // Three lines at the name's size (#665): it steps down to two, whole.
+      ['Main Hall Multipurpose Room West', { room: 'Main Hall Multipurpose Room West', floor: '3' }],
       ['Harbour Room', { floor: '3' }],
+      // The default name keeps its seats beside it at "3:00 PM" (#665): the clock holds the widest time of this play, not
+      // the day's ("10:00 AM", beside which it stacks).
       ['Harbour Room', {}],
+      ['Studio 4', { room: 'Studio 4' }],
     ] as const) {
       const f = await r.show({ look: 'pop', ...facts, events: today });
       for (const fault of await faults(f)) found.push(`${name}: ${fault}`);
@@ -500,10 +505,46 @@ describe('room status (#199)', () => {
     expect(found).toEqual([
       'Conference room in the east wing: whole, 2 line(s), facts under',
       'Conference room in the east wing: whole, 2 line(s), facts under',
+      'Main Hall Multipurpose Room West: whole, 2 line(s), facts under',
       'Harbour Room: whole, 1 line(s), facts under',
       'Harbour Room: whole, 1 line(s), facts beside',
+      'Studio 4: whole, 1 line(s), facts beside',
     ]);
   });
+
+  // #665: the clock's width set the name's, and whether a long one stacks is decided once per prepare. A tick that widened
+  // the time ("9:59" to "10:00") narrowed the name's line and cut a name that only just fitted it, until the next play.
+  for (const orientation of ['landscape', 'portrait'] as const)
+    it(`keeps Pop's name as it was fitted when a tick widens the time, ${orientation}`, async () => {
+      const hst = await host(orientation, true);
+      // The frame's clock is Playwright's, stepped by hand: no test time passes on its own.
+      const before = Date.parse('2026-11-17T09:59:30Z');
+      await hst.page.clock.install({ time: before });
+      await hst.page.clock.pauseAt(before);
+      await hst.open('fresh', t().html);
+      const readies = async () =>
+        (await hst.page.evaluate(() => (window as unknown as { msgs: Record<string, string[]> }).msgs.fresh!)).filter((m) => m === 'ready').length;
+      const name = () =>
+        hst.frame('fresh').evaluate(() => {
+          const el = document.querySelector<HTMLElement>('.room')!;
+          const cut = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + Number.parseFloat(getComputedStyle(el).fontSize) / 2;
+          return `${document.querySelector('.time')!.textContent}: ${el.clientWidth} by ${el.clientHeight} px, ${cut ? 'cut' : 'whole'}`;
+        });
+      const rooms = ['Harbour Room', 'Conference room in the east wing', 'Main Hall Multipurpose Room West'];
+      for (const [i, room] of rooms.entries()) {
+        // 9:59:30 on the screen, then 30 s and more on: "10:00".
+        await hst.init('fresh', spotData(t().manifest, { look: 'pop', room, floor: '3', events: today }), {}, before, undefined, false, 300_000, 'UTC');
+        for (let n = 0; n < 500 && (await readies()) <= i; n++) await hst.page.clock.runFor(16);
+        await hst.post('fresh', 'play');
+        const at959 = await name();
+        await hst.page.clock.runFor(40_000);
+        const at1000 = await name();
+        await hst.post('fresh', 'stop');
+        // Landscape cuts a long name to its line with an ellipsis; portrait stacks it, whole.
+        expect(at959, room).toMatch(orientation === 'portrait' ? /^9:59 AM: .*whole$/ : /^9:59 AM: /);
+        expect(at1000, room).toBe(at959.replace('9:59', '10:00'));
+      }
+    });
 
   it('with reduced motion, shows the final frame with nothing animating', async () => {
     const r = await room();
