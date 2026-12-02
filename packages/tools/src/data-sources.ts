@@ -267,7 +267,6 @@ const saveDataSource = defineTool({
           format,
           urlEncrypted,
           connectionId: input.connectionId ?? null,
-          // A push source keeps the shortest: it is never polled, and a refresh says nothing of it.
           refreshS: input.refreshS ?? (format === 'rss' ? RSS_REFRESH_S : MIN_REFRESH_S),
           horizonDays: input.horizonDays ?? null,
           rowsPath: input.rowsPath ?? null,

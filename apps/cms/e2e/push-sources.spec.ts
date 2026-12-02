@@ -12,8 +12,8 @@ const ADDRESS = '192.0.2.100';
 const sign = (secret: string, timestamp: string, body: string) => createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
 
 /** The keys panel's value for `name`. */
-const keyValue = (dialog: ReturnType<Page['getByRole']>, name: string) =>
-  dialog.getByText(name, { exact: true }).locator('xpath=following-sibling::div[1]/code').innerText();
+const keyValue = async (dialog: ReturnType<Page['getByRole']>, name: string) =>
+  (await dialog.getByText(name, { exact: true }).locator('xpath=following-sibling::div[1]/code').textContent()) ?? '';
 
 test('a push source takes a signed push to a screen in seconds, and refuses an unsigned one', async ({ page, browser }) => {
   // Sign-in, pairing, a publish and the push, each bounded by its own wait.

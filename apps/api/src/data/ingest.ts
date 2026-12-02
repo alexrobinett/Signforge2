@@ -32,7 +32,7 @@ import { sha256Hex } from './feed-photos';
 import { computeBoundFields } from './poller';
 
 /** How far a push's timestamp may be from the server's clock, either way: an older one is a replay. */
-export const REPLAY_WINDOW_S = 300;
+const REPLAY_WINDOW_S = 300;
 
 type IngestEnv = Pick<Env, 'DB' | 'DATA_SOURCE_KEY' | 'ENVIRONMENT' | 'INGEST_LIMIT' | 'ORGS' | 'PUBLISH_NOTICES'>;
 

@@ -15,7 +15,7 @@
 import { DurableObject } from 'cloudflare:workers';
 
 /** The least time between two nudges for one push source's screens. */
-export const NUDGE_GAP_MS = 10_000;
+const NUDGE_GAP_MS = 10_000;
 
 /** How long a publish may hold the lock before another may take it. */
 const LEASE_MS = 60_000;
