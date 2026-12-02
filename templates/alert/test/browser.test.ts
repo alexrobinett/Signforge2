@@ -358,8 +358,8 @@ describe('alert (#200)', () => {
       ['Hebrew', 'שלֹמֹ֖ה֙ שלֹמֹ֖ה֙ שלֹמֹ֖ה֙ ש'],
       ['Arabic', 'غَادِرُوا الْمَبْنَى فَوْرًا مِنْ هُنَا'],
       ['Vietnamese', 'ẾỂ ỄỆ ỘỚ ỜỞ ỠỢ ỨỪ ỬỮ ỰẤ'],
-      ['marks above', `U${'̍'.repeat(3)}`.repeat(8)],
-      ['marks below', `U${'̩'.repeat(3)}`.repeat(8)],
+      ['marks above', `U${'̍'.repeat(4)}`.repeat(8)],
+      ['marks below', `U${'̩'.repeat(4)}`.repeat(8)],
     ];
     const english = ['Evacuate the building now', 'Fire alarm: leave the building right now'];
     for (const orientation of ['landscape', 'portrait'] as const)
