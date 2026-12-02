@@ -384,6 +384,8 @@ function closeOf(html: string, name: string, from: number): number {
   return re.exec(html)?.index ?? -1;
 }
 
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
 /**
  * A story's description as plain text (the contract's `summary`): tags dropped with the bodies of
  * scripts and styles, character references read, spaces collapsed, and at most `NEWS_SUMMARY_MAX`
@@ -427,8 +429,9 @@ function summaryOf(html: string, title: string): { summary: string } | Record<st
   if (!text || text.toLowerCase() === title.toLowerCase()) return {};
   if (text.length <= NEWS_SUMMARY_MAX) return { summary: text };
   const space = text.lastIndexOf(' ', NEWS_SUMMARY_MAX - 1);
-  // With no space to cut on, never between the two halves of a surrogate pair.
-  const at = space > 0 ? space : NEWS_SUMMARY_MAX - 1 - (/[\ud800-\udbff]/.test(text[NEWS_SUMMARY_MAX - 2] ?? '') ? 1 : 0);
+  // With no space to cut on, at the start of the grapheme the last place falls in: never inside a flag, a letter and
+  // its accent, or emoji joined by ZWJ (#632).
+  const at = space > 0 ? space : GRAPHEMES.segment(text).containing(NEWS_SUMMARY_MAX - 1)!.index;
   return { summary: `${text.slice(0, at).replace(/[\s,;:.–—-]+$/, '')}…` };
 }
 

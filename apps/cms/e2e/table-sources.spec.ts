@@ -2,7 +2,8 @@
 // its rows; the real poller (the dev API's Cron Trigger, run with GET /__scheduled) reads the file
 // from the run's file server (global-setup.ts, FEED_STUB_URL), and an edit to the file reaches the
 // stage after the next poll. How a screen's sync carries it is apps/api/test/table-sources.test.ts.
-import { writeFileSync } from 'node:fs';
+import { copyFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { axe, choose, createOrg, d1, disabledOnServer, hydrated, newSpot, orgOf, shots, signInAs, stageShows, tool } from './helpers';
 import { API_PORT, FEEDS_DIR } from './servers';
@@ -211,4 +212,61 @@ test('the table source on a phone: no sideways scroll, light and dark', async ()
   await page.setViewportSize({ width: 1920, height: 1200 });
   expect(spotId).toBeTruthy();
   expect(dataSources).toHaveLength(1);
+});
+
+test("a Google Sheet's link: one published reads its tab; one not published says how to publish it and what that exposes (#85)", async () => {
+  // A real answer to a published tab's CSV link, recorded 2026-12-02. The file server answers every host by the URL's last segment:
+  // a published tab's CSV is `/pub?gid=…&output=csv`, and nothing answers a sheet's own `/export`, as Google refuses one not shared.
+  copyFileSync(fileURLToPath(new URL('../../../packages/feeds/test/fixtures/google-sheet-published.csv', import.meta.url)), `${FEEDS_DIR}pub`);
+  const spotId = await newSpot(page, 'Menu Board', 'Sheet menu');
+  const form = page.getByRole('form', { name: 'Spot fields' });
+  await form.getByRole('button', { name: 'From a CSV or JSON link' }).click();
+  await form.getByLabel('Address').fill('https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit#gid=0');
+  await form.getByRole('button', { name: 'Read the file' }).click();
+  await expect(
+    form.getByText(
+      /^Could not read the table: Google will not share the sheet without a sign-in\. In Google Sheets choose File > Share > Publish to web, .*Anyone with that link can then read the tab, and it follows the sheet's changes until you stop publishing it/,
+    ),
+  ).toBeVisible();
+  await axe(page);
+  await shots(page, '45-spot-source-sheet-not-published');
+
+  await form
+    .getByLabel('Address')
+    .fill(
+      'https://docs.google.com/spreadsheets/d/e/2PACX-1vRKr_1kDne212LSVpRLgMAvQQtqItsktEXn-dgBDvCnjXCcoK_Uv4uHlIoZQ-5H_Wl9g-YBKO8cAhTO/pubhtml?gid=1310204758&single=true',
+    );
+  await form.getByRole('button', { name: 'Read the file' }).click();
+  const first = form.getByRole('table', { name: 'First rows of the file' });
+  await expect(first.getByRole('columnheader')).toHaveText(['First name', 'State', 'Join date']);
+  await expect(form.getByRole('status').filter({ hasText: '7 rows, 3 columns.' })).toBeVisible();
+  await axe(page);
+  await shots(page, '46-spot-source-sheet-read');
+  await form.getByRole('button', { name: 'Use this file' }).click();
+  await choose(form.getByRole('combobox', { name: 'Name' }), 'First name');
+  await choose(form.getByRole('combobox', { name: 'Price' }), 'State');
+  await expect(form.getByRole('list', { name: 'First items' }).getByRole('listitem')).toHaveText(['Ann', 'Bob', 'Ardo']);
+  await expect.poll(() => stageShows(page, 'Ardo'), { timeout: 15_000 }).toBe(true);
+  await expect(page.getByText(/Saved \d/)).toBeVisible({ timeout: 15_000 });
+  const sourceId: string = (await tool(page, 'get_spot', { spotId })).spot.bindings.items.dataSourceId;
+  // Named for what it is, not docs.google.com; polled from the tab's CSV like any CSV link.
+  expect((await tool(page, 'get_data_source', { dataSourceId: sourceId })).dataSource).toMatchObject({ name: 'Google Sheet', format: 'csv' });
+  await pollNow(spotId, sourceId);
+  await page.reload();
+  await hydrated(page);
+  await expect(form.getByText('Checked just now.')).toBeVisible();
+  await stageSettled(page);
+  await shots(page, '47-spot-source-sheet-mapped');
+
+  // At a phone's width, the help and the refusal wrap: no sideways scroll.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await form.getByRole('button', { name: 'Change source' }).click();
+  await form.getByRole('button', { name: 'From a CSV or JSON link' }).click();
+  await form.getByLabel('Address').fill('https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit#gid=0');
+  await form.getByRole('button', { name: 'Read the file' }).click();
+  await expect(form.getByText(/^Could not read the table: Google will not share the sheet/)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await axe(page);
+  await shots(page, '48-spot-source-sheet-not-published-phone');
+  await page.setViewportSize({ width: 1920, height: 1200 });
 });
