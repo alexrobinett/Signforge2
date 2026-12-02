@@ -166,7 +166,7 @@ describe('a signed push', () => {
     });
   });
 
-  it('stays current until the next push: a sync a day later confirms the snapshot as of then, so the screen shows it', async () => {
+  it('stays current until the next push: a sync or a data read a day later confirms the snapshot as of then, so the screen shows it', async () => {
     const { push } = world();
     expect((await push(SRC, { body: menu([{ Item: 'Bun', Price: '4' }]), at: NOW + 3000 })).status).toBe(202);
     const later = NOW + 25 * 3_600_000;
@@ -181,6 +181,8 @@ describe('a signed push', () => {
     expect(items).toEqual([expect.objectContaining({ name: 'Bun', price: '4' })]);
     const held: SyncResponse = await syncAs(credential, syncBody({ seq: 1, snapshots: { [SRC]: NOW + 3000 } }));
     expect(held.checked).toMatchObject({ [SRC]: { version: NOW + 3000, checkedAt: new Date(later).toISOString() } });
+    const read = await exports.default.fetch(`https://api.test/v1/device/data/${SRC}.json`, { headers: { authorization: `Bearer ${credential}` } });
+    expect(await read.json()).toMatchObject({ id: SRC, version: NOW + 3000, checkedAt: new Date(later).toISOString() });
   });
 
   it('keeps any JSON as it is in a push source', async () => {
