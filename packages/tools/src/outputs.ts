@@ -573,6 +573,7 @@ export const dataSourceOutput = z.object({
     .describe(
       'Why the last poll or push failed, as a category (timeout, http-status, private-address, ...; for a provider source needs-reconnect or disconnected)',
     ),
+  pushRefusedAt: z.number().nullable().describe('A push source: when a push was last refused'),
   version: version.describe('Moves on when the source is changed (not with polls); pass it as ifVersion to update only what you read'),
   createdAt: z.number(),
   updatedAt: z.number(),

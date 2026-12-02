@@ -36,6 +36,7 @@ const feed: ListedSource = {
   nextPollAt: null,
   failures: 0,
   lastError: null,
+  pushRefusedAt: null,
   version: 3,
   createdAt: 0,
   updatedAt: 0,

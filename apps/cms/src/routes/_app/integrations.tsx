@@ -343,7 +343,15 @@ function FailingSources({ sources, clock, canManage, canFix }: { sources: Listed
           {s.spots.length > 0 && ` It feeds ${s.spots.length === 1 ? 'the spot' : 'the spots'} ${s.spots.map((x) => x.name).join(', ')}.`}
         </p>
         {s.format === 'json' && <p>{weatherFixWords(s)}</p>}
-        {isPush(s) && <p>The fix is in the system that pushes it: its next push that fits clears this.</p>}
+        {isPush(s) &&
+          (s.lastError === 'signature' ? (
+            <p>
+              If your system's pushes are arriving, someone else has this source's token: make new keys. If they are not, your system signs with the wrong
+              secret.
+            </p>
+          ) : (
+            <p>The fix is in the system that pushes it: its next good push clears this.</p>
+          ))}
         {canManage && !canFix && hasAddress(s) && <p className="text-sm">Only an owner can fix its address here: screens follow it without a publish.</p>}
         {canFix && hasAddress(s) && (
           <Button

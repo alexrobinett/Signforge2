@@ -270,7 +270,7 @@ export const weatherWords = (code: unknown) => WMO.find(([codes]) => typeof code
 /** The live value at a binding's path in the snapshot. */
 export const liveValue = (snapshot: SnapshotView | null, path: string): unknown => (snapshot ? readPath(snapshot.data, path) : undefined);
 
-/** Why a poll failed, from the poller's category (apps/api `PollError`), in words. */
+/** Why a poll failed, from the poller's category (apps/api `PollError`), or why a push was refused (#724), in words. */
 function pollErrorWords(code: string): string {
   switch (code) {
     case 'timeout':
@@ -298,6 +298,14 @@ function pollErrorWords(code: string): string {
       return 'the JSON is not a list of objects at that path';
     case 'sheet-not-published':
       return 'the Google Sheet is no longer published to the web';
+    case 'signature':
+      return "a push's signature did not match the source's signing secret";
+    case 'clock':
+      return "a push's SignForge-Timestamp was missing, or more than 5 minutes behind the time or 30 s ahead of it";
+    case 'content-type':
+      return 'a push was not marked application/json';
+    case 'rate-limited':
+      return 'the system pushed more than 60 times a minute';
     default:
       return `the check failed (${code})`;
   }

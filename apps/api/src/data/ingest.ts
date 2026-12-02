@@ -3,9 +3,9 @@
  * updates a `push` or `push-table` source at once, instead of a poll reading it. The request carries
  *
  * - `Authorization: Bearer <ingest token>`,
- * - `SignForge-Timestamp: <Unix seconds>`, within `REPLAY_WINDOW_S` of the server's clock and not older than the last
- *   push's (409 if older: a captured push sent again cannot roll back a newer one; one signed in the same second is
- *   taken, so a burst keeps its last push),
+ * - `SignForge-Timestamp: <Unix seconds>`, at most `REPLAY_WINDOW_S` behind the server's clock and `MAX_AHEAD_S` ahead,
+ *   and not older than the last push's (409 if older: a captured push sent again cannot roll back a newer one; one
+ *   signed in the same second is taken, so a burst keeps its last push),
  * - `SignForge-Signature: v1=<hex HMAC-SHA256 of "<timestamp>.<body>" under the signing secret>`
  *   (the outgoing webhook's recipe, ../deliveries.ts),
  * - `Content-Type: application/json` and a body of at most `MAX_SNAPSHOT_BYTES`.
@@ -13,12 +13,17 @@
  * The token and secret are the caller's (save_data_source), sealed together as the source's locator. A source
  * id is unique only within an org, so every push source with the id is tried, and the token picks one: a wrong
  * token, an unknown id and another org's id are the same 404. Each source then gets `INGEST_LIMIT`'s pushes a
- * minute. A push that fails any of these is refused with nothing written.
+ * minute. A push that fails any of these is refused with its snapshot kept.
  *
  * A signed push is then checked as a poll is: `push` kept as its JSON, `push-table` read as a `json-table`, and
- * refused when screens would not keep it (player-core's `snapshotFit` on what published spots bind). A refused one
- * is recorded on the source (`failures`, `lastError`) for the Integrations page, and its snapshot kept. A kept one
- * is saved as a poll's is, and answered 202 with its version, the `fetchedAt` screens order snapshots by.
+ * refused when screens would not keep it (player-core's `snapshotFit` on what published spots bind). A kept one is
+ * saved as a poll's is, unless a later push has claimed its timestamp meanwhile (409), and answered 202 with its
+ * version, the `fetchedAt` screens order snapshots by.
+ *
+ * Every refusal after the token matched is recorded on the source (`failures`, `lastError`, `pushRefusedAt`) for the
+ * Integrations page (#724); one before it writes nothing, so the page tells only the token's holder of it. A sender
+ * over the limit is recorded at most once a minute, so its refusals stay as cheap as the limit meant them to be. An
+ * older push's 409 is not recorded: a lost race or a late retry is harmless while the newer data is on screens.
  *
  * A changed snapshot nudges the screens whose desired manifest reads the source (the publish queue, ../publish.ts),
  * at most once every `NUDGE_GAP_MS` a source (../org-object.ts): a push within the gap waits for the next nudge.
@@ -32,8 +37,14 @@ import { openFeedUrl } from './cipher';
 import { sha256Hex } from './feed-photos';
 import { computeBoundFields, nudgeScreens } from './poller';
 
-/** How far a push's timestamp may be from the server's clock, either way: an older one is a replay. */
+/** How far a push's timestamp may be behind the server's clock: an older one is a replay. */
 const REPLAY_WINDOW_S = 300;
+/**
+ * How far a push's timestamp may be ahead of the server's clock. A push taken holds off every one signed earlier, so a
+ * sender's clock running this fast delays its next on-time pushes by this much at most (#724). A clock kept by NTP is
+ * within a second; 30 s also takes one left to drift for weeks, and is three of the nudge's 10 s gaps.
+ */
+const MAX_AHEAD_S = 30;
 
 type IngestEnv = Pick<Env, 'DB' | 'DATA_SOURCE_KEY' | 'ENVIRONMENT' | 'INGEST_LIMIT' | 'ORGS' | 'PUBLISH_NOTICES'>;
 
@@ -89,26 +100,36 @@ export async function ingest(env: IngestEnv, request: Request, id: string, clock
   const found = token === undefined ? undefined : await sourceFor(env, id, token);
   if (!found) return refuse(404, 'no such push source');
   const { orgId, secret } = found;
-  if (!(await env.INGEST_LIMIT.limit({ key: `${orgId}/${id}` })).success) return refuse(429, 'too many pushes; wait a minute', { 'retry-after': '60' });
-  if (!/^application\/json\s*(;|$)/i.test(request.headers.get('content-type') ?? '')) return refuse(415, 'the body must be application/json');
+  const org = scoped(env.DB, orgId);
+  const refused = async (code: string, status: number, error: string, headers: Record<string, string> = {}) => {
+    await org.dataSources.refusePush(id, code, now, status === 429 ? now - 60_000 : undefined);
+    return refuse(status, error, headers);
+  };
+  if (!(await env.INGEST_LIMIT.limit({ key: `${orgId}/${id}` })).success)
+    return refused('rate-limited', 429, 'too many pushes; wait a minute', { 'retry-after': '60' });
+  if (!/^application\/json\s*(;|$)/i.test(request.headers.get('content-type') ?? '')) return refused('content-type', 415, 'the body must be application/json');
   const bytes = await boundedBytes(request, MAX_SNAPSHOT_BYTES);
-  if (bytes === undefined) return refuse(413, `the body is over ${MAX_SNAPSHOT_BYTES} bytes`);
+  if (bytes === undefined) return refused('too-large', 413, `the body is over ${MAX_SNAPSHOT_BYTES} bytes`);
   const body = new TextDecoder().decode(bytes);
 
   const timestamp = request.headers.get('signforge-timestamp') ?? '';
-  if (!/^\d{1,12}$/.test(timestamp) || Math.abs(now / 1000 - Number(timestamp)) > REPLAY_WINDOW_S)
-    return refuse(401, `SignForge-Timestamp must be the Unix time in seconds, within ${REPLAY_WINDOW_S} s of now`);
+  const ahead = Number(timestamp) - now / 1000;
+  if (!/^\d{1,12}$/.test(timestamp) || ahead < -REPLAY_WINDOW_S || ahead > MAX_AHEAD_S)
+    return refused('clock', 401, `SignForge-Timestamp must be the Unix time in seconds, at most ${REPLAY_WINDOW_S} s old and ${MAX_AHEAD_S} s ahead`);
   const signature = /^v1=([0-9a-f]{64})$/i.exec(request.headers.get('signforge-signature') ?? '')?.[1] ?? '';
   if (!(await same(signature.toLowerCase(), await hmacHex(secret, `${timestamp}.${body}`))))
-    return refuse(401, 'SignForge-Signature does not match the body and timestamp');
+    return refused('signature', 401, 'SignForge-Signature does not match the body and timestamp');
 
-  const org = scoped(env.DB, orgId);
-  const [init, previous] = await Promise.all([org.dataSources.pollInit([id]), org.dataSources.snapshot(id)]);
+  const init = await org.dataSources.pollInit([id]);
   const row = init.rows[0]?.source;
   // Deleted since its credentials were read.
   if (!row) return refuse(404, 'no such push source');
+  const older = () => refuse(409, 'SignForge-Timestamp must not be older than the last push taken');
   // The window alone would let a captured push be sent again within it, rolling back a newer one.
-  if (!(await org.dataSources.claimPush(id, Number(timestamp)))) return refuse(409, 'SignForge-Timestamp must not be older than the last push taken');
+  const claimed = Number(timestamp);
+  if (!(await org.dataSources.claimPush(id, claimed))) return older();
+  // Read once claimed, so a push that claimed and saved before this one is what this one orders after.
+  const previous = await org.dataSources.snapshot(id);
   try {
     const data = read(row.format, row.rowsPath, body);
     if (snapshotBytes(data) > MAX_SNAPSHOT_BYTES) throw new Refused('too-large');
@@ -116,14 +137,14 @@ export async function ingest(env: IngestEnv, request: Request, id: string, clock
     const version = await sha256Hex(encoder.encode(dataJson));
     const ok = { nextPollAt: 0, failures: 0, lastError: null };
     if (previous?.version === version) {
-      await org.dataSources.savePoll(id, { source: ok, checkedAt: now });
+      if (!(await org.dataSources.savePoll(id, { source: ok, checkedAt: now, claimed })).saved) return older();
       return Response.json({ version: previous.fetchedAt }, { status: 202 });
     }
-    const { refused } = snapshotFit(computeBoundFields(init.spots, init.locales).get(id) ?? [], data);
-    if (refused) throw new Refused(refused);
+    const fit = snapshotFit(computeBoundFields(init.spots, init.locales).get(id) ?? [], data);
+    if (fit.refused) throw new Refused(fit.refused);
     // Screens take a snapshot newer than theirs: two pushes in one millisecond still order.
     const fetchedAt = Math.max(now, (previous?.fetchedAt ?? 0) + 1);
-    await org.dataSources.savePoll(id, { source: ok, snapshot: { version, fetchedAt, checkedAt: now, dataJson } });
+    if (!(await org.dataSources.savePoll(id, { source: ok, snapshot: { version, fetchedAt, checkedAt: now, dataJson }, claimed })).saved) return older();
     // Decided once saved, not on arrival: a nudge sent while this push was read and saved carried the old data.
     await nudgeScreens(env, org, id, init.manifests, clock());
     return Response.json({ version: fetchedAt }, { status: 202 });
@@ -131,7 +152,7 @@ export async function ingest(env: IngestEnv, request: Request, id: string, clock
     // A document nested past the stack's depth, which reading or measuring it recurses into, is malformed, not a 500.
     const e = caught instanceof RangeError ? new Refused('malformed', { cause: caught }) : caught;
     if (!(e instanceof Refused || e instanceof FeedError)) throw e;
-    await org.dataSources.savePoll(id, { source: { nextPollAt: 0, failures: row.failures + 1, lastError: e.code } });
+    await org.dataSources.refusePush(id, e.code, now);
     return Response.json({ error: 'the data was refused; the last good copy stays', reason: e.code }, { status: 422 });
   }
 }

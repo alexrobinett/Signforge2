@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "e3b692c7-d9d6-4f73-a35a-4bfd7edcf1d6",
+  "id": "56fb0419-2665-4cac-b5a8-df2ab386d5b5",
   "prevId": "b0094412-da51-4acc-8e3c-53e49892710e",
   "tables": {
     "account": {
@@ -1374,20 +1374,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "external_id": {
-          "name": "external_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "last_event_at": {
-          "name": "last_event_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -1408,11 +1394,6 @@
           "name": "connections_org_id_uq",
           "columns": ["org_id", "id"],
           "isUnique": true
-        },
-        "connections_external_id": {
-          "name": "connections_external_id",
-          "columns": ["provider", "external_id"],
-          "isUnique": false
         }
       },
       "foreignKeys": {
@@ -1617,13 +1598,6 @@
           "autoincrement": false,
           "default": 0
         },
-        "leased_until": {
-          "name": "leased_until",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "etag": {
           "name": "etag",
           "type": "text",
@@ -1655,6 +1629,13 @@
         },
         "push_signed_at": {
           "name": "push_signed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "push_refused_at": {
+          "name": "push_refused_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,

@@ -1246,6 +1246,8 @@ export const dataSources = sqliteTable(
     lastError: text('last_error'),
     /** A push source's (#86): the SignForge-Timestamp of its last signed push, Unix seconds. One signed earlier is refused; one in the same second is taken. */
     pushSignedAt: integer('push_signed_at'),
+    /** A push source's (#724): when a push was last refused after its token matched, `lastError` saying why. */
+    pushRefusedAt: integer('push_refused_at'),
     /** Moves on when someone changes the source, not with polls. */
     rowVersion: rowVersion(),
     createdAt: created(),

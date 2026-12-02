@@ -443,7 +443,7 @@ function PushDetails({ orgId, source }: { orgId: string; source: ListedSource })
         <summary className="cursor-pointer font-medium">Example with curl</summary>
         <p className="mt-2 text-muted-foreground">
           With INGEST_TOKEN and SIGNING_SECRET set to its keys. Each push is signed: an HMAC-SHA256 of the timestamp, a dot and the body, under the secret. A
-          push more than 5 minutes old is refused.
+          push stamped more than 5 minutes behind the server's clock or 30 s ahead of it is refused.
         </p>
         <section
           aria-label={`Example push to ${source.name}`}
