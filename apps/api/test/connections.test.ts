@@ -396,8 +396,11 @@ describe('a provider data source', () => {
     const { authorizeUrl } = await json(await who.tool('start_connection', { provider: 'fake' }));
     const back = other.consent(authorizeUrl);
     const conn = new URL((await who.get(`${back.pathname}${back.search}`)).headers.get('location') ?? '', 'https://x').searchParams.get('connected') ?? '';
-    // The fake provider gives json; a calendar's spots would read a CalendarFeed from it.
-    await json(await who.tool('save_data_source', { id: 'cal', name: 'cal', format: 'ical', connectionId: conn, resource: 'agenda' }));
+    // The fake provider gives json, and the save refuses ical for it; a row made otherwise (a deployment without
+    // connectors) has its spots read a CalendarFeed from it.
+    expect((await who.tool('save_data_source', { id: 'cal', name: 'cal', format: 'ical', connectionId: conn, resource: 'agenda' })).status).toBe(400);
+    await json(await who.tool('save_data_source', { id: 'cal', name: 'cal', format: 'json', connectionId: conn, resource: 'agenda' }));
+    await env.DB.prepare("UPDATE data_sources SET format = 'ical' WHERE org_id = ? AND id = 'cal'").bind(id).run();
     other.resources.set('agenda', { events: [] });
     // Last in the file: a poll claims every org's due sources, and this one's provider is another fake.
     await poll(expiresAt - 30 * 60_000, other);

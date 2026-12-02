@@ -130,6 +130,8 @@ export type TemplateChecker = (template: { orgId: string; manifest: TemplateMani
 export interface Connectors {
   /** The providers this deployment can connect. */
   providers: readonly string[];
+  /** Each provider's format, as its sources are made: a Google calendar's is `ical`. */
+  formats: Readonly<Record<string, string>>;
   /**
    * The URL to send the person to for a new authorization: the provider's authorize endpoint
    * with `state` and a fresh PKCE challenge (S256). Also its code verifier, sealed for the
@@ -289,8 +291,11 @@ export interface ToolContext<I, D extends DataScope = OrgScope, N extends Servic
   input: I;
   /** The R2 bucket holding blobs and manifests (keys in ./r2.ts). */
   blobs: R2Bucket;
-  /** The caller's services, as it passed them: the tool sees those it `needs`, each there, and the CMS's origin if the caller knows it. */
-  services: Pick<Required<ToolServices>, N> & Pick<ToolServices, 'cmsOrigin'>;
+  /**
+   * The caller's services, as it passed them: the tool sees those it `needs`, each there, the CMS's origin if the caller
+   * knows it, and the connectors where there, for `save_data_source` to check a provider source's format without needing them.
+   */
+  services: Pick<Required<ToolServices>, N> & Pick<ToolServices, 'cmsOrigin' | 'connectors'>;
   /**
    * Add a staged change (a repository's `stage.*`) to this call's writes, and get its row back.
    * A tool never writes to D1 itself: the dispatcher runs the writes and the audit row in one

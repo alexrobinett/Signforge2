@@ -222,7 +222,7 @@ const saveDataSource = defineTool({
     const sourceId = input.dataSourceId ?? output?.dataSource.id;
     return sourceId === undefined ? undefined : { kind: 'data_source', id: sourceId };
   },
-  handler: async ({ org, input, write, publishRight, services: { feedUrls } }) => {
+  handler: async ({ org, input, write, publishRight, services: { feedUrls, connectors } }) => {
     const { dataSourceId } = input;
     if (dataSourceId === undefined) {
       const made = newSourceOf(input);
@@ -230,8 +230,13 @@ const saveDataSource = defineTool({
       const { name, format, locator } = made;
       // A provider source reads whatever its resource names through a person's connection, and get_data_source shows what it
       // read: it is added only with the right to publish, by a person or an agent (#122; for people too, owner decision on #424).
-      if (input.connectionId !== undefined)
+      if (input.connectionId !== undefined) {
         publishRight("Reading a new resource through a person's connection needs the right to publish: ask someone who may publish to add it");
+        // Its spots would read one shape and get another. The poller's `wrong-format` stays the backstop (a deployment without connectors).
+        const provider = (await org.connections.get(input.connectionId))?.provider;
+        const providerFormat = provider === undefined ? undefined : connectors?.formats[provider];
+        if (providerFormat !== undefined && providerFormat !== format) throw invalidFields(`a ${provider} source's format is ${providerFormat}`, 'format');
+      }
       const existing = await org.dataSources.list();
       if (existing.length >= MAX_DATA_SOURCES)
         throw new ToolError('conflict', `an organization has at most ${MAX_DATA_SOURCES} data sources`, { max: MAX_DATA_SOURCES });

@@ -70,6 +70,7 @@ export function connectorsFor(env: Env, deps: ConnectorDeps, redirectUri: string
   };
   return {
     providers: deps.adapters.map((a) => a.provider),
+    formats: Object.fromEntries(deps.adapters.map((a) => [a.provider, a.format])),
 
     begin: async (provider, authorization, state) => {
       const adapter = adapterOf(provider);

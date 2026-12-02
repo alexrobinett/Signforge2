@@ -22,6 +22,7 @@ let refuseCode = false;
 /** A broker whose authorize URL carries the state, and whose sealed grant names what it was sealed for. */
 const connectors: Connectors = {
   providers: ['fake'],
+  formats: { fake: 'json' },
   begin: async (provider, authorization, state) => ({
     authorizeUrl: `https://${provider}.test/authorize?state=${state}`,
     verifierSealed: `verifier-for:${authorization.orgId}/${authorization.stateHash}`,
@@ -251,6 +252,22 @@ describe('a provider data source', () => {
       ok: false,
       error: 'invalid_input',
     });
+  });
+
+  it("is made only in its provider's format, where the deployment knows it", async () => {
+    expect(await result('save_data_source', { id: 'cal', name: 'x', format: 'ical', connectionId: o.connection, resource: 'r' })).toMatchObject({
+      ok: false,
+      error: 'invalid_input',
+      message: expect.stringContaining("a fake source's format is json"),
+    });
+    expect(await owner.org.dataSources.get('cal')).toBeUndefined();
+    // Without connectors the tool is still offered, and the poller's wrong-format is what refuses it.
+    const { connectors: _, ...rest } = owner.services;
+    const bare: Caller = { ...owner, services: rest };
+    expect(await call('save_data_source', { id: 'cal', name: 'x', format: 'ical', connectionId: o.connection, resource: 'r' }, bare)).toMatchObject({
+      dataSource: { format: 'ical' },
+    });
+    await call('delete', { type: 'data_source', id: 'cal' });
   });
 
   it("cannot read through another org's connection", async () => {
