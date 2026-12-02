@@ -29,6 +29,9 @@ import { sql } from 'drizzle-orm';
 import { check, customType, foreignKey, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { newId } from './ids';
 
+/** The formats a system POSTs to (#86) instead of the poller reading them. */
+export const PUSH_FORMATS = ['push', 'push-table'] as const;
+
 const orgId = () =>
   text('org_id')
     .notNull()
@@ -1189,13 +1192,15 @@ export const dataSources = sqliteTable(
     /**
      * How the poller reads the feed (`@signforge/feeds`): `json` as it is; `ical`, `rss`, `csv`
      * and `json-table` converted to the contract's feeds. `provider`: the connection's adapter
-     * fetches it and gives the snapshot's data.
+     * fetches it and gives the snapshot's data. `push` and `push-table` are never polled: a system POSTs
+     * them (apps/api src/data/ingest.ts), `push` read as JSON and `push-table` as `json-table` is.
      */
-    format: text('format', { enum: ['json', 'ical', 'rss', 'csv', 'json-table', 'provider'] }).notNull(),
+    format: text('format', { enum: ['json', 'ical', 'rss', 'csv', 'json-table', 'provider', ...PUSH_FORMATS] }).notNull(),
     /**
      * The feed URL, encrypted: a private calendar URL is a secret. For a provider source, the
      * provider's resource (a calendar id, a sheet range), sealed the same way: a sheet's id can
-     * be all it takes to read it. `''` for a place source, whose URL is `place_url`.
+     * be all it takes to read it. `''` for a place source, whose URL is `place_url`. For a push source, its
+     * ingest token and signing secret as JSON, sealed the same way.
      */
     urlEncrypted: text('url_encrypted').notNull(),
     /**
@@ -1233,12 +1238,18 @@ export const dataSources = sqliteTable(
     failures: integer('failures').notNull().default(0),
     /** An error category, never the upstream body. */
     lastError: text('last_error'),
+    /** A push source's (#86): the SignForge-Timestamp of its last signed push, Unix seconds. One signed earlier is refused; one in the same second is taken. */
+    pushSignedAt: integer('push_signed_at'),
     /** Moves on when someone changes the source, not with polls. */
     rowVersion: rowVersion(),
     createdAt: created(),
     updatedAt: updated(),
   },
-  (t) => [primaryKey({ columns: [t.orgId, t.id] })],
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.id] }),
+    // A push names its source by id alone (`findPushSources`): ids are per org, so this is not unique.
+    index('data_sources_push_id').on(t.id).where(sql`${t.format} IN ('push', 'push-table')`),
+  ],
 );
 
 /** The latest snapshot of each source, at most 64 kB. */

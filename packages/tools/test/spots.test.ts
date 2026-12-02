@@ -355,8 +355,8 @@ describe('spot bindings', () => {
         { items: { ...items, table: { columns: { name: 'Dish' }, sort: { column: 'Rank' } } } },
         'binding for "items": menu has no column "Dish", "Rank" (it has Item, Price, Section)',
       ],
-      [{ items: { ...items, dataSourceId: 'news' } }, 'binding for "items": news is a news feed, not a table (csv or json-table)'],
-      [{ items: { ...items, dataSourceId: 'weather' } }, 'binding for "items": weather is a json source, not a table (csv or json-table)'],
+      [{ items: { ...items, dataSourceId: 'news' } }, 'binding for "items": news is a news feed, not a table (csv, json-table or push-table)'],
+      [{ items: { ...items, dataSourceId: 'weather' } }, 'binding for "items": weather is a json source, not a table (csv, json-table or push-table)'],
       [{ headline: items }, 'binding for "headline" maps a table, which fills a list field only, and "headline" is a text field'],
       [{ items: { ...items, table: { columns: { name: 'Item', size: 'Price' } } } }, 'binding for "items": "size" is not a property of its items (name)'],
       [{ items: { ...items, table: { columns: {} } } }, 'binding for "items" needs a column for "name"'],
@@ -366,6 +366,11 @@ describe('spot bindings', () => {
     // A single field takes one cell by its path.
     expect(await ok(call('save_spot', { spotId, bindings: { items, headline: { dataSourceId: 'menu', path: 'rows.0.0' } } }))).toMatchObject({
       spot: { bindings: { headline: { dataSourceId: 'menu', path: 'rows.0.0' } } },
+    });
+    // A push-table (#86) is a table as well.
+    await org.dataSources.insert({ id: 'till', name: 'Till', format: 'push-table', urlEncrypted: 'enc:t', refreshS: 300 });
+    expect(await ok(call('save_spot', { spotId, bindings: { items: { ...items, dataSourceId: 'till' } } }))).toMatchObject({
+      spot: { bindings: { items: { dataSourceId: 'till' } } },
     });
   });
 

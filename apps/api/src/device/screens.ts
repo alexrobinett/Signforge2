@@ -4,15 +4,25 @@ import type { ScreenNotifier } from '@signforge/tools';
 /** Screens per queue message, as measured in the M3-00 spike (spike/m3-platform/RESULTS.md, 9). */
 const SCREENS_PER_MESSAGE = 50;
 
-/** A queue message: screens a publish switched, and the manifest each should now play. */
+/**
+ * A queue message: screens a publish switched, and the manifest each should now play. With `source`, a push
+ * (#86): the org's screens and their desired manifests, of which only those whose manifest reads the source
+ * are told to sync.
+ */
 export interface PublishNotice {
   screens: { screenId: string; manifestId: string }[];
+  source?: { orgId: string; id: string };
 }
 
-/** Queue telling these screens of their new manifests, 50 screens a message. */
-export async function queueNotices(env: Pick<Env, 'PUBLISH_NOTICES'>, screens: readonly { screenId: string; manifestId: string }[]): Promise<void> {
+/** Queue telling these screens of their new manifests (or of a push to `source`), 50 screens a message, `delaySeconds` from now. */
+export async function queueNotices(
+  env: Pick<Env, 'PUBLISH_NOTICES'>,
+  screens: readonly { screenId: string; manifestId: string }[],
+  { source, delaySeconds }: { source?: PublishNotice['source']; delaySeconds?: number } = {},
+): Promise<void> {
   const messages: MessageSendRequest<PublishNotice>[] = [];
-  for (let i = 0; i < screens.length; i += SCREENS_PER_MESSAGE) messages.push({ body: { screens: screens.slice(i, i + SCREENS_PER_MESSAGE) } });
+  for (let i = 0; i < screens.length; i += SCREENS_PER_MESSAGE)
+    messages.push({ body: { screens: screens.slice(i, i + SCREENS_PER_MESSAGE), ...(source && { source }) }, ...(delaySeconds && { delaySeconds }) });
   // A send takes at most 100 messages: 5,000 screens.
   for (let i = 0; i < messages.length; i += 100) await env.PUBLISH_NOTICES.sendBatch(messages.slice(i, i + 100));
 }

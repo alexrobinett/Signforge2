@@ -40,6 +40,7 @@ import { Route as AppSettingsScreensRouteImport } from './routes/_app/settings/s
 import { Route as AppSpotsIndexRouteImport } from './routes/_app/spots/index'
 import { Route as AppSpotsSpotIdRouteImport } from './routes/_app/spots/$spotId'
 import { Route as V1DeviceSplatRouteImport } from './routes/v1/device/$'
+import { Route as V1IngestSplatRouteImport } from './routes/v1/ingest/$'
 import { Route as AppSettingsApiIndexRouteImport } from './routes/_app/settings/api/index'
 import { Route as AppSettingsApiGrantIdRouteImport } from './routes/_app/settings/api/$grantId'
 import { Route as AppSettingsBrandKitsIndexRouteImport } from './routes/_app/settings_/brand-kits/index'
@@ -201,6 +202,11 @@ const V1DeviceSplatRoute = V1DeviceSplatRouteImport.update({
   path: '/v1/device/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const V1IngestSplatRoute = V1IngestSplatRouteImport.update({
+  id: '/v1/ingest/$',
+  path: '/v1/ingest/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppSettingsApiIndexRoute = AppSettingsApiIndexRouteImport.update({
   id: '/api/',
   path: '/api/',
@@ -250,6 +256,7 @@ export interface FileRoutesByFullPath {
   '/settings/screens': typeof AppSettingsScreensRoute
   '/spots/$spotId': typeof AppSpotsSpotIdRoute
   '/v1/device/$': typeof V1DeviceSplatRoute
+  '/v1/ingest/$': typeof V1IngestSplatRoute
   '/brand-kits/': typeof AppBrandKitsIndexRoute
   '/playlists/': typeof AppPlaylistsIndexRoute
   '/screens/': typeof AppScreensIndexRoute
@@ -285,6 +292,7 @@ export interface FileRoutesByTo {
   '/settings/screens': typeof AppSettingsScreensRoute
   '/spots/$spotId': typeof AppSpotsSpotIdRoute
   '/v1/device/$': typeof V1DeviceSplatRoute
+  '/v1/ingest/$': typeof V1IngestSplatRoute
   '/brand-kits': typeof AppBrandKitsIndexRoute
   '/playlists': typeof AppPlaylistsIndexRoute
   '/screens': typeof AppScreensIndexRoute
@@ -323,6 +331,7 @@ export interface FileRoutesById {
   '/_app/settings/screens': typeof AppSettingsScreensRoute
   '/_app/spots/$spotId': typeof AppSpotsSpotIdRoute
   '/v1/device/$': typeof V1DeviceSplatRoute
+  '/v1/ingest/$': typeof V1IngestSplatRoute
   '/_app/brand-kits/': typeof AppBrandKitsIndexRoute
   '/_app/playlists/': typeof AppPlaylistsIndexRoute
   '/_app/screens/': typeof AppScreensIndexRoute
@@ -361,6 +370,7 @@ export interface FileRouteTypes {
     | '/settings/screens'
     | '/spots/$spotId'
     | '/v1/device/$'
+    | '/v1/ingest/$'
     | '/brand-kits/'
     | '/playlists/'
     | '/screens/'
@@ -396,6 +406,7 @@ export interface FileRouteTypes {
     | '/settings/screens'
     | '/spots/$spotId'
     | '/v1/device/$'
+    | '/v1/ingest/$'
     | '/brand-kits'
     | '/playlists'
     | '/screens'
@@ -433,6 +444,7 @@ export interface FileRouteTypes {
     | '/_app/settings/screens'
     | '/_app/spots/$spotId'
     | '/v1/device/$'
+    | '/v1/ingest/$'
     | '/_app/brand-kits/'
     | '/_app/playlists/'
     | '/_app/screens/'
@@ -453,6 +465,7 @@ export interface RootRouteChildren {
   AcceptInvitationInvitationIdRoute: typeof AcceptInvitationInvitationIdRoute
   ApiSplatRoute: typeof ApiSplatRoute
   V1DeviceSplatRoute: typeof V1DeviceSplatRoute
+  V1IngestSplatRoute: typeof V1IngestSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -674,6 +687,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof V1DeviceSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/v1/ingest/$': {
+      id: '/v1/ingest/$'
+      path: '/v1/ingest/$'
+      fullPath: '/v1/ingest/$'
+      preLoaderRoute: typeof V1IngestSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/settings/api/': {
       id: '/_app/settings/api/'
       path: '/api'
@@ -786,6 +806,7 @@ const rootRouteChildren: RootRouteChildren = {
   AcceptInvitationInvitationIdRoute: AcceptInvitationInvitationIdRoute,
   ApiSplatRoute: ApiSplatRoute,
   V1DeviceSplatRoute: V1DeviceSplatRoute,
+  V1IngestSplatRoute: V1IngestSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

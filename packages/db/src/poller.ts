@@ -1,9 +1,10 @@
 /**
- * The one lookup the data-source poller needs before it knows the org: which sources are due.
- * It returns each due source's org and id, and nothing else; the poll itself goes through
- * `scoped(db, orgId)` with the org this returns.
+ * The lookups made before the org is known: which sources the data-source poller should read, and
+ * which push sources (#86) an ingest names. Each returns a source's org and id (and a push source's
+ * sealed credentials, which only its own org's key and id open), and nothing else; the rest goes
+ * through `scoped(db, orgId)` with the org this returns.
  */
-import { sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import * as s from './schema';
 
@@ -29,13 +30,33 @@ export async function claimDueDataSources(
 ) {
   const t = s.dataSources;
   // The doubling stops at 2^20, past any refresh's 6-hour cap, so the shift never overflows.
+  // Pushed to (#86), never read.
+  const pushFormats = sql`(${sql.join(
+    s.PUSH_FORMATS.map((f) => sql`${f}`),
+    sql`, `,
+  )})`;
   const backoff = sql`MIN(${sql.identifier(t.refreshS.name)} * 1000 * (1 << MIN(${sql.identifier(t.failures.name)} + 1, 20)), ${backoffMaxMs})`;
   const rows = await drizzle(d1).all<{ orgId: string; id: string }>(sql`
     UPDATE ${t} SET ${sql.identifier(t.nextPollAt.name)} = ${now} + MAX(${leaseMs}, ${backoff})
     WHERE (${sql.identifier(t.orgId.name)}, ${sql.identifier(t.id.name)}) IN (
       SELECT ${sql.identifier(t.orgId.name)}, ${sql.identifier(t.id.name)} FROM ${t}
-      WHERE ${sql.identifier(t.nextPollAt.name)} <= ${now}
+      WHERE ${sql.identifier(t.nextPollAt.name)} <= ${now} AND ${sql.identifier(t.format.name)} NOT IN ${pushFormats}
       ORDER BY ${sql.identifier(t.nextPollAt.name)} LIMIT ${limit})
     RETURNING ${sql.identifier(t.orgId.name)} AS orgId, ${sql.identifier(t.id.name)} AS id`);
   return rows;
+}
+
+/**
+ * The push sources (#86) with this id, in any org: ids are unique only within an org, so the
+ * caller tells them apart by the token each one's sealed credentials hold. Reads the partial index
+ * `data_sources_push_id`, never another format's row.
+ */
+export async function findPushSources(d1: D1Database, id: string) {
+  const t = s.dataSources;
+  // Literals, as the index's WHERE has them: SQLite cannot match bound values to a partial index.
+  return drizzle(d1)
+    .select({ orgId: t.orgId, id: t.id, credentialsSealed: t.urlEncrypted })
+    .from(t)
+    .where(and(eq(t.id, id), sql`${t.format} IN ('push', 'push-table')`))
+    .all();
 }

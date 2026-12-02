@@ -48,6 +48,8 @@ const WRITERS: Record<string, string> = {
     "the player release workflow (#628): a player_releases row, platform-wide and no org's, behind its own secret (releases.test.ts); not audited: CI is the actor, and the row is the record",
   'POST /v1/player-releases/promote':
     'the player promote workflow (#628): moves a player_releases row to stable, or with dryRun reads only (releases.test.ts); not audited, as register',
+  'POST /v1/ingest/:id':
+    "a system's push into one push data source (#86): its snapshot and its failures, as a poll writes them, behind that source's token and signature (ingest.test.ts); not audited, as a poll is not: the source's owner made the token, and the snapshot is the record",
 };
 /** Middleware each tree mounts on its whole prefix. A wildcard on any other path is a route and fails. */
 const MIDDLEWARE = new Set(['ALL /api/*', 'ALL /v1/device/*', 'ALL /admin/*', 'ALL /v1/player-releases/*']);
