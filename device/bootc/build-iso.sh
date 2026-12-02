@@ -62,7 +62,8 @@ printf '%s\n' "${template//@WIFI_PROFILE@/"$wifi_profile"}" > "$config"
 
 mkdir -p "$dir/output"
 sudo podman pull "$image"
-sudo podman run --rm --privileged --pull=newer \
+# The host's network: podman's own may have no way out, and the builder fetches packages.
+sudo podman run --rm --privileged --pull=newer --network=host \
   --security-opt label=type:unconfined_t \
   -v "$config":/config.toml:ro \
   -v "$dir/output":/output \

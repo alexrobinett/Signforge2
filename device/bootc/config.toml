@@ -9,7 +9,9 @@ keyboard us
 timezone @TIMEZONE@ --utc
 zerombr
 clearpart --all --initlabel --disklabel=gpt
-autopart --noswap --type=plain --fstype=xfs
+# No /home: autopart adds one on a large disk (seen on 128 GB), and on bootc /home is a link to /var/home, so the
+# mount systemd makes for that partition fails at each boot and drops it into emergency mode.
+autopart --noswap --nohome --type=plain --fstype=xfs
 rootpw --lock
 sshkey --username=root "@SSH_PUBKEY@"
 reboot --eject
@@ -17,6 +19,17 @@ reboot --eject
 # window is local time.
 %post --erroronfail
 ln -sf ../usr/share/zoneinfo/@TIMEZONE@ /etc/localtime
+%end
+# The hostname is signforge- and the end of a wired port's MAC (any port's when none is wired): the same after a
+# reinstall, and the one a router's lease list shows beside that MAC.
+%post --erroronfail
+for nic in /sys/class/net/*; do
+  [ -e "$nic/device" ] || continue
+  if [ ! -e "$nic/wireless" ]; then mac=$(<"$nic/address"); break; fi
+  mac=${mac:-$(<"$nic/address")}
+done
+mac=${mac//:/}
+echo "signforge-${mac: -6}" > /etc/hostname
 %end
 @WIFI_PROFILE@
 """

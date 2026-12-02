@@ -192,7 +192,7 @@ The GHCR package must be public, or each device needs a pull secret in `/etc/ost
 
 **The installer erases every disk in the machine it boots on, without asking.** Keep it away from any computer that is not about to become a screen.
 
-On a Linux machine with podman:
+On an x86_64 Linux machine with podman whose CPU has AVX2 (x86-64-v3): the builder is built for it, and dies with "CPU does not support x86-64-v3" on one without, the MeLE's N5100 among them, so a screen cannot build its own installer.
 
 ```sh
 SSH_PUBKEY_FILE=~/.ssh/id_ed25519.pub TIMEZONE=America/New_York \
@@ -205,7 +205,11 @@ The image defaults to `ghcr.io/alexrobinett/signforge-os:stable`; `SSH_PUBKEY_FI
 sudo dd if=device/bootc/output/bootiso/install.iso of=/dev/sdX bs=4M status=progress oflag=sync
 ```
 
-The machine boots it, partitions the disk (GPT, XFS, no swap), installs the image, locks root's password, puts the key in root's `authorized_keys`, and reboots into the kiosk. **Pull the stick out when it reboots**: a USB stick is not ejected, and a machine that boots USB first would install again. SSH in as root with that key. The install itself needs no network: the image is on the stick.
+The machine boots it, partitions the disk (GPT, XFS, no swap, no separate `/home`), installs the image, names the machine, locks root's password, puts the key in root's `authorized_keys`, and reboots into the kiosk. **Pull the stick out when it reboots**: a USB stick is not ejected, and a machine that boots USB first would install again. SSH in as root with that key. The install itself needs no network: the image is on the stick.
+
+The machine's name is `signforge-` and the last six hex digits of its first wired port's MAC address, or of a Wi-Fi card's when it has no wired port: `signforge-3a9f12`, say. It stays the same when the machine is installed again, and a router's lease list shows it beside that address. The installer writes it to `/etc/hostname`; `hostnamectl hostname <name>` changes it.
+
+Getting a machine to boot the installer can take a detour. The MeLE ignored a `BootNext` set from Linux, and F7, its boot menu, did nothing with Fast Boot on; it booted the installer, written to an SD card, from the GRUB of the OS already on it, chainloading the card's `EFI/BOOT/BOOTX64.EFI`. A machine still on Windows boots it with Shift+Restart, then "Use a device". The installer does not erase the card or stick it booted from.
 
 ## Wi-Fi
 
@@ -254,7 +258,7 @@ qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -m 4G -bios /usr/share/edk
   -nic user,model=virtio-net-pci,hostfwd=tcp::2222-:22
 ```
 
-To try the installer, make a blank disk (`qemu-img create -f qcow2 blank.qcow2 40G`) and boot the ISO with it (`-drive file=blank.qcow2,if=virtio -cdrom output/bootiso/install.iso`).
+To try the installer, make a blank disk (`qemu-img create -f qcow2 blank.qcow2 120G`, the size of a real screen's: autopart lays out a small disk differently) and boot the ISO with it (`-drive file=blank.qcow2,if=virtio -cdrom output/bootiso/install.iso`).
 
 To prove rollback, build an image whose kiosk is broken (an `ExecStart` that exits, say), push it, and on the VM `bootc switch --apply` to it. Each boot fails the check and reboots; after the fourth, grub boots the previous deployment and `bootc status` shows it booted.
 
