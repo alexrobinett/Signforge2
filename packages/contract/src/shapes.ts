@@ -706,8 +706,9 @@ export interface NewsFeed {
   language: string;
   /**
    * Newest first. `summary` is the story's description (RSS `description`, Atom `summary` or else
-   * `content`) as plain text, at most `NEWS_SUMMARY_MAX` characters, cut on a word with "…"; absent
-   * when the feed has none or it only repeats the title. Players and templates before it ignore it.
+   * `content`) as plain text, at most `NEWS_SUMMARY_MAX` characters, cut with "…" on a word, or between
+   * letters when no space keeps most of the limit (unspaced Chinese or Japanese); absent when the feed
+   * has none or it only repeats the title. Players and templates before it ignore it.
    */
   items: { title: string; published: string; source: string; summary?: string; image?: NewsImage }[];
 }
