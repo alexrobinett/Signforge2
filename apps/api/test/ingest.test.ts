@@ -5,7 +5,7 @@ import { MANIFEST_SCHEMA, MAX_SNAPSHOT_BYTES, type Spot, type SyncResponse, temp
 import { seedOrg, type SeededOrg } from '@signforge/db/testing';
 import { resolveSpotData } from '@signforge/player-core';
 import { env, exports } from 'cloudflare:workers';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import menuBoard from '@signforge/template-menu-board/template.json';
 import { feedUrlSealer } from '../src/data/cipher';
 import { ingest } from '../src/data/ingest';
@@ -156,6 +156,23 @@ describe('a signed push', () => {
     const { push } = world();
     expect(await (await push(SRC, { body: menu([{ Item: 'Pho', Price: '12' }]), at: NOW + 1000 })).json()).toEqual({ version: NOW });
     expect(await (await push(SRC, { body: menu([{ Item: 'Pho', Price: '13' }]), at: NOW })).json()).toEqual({ version: NOW + 1 });
+  });
+
+  it('stays current until the next push: a sync a day later confirms the snapshot as of then, so the screen shows it', async () => {
+    const { push } = world();
+    expect((await push(SRC, { body: menu([{ Item: 'Bun', Price: '4' }]), at: NOW + 2000 })).status).toBe(202);
+    const later = NOW + 25 * 3_600_000;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.setSystemTime(later);
+    const { snapshots }: SyncResponse = await syncAs(credential, syncBody());
+    expect(snapshots).toMatchObject([{ id: SRC, version: NOW + 2000, checkedAt: new Date(later).toISOString() }]);
+    const items = resolveSpotData(spot, manifest.fields, new Map(snapshots.map((s) => [s.id, s])), later, true, 'en-US').data.items;
+    expect(items).toEqual([expect.objectContaining({ name: 'Bun', price: '4' })]);
+    const held: SyncResponse = await syncAs(credential, syncBody({ seq: 1, snapshots: { [SRC]: NOW + 2000 } }));
+    expect(held.checked).toMatchObject({ [SRC]: { version: NOW + 2000, checkedAt: new Date(later).toISOString() } });
   });
 
   it('keeps any JSON as it is in a push source', async () => {
