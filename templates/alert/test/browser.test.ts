@@ -426,7 +426,9 @@ describe('alert (#200)', () => {
             );
             let n = 0;
             for (let p = 0; p < ground!.length; p += 4) {
-              const painted = each.filter((d) => Math.abs(d[p]! - ground![p]!) + Math.abs(d[p + 1]! - ground![p + 1]!) + Math.abs(d[p + 2]! - ground![p + 2]!) > 24);
+              const painted = each.filter(
+                (d) => Math.abs(d[p]! - ground![p]!) + Math.abs(d[p + 1]! - ground![p + 1]!) + Math.abs(d[p + 2]! - ground![p + 2]!) > 24,
+              );
               if (painted.length > 1) n++;
             }
             return n;
