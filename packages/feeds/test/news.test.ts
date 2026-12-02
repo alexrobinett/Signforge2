@@ -135,11 +135,18 @@ describe('summaries (#202)', () => {
     expect(summaries([description])).toEqual([summary]);
   });
 
-  it(`cuts a long description with no space at ${NEWS_SUMMARY_MAX}, never between a surrogate pair's halves`, () => {
+  it.each([
+    ['an emoji, a surrogate pair', '😀'],
+    ['a flag, two regional indicators', '🇫🇷'],
+    ['a letter and a combining accent', 'e\u0301'],
+    ['a family, emoji joined by ZWJ', '👩\u200d👩\u200d👧'],
+  ])(`cuts a long description with no space at ${NEWS_SUMMARY_MAX}, never inside a grapheme: %s`, (_case, grapheme) => {
     for (const lead of ['', 'x']) {
-      const [cut] = summaries([`${lead}${'😀'.repeat(NEWS_SUMMARY_MAX)}`]);
+      const [cut] = summaries([`${lead}${grapheme.repeat(NEWS_SUMMARY_MAX)}`]);
       expect(cut!.length).toBeLessThanOrEqual(NEWS_SUMMARY_MAX);
-      expect(cut).toMatch(/^x?(\u{1F600})+…$/u);
+      expect(cut!.length).toBeGreaterThan(NEWS_SUMMARY_MAX - 1 - grapheme.length);
+      expect(cut!.slice(lead.length, -1).split(grapheme).join('')).toBe('');
+      expect(cut!.endsWith('…')).toBe(true);
     }
   });
 
