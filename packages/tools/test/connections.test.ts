@@ -36,8 +36,8 @@ const connectors: Connectors = {
       expiresAt: 1_000,
     };
   },
-  revoke: async (_provider, connection, credentialsSealed) => {
-    revoked.push(`${connection.id}:${credentialsSealed}`);
+  revoke: async (_provider, connection, credentialsSealed, reach) => {
+    revoked.push(`${connection.id}:${credentialsSealed}:${reach}`);
   },
   resources: async (org, connection) => [{ id: `${org.orgId}/${connection.id}`, name: 'Main St', kind: 'Location' }],
 };
@@ -201,11 +201,11 @@ describe('connecting an account', () => {
 });
 
 describe('disconnecting', () => {
-  it('revokes the grant and deletes a connection no source reads through', async () => {
+  it("revokes the account's grant and deletes a connection no source reads through", async () => {
     const c = await connect();
     const sealed = (await owner.org.connections.get(c.id))?.credentialsSealed;
     expect(await call('disconnect', { connectionId: c.id }, editor)).toEqual({ deleted: true, dataSourceIds: [] });
-    expect(revoked).toContain(`${c.id}:${sealed}`);
+    expect(revoked).toContain(`${c.id}:${sealed}:account`);
     expect(await owner.org.connections.get(c.id)).toBeUndefined();
   });
 

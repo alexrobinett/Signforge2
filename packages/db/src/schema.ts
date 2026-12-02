@@ -1233,6 +1233,11 @@ export const dataSources = sqliteTable(
     /** Moves on when a photo delivery invalidates RSS validators, even if they were already clear. */
     photoGeneration: integer('photo_generation').notNull().default(0),
     nextPollAt: integer('next_poll_at').notNull().default(0),
+    /**
+     * No poll of it starts before this (#89): while a poll runs, its lease; once saved, its start plus the gap a
+     * webhook's polls keep (apps/api src/data/poller.ts). Null for a source never polled.
+     */
+    leasedUntil: integer('leased_until'),
     etag: text('etag'),
     lastModified: text('last_modified'),
     failures: integer('failures').notNull().default(0),

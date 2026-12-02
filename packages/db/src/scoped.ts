@@ -2284,17 +2284,27 @@ export function scoped(d1: D1Database, orgId: string) {
       },
       /**
        * Claim the sources reading through `connectionId` for a poll now (a webhook's, #89), as `claimDueDataSources`
-       * does: their next poll moved `leaseMs` on, so a run that overlaps does not fetch them too. Their ids.
+       * does: their next poll moved `leaseMs` on and leased, so a run that overlaps does not fetch them too. A source
+       * whose lease or gap (`leasedUntil`) has not ended is not claimed: it is made due now instead, so the cron polls it
+       * once that ends, and the poll in progress keeps it due when it saves (`savePoll`'s `claimedNextPollAt`). The
+       * claimed ids.
        */
-      claimForConnection: async (connectionId: string, now: number, leaseMs: number) =>
-        (
-          await db
-            .update(s.dataSources)
-            .set({ nextPollAt: now + leaseMs })
-            .where(and(eq(s.dataSources.orgId, orgId), eq(s.dataSources.connectionId, connectionId)))
-            .returning({ id: s.dataSources.id })
-            .all()
-        ).map((r) => r.id),
+      claimForConnection: async (connectionId: string, now: number, leaseMs: number) => {
+        const ds = s.dataSources;
+        const mine = and(eq(ds.orgId, orgId), eq(ds.connectionId, connectionId));
+        const [, claimed] = await db.batch([
+          db
+            .update(ds)
+            .set({ nextPollAt: sql`MIN(${ds.nextPollAt}, ${now})` })
+            .where(and(mine, gt(ds.leasedUntil, now))),
+          db
+            .update(ds)
+            .set({ nextPollAt: now + leaseMs, leasedUntil: now + leaseMs })
+            .where(and(mine, or(isNull(ds.leasedUntil), lte(ds.leasedUntil, now))))
+            .returning({ id: ds.id }),
+        ]);
+        return claimed.map((r) => r.id);
+      },
       /** The sources that read through `connectionId`. */
       usingConnection: (connectionId: string) =>
         db
@@ -2365,12 +2375,19 @@ export function scoped(d1: D1Database, orgId: string) {
        * and either a changed `snapshot` or, when the feed still says the same, its new `checkedAt`.
        * A news source's poll also passes `photos` (./feed-photos.ts): its writes and optional photo
        * holds then stand only if the source is still the row the poll read, and a reread is left due
-       * if not. Returns the photo URLs held for queueing. Throws
+       * if not. A poll passes `claimedNextPollAt`, the next poll its claim set: a source made due earlier since (a
+       * webhook's, #89) stays due. Returns the photo URLs held for queueing. Throws
        * `NotInOrgError` if the source does not belong to this org without an extra read.
        */
       savePoll: async (
         dataSourceId: string,
-        poll: { source: RowPatch<typeof s.dataSources> & { nextPollAt: number }; snapshot?: Snapshot; checkedAt?: number; photos?: PollPhotos },
+        poll: {
+          source: RowPatch<typeof s.dataSources> & { nextPollAt: number };
+          claimedNextPollAt?: number;
+          snapshot?: Snapshot;
+          checkedAt?: number;
+          photos?: PollPhotos;
+        },
       ): Promise<{ held: string[] }> => {
         const ds = s.dataSources;
         const mine = and(eq(ds.orgId, orgId), eq(ds.id, dataSourceId));
@@ -2382,9 +2399,13 @@ export function scoped(d1: D1Database, orgId: string) {
           })
           .from(sql`(SELECT 1)`);
         // Not `stage.update`: a poll leaves the row's version alone, so it never makes a person's edit stale.
+        const nextPollAt =
+          poll.claimedNextPollAt === undefined
+            ? poll.source.nextPollAt
+            : sql`CASE WHEN ${ds.nextPollAt} < ${poll.claimedNextPollAt} THEN ${ds.nextPollAt} ELSE ${poll.source.nextPollAt} END`;
         const sourceWrite = db
           .update(ds)
-          .set(updateSet(ds, strip({ ...poll.source, ...photos?.patch })))
+          .set(updateSet(ds, strip({ ...poll.source, nextPollAt, ...photos?.patch })))
           .where(and(mine, photos?.sameVersion));
         type BatchQuery = Parameters<Db['batch']>[0][number];
         const queries: BatchQuery[] = [check, sourceWrite];

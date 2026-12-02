@@ -4,15 +4,22 @@
  * 2026-12-02.
  *
  * OAuth departs from ./oauth.ts, so it is written here (developer.squareup.com/docs/oauth-api):
- * - PKCE flow: the authorize URL carries `code_challenge` (Square's S256, with no `code_challenge_method`), and the token
- *   endpoint takes `code_verifier` with no client secret. Square's other flow, for confidential clients, takes the secret
- *   instead of a verifier and cannot be mixed with PKCE; PKCE keeps the code bound to this authorization, as every
- *   connector's is (RFC 9700).
+ * - The code flow, for a confidential client: the token endpoint takes the application secret, and its refresh token is
+ *   reusable and never expires (Square's "a server-side app should use the code flow"). Square's PKCE flow cannot be
+ *   mixed with it, and its refresh tokens are single-use and last 90 days, so a refresh whose answer is lost would
+ *   strand the connection. The code stays bound to its authorization by the foundation's `state`, which only the person
+ *   who started it, in that org, can finish within 10 minutes; the PKCE verifier the foundation makes is not sent.
  * - Token requests are JSON, `client_id` in the body, and the answer's lifetime is `expires_at` (ISO 8601): 30 days.
- * - A PKCE refresh token is single-use and lasts 90 days: each refresh answers a new one, stored over the old.
- * - Revocation (`/oauth2/revoke`) authenticates as `Client <application secret>` and revokes every token the seller
- *   granted this application, so another org's connection to the same seller stops working too.
- * - The redirect URI is the application's registered one: Square takes `redirect_uri` only for PKCE's dynamic ports.
+ *   Square asks that tokens be renewed every 7 days or less, so the grant runs out, for the refresh, 7 days after it
+ *   was issued (`RENEW_MS`).
+ * - A refused grant is told by the error's code (`{ errors: [{ category, code }] }`, `REFUSED_GRANT`): only a token
+ *   refusal is `invalid_grant`, so a refused client (a wrong application, a disabled one) does not mark connections
+ *   for reconnecting.
+ * - Revocation (`/oauth2/revoke`) authenticates as `Client <application secret>`. By default it ends every token the
+ *   seller granted this application, so while another connection (another org's, too) holds a grant from the same
+ *   seller, only this access token is revoked (`revoke_only_access_token`). Its refresh token is deleted with the
+ *   credentials, and the authorization stays listed at Square until the last connection to the seller disconnects.
+ * - The redirect URI is the application's registered one.
  * - `session=false` makes a seller with several Square accounts pick one (production; the sandbox ignores it).
  *
  * The application id says which Square: a sandbox application's starts `sandbox-`.
@@ -26,6 +33,14 @@ export const SQUARE_VERSION = '2026-11-18';
 const SQUARE_SCOPES = ['ITEMS_READ', 'INVENTORY_READ', 'MERCHANT_PROFILE_READ'] as const;
 /** Pages of the catalog, and of the inventory counts, read at most (1,000 each): a menu past that cannot fit a snapshot. */
 const MAX_PAGES = 4;
+/** How long a grant is used before it is refreshed: Square asks for "every 7 days or less". */
+const RENEW_MS = 7 * 86_400_000;
+/**
+ * The error codes that name a refused token, not the client. `UNAUTHORIZED`, Square's general refusal, is left out: it
+ * is also what a request with the wrong application's credentials gets, which must not mark every connection for
+ * reconnecting. What a revoked refresh token gets is not documented; the live sandbox run checks it.
+ */
+const REFUSED_GRANT = new Set(['ACCESS_TOKEN_EXPIRED', 'ACCESS_TOKEN_REVOKED']);
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -45,21 +60,43 @@ export function squareAdapter(client: { id: string; secret: string }): ProviderA
     ...(authorization && { authorization }),
   });
 
-  /** A token answer as a grant, and the seller it is for; a refused code or refresh token is `invalid_grant`. */
-  const token = async (http: ProviderFetch, body: Obj) => {
-    const res = await http(`${base}/oauth2/token`, { method: 'POST', headers: headers(), body: JSON.stringify({ client_id: client.id, ...body }) });
+  /** A token answer as a grant to renew within `RENEW_MS` of `now`, and the seller it is for. */
+  const token = async (http: ProviderFetch, body: Obj, now: number) => {
+    const res = await http(`${base}/oauth2/token`, {
+      method: 'POST',
+      headers: headers(),
+      body: JSON.stringify({ client_id: client.id, client_secret: client.secret, ...body }),
+    });
     const answer: unknown = await res.json().catch(() => undefined);
-    // Square answers a code that is used, expired or another's, and a refresh token it no longer takes, 400 or 401.
-    if (res.status === 400 || res.status === 401) throw new ProviderError('invalid_grant', 'Square refused the grant');
-    if (!res.ok) throw new ProviderError('http-status', `Square's token endpoint answered ${res.status}`);
+    if (!res.ok) {
+      const refused = (isObj(answer) && Array.isArray(answer.errors) ? answer.errors : []).some(
+        (e) => isObj(e) && e.category === 'AUTHENTICATION_ERROR' && typeof e.code === 'string' && REFUSED_GRANT.has(e.code),
+      );
+      if (refused && (res.status === 400 || res.status === 401)) throw new ProviderError('invalid_grant', 'Square refused the grant');
+      throw new ProviderError('http-status', `Square's token endpoint answered ${res.status}`);
+    }
     if (!isObj(answer)) throw new ProviderError('malformed', 'the token answer is not a JSON object');
     const { access_token, token_type, expires_at, refresh_token, merchant_id } = answer;
     const expiresAt = typeof expires_at === 'string' ? Date.parse(expires_at) : Number.NaN;
     if (typeof access_token !== 'string' || !access_token || String(token_type).toLowerCase() !== 'bearer' || Number.isNaN(expiresAt))
       throw new ProviderError('malformed', 'the token answer is not a bearer token with an expiry');
     if (typeof merchant_id !== 'string' || !merchant_id) throw new ProviderError('malformed', 'the token answer names no seller');
-    const grant: Grant = { accessToken: access_token, refreshToken: typeof refresh_token === 'string' && refresh_token ? refresh_token : null, expiresAt };
+    const grant: Grant = {
+      accessToken: access_token,
+      refreshToken: typeof refresh_token === 'string' && refresh_token ? refresh_token : null,
+      expiresAt: Math.min(expiresAt, now + RENEW_MS),
+    };
     return { grant, merchantId: merchant_id };
+  };
+
+  const revoke = async (grant: Grant, http: ProviderFetch, reach: 'token' | 'account') => {
+    const res = await http(`${base}/oauth2/revoke`, {
+      method: 'POST',
+      headers: headers(`Client ${client.secret}`),
+      body: JSON.stringify({ client_id: client.id, access_token: grant.accessToken, revoke_only_access_token: reach === 'token' }),
+    });
+    await res.body?.cancel();
+    if (!res.ok) throw new ProviderError('http-status', `Square's revoke endpoint answered ${res.status}`);
   };
 
   /** A Square API answer, as JSON. A refused access token is `unauthorized`. */
@@ -101,38 +138,37 @@ export function squareAdapter(client: { id: string; secret: string }): ProviderA
     provider: 'square',
     hosts: [host],
 
-    authorizeUrl({ state, codeChallenge }) {
+    authorizeUrl({ state }) {
       const url = new URL(`${base}/oauth2/authorize`);
       url.searchParams.set('client_id', client.id);
       url.searchParams.set('scope', SQUARE_SCOPES.join(' '));
       url.searchParams.set('session', 'false');
       url.searchParams.set('state', state);
-      url.searchParams.set('code_challenge', codeChallenge);
       return url.href;
     },
 
-    async exchange({ code, codeVerifier }, http) {
-      const { grant, merchantId } = await token(http, { grant_type: 'authorization_code', code, code_verifier: codeVerifier });
-      const { merchant } = await api(http, grant, '/v2/merchants/me');
+    async exchange({ code }, http, now) {
+      const { grant, merchantId } = await token(http, { grant_type: 'authorization_code', code }, now);
+      let merchant: unknown;
+      try {
+        ({ merchant } = await api(http, grant, '/v2/merchants/me'));
+      } catch (e) {
+        // Neither stored nor named: revoke it, its token only, as the seller may have granted other connections the
+        // same authorization. A failure there leaves the error that came first.
+        await revoke(grant, http, 'token').catch(() => undefined);
+        throw e;
+      }
       const name = isObj(merchant) && typeof merchant.business_name === 'string' && merchant.business_name ? merchant.business_name : merchantId;
       return { grant, account: name, externalId: merchantId, scopes: [...SQUARE_SCOPES] };
     },
 
-    async refresh(grant, http) {
+    async refresh(grant, http, now) {
       if (!grant.refreshToken) throw new ProviderError('invalid_grant', 'the grant has no refresh token');
-      const fresh = (await token(http, { grant_type: 'refresh_token', refresh_token: grant.refreshToken })).grant;
+      const fresh = (await token(http, { grant_type: 'refresh_token', refresh_token: grant.refreshToken }, now)).grant;
       return { ...fresh, refreshToken: fresh.refreshToken ?? grant.refreshToken };
     },
 
-    async revoke(grant, http) {
-      const res = await http(`${base}/oauth2/revoke`, {
-        method: 'POST',
-        headers: headers(`Client ${client.secret}`),
-        body: JSON.stringify({ client_id: client.id, access_token: grant.accessToken }),
-      });
-      await res.body?.cancel();
-      if (!res.ok) throw new ProviderError('http-status', `Square's revoke endpoint answered ${res.status}`);
-    },
+    revoke,
 
     async resources(grant, http) {
       const { locations } = await api(http, grant, '/v2/locations');

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "92d49597-6e5e-4f7d-a425-13c21dc33880",
+  "id": "e3b692c7-d9d6-4f73-a35a-4bfd7edcf1d6",
   "prevId": "b0094412-da51-4acc-8e3c-53e49892710e",
   "tables": {
     "account": {
@@ -1616,6 +1616,13 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
+        },
+        "leased_until": {
+          "name": "leased_until",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         },
         "etag": {
           "name": "etag",

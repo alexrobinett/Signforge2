@@ -148,8 +148,11 @@ const finishConnection = defineTool({
       // biome-ignore lint/style/useErrorCause: the cause is passed, in the options argument.
       throw new ToolError(e.code, e.message, e.details, true, { cause: e });
     }
-    // Not stored if this call loses (a twin callback for the same state committed first): revoke it then.
-    onDiscard(() => connectors.revoke(pending.provider, { orgId: org.orgId, id: target.id }, grant.credentialsSealed));
+    // Not stored if this call loses (a twin callback for the same state committed first): revoke it then, its token
+    // only, as the account may have granted other connections that same authorization.
+    onDiscard(() =>
+      connectors.revoke(pending.provider, { orgId: org.orgId, id: target.id, externalId: grant.externalId }, grant.credentialsSealed, 'token'),
+    );
     if (fresh) write(fresh);
     // Its sources failed while it needed reconnecting, backing off for hours: poll them now.
     else write(org.dataSources.stage.pollAgain(target.id));
@@ -186,7 +189,8 @@ const disconnect = defineTool({
   handler: async ({ org, input, write, services: { connectors } }) => {
     const row = await requireConnection(org, input.connectionId);
     // Before the batch: a failed batch leaves the grant revoked, and the next poll marks it needs_reconnect.
-    if (row.credentialsSealed) await connectors.revoke(row.provider, { orgId: org.orgId, id: row.id }, row.credentialsSealed);
+    if (row.credentialsSealed)
+      await connectors.revoke(row.provider, { orgId: org.orgId, id: row.id, externalId: row.externalId }, row.credentialsSealed, 'account');
     const dataSourceIds = (await org.dataSources.usingConnection(row.id)).map((d) => d.id);
     if (dataSourceIds.length) write(org.connections.stage.update(row, { status: 'disconnected', credentialsSealed: null, expiresAt: null, lastError: null }));
     else write(org.connections.stage.delete(row.id));

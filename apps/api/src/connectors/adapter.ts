@@ -63,8 +63,12 @@ export interface ProviderAdapter {
   ): Promise<{ grant: Grant; account: string; externalId: string | null; scopes: string[] }>;
   /** A fresh access token. A grant the provider refuses is `invalid_grant`. */
   refresh(grant: Grant, http: ProviderFetch, now: number): Promise<Grant>;
-  /** Revoke the grant at the provider. Absent for a provider that cannot. */
-  revoke?(grant: Grant, http: ProviderFetch): Promise<void>;
+  /**
+   * Revoke the grant at the provider. `token`: its access token only, where the provider can tell that from the
+   * account's whole authorization (Square, #89), as another connection holds a grant from it; `account`: all of it.
+   * Absent for a provider that cannot.
+   */
+  revoke?(grant: Grant, http: ProviderFetch, reach: 'token' | 'account'): Promise<void>;
   /** What the account can read, for a person to pick from. An access token the provider refuses is `unauthorized`. */
   resources(grant: Grant, http: ProviderFetch): Promise<ProviderResource[]>;
   /** The resource's data, as a snapshot holds it. An access token the provider refuses is `unauthorized`. */

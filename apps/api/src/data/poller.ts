@@ -20,7 +20,10 @@
  * Sources sharing a connection refresh it once per run.
  *
  * A provider's webhook (#89, ../connectors/square-webhook.ts) polls the sources it names at once (`pollNow`), and nudges
- * the screens of each whose snapshot changed, as a push does (./ingest.ts).
+ * the screens of each whose snapshot changed, as a push does (./ingest.ts). A source is never polled by two at once:
+ * each poll leases it (`leased_until`), and once saved holds it for POLL_GAP_MS from its start, so a burst of webhooks
+ * reads it once. A webhook for a source that is leased or within its gap makes it due instead: the cron polls it once
+ * that ends, and the poll in progress, when it saves, leaves it due.
  *
  * A news (`rss`) source whose photos are active gives its first stories the org's copies of their
  * photos, and once its snapshot is saved (so a refused one costs no fetches), queues the ones it
@@ -80,6 +83,8 @@ export const POLLS_PER_RUN = 60;
  * claim holds it for its next backoff when that is longer.
  */
 const LEASE_MS = 3 * 60_000;
+/** The least time between the starts of two polls of a source, however many webhooks ask (#89). */
+export const POLL_GAP_MS = 30_000;
 /** Fetches in flight to one host at once (docs/backend-plan.md, Limits), or through one connection. */
 const PER_HOST = 2;
 
@@ -139,7 +144,8 @@ export async function pollDataSources(env: Env, deps: Deps = {}): Promise<void> 
 
 /**
  * Poll `orgId`'s sources reading through `connectionId` now, for a webhook that says its account changed (#89), and nudge
- * the screens of each whose snapshot changed. They are leased first, as the cron's claim leases them.
+ * the screens of each whose snapshot changed. They are leased first, as the cron's claim leases them; one leased or
+ * within its gap is made due instead (`claimForConnection`).
  */
 export async function pollNow(env: Env, orgId: string, connectionId: string, deps: Deps = {}): Promise<void> {
   const now = deps.now ?? Date.now();
@@ -240,11 +246,12 @@ async function pollOne(run: Run, org: OrgScope, row: DataSourceRow, snapshotVers
   const photo = startPhotoPoll(row, hasBoundListImage(bound) || !!run.playedByOrg.get(org.orgId)?.has(row.id), now);
   try {
     if (!locator) throw new PollFailure('sealed-url');
-    const ok = { nextPollAt, failures: 0, lastError: null };
+    const ok = { nextPollAt, leasedUntil: now + POLL_GAP_MS, failures: 0, lastError: null };
     const res = await read(run, org, row, locator, photo);
     if (res.status === 'not-modified') {
       const { held } = await org.dataSources.savePoll(row.id, {
         source: ok,
+        claimedNextPollAt: row.nextPollAt,
         checkedAt: now,
         ...(photo ? { photos: { read: photo.read, hold: res.photos && { ...res.photos, budget: run.photoBudget } } } : {}),
       });
@@ -263,6 +270,7 @@ async function pollOne(run: Run, org: OrgScope, row: DataSourceRow, snapshotVers
     }
     const { held } = await org.dataSources.savePoll(row.id, {
       source,
+      claimedNextPollAt: row.nextPollAt,
       ...(snapshotChanged ? { snapshot: { version, fetchedAt: now, checkedAt: now, dataJson } } : { checkedAt: now }),
       ...(photo
         ? { photos: { read: photo.read, stories: res.stories ? { version, urls: res.stories } : null, hold: photos && { ...photos, budget: run.photoBudget } } }
@@ -276,7 +284,8 @@ async function pollOne(run: Run, org: OrgScope, row: DataSourceRow, snapshotVers
     const failures = row.failures + 1;
     const backoff = pollBackoffMs(row.refreshS, failures);
     await org.dataSources.savePoll(row.id, {
-      source: { nextPollAt: now + backoff, failures, lastError: e.code },
+      source: { nextPollAt: now + backoff, leasedUntil: now + POLL_GAP_MS, failures, lastError: e.code },
+      claimedNextPollAt: row.nextPollAt,
       ...(photo ? { photos: { read: photo.read } } : {}),
     });
   }

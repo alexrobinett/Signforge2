@@ -1,10 +1,14 @@
 /**
  * A fake Square (#89) for the connector's tests, answered in memory by `fetch` at the sandbox's host, as Square's
- * documentation describes API version 2026-11-18: the PKCE OAuth flow (a JSON token endpoint that checks the client,
- * that a code is used once, with the verifier whose SHA-256 is the challenge, and that a refresh token is used once),
- * revocation as `Client <secret>`, and the reads the connector makes (the seller, its locations, the catalog a page at a
- * time, the inventory counts), each refused without `Square-Version: 2026-11-18`. One seller, one café, two locations.
- * `signedEvent` makes a webhook as Square signs it.
+ * documentation describes API version 2026-11-18: the code flow (a JSON token endpoint that checks the client and its
+ * secret, that a code is used once, and answers a refresh with the same reusable refresh token), revocation as
+ * `Client <secret>` of the seller's whole authorization or, with `revoke_only_access_token`, of one access token, and
+ * the reads the connector makes (the seller, its locations, the catalog a page at a time, the inventory counts), each
+ * refused without `Square-Version: 2026-11-18`. One seller, one café, two locations. `signedEvent` makes a webhook as
+ * Square signs it.
+ *
+ * Square does not document the error code its token endpoint gives a revoked refresh token: this one answers
+ * `ACCESS_TOKEN_REVOKED`, and the live sandbox run checks it.
  */
 import { SQUARE_VERSION } from '../src/connectors/square';
 
@@ -14,12 +18,6 @@ export const MERCHANT = 'MERCHANT1';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const refused = (status: number, code: string) => json({ errors: [{ category: 'AUTHENTICATION_ERROR', code, detail: 'refused' }] }, status);
-const b64url = (bytes: Uint8Array) =>
-  btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
-const s256 = async (v: string) => b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v))));
 
 const variation = (id: string, item: string, name: string, cents: number, extra: Record<string, unknown> = {}) => ({
   type: 'ITEM_VARIATION',
@@ -30,11 +28,13 @@ const variation = (id: string, item: string, name: string, cents: number, extra:
 
 export function fakeSquare({ now }: { now: () => number }) {
   let n = 0;
-  const codes = new Map<string, { challenge: string }>();
+  const codes = new Set<string>();
   const refreshTokens = new Map<string, boolean>();
   const accessTokens = new Map<string, { live: boolean; expiresAt: number }>();
-  /** Every request Square got: its path, and for the token endpoint its grant type. */
-  const requests: { path: string; grantType?: string }[] = [];
+  /** Paths that answer 500, as Square down. */
+  const failing = new Set<string>();
+  /** Every request Square got: its path, for the token endpoint its grant type, for a revoke whether one token only. */
+  const requests: { path: string; grantType?: string; onlyToken?: boolean }[] = [];
   const catalog = [
     {
       type: 'ITEM',
@@ -70,9 +70,8 @@ export function fakeSquare({ now }: { now: () => number }) {
     { id: 'L2OLD', name: 'Old Town (closed)', status: 'INACTIVE', language_code: 'en-US', currency: 'USD', merchant_id: MERCHANT },
   ];
 
-  const issue = () => {
+  const issue = (refresh = `sq-refresh-${++n}-${crypto.randomUUID()}`) => {
     const access = `sq-access-${++n}-${crypto.randomUUID()}`;
-    const refresh = `sq-refresh-${++n}-${crypto.randomUUID()}`;
     const expiresAt = now() + 30 * 86_400_000;
     accessTokens.set(access, { live: true, expiresAt });
     refreshTokens.set(refresh, true);
@@ -83,28 +82,35 @@ export function fakeSquare({ now }: { now: () => number }) {
     const req = new Request(input, init);
     const url = new URL(req.url);
     const body = req.method === 'POST' ? await req.json<Record<string, unknown>>() : {};
-    requests.push({ path: url.pathname, ...(typeof body.grant_type === 'string' && { grantType: body.grant_type }) });
+    requests.push({
+      path: url.pathname,
+      ...(typeof body.grant_type === 'string' && { grantType: body.grant_type }),
+      ...(typeof body.revoke_only_access_token === 'boolean' && { onlyToken: body.revoke_only_access_token }),
+    });
     if (url.host !== HOST) return json({ errors: [{ code: 'NOT_FOUND' }] }, 404);
     if (req.headers.get('square-version') !== SQUARE_VERSION) return json({ errors: [{ code: 'INVALID_VERSION' }] }, 400);
+    if (failing.has(url.pathname)) return json({ errors: [{ category: 'API_ERROR', code: 'INTERNAL_SERVER_ERROR' }] }, 500);
     if (url.pathname === '/oauth2/token') {
-      // The PKCE flow: no secret, and a confidential client's flow is not mixed in.
-      if (body.client_id !== SQUARE_CLIENT.id || 'client_secret' in body) return refused(401, 'UNAUTHORIZED');
+      // The code flow: the client's secret, and no PKCE mixed in.
+      if (body.client_id !== SQUARE_CLIENT.id || body.client_secret !== SQUARE_CLIENT.secret || 'code_verifier' in body) return refused(401, 'UNAUTHORIZED');
       if (body.grant_type === 'authorization_code') {
-        const code = codes.get(String(body.code));
-        codes.delete(String(body.code));
-        if (!code || code.challenge !== (await s256(String(body.code_verifier ?? '')))) return refused(400, 'BAD_REQUEST');
+        if (!codes.delete(String(body.code))) return json({ errors: [{ category: 'INVALID_REQUEST_ERROR', code: 'BAD_REQUEST' }] }, 400);
         return issue();
       }
       if (body.grant_type === 'refresh_token') {
-        if (!refreshTokens.get(String(body.refresh_token))) return refused(401, 'UNAUTHORIZED');
-        // A PKCE refresh token is single-use: a new one comes with each refresh.
-        refreshTokens.set(String(body.refresh_token), false);
-        return issue();
+        if (!refreshTokens.get(String(body.refresh_token))) return refused(401, 'ACCESS_TOKEN_REVOKED');
+        // The code flow's refresh token is reusable: the same one comes back.
+        return issue(String(body.refresh_token));
       }
-      return refused(400, 'BAD_REQUEST');
+      return json({ errors: [{ category: 'INVALID_REQUEST_ERROR', code: 'BAD_REQUEST' }] }, 400);
     }
     if (url.pathname === '/oauth2/revoke') {
       if (req.headers.get('authorization') !== `Client ${SQUARE_CLIENT.secret}` || body.client_id !== SQUARE_CLIENT.id) return refused(401, 'UNAUTHORIZED');
+      const named = accessTokens.get(String(body.access_token));
+      if (body.revoke_only_access_token === true) {
+        if (named) named.live = false;
+        return json({ success: true });
+      }
       // Every token the seller granted this application.
       for (const t of accessTokens.values()) t.live = false;
       for (const t of refreshTokens.keys()) refreshTokens.set(t, false);
@@ -140,19 +146,28 @@ export function fakeSquare({ now }: { now: () => number }) {
   return {
     fetch,
     requests,
-    /** The seller approving on Square's authorize page: where Square sends the browser back, with a code bound to the challenge. */
+    /** The seller approving on Square's authorize page: where Square sends the browser back, with a code. */
     consent(authorizeUrl: string, redirectUri: string) {
       const u = new URL(authorizeUrl);
       const p = u.searchParams;
-      if (u.host !== HOST || u.pathname !== '/oauth2/authorize' || p.get('client_id') !== SQUARE_CLIENT.id || !p.get('code_challenge'))
-        throw new Error(`not an authorize URL Square accepts: ${authorizeUrl}`);
+      if (u.host !== HOST || u.pathname !== '/oauth2/authorize' || p.get('client_id') !== SQUARE_CLIENT.id || p.has('code_challenge'))
+        throw new Error(`not an authorize URL Square's code flow accepts: ${authorizeUrl}`);
       const code = `sq-code-${++n}`;
-      codes.set(code, { challenge: p.get('code_challenge') ?? '' });
+      codes.add(code);
       const back = new URL(redirectUri);
       back.searchParams.set('code', code);
       back.searchParams.set('state', p.get('state') ?? '');
       return back;
     },
+    /** Make `path` answer 500 until `heal`. */
+    fail(path: string) {
+      failing.add(path);
+    },
+    heal(path: string) {
+      failing.delete(path);
+    },
+    /** Whether Square still takes `accessToken`. */
+    takes: (accessToken: string) => accessTokens.get(accessToken)?.live === true,
     /** The seller marks a variation sold out at a location in Square's dashboard. */
     soldOut(variationId: string, locationId: string) {
       for (const item of catalog)
@@ -168,11 +183,15 @@ export function fakeSquare({ now }: { now: () => number }) {
   };
 }
 
-/** A webhook as Square sends it to `notificationUrl`, signed with `key` over the URL and the body. */
-export async function signedEvent(notificationUrl: string, key: string, event: Record<string, unknown>, signature?: string | null) {
-  const body = JSON.stringify(event);
+/** A webhook as Square sends it to `notificationUrl`, signed with `key` over the URL's bytes and the body's: an event as JSON, or bytes as they are. */
+export async function signedEvent(notificationUrl: string, key: string, event: Record<string, unknown> | Uint8Array, signature?: string | null) {
+  const body = event instanceof Uint8Array ? event : new TextEncoder().encode(JSON.stringify(event));
+  const head = new TextEncoder().encode(notificationUrl);
+  const signed = new Uint8Array(head.length + body.length);
+  signed.set(head);
+  signed.set(body, head.length);
   const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const mac = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(notificationUrl + body)))));
+  const mac = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', k, signed))));
   const sig = signature === undefined ? mac : signature;
   return new Request(notificationUrl, {
     method: 'POST',

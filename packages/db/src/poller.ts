@@ -4,7 +4,7 @@
  * sealed credentials, which only its own org's key and id open), and nothing else; the rest goes
  * through `scoped(db, orgId)` with the org this returns.
  */
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import * as s from './schema';
 
@@ -14,8 +14,8 @@ import * as s from './schema';
  * long as the source's next failure would back it off (its refresh doubled once more than it has
  * failed, at most `backoffMaxMs`), and at least `leaseMs`. A poll that is saved sets its own next
  * time; a run that dies before saving (an isolate out of memory) leaves the source backed off, so
- * a source that kills the run cannot be retried every lease. One statement, so two runs cannot
- * claim the same source.
+ * a source that kills the run cannot be retried every lease. A source whose `leased_until` has not come (a webhook's
+ * poll is running, #89) waits for it. One statement, so two runs cannot claim the same source.
  *
  * It reads every org's sources (no index leads with `next_poll_at`, as tenant indexes lead with
  * the org): 10 per org that people make, so about 10,000 rows a minute at 1,000 orgs, well inside
@@ -37,10 +37,11 @@ export async function claimDueDataSources(
   )})`;
   const backoff = sql`MIN(${sql.identifier(t.refreshS.name)} * 1000 * (1 << MIN(${sql.identifier(t.failures.name)} + 1, 20)), ${backoffMaxMs})`;
   const rows = await drizzle(d1).all<{ orgId: string; id: string }>(sql`
-    UPDATE ${t} SET ${sql.identifier(t.nextPollAt.name)} = ${now} + MAX(${leaseMs}, ${backoff})
+    UPDATE ${t} SET ${sql.identifier(t.nextPollAt.name)} = ${now} + MAX(${leaseMs}, ${backoff}), ${sql.identifier(t.leasedUntil.name)} = ${now} + ${leaseMs}
     WHERE (${sql.identifier(t.orgId.name)}, ${sql.identifier(t.id.name)}) IN (
       SELECT ${sql.identifier(t.orgId.name)}, ${sql.identifier(t.id.name)} FROM ${t}
       WHERE ${sql.identifier(t.nextPollAt.name)} <= ${now} AND ${sql.identifier(t.format.name)} NOT IN ${pushFormats}
+        AND (${sql.identifier(t.leasedUntil.name)} IS NULL OR ${sql.identifier(t.leasedUntil.name)} <= ${now})
       ORDER BY ${sql.identifier(t.nextPollAt.name)} LIMIT ${limit})
     RETURNING ${sql.identifier(t.orgId.name)} AS orgId, ${sql.identifier(t.id.name)} AS id`);
   return rows;
@@ -72,4 +73,27 @@ export async function findConnections(d1: D1Database, provider: string, external
     .from(t)
     .where(and(eq(t.provider, provider), eq(t.externalId, externalId), eq(t.status, 'active')))
     .all();
+}
+
+/**
+ * Whether a connection other than `except`, in any org, holds a grant (sealed credentials) at `provider` for the
+ * account it calls `externalId` (#89): disconnecting then revokes only its own token, not the account's whole
+ * authorization. Says nothing of which connection or org.
+ */
+export async function othersHoldGrant(d1: D1Database, provider: string, externalId: string, except: { orgId: string; id: string }) {
+  const t = s.connections;
+  const other = await drizzle(d1)
+    .select({ one: sql`1` })
+    .from(t)
+    .where(
+      and(
+        eq(t.provider, provider),
+        eq(t.externalId, externalId),
+        isNotNull(t.credentialsSealed),
+        or(ne(t.orgId, except.orgId), ne(t.id, except.id)),
+      ),
+    )
+    .limit(1)
+    .get();
+  return other !== undefined;
 }

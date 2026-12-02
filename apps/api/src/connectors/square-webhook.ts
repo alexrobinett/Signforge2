@@ -30,9 +30,14 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 
 const answer = (status: number, body: Record<string, unknown>) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 
-async function signature(key: string, message: string): Promise<string> {
+/** The signature of the URL's bytes followed by the body's, exactly as sent: decoding first could change them. */
+async function signature(key: string, url: string, body: Uint8Array): Promise<string> {
   const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(message)))));
+  const head = new TextEncoder().encode(url);
+  const message = new Uint8Array(head.length + body.length);
+  message.set(head);
+  message.set(body, head.length);
+  return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', k, message))));
 }
 
 interface Hooks {
@@ -48,13 +53,12 @@ export async function squareWebhook(env: Pick<Env, 'DB' | 'SQUARE_WEBHOOK_SIGNAT
   if (!key) return answer(404, { error: 'Square webhooks are not set up here' });
   const bytes = await boundedBytes(request, MAX_BODY_BYTES);
   if (bytes === undefined) return answer(413, { error: `the body is over ${MAX_BODY_BYTES} bytes` });
-  const body = new TextDecoder().decode(bytes);
   const signed = request.headers.get('x-square-hmacsha256-signature') ?? '';
-  if (!(await same(signed, await signature(key, request.url + body)))) return answer(401, { error: 'x-square-hmacsha256-signature does not match' });
+  if (!(await same(signed, await signature(key, request.url, bytes)))) return answer(401, { error: 'x-square-hmacsha256-signature does not match' });
 
   let event: unknown;
   try {
-    event = JSON.parse(body);
+    event = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     return answer(400, { error: 'the body is not JSON' });
   }
