@@ -4,7 +4,7 @@
  * sealed credentials, which only its own org's key and id open), and nothing else; the rest goes
  * through `scoped(db, orgId)` with the org this returns.
  */
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import * as s from './schema';
 
@@ -56,6 +56,7 @@ export async function findPushSources(d1: D1Database, id: string) {
   return drizzle(d1)
     .select({ orgId: t.orgId, id: t.id, credentialsSealed: t.urlEncrypted })
     .from(t)
-    .where(and(eq(t.id, id), inArray(t.format, [...s.PUSH_FORMATS])))
+    // Literals, as the index's WHERE has them: SQLite cannot match bound values to a partial index.
+    .where(and(eq(t.id, id), sql`${t.format} IN ('push', 'push-table')`))
     .all();
 }

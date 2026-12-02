@@ -75,6 +75,28 @@ describe('push sources (#86)', () => {
     await b.scope.dataSources.delete('till');
     await b.scope.dataSources.delete('menu');
   });
+
+  it('are found through the partial index data_sources_push_id, not a scan of every org\'s sources', async () => {
+    // Any caller with a bearer token runs this lookup before a check: the query as sent must match the index's WHERE.
+    const sent: { sql: string; params: unknown[] }[] = [];
+    const recording = new Proxy(env.DB, {
+      get: (db, key) =>
+        key === 'prepare'
+          ? (sql: string) => {
+              const statement = db.prepare(sql);
+              return new Proxy(statement, {
+                get: (st, k) => (k === 'bind' ? (...params: unknown[]) => (sent.push({ sql, params }), st.bind(...params)) : Reflect.get(st, k, st)),
+              });
+            }
+          : Reflect.get(db, key, db),
+    });
+    await findPushSources(recording, 'till');
+    expect(sent).toHaveLength(1);
+    const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${sent[0]!.sql}`)
+      .bind(...sent[0]!.params)
+      .all<{ detail: string }>();
+    expect(plan.results.map((r) => r.detail)).toEqual([expect.stringContaining('USING INDEX data_sources_push_id')]);
+  });
 });
 
 describe('a poll saved', () => {
