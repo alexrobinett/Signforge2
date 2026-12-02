@@ -270,6 +270,21 @@ describe('a push refused before its signature is trusted', () => {
     expect(await o.scope.dataSources.get('refused')).toMatchObject({ failures: 0, lastError: null });
   });
 
+  it('refuses a push stamped more than 30 s ahead of the server, so a fast clock holds off on-time pushes for 30 s at most', async () => {
+    const { push } = world();
+    await addPushSource(o, 'fast', 'push');
+    const at = NOW + 14_400_000;
+    const ahead = await push('fast', { body: '{"price":1}', at, timestamp: String(at / 1000 + 31) });
+    expect([ahead.status, await ahead.json()]).toEqual([
+      401,
+      { error: 'SignForge-Timestamp must be the Unix time in seconds, at most 300 s old and 30 s ahead' },
+    ]);
+    expect((await push('fast', { body: '{"price":2}', at, timestamp: String(at / 1000 + 30) })).status).toBe(202);
+    expect((await push('fast', { body: '{"price":3}', at: at + 29_000 })).status).toBe(409);
+    expect((await push('fast', { body: '{"price":4}', at: at + 30_000 })).status).toBe(202);
+    expect(JSON.parse((await o.scope.dataSources.snapshot('fast'))!.dataJson)).toEqual({ price: 4 });
+  });
+
   it("is a 404 like an unknown id for this org's token on another org's source id, which keeps its own token", async () => {
     // Both orgs have `till`: this org's token opens only this org's, and the other's opens only theirs.
     const { push } = world();
