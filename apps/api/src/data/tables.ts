@@ -5,12 +5,14 @@
  * poller's category as `details.reason`; the body is never echoed.
  */
 import { MAX_SNAPSHOT_BYTES, snapshotBytes } from '@signforge/contract';
-import { FeedError, normaliseFeed } from '@signforge/feeds';
+import { FeedError, normaliseFeed, sheetNotPublished } from '@signforge/feeds';
 import { type TableReader, ToolError } from '@signforge/tools';
 import { FetchError, type FetchGuards, guardedFetch } from './fetch';
 
 /** Why a table could not be read, by the category (`PollError` in ./poller.ts, which the CMS words the same way). */
-const WHY: Partial<Record<FetchError['code'] | FeedError['code'], string>> = {
+const WHY: Partial<Record<FetchError['code'] | FeedError['code'] | 'sheet-not-published', string>> = {
+  'sheet-not-published':
+    "Google will not share the sheet without a sign-in. In Google Sheets choose File > Share > Publish to web, pick the tab and Comma-separated values, press Publish and paste the link it gives. Anyone with that link can then read the tab, and it follows the sheet's changes until you stop publishing it",
   timeout: 'the address took too long to answer',
   'http-status': 'the address answered with an error',
   dns: 'the address could not be reached',
@@ -33,8 +35,9 @@ export function tableReader(guards: FetchGuards): TableReader {
         return table;
       } catch (e) {
         if (!(e instanceof FetchError || e instanceof FeedError)) throw e;
+        const reason = e instanceof FetchError && sheetNotPublished(url, e.status) ? 'sheet-not-published' : e.code;
         // biome-ignore lint/style/useErrorCause: the cause is passed, in the options argument; the rule reads only the second argument.
-        throw new ToolError('invalid_input', `Could not read the table: ${WHY[e.code] ?? e.message}`, { reason: e.code }, false, { cause: e });
+        throw new ToolError('invalid_input', `Could not read the table: ${WHY[reason] ?? e.message}`, { reason }, false, { cause: e });
       }
     },
   };
