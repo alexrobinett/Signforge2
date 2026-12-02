@@ -342,7 +342,7 @@ Each rule comes from a measurement on the baseline device, a Raspberry Pi 4 at 1
 - Spots can be any length in your range. Do not assume the default duration: derive end-of-spot timing from `--sf-duration`.
 
 **Text**
-- Fit the space you have. Clamp long text with `-webkit-line-clamp` or `text-overflow: ellipsis` (or `fitWords` to end on a word), and show as many list rows as fit rather than a fixed count, dropping those that do not fit rather than letting them run off screen (see `templates/agenda/main.ts`).
+- Fit the space you have. Clamp long text with `-webkit-line-clamp` or `text-overflow: ellipsis` (or `fitWords` to end on a word), and show as many list rows as fit rather than a fixed count, dropping those that do not fit rather than letting them run off screen (see `templates/agenda/main.ts`). Menu board first steps its rows' type down, 5% at a time to 70%, on any board that overflows its list area, in either orientation, then drops the rows that still do not fit from the end (#616).
 - Give grid and flex tracks a zero minimum (`minmax(0, 1fr)`, `min-width: 0`). A track's default minimum is its content's width, so one unwrapped line (`nowrap`, a long headline) widens the whole column past the screen and every clamp or ellipsis in it stops working. Found on live news feeds.
 - A crawl or ticker is one strip of text holding its content twice, sliding left by exactly one copy. It loops seamlessly and costs nothing measurable.
 
