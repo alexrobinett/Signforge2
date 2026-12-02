@@ -207,9 +207,9 @@ export async function axe(page: Page) {
     await page.evaluate(() => document.documentElement.classList.remove('dark'));
     // The CMS's own document first, its transitions off: nothing in it moves, so one analysis.
     expect(report('light', (await new AxeBuilder({ page }).withTags(WCAG).exclude('iframe').analyze()).violations), page.url()).toEqual([]);
-    // Then the players' frames alone, so each analysis is short beside the spots' 4 s. A play or slot
-    // fade that began during one may have shown it a spot mid-intro or half faded: settle, hold,
-    // analyse again.
+    // Then the players' frames alone, so each analysis is short beside the spots' 4 s. A play, a slot
+    // fade or a template's init that began during one may have shown it a spot mid-intro or half
+    // faded: settle, hold, analyse again.
     if ((await page.locator('iframe').count()) > 0) {
       const release = await holdPlayers(page);
       let found: string[] = [];
@@ -332,24 +332,32 @@ async function slotFades(page: Page): Promise<number | undefined> {
 
 /**
  * Hold every template frame (a document with `--sf-duration`) at rest: its animations paused after
- * its intro and before its outro. True when none was playing: a frame the SDK has just prepared is
- * paused (at 0) and hidden until it plays, so it is moved to rest but does not count as playing. A
- * frame the player removed in the meantime is skipped: it is no longer on the page.
+ * its intro and before its outro. True when none was playing, and each was held as it is now by
+ * the call before. The SDK pauses a frame where its init ends, which can be well into its intro on
+ * a busy machine, until it plays: the player prepares the next spot that way, under the one on
+ * screen, from a timer set before `holdPlayers`. So a frame that appeared, or that an init or a
+ * reset changed (a reset puts a fresh body in, and takes `--sf-duration` off until the next init),
+ * since the call before was not held through the analysis between them, though it is paused now
+ * (#738). A frame the player removed in the meantime is skipped: it is no longer on the page.
  */
 async function holdTemplates(page: Page): Promise<boolean> {
   let held = true;
   for (const frame of page.frames()) {
     const still = await frame
       .evaluate(() => {
+        const w: Window & { sfAxeHeld?: HTMLElement } = window;
         const ms = Number.parseFloat(document.documentElement.style.getPropertyValue('--sf-duration'));
-        if (!ms) return true;
+        const body = ms ? document.body : undefined;
+        const unchanged = w.sfAxeHeld === body;
+        w.sfAxeHeld = body;
+        if (!ms) return unchanged;
         const animations = document.getAnimations();
         const playing = animations.some((a) => a.playState === 'running');
         for (const a of animations) {
           a.pause();
           a.currentTime = ms - 1500;
         }
-        return !playing;
+        return unchanged && !playing;
       })
       .catch(() => true);
     held &&= still;
