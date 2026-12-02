@@ -1,12 +1,24 @@
 import { type FieldDef, tableItems, validateTableFeed } from '@signforge/contract';
 import { describe, expect, it } from 'vitest';
-import menuBoard from '../../../templates/menu-board/template.json';
 import { FeedError, squareMenu } from '../src/index';
 // A café's catalog at two locations, in the shapes of Square API 2026-11-18's SearchCatalogObjects, RetrieveLocation and
 // BatchRetrieveInventoryCounts answers.
 import cafe from './fixtures/square-cafe.json';
 
-const items = menuBoard.fields.items as Extract<FieldDef, { type: 'list' }>;
+// Menu board 1.6.0's items field (templates/menu-board/template.json), which this package may not import; the API's
+// square.test.ts reads the real template end to end.
+const items: Extract<FieldDef, { type: 'list' }> = {
+  type: 'list',
+  label: 'Items',
+  maxItems: 12,
+  item: {
+    name: { type: 'text', label: 'Name', maxLength: 36 },
+    description: { type: 'text', label: 'Description', default: '', maxLength: 70 },
+    price: { type: 'text', label: 'Price', maxLength: 10 },
+    tag: { type: 'select', label: 'Tag', options: ['', 'New', 'Popular', 'Vegan', 'Spicy', 'Limited'], default: '' },
+    soldOut: { type: 'boolean', label: 'Sold out', default: false },
+  },
+};
 const mapping = { columns: { name: 'Name', description: 'Description', price: 'Price', soldOut: 'Sold out' } };
 
 describe('a Square location as a table (#89)', () => {
