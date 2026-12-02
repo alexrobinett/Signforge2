@@ -1,6 +1,7 @@
 /**
  * Feed normalisers: the iCalendar, RSS and Atom feeds and the CSV and JSON tables a data source
- * polls, converted to the contract's CalendarFeed, NewsFeed and TableFeed. `parseNews` also finds
+ * polls, converted to the contract's CalendarFeed, NewsFeed and TableFeed, and a Google calendar's
+ * events (read through a connection) to a CalendarFeed. `parseNews` also finds
  * each story's image, for the server alone. Pure functions of the body text (and, for calendars,
  * the time), so they run the same in the poller and in tests.
  */
@@ -10,6 +11,13 @@ import { type FeedImage, type NewsOptions, type ParsedNews, parseNews, parseNews
 import { parseCsv, parseJsonTable, readCsv, type TableOptions } from './table';
 
 export { FeedError, LIMITS, type FeedErrorCode } from './errors';
+export {
+  GOOGLE_EVENT_FIELDS,
+  googleCalendarFeed,
+  type GoogleCalendarCounts,
+  type GoogleCalendarOptions,
+  PRIVATE_TITLE,
+} from './google-calendar';
 export { rendition } from './renditions';
 export { FEED_URL_PROBLEMS, feedUrlProblem, type FeedUrlProblem } from './url';
 export {
