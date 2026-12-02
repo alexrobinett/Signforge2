@@ -69,6 +69,8 @@ http://127.0.0.1:8090/index.html?content=https://<api-host>/v1/device
 
 Build the image with it (see [Building it](#building-it)). Without it the image opens a placeholder whose API is `https://api.example.com/v1/device`. Put no secret in the URL: a template frame can read its parent's address.
 
+For a portrait screen, add `&rotate=90` to `KIOSK_URL` (`&rotate=270` for a panel turned clockwise) and leave the output untransformed: a turned output costs cage a redraw of every frame, and crossfades drop (#709).
+
 On its first start the screen shows a pairing code. A member of the org types it into the CMS's Screens page, and the screen is paired: the player hands its credential to the supervisor, which keeps it in `~/signforge/device.credential`, so it stays paired across reboots, OS updates and rollbacks. A screen whose credential the server revokes wipes what it was sent and shows a new code.
 
 To change the URL on one device, over SSH as root:

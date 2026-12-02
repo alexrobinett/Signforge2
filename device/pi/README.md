@@ -43,7 +43,7 @@ None of them waits for the network. The player is offline-first and plays its ca
    - cloud-init off after the first boot (`cloud-init=disabled` in `cmdline.txt`).
 
    Together with the unit ordering, the first spot after boot comes 21 to 22 s after the kernel starts, against 37 to 46 s before.
-5. A portrait screen: add `rotate=90` to the kiosk URL (`rotate=270` if the picture comes out upside down) and leave the output untransformed. Don't turn it with `wlr-randr --transform`: then cage draws every changed frame again instead of scanning Chromium's out, and a crossfade drops about a fifth of its frames (RESULTS.md, A portrait crossfade, #709).
+5. A portrait screen: add `rotate=90` to the kiosk URL for a panel turned anticlockwise, or `rotate=270` for one turned clockwise (`rotate=90` turns the picture clockwise, putting its top on the output's right edge, as `wlr-randr --transform 90` does) and leave the output untransformed. Don't turn it with `wlr-randr --transform`: then cage draws every changed frame again instead of scanning Chromium's out, and a crossfade drops about a fifth of its frames (RESULTS.md, A portrait crossfade, #709).
 
 Left as Raspberry Pi OS ships them, each for a measured reason given in RESULTS.md: `hdmi_enable_4kp60=1` (it also runs the GPU at 550 MHz rather than 500), the 512 MB CMA pool, zram swap, the persistent journal and the apt and man-db timers.
 
