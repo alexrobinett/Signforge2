@@ -58,11 +58,11 @@ async function signed(id: string, { body = '[]', at = NOW, token = TOKEN, secret
 }
 
 /** The environment a push runs in, with the queue and the rate limit recorded. */
-function world(allowed = () => true) {
+function world(allowed = () => true, db: D1Database = env.DB) {
   const sent: MessageSendRequest<PublishNotice>[] = [];
   const limited: string[] = [];
   const pushEnv = {
-    DB: env.DB,
+    DB: db,
     DATA_SOURCE_KEY: env.DATA_SOURCE_KEY,
     ENVIRONMENT: env.ENVIRONMENT,
     ORGS: env.ORGS,
@@ -89,6 +89,43 @@ async function addPushSource(o: SeededOrg, id: string, format: 'push' | 'push-ta
     urlEncrypted: await feedUrlSealer(env).seal({ orgId: o.orgId, id }, JSON.stringify({ token, secret: SECRET })),
     refreshS: 300,
   });
+}
+
+/**
+ * The database, with the first batch after a push's timestamp is claimed held until `release`: that push is between its
+ * claim and its save, and `held` settles once it gets there.
+ */
+function holdingSave() {
+  let reached = () => {};
+  const held = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let claimed = false;
+  const db = new Proxy(env.DB, {
+    get(target, prop) {
+      if (prop === 'prepare')
+        return (query: string) => {
+          if (/^update .*"push_signed_at" = \?/i.test(query)) claimed = true;
+          return target.prepare(query);
+        };
+      if (prop === 'batch')
+        return async (statements: D1PreparedStatement[]) => {
+          if (claimed) {
+            claimed = false;
+            reached();
+            await released;
+          }
+          return target.batch(statements);
+        };
+      const value = Reflect.get(target, prop);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  return { db, held, release };
 }
 
 /** What a refusal leaves: the source's row and its snapshot, unchanged. */
@@ -283,6 +320,20 @@ describe('a push refused before its signature is trusted', () => {
     expect((await push('fast', { body: '{"price":3}', at: at + 29_000 })).status).toBe(409);
     expect((await push('fast', { body: '{"price":4}', at: at + 30_000 })).status).toBe(202);
     expect(JSON.parse((await o.scope.dataSources.snapshot('fast'))!.dataJson)).toEqual({ price: 4 });
+  });
+
+  it('keeps the newer of two pushes in flight together, whichever saves last: the older is refused with 409', async () => {
+    await addPushSource(o, 'raced', 'push');
+    const at = NOW + 18_000_000;
+    const { db, held, release } = holdingSave();
+    // The older push claims its second, then waits to save while the newer one is taken and saved.
+    const older = world(() => true, db).push('raced', { body: '{"price":1}', at });
+    await held;
+    expect((await world().push('raced', { body: '{"price":2}', at: at + 1000 })).status).toBe(202);
+    release();
+    const res = await older;
+    expect([res.status, await res.json()]).toEqual([409, { error: 'SignForge-Timestamp must not be older than the last push taken' }]);
+    expect(JSON.parse((await o.scope.dataSources.snapshot('raced'))!.dataJson)).toEqual({ price: 2 });
   });
 
   it("is a 404 like an unknown id for this org's token on another org's source id, which keeps its own token", async () => {
