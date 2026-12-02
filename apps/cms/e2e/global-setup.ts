@@ -277,6 +277,11 @@ export default async function globalSetup() {
         `FEED_STUB_URL:${feeds.url}`,
         '--var',
         `ANTHROPIC_BASE_URL:${anthropic.url}`,
+        // Square offered, so its accounts can add a location (square.spec.ts); Square itself is never reached.
+        '--var',
+        'SQUARE_APPLICATION_ID:sandbox-sq0idb-e2e',
+        '--var',
+        'SQUARE_APPLICATION_SECRET:e2e-square-secret',
         // GET /__scheduled runs the Cron Triggers' jobs: how a test makes the poller run now.
         '--test-scheduled',
       ],

@@ -65,9 +65,9 @@ test('add a calendar and a feed from the catalogue; a failing one says why, what
   await hydrated(owner);
   const now = owner.getByRole('region', { name: 'Feeding screens now' });
   await expect(now).toContainText('No data sources yet');
-  await expect(owner.getByRole('group', { name: 'Show' }).getByRole('button')).toHaveText(['All 26', 'Connected 0', 'Built 7', 'Planned 15', 'Later 4']);
+  await expect(owner.getByRole('group', { name: 'Show' }).getByRole('button')).toHaveText(['All 26', 'Connected 0', 'Built 8', 'Planned 14', 'Later 4']);
   // It opens on what can be used (#368): Built, with nothing planned or later among it.
-  await expect(owner.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Built 7' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(owner.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Built 8' })).toHaveAttribute('aria-pressed', 'true');
   await expect(owner.getByRole('main').getByRole('listitem').getByText('Planned', { exact: true })).toHaveCount(0);
   await expect(owner.getByText('The data your spots show, fetched and checked by our server, never by the screens.')).toBeVisible();
   // Selected without colour (#373): under forced colors the pressed filter's edge is thicker than the rest,
@@ -75,7 +75,7 @@ test('add a calendar and a feed from the catalogue; a failing one says why, what
   await owner.emulateMedia({ forcedColors: 'active' });
   const show = owner.getByRole('group', { name: 'Show' });
   const edge = (name: string) => show.getByRole('button', { name }).evaluate((b) => getComputedStyle(b).borderTopWidth);
-  expect(await edge('Built 7')).not.toBe(await edge('Connected 0'));
+  expect(await edge('Built 8')).not.toBe(await edge('Connected 0'));
   await show.getByRole('button', { name: 'All 26' }).focus();
   await owner.keyboard.press('Tab');
   await expect(show.getByRole('button', { name: 'Connected 0' })).toBeFocused();
@@ -87,7 +87,7 @@ test('add a calendar and a feed from the catalogue; a failing one says why, what
   await expect(owner.getByRole('main').getByRole('listitem').getByText('Built', { exact: true })).toHaveCount(0);
   await expect(owner.getByRole('main').getByRole('listitem').getByText('Planned', { exact: true }).first()).toBeVisible();
   // Built again is the page as it opens: no filter in the URL.
-  await owner.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Built 7' }).click();
+  await owner.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Built 8' }).click();
   await expect(owner).not.toHaveURL(/show=/);
   // A search with no filter chosen, as a bookmark has it, finds every connector, not only those built (review of #459).
   await owner.goto('/integrations?q=square');
