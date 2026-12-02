@@ -23,10 +23,13 @@ function writeMenu({ second = 'Dish 2', item = 'Item' } = {}) {
   writeFileSync(`${FEEDS_DIR}lunch.csv`, [`${item},Price,Description,Section`, ...rows.map((r) => r.join(','))].join('\r\n'));
 }
 
-/** Runs the poller now on this spot's source alone: other specs' sources wait, so their states stay theirs. */
+/**
+ * Runs the poller now on this spot's source alone: other specs' sources wait, so their states stay theirs. Its lease is
+ * cleared too, as the gap after its last poll would hold it otherwise (#89).
+ */
 async function pollNow(spotId: string, sourceId: string) {
   await d1(
-    `UPDATE data_sources SET next_poll_at = CASE WHEN org_id = ${orgOf(spotId)} AND id = '${sourceId}' THEN 0 ELSE 9007199254740991 END, etag = NULL, last_modified = NULL`,
+    `UPDATE data_sources SET next_poll_at = CASE WHEN org_id = ${orgOf(spotId)} AND id = '${sourceId}' THEN 0 ELSE 9007199254740991 END, leased_until = NULL, etag = NULL, last_modified = NULL`,
   );
   const res = await fetch(`http://127.0.0.1:${API_PORT}/__scheduled?cron=${encodeURIComponent('* * * * *')}`);
   expect(res.status).toBe(200);

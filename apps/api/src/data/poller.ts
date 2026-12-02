@@ -15,9 +15,15 @@
  * A provider source (one with a connection) is read through its connection's adapter instead
  * (../connectors), in the adapter's format, which must be the source's: the provider's fixed hosts only, with the connection's grant, refreshed
  * first when it runs out within REFRESH_MARGIN_MS, or once when the provider refuses the access
- * token. A refresh the provider refuses marks the connection `needs_reconnect`, and its sources
+ * token (../connectors/grants.ts). A refresh the provider refuses marks the connection `needs_reconnect`, and its sources
  * then fail as `needs-reconnect` without asking the provider again, until a person reconnects it.
  * Sources sharing a connection refresh it once per run.
+ *
+ * A provider's webhook (#89, ../connectors/square-webhook.ts) polls the sources it names at once (`pollNow`), and nudges
+ * the screens of each whose snapshot changed, as a push does (./ingest.ts). A source is never polled by two at once:
+ * each poll leases it (`leased_until`), and once saved holds it for POLL_GAP_MS from its start, so a burst of webhooks
+ * reads it once. A webhook for a source that is leased or within its gap makes it due instead: the cron polls it once
+ * that ends, and the poll in progress, when it saves, leaves it due.
  *
  * A news (`rss`) source whose photos are active gives its first stories the org's copies of their
  * photos, and once its snapshot is saved (so a refused one costs no fetches), queues the ones it
@@ -42,6 +48,7 @@ import {
   snapshotFit,
 } from '@signforge/player-core';
 import { manifestSummary } from '../device/manifests';
+import { queueNotices } from '../device/screens';
 import { type ConnectorDeps, connectorDeps, workerFetch } from '../connectors';
 import { ProviderError } from '../connectors/adapter';
 import { GrantError, type Held, reader } from '../connectors/grants';
@@ -76,6 +83,8 @@ export const POLLS_PER_RUN = 60;
  * claim holds it for its next backoff when that is longer.
  */
 const LEASE_MS = 3 * 60_000;
+/** The least time between the starts of two polls of a source, however many webhooks ask (#89). */
+const POLL_GAP_MS = 30_000;
 /** Fetches in flight to one host at once (docs/backend-plan.md, Limits), or through one connection. */
 const PER_HOST = 2;
 
@@ -119,21 +128,46 @@ interface Run {
   boundByOrg: Map<string, Map<string, BoundField[]>>;
   /** Per org, the sources its screens' desired manifests show photos for (#481, #486): for whether photos are shown, never for fit. */
   playedByOrg: Map<string, Set<string>>;
+  /** Per org, its screens' desired manifests, when a changed snapshot nudges them (`pollNow`); absent for the cron's run. */
+  nudgeByOrg?: Map<string, { screenId: string; manifestId: string }[]>;
 }
 
+type Deps = { now?: number; guards?: FetchGuards; connectors?: ConnectorDeps; photoQueue?: PhotoQueue };
+
 /** Run one poll pass at `now`. */
-export async function pollDataSources(
-  env: Env,
-  {
-    now = Date.now(),
-    guards = feedGuards(env, workerFetch),
-    connectors = connectorDeps(env),
-    photoQueue = cfPhotoQueue(env.FEED_IMAGES),
-  }: { now?: number; guards?: FetchGuards; connectors?: ConnectorDeps; photoQueue?: PhotoQueue } = {},
-): Promise<void> {
+export async function pollDataSources(env: Env, deps: Deps = {}): Promise<void> {
+  const now = deps.now ?? Date.now();
   // Read before any source is claimed: a bad setting fails the run with every source left due, none leased past its poll.
   const budget = photoBudget(env);
   const claimed = await claimDueDataSources(env.DB, now, { limit: POLLS_PER_RUN, leaseMs: LEASE_MS, backoffMaxMs: BACKOFF_MAX_MS });
+  await pollClaimed(env, claimed, { ...deps, now }, budget, false);
+}
+
+/**
+ * Poll `orgId`'s sources reading through `connectionId` now, for a webhook that says its account changed (#89), and nudge
+ * the screens of each whose snapshot changed. They are leased first, as the cron's claim leases them; one leased or
+ * within its gap is made due instead (`claimForConnection`).
+ */
+export async function pollNow(env: Env, orgId: string, connectionId: string, deps: Deps = {}): Promise<void> {
+  const now = deps.now ?? Date.now();
+  const budget = photoBudget(env);
+  const ids = await scoped(env.DB, orgId).dataSources.claimForConnection(connectionId, now, LEASE_MS);
+  await pollClaimed(
+    env,
+    ids.map((id) => ({ orgId, id })),
+    { ...deps, now },
+    budget,
+    true,
+  );
+}
+
+async function pollClaimed(
+  env: Env,
+  claimed: readonly { orgId: string; id: string }[],
+  { now = Date.now(), guards = feedGuards(env, workerFetch), connectors = connectorDeps(env), photoQueue = cfPhotoQueue(env.FEED_IMAGES) }: Deps,
+  budget: PhotoBudget,
+  nudge: boolean,
+): Promise<void> {
   const pass: Run = {
     env,
     now,
@@ -144,6 +178,7 @@ export async function pollDataSources(
     grants: new Map(),
     boundByOrg: new Map(),
     playedByOrg: new Map(),
+    ...(nudge && { nudgeByOrg: new Map() }),
   };
   // Load each org's claimed sources, snapshot versions, and published bound spots in one D1 batch per org.
   const idsByOrg = new Map<string, string[]>();
@@ -176,6 +211,7 @@ export async function pollDataSources(
       }
       pass.boundByOrg.set(orgId, bound);
       pass.playedByOrg.set(orgId, played);
+      pass.nudgeByOrg?.set(orgId, init.manifests);
       for (const item of init.rows) rowsByKey.set(`${orgId}:${item.source.id}`, { org, ...item });
     }),
   );
@@ -211,11 +247,12 @@ async function pollOne(run: Run, org: OrgScope, row: DataSourceRow, snapshotVers
   const photo = startPhotoPoll(row, hasBoundListImage(bound) || !!run.playedByOrg.get(org.orgId)?.has(row.id), now);
   try {
     if (!locator) throw new PollFailure('sealed-url');
-    const ok = { nextPollAt, failures: 0, lastError: null };
+    const ok = { nextPollAt, leasedUntil: now + POLL_GAP_MS, failures: 0, lastError: null };
     const res = await read(run, org, row, locator, photo);
     if (res.status === 'not-modified') {
       const { held } = await org.dataSources.savePoll(row.id, {
         source: ok,
+        claimedNextPollAt: row.nextPollAt,
         checkedAt: now,
         ...(photo ? { photos: { read: photo.read, hold: res.photos && { ...res.photos, budget: run.photoBudget } } } : {}),
       });
@@ -234,18 +271,22 @@ async function pollOne(run: Run, org: OrgScope, row: DataSourceRow, snapshotVers
     }
     const { held } = await org.dataSources.savePoll(row.id, {
       source,
+      claimedNextPollAt: row.nextPollAt,
       ...(snapshotChanged ? { snapshot: { version, fetchedAt: now, checkedAt: now, dataJson } } : { checkedAt: now }),
       ...(photo
         ? { photos: { read: photo.read, stories: res.stories ? { version, urls: res.stories } : null, hold: photos && { ...photos, budget: run.photoBudget } } }
         : {}),
     });
     await enqueueFeedPhotos(run.photoQueue, org.orgId, row.id, held);
+    const screens = run.nudgeByOrg?.get(org.orgId);
+    if (snapshotChanged && screens) await nudgeScreens(run.env, org, row.id, screens, now);
   } catch (e) {
     if (!(e instanceof PollFailure || e instanceof FetchError || e instanceof FeedError || e instanceof ProviderError || e instanceof GrantError)) throw e;
     const failures = row.failures + 1;
     const backoff = pollBackoffMs(row.refreshS, failures);
     await org.dataSources.savePoll(row.id, {
-      source: { nextPollAt: now + backoff, failures, lastError: e.code },
+      source: { nextPollAt: now + backoff, leasedUntil: now + POLL_GAP_MS, failures, lastError: e.code },
+      claimedNextPollAt: row.nextPollAt,
       ...(photo ? { photos: { read: photo.read } } : {}),
     });
   }
@@ -347,4 +388,26 @@ export function computeBoundFields(
   }
   if (!spots.length) return new Map<string, BoundField[]>();
   return boundFields(spots, [...new Set(locales.map((l) => l ?? PLAYER_LOCALE))]);
+}
+
+/**
+ * Tell the screens whose desired manifest reads source `id` to sync: now, or when the last nudge's gap ends (a push, #86,
+ * ./ingest.ts; a webhook's poll, #89).
+ */
+export async function nudgeScreens(
+  env: Pick<Env, 'ORGS' | 'PUBLISH_NOTICES'>,
+  org: OrgScope,
+  id: string,
+  screens: readonly { screenId: string; manifestId: string }[],
+  now: number,
+) {
+  if (!screens.length) return;
+  const at = await env.ORGS.get(env.ORGS.idFromName(org.orgId)).nudgeAt(id, now);
+  if (at === undefined) return;
+  const delaySeconds = Math.ceil((at - now) / 1000);
+  await queueNotices(
+    env,
+    screens.map(({ screenId, manifestId }) => ({ screenId, manifestId })),
+    { source: { orgId: org.orgId, id }, ...(delaySeconds > 0 && { delaySeconds }) },
+  );
 }

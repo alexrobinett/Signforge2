@@ -29,14 +29,13 @@
  * at most once every `NUDGE_GAP_MS` a source (../org-object.ts): a push within the gap waits for the next nudge.
  */
 import { canonicalJson, MAX_SNAPSHOT_BYTES, snapshotBytes } from '@signforge/contract';
-import { findPushSources, type OrgScope, scoped } from '@signforge/db';
+import { findPushSources, scoped } from '@signforge/db';
 import { FeedError, normaliseFeed } from '@signforge/feeds';
 import { snapshotFit } from '@signforge/player-core';
 import { boundedBytes } from '../body';
-import { queueNotices } from '../device/screens';
 import { openFeedUrl } from './cipher';
 import { sha256Hex } from './feed-photos';
-import { computeBoundFields } from './poller';
+import { computeBoundFields, nudgeScreens } from './poller';
 
 /** How far a push's timestamp may be behind the server's clock: an older one is a replay. */
 const REPLAY_WINDOW_S = 300;
@@ -61,7 +60,7 @@ const refuse = (status: number, error: string, headers: Record<string, string> =
   Response.json({ error }, { status, headers: { 'cache-control': 'no-store', ...headers } });
 
 /** Whether two strings are equal, in time that tells nothing of where they differ or how long either is. */
-async function same(a: string, b: string): Promise<boolean> {
+export async function same(a: string, b: string): Promise<boolean> {
   const [x, y] = await Promise.all([a, b].map((v) => crypto.subtle.digest('SHA-256', encoder.encode(v))));
   return crypto.subtle.timingSafeEqual(x!, y!);
 }
@@ -147,7 +146,7 @@ export async function ingest(env: IngestEnv, request: Request, id: string, clock
     const fetchedAt = Math.max(now, (previous?.fetchedAt ?? 0) + 1);
     if (!(await org.dataSources.savePoll(id, { source: ok, snapshot: { version, fetchedAt, checkedAt: now, dataJson }, claimed })).saved) return older();
     // Decided once saved, not on arrival: a nudge sent while this push was read and saved carried the old data.
-    await nudge(env, org, id, init.manifests, clock());
+    await nudgeScreens(env, org, id, init.manifests, clock());
     return Response.json({ version: fetchedAt }, { status: 202 });
   } catch (caught) {
     // A document nested past the stack's depth, which reading or measuring it recurses into, is malformed, not a 500.
@@ -166,17 +165,4 @@ function read(format: string, rowsPath: string | null, body: string): unknown {
   } catch (e) {
     throw new Refused('malformed', { cause: e });
   }
-}
-
-/** Tell the screens whose desired manifest reads source `id` to sync: now, or when the last nudge's gap ends. */
-async function nudge(env: IngestEnv, org: OrgScope, id: string, screens: readonly { screenId: string; manifestId: string }[], now: number) {
-  if (!screens.length) return;
-  const at = await env.ORGS.get(env.ORGS.idFromName(org.orgId)).nudgeAt(id, now);
-  if (at === undefined) return;
-  const delaySeconds = Math.ceil((at - now) / 1000);
-  await queueNotices(
-    env,
-    screens.map(({ screenId, manifestId }) => ({ screenId, manifestId })),
-    { source: { orgId: org.orgId, id }, ...(delaySeconds > 0 && { delaySeconds }) },
-  );
 }

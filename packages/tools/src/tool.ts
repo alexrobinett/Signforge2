@@ -147,11 +147,21 @@ export interface Connectors {
     authorization: { orgId: string; stateHash: string; verifierSealed: string },
     code: string,
     connection: { orgId: string; id: string },
-  ): Promise<{ credentialsSealed: string; account: string; scopes: string[]; expiresAt: number | null }>;
-  /** Revoke the sealed grant at the provider, where it can. A failure there is logged, not thrown: the credentials are deleted anyway. */
-  revoke(provider: string, connection: { orgId: string; id: string }, credentialsSealed: string): Promise<void>;
+  ): Promise<{ credentialsSealed: string; account: string; externalId: string | null; scopes: string[]; expiresAt: number | null }>;
   /**
-   * What the connection can read, for a person to pick a source's resource from (a Google account's calendars), read
+   * Revoke the sealed grant at the provider, where it can. `token`: this grant's access token only. `account`: the
+   * account's whole authorization of SignForge, unless another connection, in any org, holds a grant from the same
+   * account (`externalId`): then this token only, so that one keeps working (#89). A failure there is logged, not
+   * thrown: the credentials are deleted anyway.
+   */
+  revoke(
+    provider: string,
+    connection: { orgId: string; id: string; externalId: string | null },
+    credentialsSealed: string,
+    reach: 'token' | 'account',
+  ): Promise<void>;
+  /**
+   * What the connection can read, for a person to pick a source's resource from (a Google account's calendars, a Square account's locations), read
    * from the provider now with its grant, refreshed first where it runs out. A connection that cannot be read
    * through, or a provider that fails, is a `ToolError`.
    */

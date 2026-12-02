@@ -140,8 +140,8 @@ describe('the catalogue', () => {
   const all = CATALOGUE.flatMap((g) => g.items);
   const count = (show: Parameters<typeof shows>[1], sources: ListedSource[] = []) => all.filter((c) => shows(c, show, '', sources)).length;
 
-  it("has the board's connectors: 8 built (Google Sheets since #85, Webhook push since #86, Google Calendar since #87), 14 planned and 4 for later", () => {
-    expect([count('all'), count('built'), count('planned'), count('later')]).toEqual([26, 8, 14, 4]);
+  it("has the board's connectors: 9 built (Google Sheets since #85, Webhook push since #86, Google Calendar since #87, Square since #89), 13 planned and 4 for later", () => {
+    expect([count('all'), count('built'), count('planned'), count('later')]).toEqual([26, 9, 13, 4]);
   });
 
   it('counts a built connector as connected once the org has a source of its kind', () => {
@@ -151,7 +151,8 @@ describe('the catalogue', () => {
 
   it('finds a connector by its name or what it does', () => {
     expect(all.filter((c) => shows(c, 'all', 'calendar', [])).map((c) => c.name)).toEqual(['iCal URL', 'Google Calendar', 'Microsoft 365 / Outlook']);
-    expect(all.filter((c) => shows(c, 'built', 'SQUARE', [])).length).toBe(0);
+    expect(all.filter((c) => shows(c, 'built', 'SQUARE', [])).map((c) => c.name)).toEqual(['Square']);
+    expect(all.filter((c) => shows(c, 'built', 'DROPBOX', [])).length).toBe(0);
   });
 
   it("counts a connector's sources, and says when one fails", () => {

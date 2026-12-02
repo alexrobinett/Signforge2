@@ -30,10 +30,16 @@ const connectors: Connectors = {
   finish: async (_provider, authorization, code, connection) => {
     if (refuseCode) throw new ToolError('invalid_input', 'the provider refused the code (invalid_grant)');
     expect(authorization.verifierSealed).toBe(`verifier-for:${authorization.orgId}/${authorization.stateHash}`);
-    return { credentialsSealed: `grant:${connection.orgId}/${connection.id}:${code}`, account: 'facilities@example.test', scopes: ['read'], expiresAt: 1_000 };
+    return {
+      credentialsSealed: `grant:${connection.orgId}/${connection.id}:${code}`,
+      account: 'facilities@example.test',
+      externalId: 'ACCOUNT-1',
+      scopes: ['read'],
+      expiresAt: 1_000,
+    };
   },
-  revoke: async (_provider, connection, credentialsSealed) => {
-    revoked.push(`${connection.id}:${credentialsSealed}`);
+  revoke: async (_provider, connection, credentialsSealed, reach) => {
+    revoked.push(`${connection.id}:${credentialsSealed}:${reach}`);
   },
   resources: async (_org, connection) => [{ id: `calendar-of:${connection.id}`, name: 'Room 4B', kind: 'Room' }],
   read: async (_org, connection, resource, horizonDays) => ({
@@ -103,7 +109,10 @@ describe('connecting an account', () => {
       createdBy: 'user-editor',
     });
     expect(JSON.stringify(connection)).not.toContain('grant:');
-    expect(await owner.org.connections.get(connection.id)).toMatchObject({ credentialsSealed: `grant:${o.orgId}/${connection.id}:the-code` });
+    expect(await owner.org.connections.get(connection.id)).toMatchObject({
+      credentialsSealed: `grant:${o.orgId}/${connection.id}:the-code`,
+      externalId: 'ACCOUNT-1',
+    });
 
     // A replay of the same state.
     expect(await result('finish_connection', { oauthState, code: 'the-code' }, editor)).toMatchObject({ ok: false, error: 'not_found' });
@@ -199,11 +208,11 @@ describe('connecting an account', () => {
 });
 
 describe('disconnecting', () => {
-  it('revokes the grant and deletes a connection no source reads through', async () => {
+  it("revokes the account's grant and deletes a connection no source reads through", async () => {
     const c = await connect();
     const sealed = (await owner.org.connections.get(c.id))?.credentialsSealed;
     expect(await call('disconnect', { connectionId: c.id }, editor)).toEqual({ deleted: true, dataSourceIds: [] });
-    expect(revoked).toContain(`${c.id}:${sealed}`);
+    expect(revoked).toContain(`${c.id}:${sealed}:account`);
     expect(await owner.org.connections.get(c.id)).toBeUndefined();
   });
 

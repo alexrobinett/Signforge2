@@ -232,6 +232,14 @@ h1 {
   font-size: calc(var(--u) * 3.7);
   font-weight: 800;
 }
+/* Sold out: the row keeps its place, its words step back to the muted colour and its price says so. */
+.sold-out .name,
+.sold-out .price {
+  color: var(--muted);
+}
+.sold-out .price {
+  font-weight: 600;
+}
 .desc {
   font-size: calc(var(--u) * 2.8);
   color: var(--muted);

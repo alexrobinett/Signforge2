@@ -120,7 +120,7 @@ describe('a menu-board spot fed by a CSV link', () => {
     expect(held[0]?.data).toHaveProperty('rows.length', 2 * MAX);
     const items = played(held, NOW);
     expect(items).toHaveLength(MAX);
-    expect(items[0]).toEqual({ name: 'Dish 1', price: '4.00', description: '', tag: 'Vegan' });
+    expect(items[0]).toEqual({ name: 'Dish 1', price: '4.00', soldOut: false, description: '', tag: 'Vegan' });
   });
 
   it('plays the edited file after the next poll and sync', async () => {
@@ -129,7 +129,7 @@ describe('a menu-board spot fed by a CSV link', () => {
     const next = (await sync(Object.fromEntries(held.map((s) => [s.id, s.version])))).snapshots;
     expect(next).toHaveLength(1);
     held = next;
-    expect(played(held, NOW + 5 * MIN)[1]).toEqual({ name: 'Dish 2', price: '$11', description: '', tag: '' });
+    expect(played(held, NOW + 5 * MIN)[1]).toEqual({ name: 'Dish 2', price: '$11', soldOut: false, description: '', tag: '' });
   });
 
   it('fails as malformed, missing-column or too-large, with the last good snapshot kept and nothing new sent', async () => {

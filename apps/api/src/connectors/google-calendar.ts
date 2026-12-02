@@ -78,7 +78,7 @@ export function googleCalendar(env: Pick<Env, 'GOOGLE_CALENDAR_CLIENT_ID' | 'GOO
       try {
         const { id } = await getJson(http, grant, `${API}/users/me/calendarList/primary?fields=id`);
         if (typeof id !== 'string' || !id) throw new ProviderError('malformed', "Google's answer named no primary calendar");
-        return { grant, scopes, account: id };
+        return { grant, scopes, account: id, externalId: null };
       } catch (e) {
         await client.revoke(grant, http).catch(() => undefined);
         throw e;

@@ -20,6 +20,7 @@ export {
 } from './google-calendar';
 export { rendition } from './renditions';
 export { sheetCsvUrl, sheetNotPublished } from './sheets';
+export { SQUARE_COLUMNS, type SquareMenu, type SquareRead, squareMenu } from './square';
 export { FEED_URL_PROBLEMS, feedUrlProblem, type FeedUrlProblem } from './url';
 export {
   parseCalendar,

@@ -2282,6 +2282,29 @@ export function scoped(d1: D1Database, orgId: string) {
           locales: screenLocales.length ? screenLocales.map((r) => r.locale) : [settings[0]?.locale ?? null],
         };
       },
+      /**
+       * Claim the sources reading through `connectionId` for a poll now (a webhook's, #89), as `claimDueDataSources`
+       * does: their next poll moved `leaseMs` on and leased, so a run that overlaps does not fetch them too. A source
+       * whose lease or gap (`leasedUntil`) has not ended is not claimed: it is made due now instead, so the cron polls it
+       * once that ends, and the poll in progress keeps it due when it saves (`savePoll`'s `claimedNextPollAt`). The
+       * claimed ids.
+       */
+      claimForConnection: async (connectionId: string, now: number, leaseMs: number) => {
+        const ds = s.dataSources;
+        const mine = and(eq(ds.orgId, orgId), eq(ds.connectionId, connectionId));
+        const [, claimed] = await db.batch([
+          db
+            .update(ds)
+            .set({ nextPollAt: sql`MIN(${ds.nextPollAt}, ${now})` })
+            .where(and(mine, gt(ds.leasedUntil, now))),
+          db
+            .update(ds)
+            .set({ nextPollAt: now + leaseMs, leasedUntil: now + leaseMs })
+            .where(and(mine, or(isNull(ds.leasedUntil), lte(ds.leasedUntil, now))))
+            .returning({ id: ds.id }),
+        ]);
+        return claimed.map((r) => r.id);
+      },
       /** The sources that read through `connectionId`. */
       usingConnection: (connectionId: string) =>
         db
@@ -2366,15 +2389,17 @@ export function scoped(d1: D1Database, orgId: string) {
        * and either a changed `snapshot` or, when the feed still says the same, its new `checkedAt`.
        * A news source's poll also passes `photos` (./feed-photos.ts): its writes and optional photo
        * holds then stand only if the source is still the row the poll read, and a reread is left due
-       * if not. A push passes the timestamp it `claimed` (`claimPush`): its writes then stand only if no later push
-       * has claimed one since, so the older of two pushes in flight cannot save last (#724). Returns the photo URLs held
-       * for queueing, and whether the source's writes stood. Throws `NotInOrgError` if the source does not belong to
-       * this org without an extra read.
+       * if not. A poll passes `claimedNextPollAt`, the next poll its claim set: a source made due earlier since (a
+       * webhook's, #89) stays due. A push passes the timestamp it `claimed` (`claimPush`): its writes then stand only
+       * if no later push has claimed one since, so the older of two pushes in flight cannot save last (#724). Returns
+       * the photo URLs held for queueing, and whether the source's writes stood. Throws `NotInOrgError` if the source
+       * does not belong to this org without an extra read.
        */
       savePoll: async (
         dataSourceId: string,
         poll: {
           source: RowPatch<typeof s.dataSources> & { nextPollAt: number };
+          claimedNextPollAt?: number;
           snapshot?: Snapshot;
           checkedAt?: number;
           photos?: PollPhotos;
@@ -2395,9 +2420,13 @@ export function scoped(d1: D1Database, orgId: string) {
           })
           .from(sql`(SELECT 1)`);
         // Not `stage.update`: a poll leaves the row's version alone, so it never makes a person's edit stale.
+        const nextPollAt =
+          poll.claimedNextPollAt === undefined
+            ? poll.source.nextPollAt
+            : sql`CASE WHEN ${ds.nextPollAt} < ${poll.claimedNextPollAt} THEN ${ds.nextPollAt} ELSE ${poll.source.nextPollAt} END`;
         const sourceWrite = db
           .update(ds)
-          .set(updateSet(ds, strip({ ...poll.source, ...photos?.patch })))
+          .set(updateSet(ds, strip({ ...poll.source, nextPollAt, ...photos?.patch })))
           .where(and(mine, photos?.sameVersion, stillClaimed))
           .returning({ id: ds.id });
         type BatchQuery = Parameters<Db['batch']>[0][number];
@@ -2454,6 +2483,18 @@ export function scoped(d1: D1Database, orgId: string) {
         changeGrant(id, from, { ...grant, status: 'active', lastError: null }),
       /** The provider refused the grant the poller read: a person must connect it again. */
       markNeedsReconnect: (id: string, from: string, lastError: string) => changeGrant(id, from, { status: 'needs_reconnect', lastError }),
+      /**
+       * Take a webhook sent at `sentAt` (the provider's clock, ms) for active connection `id` (#89): true if it is newer
+       * than the newest taken, false for an older or the same one (a replay), or for a connection not active. One
+       * statement, so two deliveries of one event cannot both take it.
+       */
+      claimEvent: async (id: string, sentAt: number) =>
+        (await db
+          .update(cn)
+          .set({ lastEventAt: sentAt })
+          .where(and(eq(cn.orgId, orgId), eq(cn.id, id), eq(cn.status, 'active'), or(isNull(cn.lastEventAt), lt(cn.lastEventAt, sentAt))))
+          .returning({ id: cn.id })
+          .get()) !== undefined,
       authorizations: {
         ...authorizations,
         /** The live authorization whose state hashes to `stateHash`, in this org. */

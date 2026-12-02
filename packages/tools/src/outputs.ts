@@ -1144,7 +1144,7 @@ export const outputs = {
         z.object({
           id: z.string().describe("A source's resource"),
           name: z.string(),
-          kind: z.string().describe('What it is: Room, Shared calendar, Your calendar'),
+          kind: z.string().describe('What it is: Room, Shared calendar, Your calendar, Location'),
         }),
       )
       .describe('What the account can read'),

@@ -21,6 +21,7 @@ import {
   AlertDialogTitle,
 } from '~/components/ui/alert-dialog';
 import { Button } from '~/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '~/components/ui/dialog';
 import { Input } from '~/components/ui/input';
 import {
   CATALOGUE,
@@ -442,6 +443,8 @@ function Accounts({
   sources: ListedSource[];
   canManage: boolean;
 }) {
+  const canPublish = useCanPublish();
+  const pickResource = useAppStore((s) => s.pickResource);
   const connecting = useAppStore((s) => s.integrations.connecting);
   const error = useAppStore((s) => s.integrations.connectError);
   const connect = useAppStore((s) => s.connect);
@@ -479,6 +482,16 @@ function Accounts({
                       {busy(c.id, 'connect') ? 'Opening…' : 'Reconnect'}
                     </Button>
                   )}
+                  {c.status === 'active' && RESOURCE_WORD[c.provider] && canPublish && (
+                    <Button
+                      variant="outline"
+                      disabled={connecting !== null}
+                      onClick={() => void pickResource(c)}
+                      aria-label={`Add a ${RESOURCE_WORD[c.provider]} from ${c.account}`}
+                    >
+                      Add a {RESOURCE_WORD[c.provider]}
+                    </Button>
+                  )}
                   {c.status !== 'disconnected' && (
                     <Button variant="outline" disabled={connecting !== null} onClick={() => askToDisconnect(c)} aria-label={`Disconnect ${c.account}`}>
                       Disconnect
@@ -502,7 +515,57 @@ function Accounts({
         {disconnecting ? null : error}
       </p>
       <ConfirmDisconnect orgId={orgId} sources={sources} />
+      <PickResource orgId={orgId} />
     </section>
+  );
+}
+
+/** What a source reads at each provider a person adds one from here: a Square location (#89). */
+const RESOURCE_WORD: Record<string, string> = { square: 'location' };
+
+/** Adds a source from one of what a connection can read, listed by the provider now: a Square location, for a Menu board. */
+function PickResource({ orgId }: { orgId: string }) {
+  const picking = useAppStore((s) => s.integrations.picking);
+  const pending = useAppStore((s) => s.integrations.pending);
+  const error = useAppStore((s) => s.integrations.error);
+  const pick = useAppStore((s) => s.pickResource);
+  const add = useAppStore((s) => s.addResourceSource);
+  const focusBack = useAppStore((s) => s.focusBack);
+  const word = picking ? (RESOURCE_WORD[picking.connection.provider] ?? 'source') : 'source';
+  return (
+    <Dialog open={picking !== null} onOpenChange={(open) => !open && void pick(null)}>
+      <DialogContent onCloseAutoFocus={(e) => focusBack('pick', e)}>
+        <DialogHeader>
+          <DialogTitle className="break-words">
+            Add a {word} from {picking?.connection.account}
+          </DialogTitle>
+          <DialogDescription>
+            Its items, prices and sold-out flags become a table a Menu board can show, choosing a category in its Source section. SignForge reads it every five
+            minutes, and at once when Square says something changed.
+          </DialogDescription>
+        </DialogHeader>
+        {picking?.resources === null && !error && (
+          <p className="text-sm text-muted-foreground">
+            Reading the {word}s from {providerName(picking.connection.provider)}…
+          </p>
+        )}
+        {picking?.resources?.length === 0 && <p className="text-sm text-muted-foreground">This account has no open {word}s.</p>}
+        {picking?.resources?.length ? (
+          <ul className="flex flex-col gap-2">
+            {picking.resources.map((r) => (
+              <li key={r.id}>
+                <Button variant="outline" className="w-full justify-start" disabled={pending} onClick={() => void add(orgId, r)}>
+                  {r.name}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <p role="alert" className="text-sm font-medium text-destructive empty:hidden">
+          {error}
+        </p>
+      </DialogContent>
+    </Dialog>
   );
 }
 

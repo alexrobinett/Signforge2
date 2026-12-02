@@ -2102,7 +2102,8 @@ describe('photos switched off', () => {
     const at = NOW + 5 * MIN;
     await whilePollFetches(at, rss.guards, async () => {
       expect(await setPhotos(id, true)).toMatchObject({ ok: true });
-      await poll({ now: at + MIN, guards: rss.guards });
+      // Past the in-flight poll's lease: a run cannot claim the source before (#89).
+      await poll({ now: at + 4 * MIN, guards: rss.guards });
       expect((await snapshot(id)).items[0]?.image).toEqual({ file: sha, thumb: sha });
       expect(await setPhotos(id, false)).toMatchObject({ ok: true });
     });
@@ -2111,7 +2112,7 @@ describe('photos switched off', () => {
     await poll({ now: at + 5 * MIN, guards: rss.guards });
 
     expect((await snapshot(id)).items[0]?.image).toBeUndefined();
-    expect(afterSnapshot?.checkedAt).toBe(at + MIN);
+    expect(afterSnapshot?.checkedAt).toBe(at + 4 * MIN);
     expect(afterRace).toMatchObject({ photos: false, etag: null, lastModified: null, photoUrlsJson: null });
     expect(afterRace?.nextPollAt).toBeLessThanOrEqual(at);
     expect(rss.requests).toHaveLength(3);

@@ -444,8 +444,12 @@ function keepProblem(offer: Offer, was: Record<string, unknown>, data: Record<st
     const before = Array.isArray(was[name]) ? was[name].filter(isRow) : [];
     const after = data[name].filter(isRow);
     const { pairs, added } = matchRows(def.item, before, after);
+    // A cell a row lacks is its property's default, as a screen draws it: a row saved before the template gained a
+    // property (Menu board's sold-out flag, #89) keeps it when the fill writes the default.
+    const cell = (row: Record<string, unknown> | undefined, k: string, d: ListItemFieldDef) => row?.[k] ?? ('default' in d ? d.default : undefined);
     const kept = (k: string, d: ListItemFieldDef) =>
-      pairs.every(([i, j]) => same(after[j]?.[k], before[i]?.[k])) && added.every((j) => same(after[j]?.[k], d.type === 'image' ? undefined : startValue(d)));
+      pairs.every(([i, j]) => same(cell(after[j], k, d), cell(before[i], k, d))) &&
+      added.every((j) => same(after[j]?.[k], d.type === 'image' ? undefined : startValue(d)));
     for (const [k, d] of Object.entries(def.item)) if (!WRITES.has(d.type) && !kept(k, d)) return `the agent does not change "${name}.${k}"`;
   }
   for (const name of Object.keys(data)) if (!Object.hasOwn(offer.manifest.fields, name)) return `unknown field "${name}"`;

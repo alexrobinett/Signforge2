@@ -1234,6 +1234,11 @@ export const dataSources = sqliteTable(
     /** Moves on when a photo delivery invalidates RSS validators, even if they were already clear. */
     photoGeneration: integer('photo_generation').notNull().default(0),
     nextPollAt: integer('next_poll_at').notNull().default(0),
+    /**
+     * No poll of it starts before this (#89): while a poll runs, its lease; once saved, its start plus the gap a
+     * webhook's polls keep (apps/api src/data/poller.ts). Null for a source never polled.
+     */
+    leasedUntil: integer('leased_until'),
     etag: text('etag'),
     lastModified: text('last_modified'),
     failures: integer('failures').notNull().default(0),
@@ -1444,10 +1449,17 @@ export const connections = sqliteTable(
     createdBy: text('created_by').notNull(),
     /** Why the provider last refused, as a category (`invalid_grant`), never its body. */
     lastError: text('last_error'),
+    /**
+     * The provider's own id for the account, which its webhooks name (Square's merchant id, #89): not a secret. Null
+     * for a provider without webhooks.
+     */
+    externalId: text('external_id'),
+    /** When the newest webhook taken for it was sent, by the provider's clock (ms): an older or the same one is a replay. */
+    lastEventAt: integer('last_event_at'),
     createdAt: created(),
     updatedAt: updated(),
   },
-  (t) => [uniqueIndex('connections_org_id_uq').on(t.orgId, t.id)],
+  (t) => [uniqueIndex('connections_org_id_uq').on(t.orgId, t.id), index('connections_external_id').on(t.provider, t.externalId)],
 );
 
 /**

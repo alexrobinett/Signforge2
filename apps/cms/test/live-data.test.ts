@@ -2,7 +2,8 @@
 // normalised feed through canonicalJson, which sorts every object's keys.
 import { madeBySpotEditor } from '@signforge/compiler/weather';
 import { canonicalJson, liveSources, parseTemplateManifest, readPath, type FieldDef, type TemplateManifest } from '@signforge/contract';
-import { parseCalendar, parseNews } from '@signforge/feeds';
+import { parseCalendar, parseNews, SQUARE_COLUMNS } from '@signforge/feeds';
+import menuBoard from '@signforge/template-menu-board/template.json';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import twoSources from '../e2e/fixtures/two-sources/template.json';
@@ -193,6 +194,10 @@ describe('a table template (issue #84)', () => {
   it('guesses each column by its name or a usual other word, and gives each property without a default a column', () => {
     expect(guessMapping(items, ['Section', 'Item', 'Cost', 'Notes'])).toEqual({ columns: { name: 'Item', price: 'Cost' } });
     expect(guessMapping(items, ['A', 'B', 'Description'])).toEqual({ columns: { name: 'A', price: 'B', description: 'Description' } });
+    // A Square location's table (#89): Menu board's sold-out flag by its label.
+    expect(guessMapping(menuBoard.fields.items as Extract<FieldDef, { type: 'list' }>, [...SQUARE_COLUMNS])).toEqual({
+      columns: { name: 'Name', description: 'Description', price: 'Price', soldOut: 'Sold out' },
+    });
     // Property names an org template chose, which are also every object's keys.
     const odd: Extract<FieldDef, { type: 'list' }> = JSON.parse(
       '{"type":"list","label":"Rows","item":{"constructor":{"type":"text","label":"Maker"},"toString":{"type":"text","label":"Label","default":""}}}',

@@ -148,14 +148,16 @@ const finishConnection = defineTool({
       // biome-ignore lint/style/useErrorCause: the cause is passed, in the options argument.
       throw new ToolError(e.code, e.message, e.details, true, { cause: e });
     }
-    // Not stored if this call loses (a twin callback for the same state committed first): revoke it then.
-    onDiscard(() => connectors.revoke(pending.provider, { orgId: org.orgId, id: target.id }, grant.credentialsSealed));
+    // Not stored if this call loses (a twin callback for the same state committed first): revoke it then, its token
+    // only, as the account may have granted other connections that same authorization.
+    onDiscard(() => connectors.revoke(pending.provider, { orgId: org.orgId, id: target.id, externalId: grant.externalId }, grant.credentialsSealed, 'token'));
     if (fresh) write(fresh);
     // Its sources failed while it needed reconnecting, backing off for hours: poll them now.
     else write(org.dataSources.stage.pollAgain(target.id));
     const connection = write(
       org.connections.stage.update(target, {
         account: grant.account,
+        externalId: grant.externalId,
         scopesJson: JSON.stringify(grant.scopes),
         credentialsSealed: grant.credentialsSealed,
         expiresAt: grant.expiresAt,
@@ -184,7 +186,8 @@ const disconnect = defineTool({
   handler: async ({ org, input, write, services: { connectors } }) => {
     const row = await requireConnection(org, input.connectionId);
     // Before the batch: a failed batch leaves the grant revoked, and the next poll marks it needs_reconnect.
-    if (row.credentialsSealed) await connectors.revoke(row.provider, { orgId: org.orgId, id: row.id }, row.credentialsSealed);
+    if (row.credentialsSealed)
+      await connectors.revoke(row.provider, { orgId: org.orgId, id: row.id, externalId: row.externalId }, row.credentialsSealed, 'account');
     const dataSourceIds = (await org.dataSources.usingConnection(row.id)).map((d) => d.id);
     if (dataSourceIds.length) write(org.connections.stage.update(row, { status: 'disconnected', credentialsSealed: null, expiresAt: null, lastError: null }));
     else write(org.connections.stage.delete(row.id));
@@ -203,7 +206,7 @@ const listConnectionResources = defineTool({
   output: outputs.find_connection_resources,
   example: { connectionId: 'con_example' },
   handler: async ({ org, input, scopes, services: { connectors, rateLimit } }) => {
-    // A shared calendar's id is its owner's email: what the account sees is as private as what it reads (#122).
+    // What an account can read is as private as what it reads (#122): a shared calendar's id is its owner's email.
     if (!scopes.includes('content:publish'))
       throw new ToolError('forbidden', "Reading through a person's connection needs the right to publish: ask someone who may publish to set the source up");
     if (!(await rateLimit('table_read'))) throw new ToolError('rate_limited', 'too many reads; wait a minute and try again');

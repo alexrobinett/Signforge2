@@ -13,7 +13,7 @@ export { newId } from './ids';
 export { StaleVersionError, type Staged, type Write } from './writes';
 export { published, draftChanged, contentJson, type DraftRow, type PublishedPlaylist } from './drafts';
 export { findDeviceScreen, type DeviceScreen, type ScreenRelease } from './device';
-export { claimDueDataSources, findPushSources } from './poller';
+export { claimDueDataSources, findConnections, findPushSources, othersHoldGrant } from './poller';
 export { PUSH_FORMATS } from './schema';
 export { collectPairing, startPairing, PAIRING_TTL_MS, type PairingCollected } from './pairing';
 export { findMembership, isLastOwnerRefusal, memberOrgNames, memberships, organizationExists, orgMembers, startingOrg } from './members';

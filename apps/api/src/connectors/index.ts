@@ -3,11 +3,13 @@
  * `Connectors`, which the connection tools (`@signforge/tools`) call to start and finish an
  * OAuth authorization and to revoke a grant. Tokens stay here: the tools get sealed values only.
  */
+import { othersHoldGrant } from '@signforge/db';
 import { type Connectors, ToolError } from '@signforge/tools';
 import { b64url } from '../data/cipher';
 import { type ProviderAdapter, ProviderError, providerFetch } from './adapter';
 import { googleCalendar } from './google-calendar';
 import { GrantError, type Reader, reader } from './grants';
+import { square } from './square';
 import { openGrant, openVerifier, sealGrant, sealVerifier } from './vault';
 
 /**
@@ -15,7 +17,7 @@ import { openGrant, openVerifier, sealGrant, sealVerifier } from './vault';
  * not configured. Each connector ticket (Google Calendar, Sheets, Square, Slack) adds its own;
  * tests use a fake provider (test/fake-provider.ts).
  */
-const ADAPTERS: readonly ((env: Env) => ProviderAdapter | undefined)[] = [googleCalendar];
+const ADAPTERS: readonly ((env: Env) => ProviderAdapter | undefined)[] = [googleCalendar, square];
 
 /** The path the providers send the browser back to (api/connections.ts), registered with each provider's OAuth client. */
 export const CALLBACK_PATH = '/api/connections/callback';
@@ -86,8 +88,12 @@ export function connectorsFor(env: Env, deps: ConnectorDeps, redirectUri: string
       const codeVerifier = await openVerifier(env, authorization, authorization.verifierSealed);
       if (codeVerifier === undefined) throw new ToolError('invalid_input', 'this authorization can no longer be finished (its key changed); start again');
       try {
-        const { grant, account, scopes } = await adapter.exchange({ code, codeVerifier, redirectUri }, providerFetch(adapter, deps.fetch), Date.now());
-        return { credentialsSealed: await sealGrant(env, connection, grant), account, scopes, expiresAt: grant.expiresAt };
+        const { grant, account, externalId, scopes } = await adapter.exchange(
+          { code, codeVerifier, redirectUri },
+          providerFetch(adapter, deps.fetch),
+          Date.now(),
+        );
+        return { credentialsSealed: await sealGrant(env, connection, grant), account, externalId, scopes, expiresAt: grant.expiresAt };
       } catch (e) {
         if (!(e instanceof ProviderError)) throw e;
         // biome-ignore lint/style/useErrorCause: the cause is passed, in the options argument.
@@ -95,12 +101,13 @@ export function connectorsFor(env: Env, deps: ConnectorDeps, redirectUri: string
       }
     },
 
-    revoke: async (provider, connection, credentialsSealed) => {
+    revoke: async (provider, connection, credentialsSealed, reach) => {
       const adapter = deps.adapters.find((a) => a.provider === provider);
       const grant = await openGrant(env, connection, credentialsSealed);
       if (!adapter?.revoke || !grant) return;
+      const shared = reach === 'token' || (connection.externalId !== null && (await othersHoldGrant(env.DB, provider, connection.externalId, connection)));
       try {
-        await adapter.revoke(grant, providerFetch(adapter, deps.fetch));
+        await adapter.revoke(grant, providerFetch(adapter, deps.fetch), shared ? 'token' : 'account');
       } catch (e) {
         if (!(e instanceof ProviderError)) throw e;
         console.warn(`[connectors] ${provider} did not revoke connection ${connection.id} (${e.code}); its credentials are deleted anyway`);

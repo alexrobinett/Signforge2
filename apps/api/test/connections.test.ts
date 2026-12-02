@@ -333,7 +333,7 @@ describe('a provider data source', () => {
     expect(await org().connections.get(connectionId)).toMatchObject({ status: 'active', lastError: null });
     for (const id of ['rooms-a', 'rooms-b']) expect(await org().dataSources.get(id)).toMatchObject({ nextPollAt: 0, failures: 0, lastError: null });
     fake.resources.set('rooms', { events: [{ title: 'Retro' }] });
-    await poll(Date.now());
+    await poll(expiresAt + 11 * 60_000);
     for (const id of ['rooms-a', 'rooms-b']) {
       expect(await org().dataSources.get(id)).toMatchObject({ failures: 0, lastError: null });
       expect(JSON.parse((await org().dataSources.snapshot(id))?.dataJson ?? 'null')).toEqual({ events: [{ title: 'Retro' }] });

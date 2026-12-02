@@ -1,0 +1,223 @@
+{
+  "location": {
+    "id": "L1MAIN",
+    "name": "Main St",
+    "merchant_id": "MERCHANT1",
+    "status": "ACTIVE",
+    "language_code": "en-US",
+    "currency": "USD",
+    "timezone": "America/New_York"
+  },
+  "objects": [
+    {
+      "type": "ITEM",
+      "id": "LATTE",
+      "version": 1,
+      "is_deleted": false,
+      "present_at_all_locations": true,
+      "item_data": {
+        "name": "Latte",
+        "description_html": "<p>Double shot, steamed milk</p>",
+        "description_plaintext": "Double shot, steamed milk",
+        "categories": [{ "id": "COFFEE", "ordinal": 0 }],
+        "reporting_category": { "id": "COFFEE", "ordinal": 0 },
+        "variations": [
+          {
+            "type": "ITEM_VARIATION",
+            "id": "LATTE-12",
+            "present_at_all_locations": true,
+            "item_variation_data": {
+              "item_id": "LATTE",
+              "name": "12 oz",
+              "ordinal": 0,
+              "pricing_type": "FIXED_PRICING",
+              "price_money": { "amount": 450, "currency": "USD" }
+            }
+          },
+          {
+            "type": "ITEM_VARIATION",
+            "id": "LATTE-16",
+            "present_at_all_locations": true,
+            "item_variation_data": {
+              "item_id": "LATTE",
+              "name": "16 oz",
+              "ordinal": 1,
+              "pricing_type": "FIXED_PRICING",
+              "price_money": { "amount": 525, "currency": "USD" },
+              "location_overrides": [{ "location_id": "L1MAIN", "price_money": { "amount": 495, "currency": "USD" } }]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "ITEM",
+      "id": "CROISSANT",
+      "present_at_all_locations": true,
+      "item_data": {
+        "name": "Croissant",
+        "description_plaintext": "Butter, laminated daily",
+        "categories": [{ "id": "BAKERY", "ordinal": 0 }],
+        "variations": [
+          {
+            "type": "ITEM_VARIATION",
+            "id": "CROISSANT-R",
+            "present_at_all_locations": true,
+            "item_variation_data": {
+              "item_id": "CROISSANT",
+              "name": "Regular",
+              "pricing_type": "FIXED_PRICING",
+              "price_money": { "amount": 325, "currency": "USD" },
+              "track_inventory": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "ITEM",
+      "id": "MUFFIN",
+      "present_at_all_locations": true,
+      "item_data": {
+        "name": "Blueberry muffin",
+        "categories": [{ "id": "BAKERY", "ordinal": 1 }],
+        "variations": [
+          {
+            "type": "ITEM_VARIATION",
+            "id": "MUFFIN-R",
+            "present_at_all_locations": true,
+            "item_variation_data": {
+              "item_id": "MUFFIN",
+              "name": "Regular",
+              "pricing_type": "FIXED_PRICING",
+              "price_money": { "amount": 375, "currency": "USD" },
+              "location_overrides": [{ "location_id": "L1MAIN", "sold_out": true }]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "ITEM",
+      "id": "SCONE",
+      "present_at_all_locations": true,
+      "item_data": {
+        "name": "Scone",
+        "categories": [{ "id": "BAKERY", "ordinal": 2 }],
+        "variations": [
+          {
+            "type": "ITEM_VARIATION",
+            "id": "SCONE-R",
+            "present_at_all_locations": true,
+            "item_variation_data": {
+              "item_id": "SCONE",
+              "name": "Regular",
+              "pricing_type": "FIXED_PRICING",
+              "price_money": { "amount": 350, "currency": "USD" },
+              "track_inventory": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "ITEM",
+      "id": "CATERING",
+      "present_at_all_locations": true,
+      "item_data": {
+        "name": "Catering tray",
+        "categories": [{ "id": "BAKERY", "ordinal": 3 }],
+        "variations": [
+          {
+            "type": "ITEM_VARIATION",
+            "id": "CATERING-R",
+            "present_at_all_locations": true,
+            "item_variation_data": { "item_id": "CATERING", "name": "Regular", "pricing_type": "VARIABLE_PRICING" }
+          }
+        ]
+      }
+    },
+    {
+      "type": "ITEM",
+      "id": "UPTOWN-ONLY",
+      "present_at_all_locations": false,
+      "present_at_location_ids": ["L2UPTOWN"],
+      "item_data": {
+        "name": "Uptown special",
+        "variations": [
+          {
+            "type": "ITEM_VARIATION",
+            "id": "UPTOWN-R",
+            "present_at_all_locations": false,
+            "present_at_location_ids": ["L2UPTOWN"],
+            "item_variation_data": { "name": "Regular", "price_money": { "amount": 600, "currency": "USD" } }
+          }
+        ]
+      }
+    },
+    {
+      "type": "ITEM",
+      "id": "NOT-HERE",
+      "present_at_all_locations": true,
+      "absent_at_location_ids": ["L1MAIN"],
+      "item_data": {
+        "name": "Seasonal cider",
+        "variations": [
+          {
+            "type": "ITEM_VARIATION",
+            "id": "CIDER-R",
+            "present_at_all_locations": true,
+            "item_variation_data": { "name": "Regular", "price_money": { "amount": 400, "currency": "USD" } }
+          }
+        ]
+      }
+    },
+    {
+      "type": "ITEM",
+      "id": "OLD",
+      "present_at_all_locations": true,
+      "item_data": {
+        "name": "Pumpkin loaf",
+        "is_archived": true,
+        "variations": [
+          {
+            "type": "ITEM_VARIATION",
+            "id": "OLD-R",
+            "present_at_all_locations": true,
+            "item_variation_data": { "name": "Regular", "price_money": { "amount": 300, "currency": "USD" } }
+          }
+        ]
+      }
+    }
+  ],
+  "related": [
+    { "type": "CATEGORY", "id": "COFFEE", "category_data": { "name": "Coffee" } },
+    { "type": "CATEGORY", "id": "BAKERY", "category_data": { "name": "Bakery" } }
+  ],
+  "counts": [
+    {
+      "catalog_object_id": "CROISSANT-R",
+      "catalog_object_type": "ITEM_VARIATION",
+      "state": "IN_STOCK",
+      "location_id": "L1MAIN",
+      "quantity": "12",
+      "calculated_at": "2026-12-02T15:00:00Z"
+    },
+    {
+      "catalog_object_id": "SCONE-R",
+      "catalog_object_type": "ITEM_VARIATION",
+      "state": "IN_STOCK",
+      "location_id": "L1MAIN",
+      "quantity": "0",
+      "calculated_at": "2026-12-02T15:00:00Z"
+    },
+    {
+      "catalog_object_id": "SCONE-R",
+      "catalog_object_type": "ITEM_VARIATION",
+      "state": "IN_STOCK",
+      "location_id": "L2UPTOWN",
+      "quantity": "8",
+      "calculated_at": "2026-12-02T15:00:00Z"
+    }
+  ]
+}
