@@ -593,7 +593,7 @@ describe('push sources (#86)', () => {
     expect(dataSource).toMatchObject({ format: 'push-table', rowsPath: 'items' });
   });
 
-  it('refuses a push source a URL, a refresh, half a pair, and the pair on any other format', async () => {
+  it('refuses a push source a URL, a connection, a refresh, half a pair, and the pair on any other format or through a connection', async () => {
     const paths = async (input: Record<string, unknown>) => {
       const r = await dispatch(registry, 'save_data_source', input, pusher);
       if (r.ok) throw new Error('saved');
@@ -605,6 +605,11 @@ describe('push sources (#86)', () => {
     expect(await paths({ name: 'x', format: 'json', feedUrl: 'https://a.example.com/', signingSecret: SECRET })).toEqual(['signingSecret']);
     expect(await paths({ dataSourceId: 'till', signingSecret: SECRET })).toEqual(['ingestToken', 'signingSecret']);
     expect(await paths({ dataSourceId: 'till', feedUrl: 'https://a.example.com/' })).toEqual(['feedUrl']);
+    // A provider source is one with a connection (#87): never a push source, and never given a push source's keys.
+    const con = { connectionId: 'con_x', resource: 'room@example.com' };
+    expect(await paths({ name: 'x', format: 'push', ingestToken: TOKEN, signingSecret: SECRET, ...con })).toEqual(['connectionId', 'resource']);
+    expect(await paths({ name: 'x', format: 'ical', ingestToken: TOKEN, signingSecret: SECRET, ...con })).toEqual(['ingestToken', 'signingSecret']);
+    expect(await paths({ dataSourceId: 'till', resource: 'room@example.com' })).toEqual(['resource']);
   });
 
   it('refuses a token equal to the secret, which would put the HMAC key in every request, and keys of fewer than 8 different characters', async () => {
