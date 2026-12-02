@@ -17,7 +17,8 @@
  *
  * A signed push is then checked as a poll is: `push` kept as its JSON, `push-table` read as a `json-table`, and
  * refused when screens would not keep it (player-core's `snapshotFit` on what published spots bind). A kept one is
- * saved as a poll's is, and answered 202 with its version, the `fetchedAt` screens order snapshots by.
+ * saved as a poll's is, unless a later push has claimed its timestamp meanwhile (409), and answered 202 with its
+ * version, the `fetchedAt` screens order snapshots by.
  *
  * Every refusal after the token matched is recorded on the source (`failures`, `lastError`, `pushRefusedAt`) for the
  * Integrations page (#724); one before it writes nothing, so the page tells only the token's holder of it. A sender
@@ -119,7 +120,7 @@ export async function ingest(env: IngestEnv, request: Request, id: string, clock
   if (!(await same(signature.toLowerCase(), await hmacHex(secret, `${timestamp}.${body}`))))
     return refused('signature', 401, 'SignForge-Signature does not match the body and timestamp');
 
-  const [init, previous] = await Promise.all([org.dataSources.pollInit([id]), org.dataSources.snapshot(id)]);
+  const init = await org.dataSources.pollInit([id]);
   const row = init.rows[0]?.source;
   // Deleted since its credentials were read.
   if (!row) return refuse(404, 'no such push source');
@@ -127,6 +128,8 @@ export async function ingest(env: IngestEnv, request: Request, id: string, clock
   // The window alone would let a captured push be sent again within it, rolling back a newer one.
   const claimed = Number(timestamp);
   if (!(await org.dataSources.claimPush(id, claimed))) return older();
+  // Read once claimed, so a push that claimed and saved before this one is what this one orders after.
+  const previous = await org.dataSources.snapshot(id);
   try {
     const data = read(row.format, row.rowsPath, body);
     if (snapshotBytes(data) > MAX_SNAPSHOT_BYTES) throw new Refused('too-large');
@@ -134,14 +137,14 @@ export async function ingest(env: IngestEnv, request: Request, id: string, clock
     const version = await sha256Hex(encoder.encode(dataJson));
     const ok = { nextPollAt: 0, failures: 0, lastError: null };
     if (previous?.version === version) {
-      await org.dataSources.savePoll(id, { source: ok, checkedAt: now });
+      if (!(await org.dataSources.savePoll(id, { source: ok, checkedAt: now, claimed })).saved) return older();
       return Response.json({ version: previous.fetchedAt }, { status: 202 });
     }
     const { refused } = snapshotFit(computeBoundFields(init.spots, init.locales).get(id) ?? [], data);
     if (refused) throw new Refused(refused);
     // Screens take a snapshot newer than theirs: two pushes in one millisecond still order.
     const fetchedAt = Math.max(now, (previous?.fetchedAt ?? 0) + 1);
-    await org.dataSources.savePoll(id, { source: ok, snapshot: { version, fetchedAt, checkedAt: now, dataJson } });
+    if (!(await org.dataSources.savePoll(id, { source: ok, snapshot: { version, fetchedAt, checkedAt: now, dataJson }, claimed })).saved) return older();
     // Decided once saved, not on arrival: a nudge sent while this push was read and saved carried the old data.
     await nudge(env, org, id, init.manifests, clock());
     return Response.json({ version: fetchedAt }, { status: 202 });

@@ -2368,17 +2368,29 @@ export function scoped(d1: D1Database, orgId: string) {
        * and either a changed `snapshot` or, when the feed still says the same, its new `checkedAt`.
        * A news source's poll also passes `photos` (./feed-photos.ts): its writes and optional photo
        * holds then stand only if the source is still the row the poll read, and a reread is left due
-       * if not. Returns the photo URLs held for queueing. Throws
-       * `NotInOrgError` if the source does not belong to this org without an extra read.
+       * if not. A push passes the timestamp it `claimed` (`claimPush`): its writes then stand only if no later push
+       * has claimed one since, so the older of two pushes in flight cannot save last (#724). Returns the photo URLs held
+       * for queueing, and whether the source's writes stood. Throws `NotInOrgError` if the source does not belong to
+       * this org without an extra read.
        */
       savePoll: async (
         dataSourceId: string,
-        poll: { source: RowPatch<typeof s.dataSources> & { nextPollAt: number }; snapshot?: Snapshot; checkedAt?: number; photos?: PollPhotos },
-      ): Promise<{ held: string[] }> => {
+        poll: {
+          source: RowPatch<typeof s.dataSources> & { nextPollAt: number };
+          snapshot?: Snapshot;
+          checkedAt?: number;
+          photos?: PollPhotos;
+          claimed?: number;
+        },
+      ): Promise<{ held: string[]; saved: boolean }> => {
         const ds = s.dataSources;
         const mine = and(eq(ds.orgId, orgId), eq(ds.id, dataSourceId));
         const mineSnap = and(eq(snap.orgId, orgId), eq(snap.dataSourceId, dataSourceId));
         const photos = poll.photos && pollSave(db, orgId, dataSourceId, poll.photos);
+        const stillClaimed =
+          poll.claimed === undefined
+            ? undefined
+            : sql`EXISTS (SELECT 1 FROM ${ds} WHERE ${ds.orgId} = ${orgId} AND ${ds.id} = ${dataSourceId} AND ${ds.pushSignedAt} = ${poll.claimed})`;
         const check = db
           .select({
             ok: sql`json(CASE WHEN EXISTS (SELECT 1 FROM ${ds} WHERE ${ds.orgId} = ${orgId} AND ${ds.id} = ${dataSourceId}) THEN '1' ELSE 'not in org' END)`,
@@ -2388,7 +2400,8 @@ export function scoped(d1: D1Database, orgId: string) {
         const sourceWrite = db
           .update(ds)
           .set(updateSet(ds, strip({ ...poll.source, ...photos?.patch })))
-          .where(and(mine, photos?.sameVersion));
+          .where(and(mine, photos?.sameVersion, stillClaimed))
+          .returning({ id: ds.id });
         type BatchQuery = Parameters<Db['batch']>[0][number];
         const queries: BatchQuery[] = [check, sourceWrite];
         if (poll.snapshot) {
@@ -2397,11 +2410,18 @@ export function scoped(d1: D1Database, orgId: string) {
           queries.push(
             db
               .insert(snap)
-              .select(sql`SELECT ${orgId}, ${dataSourceId}, ${version}, ${fetchedAt}, ${checkedAt}, ${dataJson} WHERE ${photos?.current ?? sql`1`}`)
+              .select(
+                sql`SELECT ${orgId}, ${dataSourceId}, ${version}, ${fetchedAt}, ${checkedAt}, ${dataJson} WHERE ${and(photos?.current, stillClaimed) ?? sql`1`}`,
+              )
               .onConflictDoUpdate({ target: [snap.orgId, snap.dataSourceId], set: fields }),
           );
         } else if (poll.checkedAt !== undefined) {
-          queries.push(db.update(snap).set({ checkedAt: poll.checkedAt }).where(and(mineSnap, photos?.current)));
+          queries.push(
+            db
+              .update(snap)
+              .set({ checkedAt: poll.checkedAt })
+              .where(and(mineSnap, photos?.current, stillClaimed)),
+          );
         }
         const holdAt = photos?.hold ? queries.push(photos.hold) - 1 : undefined;
         if (photos?.counted) queries.push(photos.counted);
@@ -2410,7 +2430,7 @@ export function scoped(d1: D1Database, orgId: string) {
           const [first, ...rest] = queries;
           const results = await db.batch([first!, ...rest]);
           const held = holdAt !== undefined ? (results[holdAt] as { url: string }[]).map((r) => r.url) : [];
-          return { held };
+          return { held, saved: (results[1] as unknown[]).length > 0 };
         } catch (err) {
           // biome-ignore lint/style/useErrorCause: the cause is passed in the options argument.
           if (!(await dataSources.get(dataSourceId))) throw new NotInOrgError('data source', dataSourceId, { cause: err });
