@@ -1835,3 +1835,20 @@ A crossfade into a portrait spot dropped about a fifth of its frames (#708: 1.72
 - **A cut in portrait gains a little too:** cage drew every frame in which a template moved. The 250 ms frame is one stall in one master pass, while playing.
 - **The next prepare** is 13 ms faster in portrait with the fix (median of 40 against 40), within the spread of either side.
 - **Earlier portrait rows here were measured with the output turned**, so each includes cage's pass. That pass costs most where the whole screen changes every frame: fades and crossfades (the look kit's 7.5 to 17.4% of portrait fade frames, Pop's and Poster's portrait fades over 1%). Those numbers overstate what a portrait screen set up with `rotate=` drops. They are not re-measured here.
+
+## Menu board's sold-out marks (issue #89, 2026-12-02)
+
+Menu board 1.6.0 draws a sold-out item in its place, name and price in the muted colour and "Sold out" for its price (or hides it, which draws less). **The marks cost no frames, and add about 12 ms to a prepare.** Two spots of the same 12 items, title, subtitle and footnote: `menu-plain` (none sold out) and `menu-soldout` (every third, four of twelve, marked).
+
+| Orientation | Spot | Overall dropped, four runs | Prepares |
+| --- | --- | --- | --- |
+| landscape | plain | 0.00, 0.06, 0.00, 0.11% | 225 to 237 ms |
+| | sold out | 0.00, 0.00, 0.00, 0.00% | 241 to 261 ms |
+| portrait | plain | 0.00, 0.00, 0.00, 0.06% | 216 to 231 ms |
+| | sold out | 0.00, 0.00, 0.00, 0.00% | 229 to 257 ms |
+
+- The plain board's few drops are single frames while loading (load% 2.38 to 4.76, worst frame 33 ms), not in play or a fade: noise.
+- Every prepare is under half the 500 ms budget. The marked board's median is about 12 ms over the plain one's: a sold-out row sets a class and a different price text, and nothing steps down.
+
+**Measured** on the Pi 400 at 1080p60 with the panel off, so a 1080p60 connector was forced (a generated 128-byte EDID written to debugfs `edid_override`, `status` set to `on-digital`, both undone afterwards; ~/.signforge-agent-notes/gh-709.md). The deployed player, content built with the branch's `sf build` and served beside it (`&content=`, removed afterwards), `device/pi/isolate.py 30 fade`, each spot on its own, ABBA twice per orientation (plain, sold out, sold out, plain; then the reverse). Portrait as #709 measures it: the output left normal and the player's `&rotate=90`, content built for a portrait screen. Supervisor and soak logger stopped, then started again; `kiosk.env` left equal to `kiosk.env.cloud`. That the marks were drawn is shown by menu-board's browser tests (`marks sold-out items`), not by a screenshot of the Pi.
+
