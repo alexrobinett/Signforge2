@@ -1,0 +1,1 @@
+screen 3840x2160 dpr 1  frames 292  fps 58.40  median 16.700 ms  p1 16.600  p99 16.800  max 133.300  >25ms 2

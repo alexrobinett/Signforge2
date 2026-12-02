@@ -6,7 +6,7 @@ It runs a SignForge screen as a Raspberry Pi does (`device/pi`), with the Pi's o
 
 Fedora 44 has no `mesa-va-drivers`: its VA drivers are in `mesa-dri-drivers`, and the image adds RPM Fusion's `mesa-va-drivers-freeworld` for the codecs Fedora leaves out, and `intel-media-driver` from RPM Fusion nonfree.
 
-The first target is the MeLE PCG02 Pro stick (Celeron N5105, 8 GB, 128 GB eMMC). Its graphics decode H.264, HEVC and VP9 in hardware and not AV1, so give it no AV1 video. Nothing here has run on one yet: the image has been booted in a VM only (see [Testing in a VM](#testing-in-a-vm)), and 4K60 on the stick is still to be measured.
+The first target is the MeLE PCG02 Pro stick (Celeron N5100, 8 GB, 128 GB eMMC). Its graphics decode H.264, HEVC and VP9 in hardware and not AV1, so give it no AV1 video. The image was first installed on one on 2026-12-01. Its performance on the template set is in [`spike/pi-perf/RESULTS.md`](../../spike/pi-perf/RESULTS.md#the-template-set-on-the-mele-stick-2026-12-02): at 1080p60 every template is within the Pi's budgets, and at 4K60 every one but Weather's rain in landscape, which drops about 1.4% because the GPU is at its limit.
 
 ## What runs
 
@@ -266,7 +266,7 @@ A VM has no Intel iGPU, so this needs real hardware. Over SSH as root:
 vainfo --display drm --device /dev/dri/renderD128
 ```
 
-It should list `VAEntrypointVLD` for H.264, HEVC and VP9 (and AV1 on newer Intel graphics than the N5105's). Then, in Chromium:
+It should list `VAEntrypointVLD` for H.264, HEVC and VP9 (and AV1 on newer Intel graphics than the N5100's). Then, in Chromium:
 1. Add `--remote-debugging-port=9222` to `CHROMIUM_EXTRA_FLAGS` and restart the kiosk.
 2. Forward the port: `ssh -L 9222:127.0.0.1:9222 root@<device>`, and open `http://localhost:9222` in a local Chromium.
 3. `chrome://gpu` should say "Video Decode: Hardware accelerated".

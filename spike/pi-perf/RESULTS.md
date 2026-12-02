@@ -1543,6 +1543,103 @@ Each cell is **Pi 1080p / N100 1080p / N100 4K**. The repeat prepare is the medi
 
 **A rig fault, not a template's.** In the first pass of each landscape run, the player stopped getting any spot ready partway through: from the 11th spot at 4K and the 3rd at 1080p, every load reported `not ready within 2000 ms`. It stayed that way across fresh page loads, until the next `wlr-randr` mode change. The kiosk's journal had DRM page-flip errors (`Atomic commit failed: Device or resource busy`) as each stall began. Those errors also came during passes that ran clean, so they don't explain the stall alone. Plex (LXC 102) shares the iGPU, but its logs show no transcoding at those times. Both landscape passes were rerun spot by spot with memory logged, and came back whole: 31 of 31 each, memory steady (used 555 to 1,393 MB of 2,048, the most during Weather), with 13 of the same errors during the 1080p rerun and no stall. The tables use the reruns; the first passes are kept as `first-pass-*.jsonl`. On this rig, a run that stops getting spots ready is the rig: change the mode or restart the kiosk, and run it again.
 
+## The template set on the MeLE stick (2026-12-02)
+
+The #203 batch again, as on the N100 above, on the MeLE PCG02 Pro stick running the bootc signage OS ([`device/bootc`](../../device/bootc/README.md), image `signforge-os:canary`, the stick's first install): the same player build (master `c08fbb3f`) and the same content, 31 spots per orientation, the same method (a fresh load per spot, its first prepare, then 30 s measured from 10 s in), with the supervisor stopped. The hardware is an Intel Celeron N5100 (4 cores, 1.1 GHz base, 2.8 GHz boost, 6 W; UHD Graphics, Jasper Lake, up to 800 MHz) with 7.5 GiB RAM and eMMC storage. It runs Chromium 158.0.8127.36 from Fedora 44 (GL through ANGLE on Mesa 26.2.7), on an LG 4K panel over HDMI at 1920x1080 and 3840x2160, both 60 Hz, with portrait set by `wlr-randr --transform 90`. `cadence.py` read 60.00 fps (16.6 to 16.8 ms) in each mode, once with a light spot playing (see the cadence note below). Raw rows, memory per spot and the load samples are in [`results/mele-n5100/`](results/mele-n5100/).
+
+**What differs from the Pi and N100 runs.** The content was rebuilt at `c08fbb3f` with #203's own generator, and both manifests match the earlier run's ids (`9665cc8000c00a12` landscape, `db3559756ee74d47` portrait). The player was rebuilt at the same commit and reports `0.0.0+c08fbb3f`. The earlier bundle's file name was not recorded, so the player can't be compared byte for byte. The build was served from a writable directory by `python3 -m http.server` on another loopback port, as the earlier runs' builds were, since the OS's own player directory is read-only. The panel is real, where the N100's display is forced.
+
+Each cell is **Pi 1080p / N100 1080p / MeLE 1080p / MeLE 4K**. The Pi and N100 cells are copied from the tables above. The repeat prepare is the median of a spot's prepares while measured.
+
+**Landscape** (first prepare; median repeat prepare; dropped overall; worst frame: Pi 1080p / N100 1080p / MeLE 1080p / MeLE 4K)
+| Spot | First prepare, ms | Repeat prepare, ms | Dropped | Worst frame, ms |
+| --- | --- | --- | --- | --- |
+| announcement-pop | 613 / 232 / 393 / 393 | 326 / 132 / 179 / 176 | 0.39% / 0.00% / 0.06% / 0.00% | 67 / 17 / 33 / 17 |
+| announcement-poster | 594 / 224 / 406 / 411 | 329 / 133 / 164 / 176 | 0.39% / 0.00% / 0.00% / 0.17% | 67 / 17 / 17 / 33 |
+| announcement-night | 613 / 218 / 408 / 388 | 312 / 132 / 163 / 179 | 0.33% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| announcement-corporate | 611 / 218 / 382 / 393 | 312 / 134 / 177 / 179 | 0.33% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| countdown-pop | 614 / 198 / 336 / 361 | 225 / 99 / 114 / 129 | 0.22% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| countdown-poster | 612 / 183 / 335 / 342 | 230 / 99 / 114 / 115 | 0.22% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| countdown-night | 582 / 201 / 357 / 336 | 246 / 99 / 112 / 112 | 0.33% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| countdown-corporate | 587 / 226 / 345 / 348 | 208 / 83 / 113 / 127 | 0.22% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| info-frame-pop | 693 / 322 / 405 / 395 | 380 / 131 / 164 / 195 | 0.39% / 0.00% / 0.00% / 0.22% | 67 / 17 / 17 / 33 |
+| info-frame-poster | 696 / 249 / 370 / 419 | 361 / 133 / 161 / 177 | 0.44% / 0.00% / 0.00% / 0.00% | 67 / 17 / 17 / 17 |
+| info-frame-night | 716 / 241 / 395 / 357 | 394 / 132 / 177 / 192 | 0.67% / 0.00% / 0.00% / 0.00% | 100 / 17 / 17 / 17 |
+| info-frame-corporate | 680 / 231 / 386 / 373 | 375 / 133 / 160 / 209 | 0.50% / 0.00% / 0.00% / 0.00% | 67 / 17 / 17 / 17 |
+| news-pop | 539 / 189 / 353 / 320 | 197 / 100 / 130 / 117 | 0.22% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| news-poster | 550 / 162 / 321 / 363 | 191 / 99 / 115 / 116 | 1.11% / 0.00% / 0.00% / 0.00% | 283 / 17 / 17 / 17 |
+| news-night | 577 / 160 / 287 / 314 | 193 / 100 / 126 / 124 | 0.28% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| news-corporate | 561 / 172 / 352 / 283 | 202 / 100 / 112 / 121 | 0.22% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| room-status-pop | 638 / 185 / 370 / 309 | 211 / 100 / 111 / 124 | 0.28% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| room-status-poster | 560 / 172 / 310 / 308 | 217 / 97 / 114 / 123 | 0.28% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| room-status-night | 566 / 180 / 325 / 309 | 229 / 99 / 109 / 124 | 0.33% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| room-status-corporate | 558 / 160 / 323 / 324 | 214 / 97 / 120 / 116 | 0.28% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| alert-emergency | 366 / 125 / 244 / 238 | 195 / 82 / 96 / 99 | 0.11% / 0.11% / 0.11% / 0.06% | 33 / 33 / 33 / 33 |
+| alert-warning | 357 / 128 / 233 / 263 | 168 / 83 / 113 / 96 | 0.00% / 0.00% / 0.06% / 0.11% | 17 / 17 / 33 / 33 |
+| alert-advisory | 340 / 130 / 269 / 250 | 162 / 84 / 97 / 98 | 0.00% / 0.00% / 0.11% / 0.06% | 17 / 17 / 33 / 33 |
+| alert-notice | 336 / 135 / 233 / 227 | 161 / 83 / 97 / 97 | 0.72% / 0.00% / 0.11% / 0.11% | 233 / 17 / 33 / 33 |
+| menu-dark | 297 / 112 / 219 / 240 | 160 / 84 / 91 / 99 | 0.00% / 0.00% / 0.11% / 0.11% | 17 / 17 / 33 / 33 |
+| menu-light | 292 / 121 / 195 / 205 | 161 / 83 / 96 / 97 | 0.00% / 0.00% / 0.17% / 0.17% | 17 / 17 / 33 / 33 |
+| agenda | 307 / 122 / 221 / 230 | 144 / 67 / 98 / 95 | 0.22% / 0.06% / 0.00% / 0.00% | 67 / 33 / 17 / 17 |
+| clock | 322 / 110 / 262 / 236 | 165 / 83 / 96 / 96 | 0.11% / 0.11% / 0.17% / 0.11% | 33 / 33 / 33 / 33 |
+| cstore-promo | 337 / 133 / 210 / 216 | 178 / 82 / 97 / 99 | 0.11% / 0.00% / 0.00% / 0.00% | 33 / 17 / 17 / 17 |
+| photo-promo | 375 / 144 / 245 / 304 | 266 / 99 / 114 / 197 | 0.11% / 0.00% / 0.00% / 0.00% | 33 / 17 / 17 / 17 |
+| weather | 829 / 146 / 310 / 432 | 413 / 100 / 141 / 295 | 1.89% / 0.11% / 0.00% / 1.50% | 117 / 33 / 17 / 133 |
+
+**Portrait** (first prepare; median repeat prepare; dropped overall; worst frame: Pi 1080p / N100 1080p / MeLE 1080p / MeLE 4K)
+| Spot | First prepare, ms | Repeat prepare, ms | Dropped | Worst frame, ms |
+| --- | --- | --- | --- | --- |
+| announcement-pop | 1133 / 254 / 445 / 426 | 409 / 182 / 212 / 228 | 0.33% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| announcement-poster | 1016 / 253 / 441 / 418 | 413 / 183 / 213 / 212 | 0.17% / 0.00% / 0.00% / 0.00% | 33 / 17 / 17 / 17 |
+| announcement-night | 970 / 274 / 450 / 458 | 424 / 183 / 213 / 213 | 0.44% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| announcement-corporate | 990 / 261 / 475 / 443 | 425 / 183 / 211 / 212 | 0.33% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| countdown-pop | 629 / 205 / 360 / 342 | 223 / 99 / 130 / 130 | 0.17% / 0.00% / 0.00% / 0.00% | 33 / 17 / 17 / 17 |
+| countdown-poster | 594 / 196 / 347 / 329 | 304 / 99 / 147 / 144 | 0.44% / 0.00% / 0.00% / 0.00% | 67 / 17 / 17 / 17 |
+| countdown-night | 578 / 194 / 373 / 364 | 210 / 99 / 112 / 113 | 0.17% / 0.00% / 0.00% / 0.00% | 33 / 17 / 17 / 17 |
+| countdown-corporate | 584 / 199 / 334 / 348 | 229 / 99 / 113 / 112 | 0.22% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| info-frame-pop | 825 / 260 / 388 / 419 | 395 / 150 / 180 / 213 | 0.28% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| info-frame-poster | 811 / 242 / 444 / 441 | 411 / 149 / 192 / 211 | 0.22% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| info-frame-night | 762 / 251 / 437 / 429 | 394 / 133 / 181 / 196 | 0.33% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| info-frame-corporate | 762 / 259 / 409 / 407 | 392 / 150 / 179 / 197 | 0.33% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| news-pop | 551 / 161 / 359 / 367 | 200 / 99 / 112 / 119 | 0.28% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| news-poster | 557 / 181 / 294 / 341 | 204 / 100 / 120 / 112 | 0.28% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| news-night | 565 / 158 / 331 / 355 | 204 / 100 / 109 / 120 | 0.28% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| news-corporate | 558 / 174 / 327 / 357 | 193 / 98 / 121 / 111 | 0.17% / 0.00% / 0.00% / 0.00% | 33 / 17 / 17 / 17 |
+| room-status-pop | 596 / 182 / 280 / 324 | 236 / 99 / 118 / 111 | 0.28% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| room-status-poster | 574 / 194 / 319 / 318 | 226 / 100 / 115 / 115 | 0.22% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| room-status-night | 573 / 190 / 327 / 311 | 297 / 99 / 150 / 127 | 0.78% / 0.00% / 0.00% / 0.00% | 100 / 17 / 17 / 17 |
+| room-status-corporate | 573 / 182 / 308 / 315 | 234 / 96 / 114 / 115 | 0.33% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| alert-emergency | 401 / 143 / 269 / 260 | 261 / 82 / 95 / 113 | 0.28% / 0.17% / 0.00% / 0.00% | 50 / 34 / 17 / 17 |
+| alert-warning | 387 / 122 / 219 / 290 | 192 / 82 / 96 / 94 | 0.17% / 0.00% / 0.06% / 0.11% | 33 / 17 / 33 / 33 |
+| alert-advisory | 379 / 121 / 276 / 278 | 188 / 82 / 94 / 94 | 0.06% / 0.00% / 0.06% / 0.06% | 33 / 17 / 33 / 33 |
+| alert-notice | 378 / 125 / 239 / 261 | 191 / 82 / 97 / 111 | 0.06% / 0.00% / 0.11% / 0.00% | 33 / 17 / 33 / 17 |
+| menu-dark | 296 / 116 / 196 / 240 | 178 / 82 / 98 / 94 | 0.00% / 0.00% / 0.06% / 0.11% | 17 / 17 / 33 / 33 |
+| menu-light | 301 / 126 / 234 / 213 | 174 / 83 / 97 / 96 | 0.00% / 0.00% / 0.11% / 0.11% | 17 / 17 / 33 / 33 |
+| agenda | 310 / 110 / 190 / 198 | 150 / 84 / 97 / 95 | 0.00% / 0.00% / 0.00% / 0.00% | 17 / 17 / 17 / 17 |
+| clock | 325 / 119 / 214 / 230 | 202 / 83 / 97 / 96 | 0.28% / 0.00% / 0.06% / 0.11% | 50 / 17 / 34 / 33 |
+| cstore-promo | 349 / 130 / 200 / 217 | 197 / 82 / 97 / 115 | 0.17% / 0.00% / 0.00% / 0.00% | 33 / 17 / 17 / 17 |
+| photo-promo | 724 / 193 / 340 / 455 | 747 / 149 / 180 / 469 | 0.72% / 0.28% / 0.00% / 0.00% | 67 / 67 / 17 / 17 |
+| weather | 437 / 146 / 241 / 364 | 472 / 97 / 148 / 324 | 5.06% / 0.17% / 0.00% / 0.72% | 100 / 33 / 17 / 50 |
+
+**Reruns.** Weather at 4K was the only spec over budget. No other spec had a single long frame: every other worst frame is 17 to 50 ms. Weather at 4K and Photo promo at 4K portrait (repeat prepares near 500 ms) were measured twice more each:
+
+| Spot, 4K | First prepare, ms | Repeat prepares, ms | Dropped (playing) | Worst frame, ms |
+| --- | --- | --- | --- | --- |
+| weather, landscape | 432; 383; 294 | 295, 277, 464; 280, 372, 297; 351, 298, 367 | 1.50% (1.09%); 1.39% (1.09%); 1.39% (1.15%) | 133; 133; 133 |
+| weather, portrait | 364; 291; 298 | 382, 309, 324; 297, 368, 334; 282, 281, 281 | 0.72% (0.40%); 0.78% (0.40%); 0.83% (0.34%) | 50; 50; 50 |
+| photo-promo, portrait | 455; 465; 479 | 471, 468, 469; 465, 474, 480; 482, 365, 463 | 0.00%; 0.06%; 0.00% | 17; 33; 17 |
+
+**Against the Pi's budgets** (repeat prepare ≤ 500 ms, ≤ 1% dropped, first prepare about 600 ms):
+- **At 1080p60 the stick meets all three in every spot, in both orientations.** First prepares are 190 to 475 ms, against the Pi's 292 to 1,133 ms. Repeat prepares are 91 to 228 ms, and the median of each spot's median is 114 (landscape) and 118 ms (portrait), against the Pi's 214 and 229 ms. At most 0.17% is dropped, and the worst frame is 33 ms. Weather drops nothing; on the Pi it is over budget. The stick's first prepares take 1.3 to 2.4 times as long as the N100's (190 to 475 ms against 109 to 322 ms), and it drops as little.
+- **At 4K60, every spot meets them except Weather in landscape.** Weather dropped 1.39 to 1.50% in three runs (1.09 to 1.15% while playing), with a 133 ms frame each time. In portrait it stayed within budget, at 0.72 to 0.83%. Its repeat prepares are within budget (277 to 464 ms). Photo promo in portrait comes closest to the prepare budget: its 4K photo's repeat prepares are 365 to 482 ms and first prepares 455 to 479 ms, against 180 ms at 1080p. Every other spot's repeat prepares are within 50 ms of its 1080p ones, and its first prepares within 71 ms, either way; they drop 0.00 to 0.22%.
+- **Nothing was skipped**, no spot failed to get ready in any pass, and no pass had to be rerun.
+
+**What limits Weather at 4K is the GPU.** During each 4K Weather rerun, the GPU clock held at its 800 MHz ceiling (median 800 MHz), while the CPU was about 75% idle. A light spot at 4K (Menu board, dark) kept the GPU at 200 MHz, and Weather at 1080p at a median of 350 MHz with no drops ([`reruns-load.txt`](results/mele-n5100/reruns-load.txt)). Weather's rain fills the whole screen, so at four times the pixels it runs out of the iGPU's fill rate. The N100 shows the same at 4K (1.50 to 2.17% landscape), and so does the Pi at 1080p (#96). On the N100 portrait was worse (2.44 to 3.17%); here it is better. That run's Chromium (156) and display path differ, and this one didn't look into why.
+
+**Memory.** Used memory was 971 to 1,301 MB at 1080p and 1,122 to 2,051 MB at 4K, of 7.5 GiB, the most during Weather. At least 5.6 GB stayed available, with 12 or 13 Chromium processes.
+
+**Cadence.** Both of the 4K landscape `cadence.py` checks read 58.0 to 58.4 fps with a 133 ms frame, because the page was still playing Weather from the pass before. With a light spot playing, the same mode read 60.00 fps (16.6 to 16.8 ms).
+
 ## Weather's rain without the rotated field (issue #96, 2026-11-26)
 
 Weather 1.6.0's rain was two layers in a field 150% of the screen, rotated 14°. **A trace showed where the cost went:** a Pi 4 at 1080p60 in landscape drew 3 render passes per frame, against 2 with no rain at all; the other is the player's. The GPU process spent about 200 ms per second finishing passes, against 38 ms with no rain. Rotated content inside a clip needs an offscreen pass of its whole area every frame, and the template's own frame is such a clip. It isn't one that can be removed: taking `overflow: hidden` off the field dropped one pass, and taking it off `.stage` too dropped none.
