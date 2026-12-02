@@ -389,7 +389,8 @@ const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 /**
  * A story's description as plain text (the contract's `summary`): tags dropped with the bodies of
  * scripts and styles, character references read, spaces collapsed, and at most `NEWS_SUMMARY_MAX`
- * characters, cut on a word with "…". Undefined when nothing is left or it only repeats the title.
+ * characters, cut with "…" on a word, or between letters when no space keeps most of the limit.
+ * Undefined when nothing is left or it only repeats the title.
  * A `<` opens a tag only before a letter, `/`, `!` or `?`, as in HTML, so "< 5%" is prose; a comment
  * ends at `-->`, though it holds a `>`. Each scan starts where the last ended, so a body of unclosed
  * tags costs linear time.
@@ -429,9 +430,14 @@ function summaryOf(html: string, title: string): { summary: string } | Record<st
   if (!text || text.toLowerCase() === title.toLowerCase()) return {};
   if (text.length <= NEWS_SUMMARY_MAX) return { summary: text };
   const space = text.lastIndexOf(' ', NEWS_SUMMARY_MAX - 1);
-  // With no space to cut on, at the start of the grapheme the last place falls in: never inside a flag, a letter and
-  // its accent, or emoji joined by ZWJ (#632).
-  const at = space > 0 ? space : GRAPHEMES.segment(text).containing(NEWS_SUMMARY_MAX - 1)!.index;
+  // On a word only when that keeps most of the limit: no English word runs half of it, but Chinese or Japanese text may
+  // have one space early on (#718). Else at the start of the grapheme the last place falls in: never inside a flag, a
+  // letter and its accent, or emoji joined by ZWJ (#632); and when that grapheme starts the text (a letter under
+  // hundreds of marks), between its code points, so the letter stays (#718).
+  const at =
+    space > NEWS_SUMMARY_MAX / 2
+      ? space
+      : GRAPHEMES.segment(text).containing(NEWS_SUMMARY_MAX - 1)!.index || NEWS_SUMMARY_MAX - 1 - Number(/[\uDC00-\uDFFF]/.test(text[NEWS_SUMMARY_MAX - 1]!));
   return { summary: `${text.slice(0, at).replace(/[\s,;:.–—-]+$/, '')}…` };
 }
 
