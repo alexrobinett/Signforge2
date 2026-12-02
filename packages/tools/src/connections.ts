@@ -193,4 +193,41 @@ const disconnect = defineTool({
   },
 });
 
-export const connectionTools = [listConnections, startConnection, finishConnection, disconnect];
+const listConnectionResources = defineTool({
+  name: 'find_connection_resources',
+  description:
+    "Find what a connected account can read, for a provider source's resource: a Google account's calendars and room calendars it can see events on. Read from the provider now; each call counts against the caller's rate limit. Returns { resources: [{ id, name, kind }] }.",
+  scope: 'content:read',
+  minRole: 'editor',
+  mutates: false,
+  needs: ['connectors', 'rateLimit'],
+  input: inputs.find_connection_resources,
+  output: outputs.find_connection_resources,
+  example: { connectionId: 'con_example' },
+  handler: async ({ org, input, services: { connectors, rateLimit } }) => {
+    if (!(await rateLimit('table_read'))) throw new ToolError('rate_limited', 'too many reads; wait a minute and try again');
+    return { resources: await connectors.resources(org, await requireConnection(org, input.connectionId)) };
+  },
+});
+
+const readConnectionResource = defineTool({
+  name: 'read_connection_resource',
+  description:
+    "Read a resource through a connection now, as the poller would read a source of it, to test it before adding the source: a Google calendar's events as its Agenda would get them (private ones as Booked, with no title, place or organiser), with counts of the events read, shown, private and skipped (declined or cancelled). Nothing is stored. Needs the right to publish, as adding the source does. Each read counts against the caller's rate limit. Returns { format, data, counts }.",
+  scope: 'content:read',
+  minRole: 'editor',
+  mutates: false,
+  needs: ['connectors', 'rateLimit'],
+  input: inputs.read_connection_resource,
+  output: outputs.read_connection_resource,
+  example: { connectionId: 'con_example', resource: 'room-4b@resource.calendar.google.com' },
+  handler: async ({ org, input, scopes, services: { connectors, rateLimit } }) => {
+    // What it reads through a person's connection, it shows: as adding a provider source, only with the right to publish (#122).
+    if (!scopes.includes('content:publish'))
+      throw new ToolError('forbidden', "Reading through a person's connection needs the right to publish: ask someone who may publish to set the source up");
+    if (!(await rateLimit('table_read'))) throw new ToolError('rate_limited', 'too many reads; wait a minute and try again');
+    return connectors.read(org, await requireConnection(org, input.connectionId), input.resource, input.horizonDays);
+  },
+});
+
+export const connectionTools = [listConnections, startConnection, finishConnection, disconnect, listConnectionResources, readConnectionResource];

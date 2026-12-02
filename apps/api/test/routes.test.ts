@@ -207,8 +207,9 @@ describe('requests', () => {
       };
       const input = Object.fromEntries(Object.entries(example).map(([k, v]) => [k, orgIds[k] ?? v]));
       const res = await owner.tool(tool.name, input);
-      // find_places and read_table ask a third party, here a closed port (vitest.config.ts): only that they write nothing counts.
-      if (tool.name !== 'find_places' && tool.name !== 'read_table') expect(res.status, tool.name).toBe(200);
+      // find_places and read_table ask a third party, here a closed port (vitest.config.ts), and the connection reads one through a
+      // connection the example does not name: only that they write nothing counts.
+      if (!['find_places', 'read_table', 'find_connection_resources', 'read_connection_resource'].includes(tool.name)) expect(res.status, tool.name).toBe(200);
       expect(ours(), tool.name).toEqual([]);
     }
 

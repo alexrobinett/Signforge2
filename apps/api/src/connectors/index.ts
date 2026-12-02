@@ -6,6 +6,8 @@
 import { type Connectors, ToolError } from '@signforge/tools';
 import { b64url } from '../data/cipher';
 import { type ProviderAdapter, ProviderError, providerFetch } from './adapter';
+import { googleCalendar } from './google-calendar';
+import { GrantError, type Reader, reader } from './grants';
 import { openGrant, openVerifier, sealGrant, sealVerifier } from './vault';
 
 /**
@@ -13,7 +15,7 @@ import { openGrant, openVerifier, sealGrant, sealVerifier } from './vault';
  * not configured. Each connector ticket (Google Calendar, Sheets, Square, Slack) adds its own;
  * tests use a fake provider (test/fake-provider.ts).
  */
-const ADAPTERS: readonly ((env: Env) => ProviderAdapter | undefined)[] = [];
+const ADAPTERS: readonly ((env: Env) => ProviderAdapter | undefined)[] = [googleCalendar];
 
 /** The path the providers send the browser back to (api/connections.ts), registered with each provider's OAuth client. */
 export const CALLBACK_PATH = '/api/connections/callback';
@@ -34,6 +36,29 @@ async function pkce() {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
   return { verifier, challenge };
+}
+
+/** Why a connection cannot be read through now, in words for the person setting a source up. */
+const GRANT_WORDS: Record<GrantError['code'], string> = {
+  disconnected: 'this account was disconnected; connect it again',
+  'needs-reconnect': 'the provider no longer accepts this connection; connect the account again',
+  'sealed-credentials': "SignForge can no longer open this connection's credentials; connect the account again",
+  'provider-unavailable': 'this provider cannot be reached from here',
+};
+
+/** `use` through the connection now, its refusals and failures as the tools' errors: never a token, never the provider's body. */
+async function through<T>(open: () => Reader, use: (r: Reader) => Promise<T>): Promise<T> {
+  try {
+    const r = open();
+    return await use(r);
+  } catch (e) {
+    // biome-ignore lint/style/useErrorCause: the cause is passed, in the options argument.
+    if (e instanceof GrantError) throw new ToolError('conflict', GRANT_WORDS[e.code], { reason: e.code }, false, { cause: e });
+    if (e instanceof ProviderError)
+      // biome-ignore lint/style/useErrorCause: the cause is passed, in the options argument.
+      throw new ToolError('unavailable', `the provider did not answer as expected (${e.code})`, { reason: e.code }, false, { cause: e });
+    throw e;
+  }
 }
 
 /** The connection tools' `Connectors`, with the provider sending the browser back to `redirectUri` (the callback route). */
@@ -80,5 +105,20 @@ export function connectorsFor(env: Env, deps: ConnectorDeps, redirectUri: string
         console.warn(`[connectors] ${provider} did not revoke connection ${connection.id} (${e.code}); its credentials are deleted anyway`);
       }
     },
+
+    resources: (org, connection) =>
+      through(
+        () => reader(env, deps, org, connection, Date.now()),
+        (r) => r.read((grant) => r.adapter.resources(grant, r.http)),
+      ),
+
+    read: (org, connection, resource, horizonDays) =>
+      through(
+        () => reader(env, deps, org, connection, Date.now()),
+        async (r) => {
+          const at = { now: Date.now(), horizonDays };
+          return { format: r.adapter.format, ...(await r.read((grant) => r.adapter.fetch(resource, grant, r.http, at))) };
+        },
+      ),
   };
 }

@@ -52,6 +52,10 @@ interface ConnectorSettings {
    * changing it loses every connection's credentials (each then needs reconnecting).
    */
   CONNECTION_KEY?: string;
+  /** Google Calendar's OAuth client (src/connectors/google-calendar.ts), a web application in the owner's Google Cloud project. Unset: not offered. */
+  GOOGLE_CALENDAR_CLIENT_ID?: string;
+  /** Its client secret. A secret. */
+  GOOGLE_CALENDAR_CLIENT_SECRET?: string;
 }
 /** The built-in agent's model providers (src/agent). */
 interface AgentSettings {

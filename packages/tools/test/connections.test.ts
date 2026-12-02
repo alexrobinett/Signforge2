@@ -6,6 +6,7 @@ import { seedOrg, type SeededOrg, testScope } from '@signforge/db/testing';
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { dispatch, registry, type Caller, type Connectors, ToolError } from '../src';
+import { unlimited } from './calls';
 import { fakeServices } from './services';
 
 let o: SeededOrg;
@@ -33,6 +34,12 @@ const connectors: Connectors = {
   revoke: async (_provider, connection, credentialsSealed) => {
     revoked.push(`${connection.id}:${credentialsSealed}`);
   },
+  resources: async (_org, connection) => [{ id: `calendar-of:${connection.id}`, name: 'Room 4B', kind: 'Room' }],
+  read: async (_org, connection, resource, horizonDays) => ({
+    format: 'ical',
+    data: { connection: connection.id, resource, horizonDays },
+    counts: { read: 1 },
+  }),
 };
 
 const callerOf = (org: SeededOrg, role: Caller['role'], userId: string): Caller => ({
@@ -252,5 +259,39 @@ describe('a provider data source', () => {
       error: 'not_found',
       message: expect.stringContaining(other.connection),
     });
+  });
+});
+
+describe('reading through a connection now, to set a source up', () => {
+  it('lists what the account can read, for editors', async () => {
+    expect(await call('find_connection_resources', { connectionId: o.connection }, editor)).toEqual({
+      resources: [{ id: `calendar-of:${o.connection}`, name: 'Room 4B', kind: 'Room' }],
+    });
+    expect(await result('find_connection_resources', { connectionId: o.connection }, viewer)).toMatchObject({ ok: false, error: 'forbidden' });
+    expect(await result('find_connection_resources', { connectionId: other.connection })).toMatchObject({ ok: false, error: 'not_found' });
+  });
+
+  it('reads a resource as a source of it would be read, only for those who may publish', async () => {
+    expect(await call('read_connection_resource', { connectionId: o.connection, resource: 'room', horizonDays: 1 })).toEqual({
+      format: 'ical',
+      data: { connection: o.connection, resource: 'room', horizonDays: 1 },
+      counts: { read: 1 },
+    });
+    expect(await call('read_connection_resource', { connectionId: o.connection, resource: 'room' })).toMatchObject({ data: { horizonDays: null } });
+    expect(await result('read_connection_resource', { connectionId: o.connection, resource: 'room' }, viewer)).toMatchObject({ ok: false, error: 'forbidden' });
+    // An agent of an owner, granted drafts alone: it may add no provider source, so it reads none either.
+    const drafting: Caller = {
+      ...owner,
+      actor: { kind: 'agent', id: 'agt_owner', clientId: 'some-agent' },
+      scopes: ['content:read', 'content:draft'],
+      member: 'user-owner',
+      agentLimiter: unlimited,
+    };
+    expect(await result('read_connection_resource', { connectionId: o.connection, resource: 'room' }, drafting)).toMatchObject({
+      ok: false,
+      error: 'forbidden',
+      message: expect.stringContaining('right to publish'),
+    });
+    expect(await result('read_connection_resource', { connectionId: other.connection, resource: 'room' })).toMatchObject({ ok: false, error: 'not_found' });
   });
 });

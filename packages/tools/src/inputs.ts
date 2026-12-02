@@ -721,6 +721,8 @@ export const inputs = {
     code: z.string().min(1).max(2048).describe("The provider's authorization code"),
   }),
   disconnect: z.object({ connectionId: id('connection') }),
+  find_connection_resources: z.object({ connectionId: id('connection') }),
+  read_connection_resource: z.object({ connectionId: id('connection'), resource, horizonDays: horizonDays.nullable().default(null) }),
   // ------------------------------------------------------------ data sources
   list_data_sources: z.object({ ...pageInput }),
   get_data_source: z.object({ dataSourceId: id('data source') }),
