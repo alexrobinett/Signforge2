@@ -7,7 +7,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { ProviderError, type ProviderFetch, providerFetch } from '../src/connectors/adapter';
 import { oauth2 } from '../src/connectors/oauth';
 import { openGrant, sealGrant } from '../src/connectors/vault';
-import { pollDataSources, REFRESH_MARGIN_MS } from '../src/data/poller';
+import { REFRESH_MARGIN_MS } from '../src/connectors/grants';
+import { pollDataSources } from '../src/data/poller';
 import { Client, email, testApp } from './client';
 import { fakeProvider } from './fake-provider';
 
@@ -56,7 +57,7 @@ async function rotatingSource(sourceId: string) {
   const { authorizeUrl } = await json(await who.tool('start_connection', { provider: 'fake' }));
   const back = rotating.consent(authorizeUrl);
   const conn = new URL((await who.get(`${back.pathname}${back.search}`)).headers.get('location') ?? '', 'https://x').searchParams.get('connected') ?? '';
-  await json(await who.tool('save_data_source', { id: sourceId, name: sourceId, format: 'provider', connectionId: conn, resource: 'rooms' }));
+  await json(await who.tool('save_data_source', { id: sourceId, name: sourceId, format: 'json', connectionId: conn, resource: 'rooms' }));
   return { rotating, id, o, conn, expiry: (await o.connections.get(conn))?.expiresAt ?? 0 };
 }
 
@@ -272,7 +273,7 @@ describe('a provider data source', () => {
     connectionId = await connectionIdOf(owner);
     expiresAt = (await org().connections.get(connectionId))?.expiresAt ?? 0;
     for (const id of ['rooms-a', 'rooms-b'])
-      await json(await owner.tool('save_data_source', { id, name: id, format: 'provider', connectionId, resource: 'rooms' }));
+      await json(await owner.tool('save_data_source', { id, name: id, format: 'json', connectionId, resource: 'rooms' }));
   });
 
   it('polls through its adapter into a snapshot', async () => {
@@ -385,5 +386,26 @@ describe('a provider data source', () => {
     const row = await o.connections.get(conn);
     const stored = await openGrant(env, { orgId: id, id: conn }, row?.credentialsSealed ?? '');
     expect(rotating.liveRefreshTokens()).toContain(stored?.refreshToken);
+  });
+
+  it("fails a source made in another format than its provider's, without asking the provider", async () => {
+    const other = fakeProvider();
+    const who = new Client(testApp({ connectors: { adapters: [other.adapter], fetch: other.fetch } }));
+    await who.signIn(email('wrong-format'));
+    const id = (await who.createOrg('Wrong format')).id;
+    const { authorizeUrl } = await json(await who.tool('start_connection', { provider: 'fake' }));
+    const back = other.consent(authorizeUrl);
+    const conn = new URL((await who.get(`${back.pathname}${back.search}`)).headers.get('location') ?? '', 'https://x').searchParams.get('connected') ?? '';
+    // The fake provider gives json, and the save refuses ical for it; a row made otherwise (a deployment without
+    // connectors) has its spots read a CalendarFeed from it.
+    expect((await who.tool('save_data_source', { id: 'cal', name: 'cal', format: 'ical', connectionId: conn, resource: 'agenda' })).status).toBe(400);
+    await json(await who.tool('save_data_source', { id: 'cal', name: 'cal', format: 'json', connectionId: conn, resource: 'agenda' }));
+    await env.DB.prepare("UPDATE data_sources SET format = 'ical' WHERE org_id = ? AND id = 'cal'").bind(id).run();
+    other.resources.set('agenda', { events: [] });
+    // Last in the file: a poll claims every org's due sources, and this one's provider is another fake.
+    await poll(expiresAt - 30 * 60_000, other);
+    expect(await testScope(env.DB, id).dataSources.get('cal')).toMatchObject({ failures: 1, lastError: 'wrong-format' });
+    expect(await testScope(env.DB, id).dataSources.snapshot('cal')).toBeFalsy();
+    expect(other.requests.filter((r) => r.url.includes('agenda'))).toEqual([]);
   });
 });

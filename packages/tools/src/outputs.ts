@@ -551,9 +551,9 @@ export const TABLE_FORMATS = ['csv', 'json-table'] as const;
 /** Pushed to (#86), never polled: packages/db's `PUSH_FORMATS`, which `viewOf` holds this to. */
 export const PUSH_FORMATS = ['push', 'push-table'] as const;
 export const sourceFormat = z
-  .enum(['json', 'ical', 'rss', ...TABLE_FORMATS, 'provider', ...PUSH_FORMATS])
+  .enum(['json', 'ical', 'rss', ...TABLE_FORMATS, ...PUSH_FORMATS])
   .describe(
-    "json passes through; ical becomes a CalendarFeed, rss (RSS 2.0 or Atom) a NewsFeed, csv (with a header row) and json-table (a list of objects) a TableFeed; provider reads a resource through a connection, shaped by the connection's provider; push and push-table: pushed, not polled",
+    "json passes through; ical becomes a CalendarFeed, rss (RSS 2.0 or Atom) a NewsFeed, csv (with a header row) and json-table (a list of objects) a TableFeed; push and push-table: pushed, not polled. A provider source (connectionId) has its provider's format: a Google calendar is ical",
   );
 
 export const dataSourceOutput = z.object({
@@ -1137,6 +1137,22 @@ export const outputs = {
     expiresAt: z.number(),
   }),
   finish_connection: z.object({ connection: connectionOutput }),
+  find_connection_resources: z.object({
+    resources: z
+      .array(
+        z.object({
+          id: z.string().describe("A source's resource"),
+          name: z.string(),
+          kind: z.string().describe('What it is: Room, Shared calendar, Your calendar'),
+        }),
+      )
+      .describe('What the account can read'),
+  }),
+  read_connection_resource: z.object({
+    format: z.string().describe('The format a source of it is made with'),
+    data: z.unknown().describe("What a source's snapshot would hold now: a calendar's CalendarFeed, private events as Booked"),
+    counts: z.record(z.string(), z.number()).describe("What the read came to: a calendar's events read, shown, private and skipped (declined or cancelled)"),
+  }),
   disconnect: z.object({
     deleted: z.boolean().describe('Whether the connection is gone; false while data sources read through it'),
     dataSourceIds: z.array(z.string()).describe('The data sources that read through it, which now fail as disconnected'),

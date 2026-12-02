@@ -376,6 +376,8 @@ export interface Task {
   script: Partial<Record<Arm, (w: World) => Step[]>>;
   /** In the drawer, press the confirmation card the turn stops at, as the person would. */
   press?: true;
+  /** Bindings /mcp runs with over the test's own: a provider's OAuth client, which lists the connection tools. */
+  env?: Partial<Env>;
   /** The refused calls its script makes, per arm: a card refused to the member counts as one. */
   refusals?: Partial<Record<Arm, number>>;
   /** Other scripts, run in CI: each must pass, or must fail, its check. */
@@ -434,13 +436,15 @@ const SCRIPTED_KEY = 'sk-ant-api03-EVALEVALEVALEVALEVAL-0001';
 /** Every scope: the grant is capped by the member's role, as consent caps it. */
 const ALL_SCOPES = ['content:read', 'content:draft', 'content:publish', 'screens:manage', 'org:manage'];
 
-/** /mcp as a worker answers it, for the SDK's client: each request's work settled before the next. */
-const worker: typeof fetch = async (input, init) => {
-  const ctx = createExecutionContext();
-  const res = await mcp.request(new Request(input, init), undefined, env, ctx);
-  await waitOnExecutionContext(ctx);
-  return res;
-};
+/** /mcp as a worker with `bindings` answers it, for the SDK's client: each request's work settled before the next. */
+const worker =
+  (bindings: Env): typeof fetch =>
+  async (input, init) => {
+    const ctx = createExecutionContext();
+    const res = await mcp.request(new Request(input, init), undefined, bindings, ctx);
+    await waitOnExecutionContext(ctx);
+    return res;
+  };
 
 /** What an arm's run leaves for its record and its check. */
 interface Ran {
@@ -459,7 +463,10 @@ async function overMcp(task: Task, model: Model, log: ModelLog): Promise<Ran> {
   const { access_token } = await agentToken(t, member, world.orgId, ALL_SCOPES);
   const client = new McpClient({ name: 'signforge-eval', version: '1' });
   await client.connect(
-    new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), { fetch: worker, requestInit: { headers: { authorization: `Bearer ${access_token}` } } }),
+    new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
+      fetch: worker({ ...env, ...task.env }),
+      requestInit: { headers: { authorization: `Bearer ${access_token}` } },
+    }),
   );
   const { tools } = await client.listTools();
   const discovery = catalogueSize(tools);

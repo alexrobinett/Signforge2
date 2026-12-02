@@ -1190,12 +1190,13 @@ export const dataSources = sqliteTable(
     orgId: orgId(),
     name: text('name').notNull(),
     /**
-     * How the poller reads the feed (`@signforge/feeds`): `json` as it is; `ical`, `rss`, `csv`
-     * and `json-table` converted to the contract's feeds. `provider`: the connection's adapter
-     * fetches it and gives the snapshot's data. `push` and `push-table` are never polled: a system POSTs
-     * them (apps/api src/data/ingest.ts), `push` read as JSON and `push-table` as `json-table` is.
+     * What the snapshot holds (`@signforge/feeds`): `json` as it is; `ical`, `rss`, `csv` and
+     * `json-table` converted to the contract's feeds. A provider source (`connection_id`) has its
+     * provider's format, which the connection's adapter fetches and normalises itself. `push` and
+     * `push-table` are never polled: a system POSTs them (apps/api src/data/ingest.ts), `push` read
+     * as JSON and `push-table` as `json-table` is.
      */
-    format: text('format', { enum: ['json', 'ical', 'rss', 'csv', 'json-table', 'provider', ...PUSH_FORMATS] }).notNull(),
+    format: text('format', { enum: ['json', 'ical', 'rss', 'csv', 'json-table', ...PUSH_FORMATS] }).notNull(),
     /**
      * The feed URL, encrypted: a private calendar URL is a secret. For a provider source, the
      * provider's resource (a calendar id, a sheet range), sealed the same way: a sheet's id can

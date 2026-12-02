@@ -172,7 +172,7 @@ const REACHED_BY: Record<string, (s: Seeded) => unknown> = {
   'start_upload.assetId': (s) => ({ kind: 'image', assetId: s.a.asset }),
   'save_schedule_entry.groupId': (s) => ({ scheduleEntryId: s.b.scheduleEntry, target: 'group', groupId: s.a.group, ifVersion: 1 }),
   // A provider source takes a resource with its connection, and no feed URL.
-  'save_data_source.connectionId': (s) => ({ name: 'Rooms', format: 'provider', connectionId: s.a.connection, resource: 'calendar-1' }),
+  'save_data_source.connectionId': (s) => ({ name: 'Rooms', format: 'json', connectionId: s.a.connection, resource: 'calendar-1' }),
 };
 
 let s: Seeded;
