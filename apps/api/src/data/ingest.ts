@@ -22,7 +22,8 @@
  *
  * Every refusal after the token matched is recorded on the source (`failures`, `lastError`, `pushRefusedAt`) for the
  * Integrations page (#724); one before it writes nothing, so the page tells only the token's holder of it. A sender
- * over the limit is recorded at most once a minute, so its refusals stay as cheap as the limit meant them to be.
+ * over the limit is recorded at most once a minute, so its refusals stay as cheap as the limit meant them to be. An
+ * older push's 409 is not recorded: a lost race or a late retry is harmless while the newer data is on screens.
  *
  * A changed snapshot nudges the screens whose desired manifest reads the source (the publish queue, ../publish.ts),
  * at most once every `NUDGE_GAP_MS` a source (../org-object.ts): a push within the gap waits for the next nudge.
@@ -124,7 +125,7 @@ export async function ingest(env: IngestEnv, request: Request, id: string, clock
   const row = init.rows[0]?.source;
   // Deleted since its credentials were read.
   if (!row) return refuse(404, 'no such push source');
-  const older = () => refused('older', 409, 'SignForge-Timestamp must not be older than the last push taken');
+  const older = () => refuse(409, 'SignForge-Timestamp must not be older than the last push taken');
   // The window alone would let a captured push be sent again within it, rolling back a newer one.
   const claimed = Number(timestamp);
   if (!(await org.dataSources.claimPush(id, claimed))) return older();
@@ -140,8 +141,8 @@ export async function ingest(env: IngestEnv, request: Request, id: string, clock
       if (!(await org.dataSources.savePoll(id, { source: ok, checkedAt: now, claimed })).saved) return older();
       return Response.json({ version: previous.fetchedAt }, { status: 202 });
     }
-    const { refused } = snapshotFit(computeBoundFields(init.spots, init.locales).get(id) ?? [], data);
-    if (refused) throw new Refused(refused);
+    const fit = snapshotFit(computeBoundFields(init.spots, init.locales).get(id) ?? [], data);
+    if (fit.refused) throw new Refused(fit.refused);
     // Screens take a snapshot newer than theirs: two pushes in one millisecond still order.
     const fetchedAt = Math.max(now, (previous?.fetchedAt ?? 0) + 1);
     if (!(await org.dataSources.savePoll(id, { source: ok, snapshot: { version, fetchedAt, checkedAt: now, dataJson }, claimed })).saved) return older();

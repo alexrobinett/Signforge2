@@ -92,10 +92,10 @@ async function addPushSource(o: SeededOrg, id: string, format: 'push' | 'push-ta
 }
 
 /**
- * The database, with the first batch after a push's timestamp is claimed held until `release`: that push is between its
- * claim and its save, and `held` settles once it gets there.
+ * The database, with a push held until `release` at `point`: as it claims its timestamp, or at its first batch after
+ * the claim (between its claim and its save). `held` settles once it gets there.
  */
-function holdingSave() {
+function holding(point: 'claim' | 'save') {
   let reached = () => {};
   const held = new Promise<void>((resolve) => {
     reached = resolve;
@@ -105,19 +105,37 @@ function holdingSave() {
     release = resolve;
   });
   let claimed = false;
+  const wait = async () => {
+    reached();
+    await released;
+  };
+  /** The claim's statement, run only once released. */
+  const heldClaim = (statement: D1PreparedStatement): D1PreparedStatement =>
+    new Proxy(statement, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop);
+        if (typeof value !== 'function') return value;
+        if (prop === 'bind') return (...values: unknown[]) => heldClaim(target.bind(...values));
+        return async (...args: unknown[]) => {
+          await wait();
+          return value.apply(target, args);
+        };
+      },
+    });
   const db = new Proxy(env.DB, {
     get(target, prop) {
       if (prop === 'prepare')
         return (query: string) => {
-          if (/^update .*"push_signed_at" = \?/i.test(query)) claimed = true;
+          if (!/^update .*"push_signed_at" = \?/i.test(query)) return target.prepare(query);
+          if (point === 'claim') return heldClaim(target.prepare(query));
+          claimed = true;
           return target.prepare(query);
         };
       if (prop === 'batch')
         return async (statements: D1PreparedStatement[]) => {
           if (claimed) {
             claimed = false;
-            reached();
-            await released;
+            await wait();
           }
           return target.batch(statements);
         };
@@ -291,8 +309,6 @@ describe('a push refused before its signature is trusted', () => {
       // Signed rightly, but five minutes and a second old, or as far ahead.
       [(when) => ({ timestamp: String(when / 1000 - 301) }), 401, 'clock'],
       [(when) => ({ timestamp: String(when / 1000 + 301) }), 401, 'clock'],
-      // Signed before the push taken: a replay.
-      [() => ({ timestamp: String(at / 1000 - 1) }), 409, 'older'],
     ];
     for (const [i, [p, status, reason]] of cases.entries()) {
       const when = at + (i + 1) * 1000;
@@ -325,7 +341,7 @@ describe('a push refused before its signature is trusted', () => {
   it('keeps the newer of two pushes in flight together, whichever saves last: the older is refused with 409', async () => {
     await addPushSource(o, 'raced', 'push');
     const at = NOW + 18_000_000;
-    const { db, held, release } = holdingSave();
+    const { db, held, release } = holding('save');
     // The older push claims its second, then waits to save while the newer one is taken and saved.
     const older = world(() => true, db).push('raced', { body: '{"price":1}', at });
     await held;
@@ -334,6 +350,22 @@ describe('a push refused before its signature is trusted', () => {
     const res = await older;
     expect([res.status, await res.json()]).toEqual([409, { error: 'SignForge-Timestamp must not be older than the last push taken' }]);
     expect(JSON.parse((await o.scope.dataSources.snapshot('raced'))!.dataJson)).toEqual({ price: 2 });
+    // A lost race is harmless while the newer data is on screens: the source is not shown as failing.
+    expect(await o.scope.dataSources.get('raced')).toMatchObject({ failures: 0, lastError: null });
+  });
+
+  it('orders a push after one saved while it waited to claim: the newer data stays, even when it repeats what was held before', async () => {
+    await addPushSource(o, 'claimed', 'push');
+    const at = NOW + 25_200_000;
+    expect((await world().push('claimed', { body: '{"price":1}', at })).status).toBe(202);
+    const { db, held, release } = holding('claim');
+    // The newer push, of the data the source holds, waits to claim while an older push of other data is taken whole.
+    const newer = world(() => true, db).push('claimed', { body: '{"price":1}', at: at + 2000 });
+    await held;
+    expect((await world().push('claimed', { body: '{"price":2}', at: at + 1000 })).status).toBe(202);
+    release();
+    expect((await newer).status).toBe(202);
+    expect(JSON.parse((await o.scope.dataSources.snapshot('claimed'))!.dataJson)).toEqual({ price: 1 });
   });
 
   it("is a 404 like an unknown id for this org's token on another org's source id, which keeps its own token", async () => {
@@ -360,7 +392,8 @@ describe('a push refused before its signature is trusted', () => {
     // The first request again, its signature still good and inside the window.
     const res = await push('replayed', { ...a, at: a.at + 120_000, timestamp: String(a.at / 1000) });
     expect([res.status, await res.json()]).toEqual([409, { error: 'SignForge-Timestamp must not be older than the last push taken' }]);
-    expect(await o.scope.dataSources.snapshot('replayed')).toEqual(before.snapshot);
+    // Not recorded either: a late retry is as harmless as a replay while the newer data is on screens.
+    expect(await stateOf(o, 'replayed')).toEqual(before);
     // The latest again, as a sender retries it after a timeout: taken, the same version, and only its check time moves.
     const again = await push('replayed', { ...latest, at: a.at + 120_000, timestamp: String(latest.at / 1000) });
     expect([again.status, await again.json()]).toEqual([202, await taken.json()]);
@@ -394,6 +427,30 @@ describe('a push refused before its signature is trusted', () => {
     expect((await push('limited', { at: at + 60_000 })).status).toBe(429);
     expect(await o.scope.dataSources.get('limited')).toMatchObject({ failures: 2, pushRefusedAt: at + 60_000 });
     expect(await o.scope.dataSources.snapshot('limited')).toEqual(before);
+  });
+
+  it('records a refusal over the limit only a minute after the last refusal, whatever got through between them', async () => {
+    let allow = false;
+    const { push } = world(() => allow);
+    await addPushSource(o, 'interleaved', 'push');
+    const at = NOW + 28_800_000;
+    const state = async () => o.scope.dataSources.get('interleaved');
+    expect((await push('interleaved', { at })).status).toBe(429);
+    expect(await state()).toMatchObject({ failures: 1, lastError: 'rate-limited', pushRefusedAt: at });
+    // A good push gets through, then the sender is over the limit again within the minute: not recorded.
+    allow = true;
+    expect((await push('interleaved', { body: '{"price":1}', at: at + 10_000 })).status).toBe(202);
+    allow = false;
+    expect((await push('interleaved', { at: at + 20_000 })).status).toBe(429);
+    expect(await state()).toMatchObject({ failures: 0, lastError: null, pushRefusedAt: at });
+    // Another refusal gets through and is recorded; a 429 within a minute of it is not.
+    allow = true;
+    expect((await push('interleaved', { at: at + 30_000, signature: null })).status).toBe(401);
+    allow = false;
+    expect((await push('interleaved', { at: at + 40_000 })).status).toBe(429);
+    expect(await state()).toMatchObject({ failures: 1, lastError: 'signature', pushRefusedAt: at + 30_000 });
+    expect((await push('interleaved', { at: at + 90_000 })).status).toBe(429);
+    expect(await state()).toMatchObject({ failures: 2, lastError: 'rate-limited', pushRefusedAt: at + 90_000 });
   });
 
   it('is routed at POST /v1/ingest/<id>', async () => {

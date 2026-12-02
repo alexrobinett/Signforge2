@@ -2306,14 +2306,12 @@ export function scoped(d1: D1Database, orgId: string) {
       },
       /**
        * Record a push to `dataSourceId` refused after its token matched (#724), as `code`, at `at`: one more failure, for
-       * the Integrations page. With `unlessSince`, it is not recorded when one with the same code was, later than that.
+       * the Integrations page. With `unlessSince`, it is not recorded when any refusal was, later than that: so a sender
+       * over the limit costs one write a minute however its refusals and good pushes interleave.
        */
       refusePush: async (dataSourceId: string, code: string, at: number, unlessSince?: number) => {
         const ds = s.dataSources;
-        const again =
-          unlessSince === undefined
-            ? undefined
-            : or(isNull(ds.lastError), ne(ds.lastError, code), isNull(ds.pushRefusedAt), lte(ds.pushRefusedAt, unlessSince));
+        const again = unlessSince === undefined ? undefined : or(isNull(ds.pushRefusedAt), lte(ds.pushRefusedAt, unlessSince));
         await db
           .update(ds)
           .set({ failures: sql`${ds.failures} + 1`, lastError: code, pushRefusedAt: at })
