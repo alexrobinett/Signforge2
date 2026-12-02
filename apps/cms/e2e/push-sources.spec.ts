@@ -1,6 +1,6 @@
 // Webhook push (#86): an owner adds a push source on the Integrations page and copies its keys, shown once; a Menu
 // Board spot binds its rows and plays on a real test screen; a system's signed push reaches that screen within
-// seconds, through the nudge socket (the screen's own sync is 5 minutes away), and an unsigned one is refused.
+// seconds, through the nudge socket (the screen's own sync is 5 minutes away), and an unsigned one is refused and shown so.
 // The push is signed with the clock of this machine, which the dev API shares: the replay window is 5 minutes.
 import { createHmac } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
@@ -82,6 +82,17 @@ test('a push source takes a signed push to a screen in seconds, and refuses an u
   const body = JSON.stringify([{ Item: 'Pho special', Price: '12.50' }]);
   const unsigned = await push(body, { authorization: `Bearer ${token}` });
   expect(unsigned.status()).toBe(401);
+  // Its token matched, so the source shows it refused, and when (#724).
+  await page.reload();
+  await hydrated(page);
+  await page.getByRole('button', { name: 'Manage Webhook push' }).click();
+  const refused = page.getByRole('dialog', { name: 'Webhook push' });
+  await expect(refused.getByText(/^refused 1×, last /)).toBeVisible();
+  await shots(page, '724-push-refused');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shots(page, '724-push-refused-phone');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.keyboard.press('Escape');
 
   const timestamp = String(Math.floor(Date.now() / 1000));
   const pushed = await push(body, {

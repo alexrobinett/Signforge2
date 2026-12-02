@@ -190,7 +190,7 @@ function pushFailureWords(code: string | null): string {
     case 'signature':
       return 'sent a push whose signature does not match its signing secret';
     case 'clock':
-      return 'sent a push stamped more than 5 minutes behind the time or 30 s ahead of it';
+      return 'sent a push without a SignForge-Timestamp, or one more than 5 minutes behind the time or 30 s ahead of it';
     case 'older':
       return 'sent a push signed before one already taken';
     case 'content-type':
