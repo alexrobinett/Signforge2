@@ -357,6 +357,9 @@ ol {
     transform: scale(1.03);
   }
 }
+/* biome-ignore lint/suspicious/noEmptyBlock: it moves nothing on purpose; its start loads a later story's photo (main.ts). */
+@keyframes nw-load {
+}
 @keyframes nw-progress {
   from {
     transform: scaleX(0);
