@@ -53,10 +53,10 @@ export async function claimDueDataSources(
  */
 export async function findPushSources(d1: D1Database, id: string) {
   const t = s.dataSources;
+  // Literals, as the index's WHERE has them: SQLite cannot match bound values to a partial index.
   return drizzle(d1)
     .select({ orgId: t.orgId, id: t.id, credentialsSealed: t.urlEncrypted })
     .from(t)
-    // Literals, as the index's WHERE has them: SQLite cannot match bound values to a partial index.
     .where(and(eq(t.id, id), sql`${t.format} IN ('push', 'push-table')`))
     .all();
 }

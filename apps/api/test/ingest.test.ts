@@ -262,7 +262,10 @@ describe('a push refused before its signature is trusted', () => {
     const before = await stateOf(o, 'replayed');
     const told = sent.length;
     // The first request again, its signature still good and inside the window, and the latest again.
-    for (const replay of [{ ...a, at: a.at + 120_000, timestamp: String(a.at / 1000) }, { body: '{"price":2}', at: a.at + 120_000, timestamp: String(a.at / 1000 + 60) }]) {
+    for (const replay of [
+      { ...a, at: a.at + 120_000, timestamp: String(a.at / 1000) },
+      { body: '{"price":2}', at: a.at + 120_000, timestamp: String(a.at / 1000 + 60) },
+    ]) {
       const res = await push('replayed', replay);
       expect([res.status, await res.json()]).toEqual([409, { error: 'SignForge-Timestamp must be later than the last push taken' }]);
     }

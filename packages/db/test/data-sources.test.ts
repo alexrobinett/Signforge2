@@ -76,7 +76,7 @@ describe('push sources (#86)', () => {
     await b.scope.dataSources.delete('menu');
   });
 
-  it('are found through the partial index data_sources_push_id, not a scan of every org\'s sources', async () => {
+  it("are found through the partial index data_sources_push_id, not a scan of every org's sources", async () => {
     // Any caller with a bearer token runs this lookup before a check: the query as sent must match the index's WHERE.
     const sent: { sql: string; params: unknown[] }[] = [];
     const recording = new Proxy(env.DB, {
