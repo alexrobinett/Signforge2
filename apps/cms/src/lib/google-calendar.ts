@@ -14,12 +14,13 @@ export type CalendarChoice = ToolOutput<'find_connection_resources'>['resources'
 /** What a test read gave: a calendar's events as its source would hold them, and its counts. */
 export type CalendarRead = ToolOutput<'read_connection_resource'>;
 
+/** Each step: its number, its name in the list of steps (`short` on a phone), and its heading. */
 export const STEPS = [
-  { n: 1, title: 'Sign in with Google', short: 'Account' },
-  { n: 2, title: 'Pick calendars', short: 'Calendars' },
-  { n: 3, title: 'Match fields', short: 'Fields' },
-  { n: 4, title: 'Test', short: 'Test' },
-  { n: 5, title: 'Refresh', short: 'Refresh' },
+  { n: 1, title: 'Sign in with Google', short: 'Account', heading: 'Sign in with Google' },
+  { n: 2, title: 'Pick calendars', short: 'Calendars', heading: 'Pick calendars' },
+  { n: 3, title: 'Match fields', short: 'Fields', heading: 'Match calendar fields to the agenda' },
+  { n: 4, title: 'Test', short: 'Test', heading: 'Test with live data' },
+  { n: 5, title: 'Refresh', short: 'Refresh', heading: 'How often to refresh' },
 ] as const;
 export type Step = (typeof STEPS)[number]['n'];
 

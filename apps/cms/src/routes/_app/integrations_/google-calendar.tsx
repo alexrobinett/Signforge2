@@ -82,9 +82,15 @@ function GoogleCalendarSetup() {
         <div className="grid items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
           <Steps step={step} account={account} />
           <section aria-labelledby="step-h" className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-4 sm:p-6">
-            <h2 id="step-h" className="text-xl font-semibold tracking-tight">
-              {STEPS.find((s) => s.n === step)?.title}
-            </h2>
+            <div className="flex flex-col gap-0.5">
+              {/* The list of steps scrolls on a phone: where this one is, said here. */}
+              <p className="text-sm text-muted-foreground lg:hidden">
+                Step {step} of {STEPS.length}
+              </p>
+              <h2 id="step-h" className="text-xl font-semibold tracking-tight">
+                {STEPS.find((s) => s.n === step)?.heading}
+              </h2>
+            </div>
             <EditorFields>
               {step === 1 || !account ? (
                 <SignIn account={account} accounts={accounts} />
@@ -109,12 +115,21 @@ function GoogleCalendarSetup() {
 function Steps({ step, account }: { step: Step; account: ConnectionView | undefined }) {
   const go = useAppStore((s) => s.goToCalendarStep);
   const picked = useAppStore((s) => Object.keys(s.calendarSetup.picked).length);
+  const horizonDays = useAppStore((s) => s.calendarSetup.horizonDays);
+  const refreshS = useAppStore((s) => s.calendarSetup.refreshS);
+  const subs: Record<Step, string | undefined> = {
+    1: account?.account,
+    2: picked ? `${picked} picked` : undefined,
+    3: HORIZONS.find((h) => h.days === horizonDays)?.label,
+    4: 'With live events',
+    5: `Every ${REFRESHES.find((r) => r.seconds === refreshS)?.label}`,
+  };
   return (
     <ol aria-label="Steps" className="flex gap-1 overflow-x-auto lg:flex-col">
       {STEPS.map((s) => {
         const { n } = s;
         const done = n < step;
-        const sub = n === 1 ? account?.account : n === 2 && picked ? `${picked} picked` : undefined;
+        const sub = subs[n];
         const body = (
           <>
             <span
@@ -233,7 +248,7 @@ function PickCalendars({ connectionId }: { connectionId: string }) {
         <Button disabled={!count} onClick={() => void go(3, connectionId)}>
           {count ? `Continue with ${count} ${count === 1 ? 'calendar' : 'calendars'}` : 'Pick a calendar'}
         </Button>
-        <Button variant="ghost" onClick={() => void go(1, connectionId)}>
+        <Button variant="outline" onClick={() => void go(1, connectionId)}>
           Back
         </Button>
       </div>
@@ -295,7 +310,7 @@ function MatchFields({ connectionId }: { connectionId: string }) {
       <p className="text-sm text-muted-foreground">How many events a spot shows, and its words for an empty day, are set on the spot itself.</p>
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => void test(connectionId)}>Test with live data</Button>
-        <Button variant="ghost" onClick={() => void go(2, connectionId)}>
+        <Button variant="outline" onClick={() => void go(2, connectionId)}>
           Back
         </Button>
       </div>
@@ -314,10 +329,25 @@ function TestCalendars({ connectionId }: { connectionId: string }) {
   const go = useAppStore((s) => s.goToCalendarStep);
   const test = useAppStore((s) => s.testCalendars);
   const names = new Map(calendars.kind === 'loaded' ? calendars.list.map((c) => [c.id, c.name]) : []);
-  const reading = Object.values(tests).some((t) => t.kind === 'reading');
+  const all = Object.values(tests);
+  const reading = all.some((t) => t.kind === 'reading');
+  const failed = all.filter((t) => t.kind === 'failed').length;
   return (
     <div className="flex flex-col gap-4 text-md">
       <p className="text-muted-foreground">Each calendar read now, as the server will read it. Nothing is saved yet.</p>
+      {!reading && (
+        <p
+          role="status"
+          className={cn(
+            'rounded-lg border px-3 py-2.5 font-medium',
+            failed ? 'border-destructive/40 text-destructive' : 'border-status-online/40 text-status-online-foreground',
+          )}
+        >
+          {failed
+            ? `${failed} of ${all.length} ${all.length === 1 ? 'calendar' : 'calendars'} could not be read.`
+            : `Read ${all.length} ${all.length === 1 ? 'calendar' : 'calendars'}: ready to add.`}
+        </p>
+      )}
       <ul className="flex flex-col gap-3" aria-live="polite">
         {Object.entries(tests).map(([id, t]) => {
           const events = t.kind === 'read' ? eventsOf(t.read) : [];
@@ -363,8 +393,8 @@ function TestCalendars({ connectionId }: { connectionId: string }) {
         <Button variant="outline" aria-disabled={reading} onClick={() => !reading && void test(connectionId)}>
           Test again
         </Button>
-        <Button variant="ghost" onClick={() => void go(3, connectionId)}>
-          Change what shows
+        <Button variant="outline" onClick={() => void go(3, connectionId)}>
+          Change fields
         </Button>
       </div>
     </div>
@@ -404,7 +434,7 @@ function Refresh({ orgId, connectionId }: { orgId: string; connectionId: string 
         <Button aria-disabled={finishing} onClick={() => void finish(orgId, connectionId)}>
           {finishing ? 'Adding…' : `Finish and add ${count} ${count === 1 ? 'calendar' : 'calendars'}`}
         </Button>
-        <Button variant="ghost" onClick={() => void go(4, connectionId)}>
+        <Button variant="outline" onClick={() => void go(4, connectionId)}>
           Back
         </Button>
       </div>

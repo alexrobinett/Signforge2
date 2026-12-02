@@ -106,7 +106,7 @@ test('picks calendars, shows how they fill the agenda, tests them, and adds one 
   await shots(owner, 'gcal-2-pick');
   await owner.getByRole('button', { name: 'Continue with 2 calendars' }).click();
 
-  await expect(owner.getByRole('heading', { name: 'Match fields', level: 2 })).toBeVisible();
+  await expect(owner.getByRole('heading', { name: 'Match calendar fields to the agenda', level: 2 })).toBeVisible();
   await expect(owner.getByRole('table')).toContainText('Organiser’s display name, never an address');
   await expect(owner.getByText('Private events show as “Booked”.')).toBeVisible();
   await owner.getByRole('radio', { name: /The next 7 days/ }).check();
@@ -116,16 +116,17 @@ test('picks calendars, shows how they fill the agenda, tests them, and adds one 
   await owner.getByRole('button', { name: 'Test with live data' }).click();
   expect((await tested).postDataJSON()).toMatchObject({ connectionId, horizonDays: 7 });
 
-  await expect(owner.getByRole('heading', { name: 'Test', level: 2 })).toBeVisible();
+  await expect(owner.getByRole('heading', { name: 'Test with live data', level: 2 })).toBeVisible();
   const room = owner.getByRole('listitem').filter({ hasText: 'Room 4B' }).filter({ hasText: 'events' });
   await expect(room).toContainText('4 events, 1 private shown as Booked, 1 declined or cancelled skipped, 3 shown.');
   await expect(room).toContainText('Longest title: “Quarterly vendor review: produce and dairy”');
   await expect(owner.getByRole('listitem').filter({ hasText: 'Break room' }).last()).toContainText('No events in this time.');
+  await expect(owner.getByRole('status').filter({ hasText: 'Read 2 calendars' })).toHaveText('Read 2 calendars: ready to add.');
   await axe(owner);
   await shots(owner, 'gcal-4-test');
   await owner.getByRole('button', { name: 'Looks right' }).click();
 
-  await expect(owner.getByRole('heading', { name: 'Refresh', level: 2 })).toBeVisible();
+  await expect(owner.getByRole('heading', { name: 'How often to refresh', level: 2 })).toBeVisible();
   await expect(owner.getByRole('radio', { name: /^5 minutes/ })).toBeChecked();
   await axe(owner);
   await shots(owner, 'gcal-5-refresh');
