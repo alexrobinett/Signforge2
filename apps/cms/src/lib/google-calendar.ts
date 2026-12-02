@@ -52,6 +52,20 @@ export const FIELD_MAP = [
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** The most data sources an organization has, as `save_data_source` holds it (packages/tools/src/data-sources.ts). */
+const MAX_DATA_SOURCES = 10;
+
+/**
+ * Why `adding` more sources would not fit beside the `existing` ones, or undefined if they fit: Finish says so before
+ * it makes any, rather than failing partway.
+ */
+export function overSourceCap(adding: number, existing: number): string | undefined {
+  const free = Math.max(0, MAX_DATA_SOURCES - existing);
+  if (adding <= free) return undefined;
+  const room = free ? `There is room for ${plural(free, 'more source')}` : 'There is no room for another source';
+  return `An organization has at most ${MAX_DATA_SOURCES} data sources. ${room}: pick fewer calendars, or delete a source in Integrations.`;
+}
+
 /** A test read in words: "7 events, 1 private shown as Booked, 1 declined or cancelled skipped, 6 shown." */
 export function readWords({ counts }: Pick<CalendarRead, 'counts'>): string {
   const read = counts.read ?? 0;

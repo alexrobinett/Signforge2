@@ -4,9 +4,9 @@
  * ahead and how often, each picked calendar's test read, and the sources Finish makes. The account
  * is in the page's URL (`?connection=`), so the way back from Google's consent lands on it.
  */
-import type { CalendarChoice, CalendarRead, HorizonDays, RefreshS, Step } from '~/lib/google-calendar';
+import { type CalendarChoice, type CalendarRead, type HorizonDays, overSourceCap, type RefreshS, type Step } from '~/lib/google-calendar';
 import { callTool, toolMessage } from '~/lib/tools';
-import { dataSourceKeys } from '~/queries/spots';
+import { dataSourceKeys, dataSourcesQuery } from '~/queries/spots';
 import type { SliceCreator } from './store';
 
 type Calendars = { kind: 'idle' } | { kind: 'loading' } | { kind: 'loaded'; list: CalendarChoice[] } | { kind: 'failed'; message: string };
@@ -22,6 +22,8 @@ interface CalendarSetupState {
   horizonDays: HorizonDays;
   refreshS: RefreshS;
   tests: Record<string, Test>;
+  /** The picked calendars Finish has made a source of, so a Finish tried again counts only the rest against the cap. */
+  made: string[];
   finishing: boolean;
   error: string | null;
 }
@@ -47,6 +49,7 @@ const initial: CalendarSetupState = {
   horizonDays: 1,
   refreshS: 300,
   tests: {},
+  made: [],
   finishing: false,
   error: null,
 };
@@ -103,12 +106,19 @@ export const createCalendarSetupSlice: SliceCreator<CalendarSetupSlice> = (set, 
     },
 
     async finishCalendarSetup(orgId, connectionId) {
-      const { picked, calendars, horizonDays, refreshS, finishing } = get().calendarSetup;
+      const { picked, made, calendars, horizonDays, refreshS, finishing } = get().calendarSetup;
       if (finishing) return;
       const names = new Map(calendars.kind === 'loaded' ? calendars.list.map((c) => [c.id, c.name]) : []);
+      const toMake = Object.entries(picked).filter(([resource]) => !made.includes(resource));
       setup((s) => ({ ...s, finishing: true, error: null }));
       try {
-        for (const [resource, idempotencyKey] of Object.entries(picked)) {
+        const { dataSources } = await queryClient.query({ ...dataSourcesQuery(orgId), staleTime: 0 });
+        const over = overSourceCap(toMake.length, dataSources.length);
+        if (over) {
+          setup((s) => ({ ...s, finishing: false, error: over }));
+          return;
+        }
+        for (const [resource, idempotencyKey] of toMake) {
           await callTool('save_data_source', {
             name: names.get(resource) ?? 'Google calendar',
             format: 'ical',
@@ -118,6 +128,7 @@ export const createCalendarSetupSlice: SliceCreator<CalendarSetupSlice> = (set, 
             refreshS,
             idempotencyKey,
           });
+          setup((s) => ({ ...s, made: [...s.made, resource] }));
         }
         await queryClient.invalidateQueries({ queryKey: dataSourceKeys.all(orgId), exact: true });
         set({ calendarSetup: initial });

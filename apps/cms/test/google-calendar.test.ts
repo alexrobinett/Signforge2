@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { eventsOf, longestTitle, readWords } from '~/lib/google-calendar';
+import { eventsOf, longestTitle, overSourceCap, readWords } from '~/lib/google-calendar';
 import { hasAddress, kindOf, kindWord, providerName } from '~/lib/integrations';
 
 describe("Google Calendar's setup (#87)", () => {
+  it('says before Finish how many sources still fit, when the picked calendars do not', () => {
+    expect(overSourceCap(3, 7)).toBeUndefined();
+    expect(overSourceCap(3, 8)).toBe(
+      'An organization has at most 10 data sources. There is room for 2 more sources: pick fewer calendars, or delete a source in Integrations.',
+    );
+    expect(overSourceCap(2, 9)).toContain('room for 1 more source:');
+    expect(overSourceCap(1, 10)).toContain('There is no room for another source:');
+  });
+
   it('says what a test read kept and skipped', () => {
     expect(readWords({ counts: { read: 7, shown: 6, private: 1, skipped: 1 } })).toBe(
       '7 events, 1 private shown as Booked, 1 declined or cancelled skipped, 6 shown.',

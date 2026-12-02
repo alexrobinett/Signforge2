@@ -52,6 +52,9 @@ test('signing in asks Google for read-only calendar access, offline, with PKCE',
   await shots(owner, 'gcal-0-integrations');
   await owner.getByRole('link', { name: 'Set up Google Calendar' }).click();
   await expect(owner.getByRole('heading', { name: 'Google Calendar', level: 1 })).toBeVisible();
+  // The scope covers every calendar the account sees; only the picked ones are read.
+  await expect(owner.getByText('See the events on all the calendars the account can see')).toBeVisible();
+  await expect(owner.getByText('SignForge reads only the ones you choose next.', { exact: false })).toBeVisible();
   await hydrated(owner);
   await axe(owner);
   await shots(owner, 'gcal-1-sign-in');
@@ -130,6 +133,16 @@ test('picks calendars, shows how they fill the agenda, tests them, and adds one 
   await expect(owner.getByRole('radio', { name: /^5 minutes/ })).toBeChecked();
   await axe(owner);
   await shots(owner, 'gcal-5-refresh');
+
+  // With 9 of the org's 10 sources taken, Finish makes none of the 2 and says how many fit; with one deleted, both.
+  const fillers = Array.from({ length: 9 }, (_, i) => `filler-${i}`);
+  for (const id of fillers) await tool(owner, 'save_data_source', { id, name: id, format: 'json', feedUrl: `https://example.com/${id}.json` });
+  await owner.getByRole('button', { name: 'Finish and add 2 calendars' }).click();
+  await expect(owner.getByText('There is room for 1 more source: pick fewer calendars, or delete a source in Integrations.')).toBeVisible();
+  await axe(owner);
+  await shots(owner, 'gcal-5-full');
+  expect((await tool(owner, 'list_data_sources', {})).dataSources).toHaveLength(9);
+  await tool(owner, 'delete', { type: 'data_source', id: fillers[0] });
   await owner.getByRole('button', { name: 'Finish and add 2 calendars' }).click();
 
   // Back on Integrations, the two calendars are sources read through the account, as calendars.

@@ -183,8 +183,9 @@ function SignIn({ account, accounts }: { account: ConnectionView | undefined; ac
       </p>
       <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
         <li>See the names of your calendars and rooms</li>
-        <li>See the events on the calendars you choose next</li>
+        <li>See the events on all the calendars the account can see</li>
       </ul>
+      <p className="max-w-2xl">Google grants that for every calendar at once. SignForge reads only the ones you choose next.</p>
       {account ? (
         <p>
           Connected as <strong className="break-words">{account.account}</strong>
