@@ -215,7 +215,8 @@ describe('read_table', () => {
 
 describe("a Google Sheet's link (#85)", () => {
   // As save_data_source and read_table store and read a published tab's link (`sheetCsvUrl`).
-  const SHEET = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRKr_1kDne212LSVpRLgMAvQQtqItsktEXn-dgBDvCnjXCcoK_Uv4uHlIoZQ-5H_Wl9g-YBKO8cAhTO/pub?gid=1310204758&single=true&output=csv';
+  const SHEET =
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vRKr_1kDne212LSVpRLgMAvQQtqItsktEXn-dgBDvCnjXCcoK_Uv4uHlIoZQ-5H_Wl9g-YBKO8cAhTO/pub?gid=1310204758&single=true&output=csv';
   const SERVED = 'https://doc-00-48-sheets.googleusercontent.com/pub/x/y/1796219875000/1/*/e@2PACX-1vRKr?gid=1310204758&single=true&output=csv';
 
   /** Google as it answered on 2026-12-02: a published tab, a 307 to googleusercontent.com and the CSV there; otherwise `refused`. */
@@ -231,7 +232,10 @@ describe("a Google Sheet's link (#85)", () => {
   });
 
   it('reads a published tab through the redirect Google answers with', async () => {
-    expect(await tableReader(google()).read({ url: SHEET, format: 'csv' })).toEqual({ columns: ['First name', 'State', 'Join date'], rows: [['Ann', 'WI', '2/2/1990']] });
+    expect(await tableReader(google()).read({ url: SHEET, format: 'csv' })).toEqual({
+      columns: ['First name', 'State', 'Join date'],
+      rows: [['Ann', 'WI', '2/2/1990']],
+    });
   });
 
   it('says to publish a sheet Google refuses, and what that exposes, never as an HTTP error', async () => {
@@ -246,9 +250,9 @@ describe("a Google Sheet's link (#85)", () => {
       });
     }
     // Another address refused is the address's error.
-    await expect(
-      tableReader({ ...google(), fetch: async () => new Response('', { status: 401 }) }).read({ url: URL_, format: 'csv' }),
-    ).rejects.toMatchObject({ details: { reason: 'http-status' } });
+    await expect(tableReader({ ...google(), fetch: async () => new Response('', { status: 401 }) }).read({ url: URL_, format: 'csv' })).rejects.toMatchObject({
+      details: { reason: 'http-status' },
+    });
   });
 
   it('fails a polled sheet that stopped being published as sheet-not-published, keeping what it had', async () => {

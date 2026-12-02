@@ -233,7 +233,9 @@ test("a Google Sheet's link: one published reads its tab; one not published says
 
   await form
     .getByLabel('Address')
-    .fill('https://docs.google.com/spreadsheets/d/e/2PACX-1vRKr_1kDne212LSVpRLgMAvQQtqItsktEXn-dgBDvCnjXCcoK_Uv4uHlIoZQ-5H_Wl9g-YBKO8cAhTO/pubhtml?gid=1310204758&single=true');
+    .fill(
+      'https://docs.google.com/spreadsheets/d/e/2PACX-1vRKr_1kDne212LSVpRLgMAvQQtqItsktEXn-dgBDvCnjXCcoK_Uv4uHlIoZQ-5H_Wl9g-YBKO8cAhTO/pubhtml?gid=1310204758&single=true',
+    );
   await form.getByRole('button', { name: 'Read the file' }).click();
   const first = form.getByRole('table', { name: 'First rows of the file' });
   await expect(first.getByRole('columnheader')).toHaveText(['First name', 'State', 'Join date']);

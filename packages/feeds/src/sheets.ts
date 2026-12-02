@@ -33,5 +33,4 @@ export function sheetCsvUrl(link: string): string | undefined {
 const NOT_SHARED = new Set([401, 403, 404, 410]);
 
 /** Whether `status` is Google refusing `url`, a sheet's CSV URL: the sheet is not published, or not shared by link. */
-export const sheetNotPublished = (url: string, status: number | undefined) =>
-  status !== undefined && NOT_SHARED.has(status) && sheetCsvUrl(url) !== undefined;
+export const sheetNotPublished = (url: string, status: number | undefined) => status !== undefined && NOT_SHARED.has(status) && sheetCsvUrl(url) !== undefined;
