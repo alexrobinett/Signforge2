@@ -6,6 +6,7 @@ interface Item {
   description: string;
   price: string;
   tag: string;
+  soldOut: boolean;
 }
 
 defineTemplate({
@@ -14,7 +15,9 @@ defineTemplate({
     const accent = String(ctx.data.accent);
     document.documentElement.style.setProperty('--accent', accent);
     if (ctx.data.theme === 'light') stage.classList.add('light');
-    const items = (ctx.data.items as Item[]) ?? [];
+    // A spot that hides sold-out items draws the rest; one that marks them keeps each in its place, its price a mark.
+    const all = (ctx.data.items as Item[]) ?? [];
+    const items = ctx.data.soldOut === 'hide' ? all.filter((it) => !it.soldOut) : all;
     // A short menu reads better as one centred column.
     if (items.length <= 5) stage.classList.add('one-col');
     const list = document.getElementById('items')!;
@@ -24,7 +27,8 @@ defineTemplate({
       li.style.setProperty('--i', String(i));
       li.querySelector('.name')!.textContent = it.name;
       li.querySelector('.tag')!.textContent = it.tag;
-      li.querySelector('.price')!.textContent = it.price;
+      li.querySelector('.price')!.textContent = it.soldOut ? 'Sold out' : it.price;
+      if (it.soldOut) li.classList.add('sold-out');
       li.querySelector('.desc')!.textContent = it.description;
       list.appendChild(li);
     });

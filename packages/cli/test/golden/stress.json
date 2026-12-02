@@ -12,6 +12,10 @@
       "type": "image/jpeg",
       "sample": "de29f63a8d1386d966af4f67750a68a3498ec14b44d005facc2144f63162c937"
     },
+    "0d3ae98731bf7ed0b86e3f911d8998359133628c5a39c1d5a16d7ae66b42d80d": {
+      "size": 79324,
+      "type": "text/html"
+    },
     "13e5b4d30ef207fd89c1cc9f8ce8f23781e9a6d71deb9f0dacf8550ce315a17b": {
       "size": 320263,
       "type": "image/jpeg"
@@ -64,14 +68,6 @@
       "size": 639,
       "type": "image/svg+xml"
     },
-    "87fadf0c55f3a49a2d339fe36cf764f4eefc18b95078bb85c3ed9111e0a94ab7": {
-      "size": 400949,
-      "type": "text/html"
-    },
-    "8dfbe6788918a2b52f417c90dd840bf742d2952a5da6ca2982e28bb8fab6c5f3": {
-      "size": 79127,
-      "type": "text/html"
-    },
     "8e2718f87b448dbedf268356aaabe3ba109b4efcdfc0f4266f4ce0b52e32c169": {
       "size": 9600472,
       "type": "video/mp4"
@@ -87,6 +83,10 @@
     "aefa03cfc1b729812a032e1e7236e08533384d69862673a20739bac70501e89f": {
       "size": 639,
       "type": "image/svg+xml"
+    },
+    "bfe9759720c7eccd8b5119df9b7ac72953750c8db92922f50e87b34619a788a0": {
+      "size": 401036,
+      "type": "text/html"
     },
     "ccb7f55cbea7ce67423de4c695b4a936eddb4be60f923ebd42bdad82628286e8": {
       "size": 182996,
@@ -985,10 +985,10 @@
       },
       "html": "fb212e5d07825051ca185a49e65aa979503628144fada2caa9c44b12cc282e68"
     },
-    "base/menu-board@1.5.2": {
+    "base/menu-board@1.6.0": {
       "manifest": {
         "id": "menu-board",
-        "version": "1.5.2",
+        "version": "1.6.0",
         "name": "Menu Board",
         "description": "A priced list in one or two columns with optional tags. For menus, service lists and price lists.",
         "fields": {
@@ -1036,9 +1036,23 @@
                   "Limited"
                 ],
                 "default": ""
+              },
+              "soldOut": {
+                "type": "boolean",
+                "label": "Sold out",
+                "default": false
               }
             },
             "maxItems": 12
+          },
+          "soldOut": {
+            "type": "select",
+            "label": "Sold-out items",
+            "options": [
+              "mark",
+              "hide"
+            ],
+            "default": "mark"
           },
           "footnote": {
             "type": "text",
@@ -1080,7 +1094,7 @@
           }
         }
       },
-      "html": "8dfbe6788918a2b52f417c90dd840bf742d2952a5da6ca2982e28bb8fab6c5f3"
+      "html": "0d3ae98731bf7ed0b86e3f911d8998359133628c5a39c1d5a16d7ae66b42d80d"
     },
     "base/news@2.2.1": {
       "manifest": {
@@ -1376,7 +1390,7 @@
           }
         }
       },
-      "html": "87fadf0c55f3a49a2d339fe36cf764f4eefc18b95078bb85c3ed9111e0a94ab7"
+      "html": "bfe9759720c7eccd8b5119df9b7ac72953750c8db92922f50e87b34619a788a0"
     },
     "base/weather@1.7.2": {
       "manifest": {
@@ -1807,7 +1821,7 @@
       "id": "menu",
       "name": "Coffee menu",
       "kind": "template",
-      "template": "base/menu-board@1.5.2",
+      "template": "base/menu-board@1.6.0",
       "data": {
         "title": "Coffee bar",
         "subtitle": "Made to order, all day",
@@ -1816,51 +1830,60 @@
             "name": "Drip coffee",
             "description": "Rotating single origin",
             "price": "$2.25",
-            "tag": ""
+            "tag": "",
+            "soldOut": false
           },
           {
             "name": "Cold brew",
             "description": "Steeped 18 hours",
             "price": "$3.95",
-            "tag": "Popular"
+            "tag": "Popular",
+            "soldOut": false
           },
           {
             "name": "Latte",
             "description": "Double shot, steamed milk",
             "price": "$4.50",
-            "tag": ""
+            "tag": "",
+            "soldOut": false
           },
           {
             "name": "Maple oat latte",
             "description": "House maple syrup, oat milk",
             "price": "$5.25",
-            "tag": "New"
+            "tag": "New",
+            "soldOut": false
           },
           {
             "name": "Cappuccino",
             "description": "Equal parts foam",
             "price": "$4.25",
-            "tag": ""
+            "tag": "",
+            "soldOut": false
           },
           {
             "name": "Chai",
             "description": "Spiced black tea concentrate",
             "price": "$4.25",
-            "tag": ""
+            "tag": "",
+            "soldOut": false
           },
           {
             "name": "Hot chocolate",
             "description": "Dark cocoa, whipped cream",
             "price": "$3.75",
-            "tag": ""
+            "tag": "",
+            "soldOut": false
           },
           {
             "name": "Matcha",
             "description": "Ceremonial grade, whisked",
             "price": "$4.95",
-            "tag": "Vegan"
+            "tag": "Vegan",
+            "soldOut": false
           }
         ],
+        "soldOut": "mark",
         "footnote": "Oat, almond or soy milk +$0.60",
         "accent": "#f59e0b",
         "theme": "dark"
@@ -2215,5 +2238,5 @@
   },
   "schedule": [],
   "defaultPlaylist": "stress",
-  "id": "37ca0c172393d169827e37d528e6156a0feeecb069a489b1e1f9db2d0dbbb059"
+  "id": "2625beb07fe292cd4b23b6be5fdd9d423feb4b11dd3b1a7664235712e4f79343"
 }

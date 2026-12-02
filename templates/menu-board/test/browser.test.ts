@@ -73,6 +73,38 @@ for (const orientation of ['landscape', 'portrait'] as const)
     expect(await layoutFaults(f)).toEqual([]);
   });
 
+// #89: a till's sold-out items, as a Square source fills them. Marked, each keeps its row with "Sold out" for a price; hidden, it is not drawn.
+const tillRows = [
+  { name: 'Latte', description: '', price: '$4.50', tag: '', soldOut: false },
+  { name: 'Croissant', description: 'Butter', price: '$3.25', tag: '', soldOut: true },
+  { name: 'Mocha', description: '', price: '$5.00', tag: '', soldOut: false },
+];
+for (const soldOut of ['mark', 'hide'] as const)
+  it(`${soldOut === 'mark' ? 'marks' : 'hides'} sold-out items`, async () => {
+    const k = await screenFrame(t(), 'landscape', {});
+    const f = await k.play({ soldOut, items: tillRows });
+    const rows = await f.evaluate(() =>
+      [...document.querySelectorAll('.item')].map((li) => ({
+        name: li.querySelector('.name')!.textContent,
+        price: li.querySelector('.price')!.textContent,
+        muted: getComputedStyle(li.querySelector('.name')!).color !== getComputedStyle(document.querySelector('h1')!).color,
+      })),
+    );
+    expect(rows).toEqual(
+      soldOut === 'mark'
+        ? [
+            { name: 'Latte', price: '$4.50', muted: false },
+            { name: 'Croissant', price: 'Sold out', muted: true },
+            { name: 'Mocha', price: '$5.00', muted: false },
+          ]
+        : [
+            { name: 'Latte', price: '$4.50', muted: false },
+            { name: 'Mocha', price: '$5.00', muted: false },
+          ],
+    );
+    expect(await layoutFaults(f)).toEqual([]);
+  });
+
 it('plays a board with no rows yet, as a spot the agent made starts', async () => {
   const k = await screenFrame(t(), 'portrait', {});
   const f = await k.play({ items: [] });
