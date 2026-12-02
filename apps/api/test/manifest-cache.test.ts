@@ -41,4 +41,5 @@ it('holds the manifests of at least 1,000 screens, so a second sync reads none f
   expect(seen.gets).toBe(MAX_CACHED + 1);
   await manifestSummary(bucket, 'cache-org', 'screen-0', 'man_c');
   expect(seen.gets).toBe(MAX_CACHED + 2);
-});
+  // Over a thousand R2 writes and reads: past vitest's 5 s on a busy CI runner (master's run on e7ed600).
+}, 30_000);

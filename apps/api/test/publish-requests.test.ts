@@ -281,7 +281,8 @@ describe('the cost of each path (the Free plan: 50 D1 queries an invocation)', (
     expect(res.status, await res.clone().text()).toBe(200);
     expect(await res.json()).toMatchObject({ published: { removed: expect.any(Array) } });
     expect(cost.queries).toBe(RACED_REMOVALS_QUERIES);
-  });
+    // A hundred drafts made, requested and raced: past vitest's 5 s on a busy CI runner (master's run on e7ed600).
+  }, 30_000);
 
   it('approves 100 pins, 99 of them live as they are, after losing its first batch to another publish, within the budget (#396)', async () => {
     const t = await team();
