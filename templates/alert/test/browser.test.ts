@@ -346,6 +346,105 @@ describe('alert (#200)', () => {
         }
         expect(cut).toEqual([]);
       });
+
+    // A wrapped headline's marks stay off its other lines, and none of its ink is cut (#465: at the tight 1.02 line, Thai
+    // tone marks, Burmese, Arabic and Vietnamese marks paint into the line above or below). Each line is put in a span of
+    // its own and painted alone; no pixel may be painted by two lines. Then, with the rest hidden, the headline paints the
+    // same with every clip off.
+    const headlines: [string, string][] = [
+      ['Thai', 'เกิดไฟไหม้ โปรดออกทางนี้'],
+      ['Thai', 'โปรดใช้ทางออกนี้ หนีไฟไปทางนี้'],
+      ['Burmese', 'အရေးပေါ်ထွက်ပေါက်ကို အသုံးပြုပါ'],
+      ['Hebrew', 'שלֹמֹ֖ה֙ שלֹמֹ֖ה֙ שלֹמֹ֖ה֙ ש'],
+      ['Arabic', 'غَادِرُوا الْمَبْنَى فَوْرًا مِنْ هُنَا'],
+      ['Vietnamese', 'ẾỂ ỄỆ ỘỚ ỜỞ ỠỢ ỨỪ ỬỮ ỰẤ'],
+      ['marks above', `U${'̍'.repeat(3)}`.repeat(8)],
+      ['marks below', `U${'̩'.repeat(3)}`.repeat(8)],
+    ];
+    const english = ['Evacuate the building now', 'Fire alarm: leave the building right now'];
+    for (const orientation of ['landscape', 'portrait'] as const)
+      it(`keeps each line of a headline's marks off its other lines, and cuts none of its ink, ${orientation}`, async () => {
+        const k = await alertFrame(orientation);
+        const found: string[] = [];
+        for (const [name, headline] of headlines) {
+          const f = await k.play({ headline });
+          const clip = await f.evaluate(() => {
+            for (const a of document.getAnimations()) {
+              a.pause();
+              a.currentTime = 3000;
+            }
+            const r = document.querySelector('.stage')!.getBoundingClientRect();
+            return { x: r.x, y: r.y, width: r.width, height: r.height };
+          });
+          const style = (css: string) =>
+            f.evaluate((css) => {
+              const el = document.createElement('style');
+              el.textContent = css;
+              document.head.append(el);
+            }, css);
+          await style('.band, .instructions, .meta, .qr { visibility: hidden; }');
+          const clipped = await k.hst.page.screenshot({ clip });
+          await style('.stage, .body, .headline { overflow: visible !important; clip-path: none !important; }');
+          if (!(await k.hst.page.screenshot({ clip })).equals(clipped)) found.push(`${name} ${headline}: ink is cut`);
+          const lines = await f.evaluate(() => {
+            const h = document.querySelector('.headline')!;
+            const text = h.firstChild!;
+            const range = document.createRange();
+            const each: string[] = [''];
+            let top: number | undefined;
+            for (const { segment, index } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text.textContent!)) {
+              range.setStart(text, index);
+              range.setEnd(text, index + segment.length);
+              const r = [...range.getClientRects()].find((x) => x.width > 0);
+              if (r && top !== undefined && r.top - top > r.height / 2) each.push('');
+              if (r) top = r.top;
+              each[each.length - 1] += segment;
+            }
+            h.replaceChildren(...each.map((l) => Object.assign(document.createElement('span'), { textContent: l })));
+            return each.length;
+          });
+          // The ground with no line painted, then each line alone.
+          const shots: string[] = [];
+          for (let only = -1; only < lines; only++) {
+            await f.evaluate((only) => {
+              for (const [i, s] of document.querySelectorAll<HTMLElement>('.headline span').entries()) s.style.color = i === only ? '' : 'transparent';
+            }, only);
+            shots.push((await k.hst.page.screenshot({ clip })).toString('base64'));
+          }
+          const shared = await k.hst.page.evaluate(async (shots) => {
+            const [ground, ...each] = await Promise.all(
+              shots.map(async (png) => {
+                const img = new Image();
+                img.src = `data:image/png;base64,${png}`;
+                await img.decode();
+                const g = new OffscreenCanvas(img.width, img.height).getContext('2d')!;
+                g.drawImage(img, 0, 0);
+                return g.getImageData(0, 0, img.width, img.height).data;
+              }),
+            );
+            let n = 0;
+            for (let p = 0; p < ground!.length; p += 4) {
+              const painted = each.filter((d) => Math.abs(d[p]! - ground![p]!) + Math.abs(d[p + 1]! - ground![p + 1]!) + Math.abs(d[p + 2]! - ground![p + 2]!) > 24);
+              if (painted.length > 1) n++;
+            }
+            return n;
+          }, shots);
+          if (shared > 0) found.push(`${name} ${headline}: ${shared} pixels painted by two lines`);
+        }
+        // English keeps its tight line: its lines stand 1.02 of the type apart.
+        for (const headline of english) {
+          const f = await k.play({ headline });
+          const { pitch, size } = await f.evaluate(() => {
+            const h = document.querySelector('.headline')!;
+            const range = document.createRange();
+            range.selectNodeContents(h);
+            const [a, b] = range.getClientRects();
+            return { pitch: b!.top - a!.top, size: Number.parseFloat(getComputedStyle(h).fontSize) };
+          });
+          expect(pitch, headline).toBeCloseTo(1.02 * size, 1);
+        }
+        expect(found).toEqual([]);
+      }, 120_000);
   });
 
   // The search finds each scale within 1/64 (review of #448, round 5: `﷽⁠` seven times stopped at 0.7557 where 0.7905 fit).
