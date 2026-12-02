@@ -19,6 +19,7 @@ export {
   PRIVATE_TITLE,
 } from './google-calendar';
 export { rendition } from './renditions';
+export { sheetCsvUrl, sheetNotPublished } from './sheets';
 export { FEED_URL_PROBLEMS, feedUrlProblem, type FeedUrlProblem } from './url';
 export {
   parseCalendar,

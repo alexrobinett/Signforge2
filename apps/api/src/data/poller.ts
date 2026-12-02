@@ -30,7 +30,7 @@
  */
 import { type Binding, canonicalJson, MAX_SNAPSHOT_BYTES, snapshotBytes } from '@signforge/contract';
 import { claimDueDataSources, type DataSourceRow, type OrgScope, type PhotoBudget, scoped } from '@signforge/db';
-import { FeedError, normaliseFeed, parseNews } from '@signforge/feeds';
+import { FeedError, normaliseFeed, parseNews, sheetNotPublished } from '@signforge/feeds';
 import {
   BACKOFF_MAX_MS,
   type BindingSpot,
@@ -89,6 +89,7 @@ type PollError =
   | ProviderError['code']
   | GrantError['code']
   | 'unfit'
+  | 'sheet-not-published'
   | 'missing-column'
   | 'sealed-url'
   | 'wrong-format';
@@ -270,7 +271,11 @@ async function read(run: Run, org: OrgScope, row: DataSourceRow, locator: string
   // An RSS source reads whole whenever Feed photos says its next poll cannot take a 304.
   const skipValidators = format === 'ical' || Boolean(photo?.read.readWhole);
   const validators = skipValidators ? {} : { etag: row.etag, lastModified: row.lastModified };
-  const res = await guardedFetch(locator, validators, run.guards);
+  const res = await guardedFetch(locator, validators, run.guards).catch((e: unknown) => {
+    // Google refusing a sheet's CSV is the sheet not published, which its owner can change (#85).
+    if (format === 'csv' && e instanceof FetchError && sheetNotPublished(locator, e)) throw new PollFailure('sheet-not-published', { cause: e });
+    throw e;
+  });
   if (res.status === 'not-modified') {
     const photos = photo ? await planPhotoRecheck(org, photo, run.now) : undefined;
     return photos ? { status: 'not-modified', photos } : res;

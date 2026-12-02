@@ -137,8 +137,8 @@ describe('the catalogue', () => {
   const all = CATALOGUE.flatMap((g) => g.items);
   const count = (show: Parameters<typeof shows>[1], sources: ListedSource[] = []) => all.filter((c) => shows(c, show, '', sources)).length;
 
-  it("has the board's connectors: 6 built (Google Calendar since #87), 16 planned and 4 for later", () => {
-    expect([count('all'), count('built'), count('planned'), count('later')]).toEqual([26, 6, 16, 4]);
+  it("has the board's connectors: 7 built (Google Sheets since #85, Google Calendar since #87), 15 planned and 4 for later", () => {
+    expect([count('all'), count('built'), count('planned'), count('later')]).toEqual([26, 7, 15, 4]);
   });
 
   it('counts a built connector as connected once the org has a source of its kind', () => {
@@ -176,6 +176,10 @@ describe('CSV and JSON tables (issue #84)', () => {
     );
     expect(failingWords(source({ name: 'Stock', format: 'json-table', failures: 2, lastError: 'not-a-table' }), clock)).toMatch(
       /^The Stock file is not a list of objects at its path: its last 2 checks failed\./,
+    );
+    // A Google Sheet whose owner stopped publishing it (#85).
+    expect(failingWords(source({ name: 'Lunch menu', format: 'csv', failures: 1, lastError: 'sheet-not-published' }), clock)).toMatch(
+      /^The Lunch menu file is a Google Sheet that is no longer published to the web: its last check failed\./,
     );
   });
 });

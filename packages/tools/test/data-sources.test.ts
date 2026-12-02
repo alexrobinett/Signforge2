@@ -220,6 +220,17 @@ describe('table sources', () => {
     expect(await fields({ dataSourceId: 'paths', resource: 'A1' })).toEqual({ error: 'invalid_input', paths: ['resource'] });
   });
 
+  it("stores a Google Sheets link as its tab's CSV export for a csv source, made or changed, and any other format's as typed (#85)", async () => {
+    for (const d of (await owner.org.dataSources.list()).filter((d) => !['menu', 'stock'].includes(d.id))) await o.scope.dataSources.delete(d.id);
+    const sheet = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSheet';
+    await call('save_data_source', { id: 'sheet', name: 'Sheet', format: 'csv', feedUrl: `${sheet}/pubhtml?gid=4&single=true` });
+    expect(await owner.org.dataSources.get('sheet')).toMatchObject({ urlEncrypted: `sealed:feeds-org/sheet:${sheet}/pub?gid=4&single=true&output=csv` });
+    await call('save_data_source', { dataSourceId: 'sheet', feedUrl: `${sheet}/pubhtml` });
+    expect(await owner.org.dataSources.get('sheet')).toMatchObject({ urlEncrypted: `sealed:feeds-org/sheet:${sheet}/pub?output=csv` });
+    await call('save_data_source', { id: 'sheet-json', name: 'Sheet', format: 'json-table', feedUrl: `${sheet}/pubhtml` });
+    expect(await owner.org.dataSources.get('sheet-json')).toMatchObject({ urlEncrypted: `sealed:feeds-org/sheet-json:${sheet}/pubhtml` });
+  });
+
   it('polls a json-table source afresh when the path to its rows changes', async () => {
     await o.scope.dataSources.update('stock', { etag: '"e"', failures: 2, lastError: 'not-a-table', nextPollAt: 99 });
     expect(await call('save_data_source', { dataSourceId: 'stock', rowsPath: null })).toMatchObject({
@@ -252,6 +263,16 @@ describe('read_table', () => {
     expect(r).toEqual({ ok: true, output: { table } });
     expect(asked).toEqual([{ url: 'https://menu.example.com/m.json', format: 'json-table', rowsPath: 'items' }]);
     expect((await owner.org.dataSources.list()).length).toBe(before);
+    asked.length = 0;
+    const id = '1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms';
+    await dispatch(
+      registry,
+      'read_table',
+      { feedUrl: `https://docs.google.com/spreadsheets/d/${id}/edit#gid=12`, format: 'csv' },
+      { ...owner, role: 'viewer', services: { tables, rateLimit } },
+    );
+    // A sheet's link reads its tab's CSV (#85).
+    expect(asked).toEqual([{ url: `https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=12`, format: 'csv' }]);
     expect(
       await dispatch(registry, 'read_table', { feedUrl: 'https://menu.example.com/bad.csv', format: 'csv' }, { ...owner, services: { tables, rateLimit } }),
     ).toMatchObject({
