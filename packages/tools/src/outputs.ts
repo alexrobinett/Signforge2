@@ -553,7 +553,7 @@ export const PUSH_FORMATS = ['push', 'push-table'] as const;
 export const sourceFormat = z
   .enum(['json', 'ical', 'rss', ...TABLE_FORMATS, ...PUSH_FORMATS])
   .describe(
-    'json passes through; ical becomes a CalendarFeed, rss (RSS 2.0 or Atom) a NewsFeed, csv (with a header row) and json-table (a list of objects) a TableFeed; push and push-table: pushed, not polled. A provider source (connectionId) has its provider\'s format: a Google calendar is ical',
+    "json passes through; ical becomes a CalendarFeed, rss (RSS 2.0 or Atom) a NewsFeed, csv (with a header row) and json-table (a list of objects) a TableFeed; push and push-table: pushed, not polled. A provider source (connectionId) has its provider's format: a Google calendar is ical",
   );
 
 export const dataSourceOutput = z.object({

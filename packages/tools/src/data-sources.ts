@@ -244,7 +244,7 @@ export function sourceRefusal(
 
 const saveDataSource = defineTool({
   name: 'save_data_source',
-  description: `Add a feed the server polls for spots to bind to, or change one. Without dataSourceId it adds one: a name, a format, and a feedUrl (a provider source: a connectionId and its resource; a csv source's may be a Google Sheets link, which reads its tab's CSV); at most ${MAX_DATA_SOURCES} per organization. The first poll runs within a minute; it polls every refreshS seconds after, by default every ${RSS_REFRESH_S} for rss and ${MIN_REFRESH_S} for the rest. Pass an idempotencyKey so a retry cannot add it twice. With dataSourceId it changes what you give: its name, feed URL (a provider source: its resource), refresh, calendar look-ahead, a json-table's rows path (null clears either) or whether a news feed's photos are shown; a new URL or resource is polled afresh within a minute. A source's format and connection are fixed once made. Push formats take ingestToken and signingSecret instead (describe(data_source)). Pass the version you read as ifVersion so a change made since is not overwritten. Returns { dataSource }.`,
+  description: `Add a data source for spots to bind to (a name, a format, what it reads and an idempotencyKey; at most ${MAX_DATA_SOURCES}), or change what you give of one (dataSourceId, ifVersion). describe(data_source) has what each format reads, polling, and what is fixed. Returns { dataSource }.`,
   scope: 'content:draft',
   minRole: 'editor',
   mutates: true,

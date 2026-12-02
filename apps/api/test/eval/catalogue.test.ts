@@ -11,29 +11,29 @@ const NOON = Date.UTC(2026, 10, 25, 12);
 const hello = (role: Role): Task => ({ id: 'catalogue', prompt: 'Hello', role, script: { mcp: () => [], drawer: () => [] }, check: () => undefined });
 
 /**
- * Measured with a Google calendar source as `ical` with a connection (#87), a Google Sheets link as a CSV source's address (#85), #86's push sources (save_data_source's ingestToken and signingSecret, the push formats; how to push is in describe), the Version move (#451: save_spot's templateVersionId and dropped, register_template_version's semver), the screen place (#241: update_screen's and claim_screen's place, a binding's place, a source's places), the second description pass (publish's guards and held drafts, save_spot's defaults and sample copy, start_upload's file and upload reference in describe), the description pass (publish, save_spot, save_brand_kit, start_upload and start_takeover's rules in describe), #345 PR 6's reference text moved into describe's rules, PR 5's delete, takeover, start_upload and finalize_upload, publish_manifest_to_screen made people-only and the connection tools listed only where a provider can be connected, PR 4's save_spot, save_playlist, save_schedule_entry, save_brand_kit and save_data_source, PR 3's update_screen, screen_command and save_group, PR 2's read and describe, which stand for each type's own read, and PR 1's trims: no `$schema`, id pattern or safe-integer bound in any input, short ifVersion and
+ * Measured with a Google calendar source as `ical` with a connection and the detail of save_data_source, save_brand_kit and save_schedule_entry moved into describe (#87), a Google Sheets link as a CSV source's address (#85), #86's push sources (save_data_source's ingestToken and signingSecret, the push formats; how to push is in describe), the Version move (#451: save_spot's templateVersionId and dropped, register_template_version's semver), the screen place (#241: update_screen's and claim_screen's place, a binding's place, a source's places), the second description pass (publish's guards and held drafts, save_spot's defaults and sample copy, start_upload's file and upload reference in describe), the description pass (publish, save_spot, save_brand_kit, start_upload and start_takeover's rules in describe), #345 PR 6's reference text moved into describe's rules, PR 5's delete, takeover, start_upload and finalize_upload, publish_manifest_to_screen made people-only and the connection tools listed only where a provider can be connected, PR 4's save_spot, save_playlist, save_schedule_entry, save_brand_kit and save_data_source, PR 3's update_screen, screen_command and save_group, PR 2's read and describe, which stand for each type's own read, and PR 1's trims: no `$schema`, id pattern or safe-integer bound in any input, short ifVersion and
  * idempotencyKey texts, and only the cards a role can press in the drawer. /mcp's is tools/list as the eval's client hands it to Anthropic: name, description and
  * input schema, without the annotations. The drawer's carries TanStack AI's own fields (`type`, `cache_control`) and no
  * `$schema`, so it differs from the audit's count, which was built from chat.ts's lists.
  */
 const MODEL_FACING: Record<Arm, Record<Role, Size>> = {
   mcp: {
-    owner: { tools: 30, bytes: 55_218, tokens: 13_191 },
-    editor: { tools: 27, bytes: 49_280, tokens: 11_771 },
-    viewer: { tools: 6, bytes: 7717, tokens: 1768 },
+    owner: { tools: 30, bytes: 53_264, tokens: 12_756 },
+    editor: { tools: 27, bytes: 47_326, tokens: 11_336 },
+    viewer: { tools: 6, bytes: 7706, tokens: 1765 },
   },
   drawer: {
-    owner: { tools: 18, bytes: 26_406, tokens: 6151 },
-    editor: { tools: 16, bytes: 24_987, tokens: 5849 },
-    viewer: { tools: 10, bytes: 14_788, tokens: 3474 },
+    owner: { tools: 18, bytes: 24_916, tokens: 5813 },
+    editor: { tools: 16, bytes: 23_497, tokens: 5511 },
+    viewer: { tools: 10, bytes: 14_343, tokens: 3376 },
   },
 };
 
 /** /mcp's tools/list, with PR 1's trims, each tool's title, each type's own read listed as `read` (#345 PR 2), PR 3's screen writes, PR 4's content saves, PR 5's merges, #85's Sheets links, #86's push sources and #87's Google calendar sources. */
 const DISCOVERY: Record<Role, Size> = {
-  owner: { tools: 30, bytes: 58_442, tokens: 13_981 },
-  editor: { tools: 27, bytes: 52_164, tokens: 12_480 },
-  viewer: { tools: 6, bytes: 8345, tokens: 1924 },
+  owner: { tools: 30, bytes: 56_488, tokens: 13_546 },
+  editor: { tools: 27, bytes: 50_210, tokens: 12_045 },
+  viewer: { tools: 6, bytes: 8334, tokens: 1921 },
 };
 
 /**
@@ -50,6 +50,12 @@ const PROMPT: Record<Arm, Record<Role, { bytes: number; tokens: number }>> = {
 
 const ROLES = ['owner', 'editor', 'viewer'] as const;
 
+/** The editor's /mcp, measured on a deployment with a Google Calendar client (#87), where the connection tools are listed. */
+const WITH_GOOGLE: { catalogue: Size; discovery: Size } = {
+  catalogue: { tools: 30, bytes: 48_631, tokens: 11_614 },
+  discovery: { tools: 30, bytes: 51_853, tokens: 12_402 },
+};
+
 /** The editor's /mcp tools/list may not pass this (#345): what an editor's agent reads before its first call. */
 const EDITOR_BUDGET = 12_500;
 
@@ -63,5 +69,16 @@ describe('the agent tool catalogue', () => {
     if (arm === 'mcp') expect(record.discovery).toEqual(DISCOVERY[role]);
     // Measured, not the pin: a pin moved up past it still fails here.
     if (arm === 'mcp' && role === 'editor') expect(record.discovery?.tokens).toBeLessThanOrEqual(EDITOR_BUDGET);
+  });
+
+  // Connection tools are listed only where a provider can be connected: with a Google client (#87), the editor's list
+  // gains disconnect, find_connection_resources, read_connection_resource and read's connection type, and must still fit.
+  it('mcp, editor, with a Google client configured: as the model is sent it', async () => {
+    const task = { ...hello('editor'), env: { GOOGLE_CALENDAR_CLIENT_ID: 'eval-client', GOOGLE_CALENDAR_CLIENT_SECRET: 'eval-secret' } };
+    const record = await runTask(task, 'mcp', scriptedModel(task, 'mcp', NOON));
+    expect(record.errors).toEqual([]);
+    expect(record.catalogue).toEqual(WITH_GOOGLE.catalogue);
+    expect(record.discovery).toEqual(WITH_GOOGLE.discovery);
+    expect(record.discovery?.tokens).toBeLessThanOrEqual(EDITOR_BUDGET);
   });
 });

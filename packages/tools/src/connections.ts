@@ -172,8 +172,7 @@ const finishConnection = defineTool({
 
 const disconnect = defineTool({
   name: 'disconnect',
-  description:
-    'Disconnect an account: revoke its grant at the provider where the provider allows it, and delete its credentials. A connection no data source reads through is deleted; one that sources still read through is kept as disconnected, so they say why they fail, until they are deleted or it is reconnected. Returns { deleted, dataSourceIds }.',
+  description: 'Disconnect an account: revoke its grant and delete its credentials (describe(connection)). Returns { deleted, dataSourceIds }.',
   scope: 'content:draft',
   minRole: 'editor',
   mutates: true,
@@ -195,8 +194,7 @@ const disconnect = defineTool({
 
 const listConnectionResources = defineTool({
   name: 'find_connection_resources',
-  description:
-    "Find what a connected account can read, for a provider source's resource: a Google account's calendars and room calendars it can see events on. Read from the provider now. Needs the right to publish, as adding the source does; each call counts against the caller's rate limit. Returns { resources: [{ id, name, kind }] }.",
+  description: "What a connection's account can read now, for a provider source's resource (describe(connection)). Returns { resources }.",
   scope: 'content:read',
   minRole: 'editor',
   mutates: false,
@@ -215,8 +213,7 @@ const listConnectionResources = defineTool({
 
 const readConnectionResource = defineTool({
   name: 'read_connection_resource',
-  description:
-    "Read a resource through a connection now, as the poller would read a source of it, to test it before adding the source: a Google calendar's events as its Agenda would get them (private ones as Booked, with no title, place or organiser), with counts of the events read, shown, private and skipped (declined or cancelled). Nothing is stored. Needs the right to publish, as adding the source does. Each read counts against the caller's rate limit. Returns { format, data, counts }.",
+  description: 'Test-read a resource through a connection, storing nothing (describe(connection)). Returns { format, data, counts }.',
   scope: 'content:read',
   minRole: 'editor',
   mutates: false,

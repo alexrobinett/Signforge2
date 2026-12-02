@@ -183,7 +183,7 @@ const BASE_COLORS = ['primary', 'accent', 'background', 'surface', 'text', 'mute
 const saveBrandKit = defineTool({
   name: 'save_brand_kit',
   description:
-    "Create a brand kit, or change one. Without brandKitId it creates one: a name, colours as hex (primary, accent, background, surface, text and muted), a shape (default soft), optional display and body fonts from read, and an optional logo (an SVG or PNG image asset); pass an idempotencyKey so a retry cannot create it twice. With brandKitId it changes what you give (null derives onPrimary or onAccent again, takes the template's font, or removes a logo); pass the version you read as ifVersion so a change made since is not overwritten. makeDefault makes it the organization's default. An agent needs content:publish as well: a kit is not a draft, and the next publish by anyone carries the change to screens. describe(brand_kit) has the rules: derived colours, the default, when screens get it. Returns { brandKit }.",
+    'Create a brand kit (a name, colours as hex, a shape, optional fonts from read and a logo, and an idempotencyKey), or change what you give of one (brandKitId, ifVersion). makeDefault makes it the default. An agent needs content:publish too. describe(brand_kit) has the rules: derived colours, null, the default, when screens get it. Returns { brandKit }.',
   scope: 'content:draft',
   minRole: 'editor',
   agentsPublish: KIT_PUBLISHES,
