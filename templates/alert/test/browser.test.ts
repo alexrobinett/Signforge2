@@ -259,7 +259,7 @@ describe('alert (#200)', () => {
     }, 300_000);
 
   // Marks stacked above or below a character paint past its line, though the line fits (review of #448, final check):
-  // each text box clips its ink a little past its edges, and Alert refuses more than three marks on a character.
+  // each text box clips its ink a little past its edges, and Alert refuses more than four marks on a character.
   describe('stacked marks', () => {
     const plainInstructions = 'Use the stairs. Do not use the elevators.';
     const captions = [`WW${'͆'.repeat(16)}${'W'.repeat(14)}`, `W${'̾'.repeat(20)}${'W'.repeat(11)}`];
@@ -278,14 +278,13 @@ describe('alert (#200)', () => {
       return k.hst.page.screenshot({ clip });
     };
 
-    // Four marks stacked on one character stand past even a headline's own line height, and were cut (#465).
-    it('refuses a fourth mark on one character in every text field', () => {
+    it('refuses a fifth mark on one character in every text field', () => {
       const fields = t().manifest.fields;
       for (const name of ['headline', 'instructions', 'issuedBy', 'endsAt', 'qrLabel']) {
-        expect(fields[name], name).toMatchObject({ maxMarks: 3 });
+        expect(fields[name], name).toMatchObject({ maxMarks: 4 });
         const at = (marks: number) => validateSpotData(fields, spotData(t().manifest, { [name]: `U${'̍'.repeat(marks)}` }), {});
-        expect(at(3), name).toEqual([]);
-        expect(at(4), name).toEqual([`field "${name}" stacks more than 3 accents or marks on one character`]);
+        expect(at(4), name).toEqual([]);
+        expect(at(5), name).toEqual([`field "${name}" stacks more than 4 accents or marks on one character`]);
       }
     });
 
@@ -315,8 +314,7 @@ describe('alert (#200)', () => {
 
     // Clipping must take no ink a written language needs, in the headline above all, whose line is tight (review of
     // #448, round 5): Vietnamese stacks two marks on a capital, Thai a vowel and a tone mark, Arabic its vowel marks above
-    // and below, pointed Hebrew its points and cantillation (`שְּׁלֹמֹ֖ה֙` lost two rows of a mark at 1.02, round 6; three marks on its
-    // first letter now, the most Alert takes, #465).
+    // and below, pointed Hebrew its points and cantillation (`שְּׁ֑לֹמֹ֖ה֙` lost two rows of a mark at 1.02, round 6).
     const scripts: [string, Data][] = [
       [
         'Vietnamese',
@@ -329,7 +327,7 @@ describe('alert (#200)', () => {
       ],
       ['Thai', { headline: 'หนีไฟไปทางนี้', instructions: 'น้ำใจผู้ใหญ่ที่นี่ ปั้นญี่ปุ่น ใช้บันไดหนีไฟ ห้ามใช้ลิฟต์', issuedBy: 'ฝ่ายความปลอดภัยอาคาร', qrLabel: 'สแกนเพื่อดูข้อมูลล่าสุด' }],
       ['Arabic', { headline: 'إِخْلَاءُ الْمَبْنَى اَلْآنَ', instructions: 'اِسْتَخْدِمِ الدَّرَجَ الْأَقْرَبَ، وَلَا تَسْتَخْدِمِ الْمِصْعَدَ.', issuedBy: 'إِدَارَةُ السَّلَامَةِ', qrLabel: 'اِمْسَحِ الرَّمْزَ' }],
-      ['Hebrew', { headline: 'שְּׁלֹמֹ֖ה֙ חַיִּ֣ים וְשָׁל֑וֹם', instructions: 'הִשְׁתַּמְּשׁוּ בַּמַּדְרֵגוֹת הַקְּרוֹבוֹת', issuedBy: 'מַחְלֶקֶת בְּטִיחוּת', qrLabel: 'סִרְקוּ לְעִדְכּוּנִים' }],
+      ['Hebrew', { headline: 'שְּׁ֑לֹמֹ֖ה֙ חַיִּ֣ים וְשָׁל֑וֹם', instructions: 'הִשְׁתַּמְּשׁוּ בַּמַּדְרֵגוֹת הַקְּרוֹבוֹת', issuedBy: 'מַחְלֶקֶת בְּטִיחוּת', qrLabel: 'סִרְקוּ לְעִדְכּוּנִים' }],
     ];
     for (const orientation of ['landscape', 'portrait'] as const)
       it(`clips none of the ink of real marks, in the headline and every other box, ${orientation}`, async () => {
