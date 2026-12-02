@@ -28,6 +28,10 @@
       "size": 639,
       "type": "image/svg+xml"
     },
+    "38c580c95482051021ae6864d71e4835283e27f5719ed00d05c4514777bbf5d1": {
+      "size": 383809,
+      "type": "text/html"
+    },
     "3a558d460ed177958494d6e11dbe7caac9da838067c914f0ef901b25ca8cb064": {
       "size": 81862,
       "type": "text/html"
@@ -108,10 +112,6 @@
     },
     "fb212e5d07825051ca185a49e65aa979503628144fada2caa9c44b12cc282e68": {
       "size": 399909,
-      "type": "text/html"
-    },
-    "fec736de4497f3e58e35bf9c17a8e65450a9beb5d5bd42d73a7e65770762e63a": {
-      "size": 383739,
       "type": "text/html"
     }
   },
@@ -1082,10 +1082,10 @@
       },
       "html": "8dfbe6788918a2b52f417c90dd840bf742d2952a5da6ca2982e28bb8fab6c5f3"
     },
-    "base/news@2.2.0": {
+    "base/news@2.2.1": {
       "manifest": {
         "id": "news",
-        "version": "2.2.0",
+        "version": "2.2.1",
         "name": "News",
         "description": "The lead story large, its headline in a fixed column beside its photo (above it in portrait), turning through the latest stories, with a strip along the foot that marks the one on screen. Bind the headlines to an RSS data source.",
         "fields": {
@@ -1199,7 +1199,7 @@
           }
         }
       },
-      "html": "fec736de4497f3e58e35bf9c17a8e65450a9beb5d5bd42d73a7e65770762e63a"
+      "html": "38c580c95482051021ae6864d71e4835283e27f5719ed00d05c4514777bbf5d1"
     },
     "base/photo-promo@1.6.1": {
       "manifest": {
@@ -1872,7 +1872,7 @@
       "id": "news",
       "name": "NPR headlines",
       "kind": "template",
-      "template": "base/news@2.2.0",
+      "template": "base/news@2.2.1",
       "data": {
         "title": "Latest news",
         "source": "NPR",
@@ -2215,5 +2215,5 @@
   },
   "schedule": [],
   "defaultPlaylist": "stress",
-  "id": "32ed82207de42c0d7a7151086ae8582df33888342d0c43869dc17e642133e06c"
+  "id": "37ca0c172393d169827e37d528e6156a0feeecb069a489b1e1f9db2d0dbbb059"
 }

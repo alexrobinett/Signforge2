@@ -44,11 +44,11 @@ const MAX_UPSCALE = 1.25;
 /**
  * The later stories' photos, each loaded in play a little before its turn rather than in prepare: the SDK decodes every
  * photo with a `src` before ready, and on the Pi four 1080p photos took a portrait prepare from about 460 to 600 ms
- * (spike/pi-perf/RESULTS.md, News 2.0). Timers of the play, cleared in `stop`, as the spec's lifecycle asks (#477):
- * a tool that seeks a play's time without running its timers then finds no timer of an earlier play waiting.
+ * (spike/pi-perf/RESULTS.md, News 2.0). Each load starts from an animation of the play, not a timer: a tool that seeks
+ * the play's animations (scripts/spot-shots.ts, the CMS e2e) runs no timers, but a seek past an animation's start
+ * sends its `animationstart`, so the photo is there (#632). The SDK cancels them with the rest on a reset.
  */
 let later: { story: HTMLElement; img: HTMLImageElement; row: number; at: number }[] = [];
-let timers: number[] = [];
 
 /** "33 minutes ago", "il y a 2 heures": the story's age in the feed's language. */
 function ago(iso: string, now: Date, locale: string): string {
@@ -177,18 +177,19 @@ defineTemplate({
   },
   play(ctx) {
     document.getElementById('leads')!.style.visibility = '';
-    for (const { story, img, row, at } of later)
-      timers.push(
-        window.setTimeout(() => {
-          img.dataset.sfSrc = 'image';
-          bindRow(img, ctx, 'items', row);
-          void loaded(img).then(() => fit(story, img));
-        }, at),
-      );
-  },
-  stop() {
-    for (const t of timers) clearTimeout(t);
-    timers = [];
+    for (const { story, img, row, at } of later) {
+      // On the photo's area: the photo has animations of its own, which an inline one would replace. Set in play, as
+      // one in the stylesheet would run in prepare, before the SDK holds it.
+      const area = img.parentElement!;
+      area.addEventListener('animationstart', (e) => {
+        // The photo's own animations' events rise to it too.
+        if (e.animationName !== 'nw-load') return;
+        img.dataset.sfSrc = 'image';
+        bindRow(img, ctx, 'items', row);
+        void loaded(img).then(() => fit(story, img));
+      });
+      area.style.animation = `nw-load 1ms ${at}ms`;
+    }
   },
 });
 

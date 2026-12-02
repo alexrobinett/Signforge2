@@ -109,6 +109,10 @@
       "size": 639,
       "type": "image/svg+xml"
     },
+    "38c580c95482051021ae6864d71e4835283e27f5719ed00d05c4514777bbf5d1": {
+      "size": 383809,
+      "type": "text/html"
+    },
     "39c371806d28d473a6e3ede0711932e4f33841ca35890c9a94648b03a2d719fb": {
       "size": 582,
       "type": "image/svg+xml"
@@ -137,10 +141,6 @@
       "size": 639,
       "type": "image/svg+xml"
     },
-    "87fadf0c55f3a49a2d339fe36cf764f4eefc18b95078bb85c3ed9111e0a94ab7": {
-      "size": 400949,
-      "type": "text/html"
-    },
     "8909904ab6c872eb994093482a88a28eca2cd95912d7b6fecd72103b0dc07edc": {
       "size": 23664,
       "type": "font/woff2"
@@ -165,16 +165,16 @@
       "size": 639,
       "type": "image/svg+xml"
     },
+    "bfe9759720c7eccd8b5119df9b7ac72953750c8db92922f50e87b34619a788a0": {
+      "size": 401036,
+      "type": "text/html"
+    },
     "f9a06e79cd3a2a20951c0f0e28f66dd0e6d3fda73911d640a2125c8fcb78f21a": {
       "size": 24452,
       "type": "font/woff2"
     },
     "fb212e5d07825051ca185a49e65aa979503628144fada2caa9c44b12cc282e68": {
       "size": 399909,
-      "type": "text/html"
-    },
-    "fec736de4497f3e58e35bf9c17a8e65450a9beb5d5bd42d73a7e65770762e63a": {
-      "size": 383739,
       "type": "text/html"
     }
   },
@@ -907,10 +907,10 @@
       },
       "html": "fb212e5d07825051ca185a49e65aa979503628144fada2caa9c44b12cc282e68"
     },
-    "base/news@2.2.0": {
+    "base/news@2.2.1": {
       "manifest": {
         "id": "news",
-        "version": "2.2.0",
+        "version": "2.2.1",
         "name": "News",
         "description": "The lead story large, its headline in a fixed column beside its photo (above it in portrait), turning through the latest stories, with a strip along the foot that marks the one on screen. Bind the headlines to an RSS data source.",
         "fields": {
@@ -1024,7 +1024,7 @@
           }
         }
       },
-      "html": "fec736de4497f3e58e35bf9c17a8e65450a9beb5d5bd42d73a7e65770762e63a"
+      "html": "38c580c95482051021ae6864d71e4835283e27f5719ed00d05c4514777bbf5d1"
     },
     "base/room-status@1.3.3": {
       "manifest": {
@@ -1150,7 +1150,7 @@
           }
         }
       },
-      "html": "87fadf0c55f3a49a2d339fe36cf764f4eefc18b95078bb85c3ed9111e0a94ab7"
+      "html": "bfe9759720c7eccd8b5119df9b7ac72953750c8db92922f50e87b34619a788a0"
     }
   },
   "spots": {
@@ -1325,7 +1325,7 @@
       "id": "news-guardian",
       "name": "The Guardian (live)",
       "kind": "template",
-      "template": "base/news@2.2.0",
+      "template": "base/news@2.2.1",
       "data": {
         "title": "Latest news",
         "source": "The Guardian",
@@ -1355,7 +1355,7 @@
       "id": "news-nyt",
       "name": "New York Times (live)",
       "kind": "template",
-      "template": "base/news@2.2.0",
+      "template": "base/news@2.2.1",
       "data": {
         "title": "Latest news",
         "source": "The New York Times",
@@ -1385,7 +1385,7 @@
       "id": "news-verge",
       "name": "The Verge (live)",
       "kind": "template",
-      "template": "base/news@2.2.0",
+      "template": "base/news@2.2.1",
       "data": {
         "title": "Latest news",
         "source": "The Verge",
@@ -1540,5 +1540,5 @@
     }
   ],
   "defaultPlaylist": "all-day",
-  "id": "91634f234757f8453ec968907d4cdd4bb2bbfb87daa9c1ac50d73f37c7da5d63"
+  "id": "0614c511189b5637d44d3bfe2698cba488d4dd3fc9766ec09b4e6c9d0560f3d2"
 }
