@@ -150,9 +150,7 @@ const finishConnection = defineTool({
     }
     // Not stored if this call loses (a twin callback for the same state committed first): revoke it then, its token
     // only, as the account may have granted other connections that same authorization.
-    onDiscard(() =>
-      connectors.revoke(pending.provider, { orgId: org.orgId, id: target.id, externalId: grant.externalId }, grant.credentialsSealed, 'token'),
-    );
+    onDiscard(() => connectors.revoke(pending.provider, { orgId: org.orgId, id: target.id, externalId: grant.externalId }, grant.credentialsSealed, 'token'));
     if (fresh) write(fresh);
     // Its sources failed while it needed reconnecting, backing off for hours: poll them now.
     else write(org.dataSources.stage.pollAgain(target.id));

@@ -84,7 +84,7 @@ export const POLLS_PER_RUN = 60;
  */
 const LEASE_MS = 3 * 60_000;
 /** The least time between the starts of two polls of a source, however many webhooks ask (#89). */
-export const POLL_GAP_MS = 30_000;
+const POLL_GAP_MS = 30_000;
 /** Fetches in flight to one host at once (docs/backend-plan.md, Limits), or through one connection. */
 const PER_HOST = 2;
 

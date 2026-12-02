@@ -95,10 +95,14 @@ describe('connecting a Square seller (#89)', () => {
     expect(square.requests.at(-1)).toEqual({ path: '/oauth2/revoke', onlyToken: false });
   });
 
-  it("revokes, its token only, a grant whose seller could not be read, as no connection stores it", async () => {
+  it('revokes, its token only, a grant whose seller could not be read, as no connection stores it', async () => {
     const back = square.consent(adapter.authorizeUrl({ state: 's', codeChallenge: 'unused', redirectUri: CALLBACK }), CALLBACK);
     square.fail('/v2/merchants/me');
-    const exchanged = adapter.exchange({ code: back.searchParams.get('code') ?? '', codeVerifier: 'unused', redirectUri: CALLBACK }, providerFetch(adapter, square.fetch), clock);
+    const exchanged = adapter.exchange(
+      { code: back.searchParams.get('code') ?? '', codeVerifier: 'unused', redirectUri: CALLBACK },
+      providerFetch(adapter, square.fetch),
+      clock,
+    );
     await expect(exchanged).rejects.toMatchObject({ code: 'http-status' });
     square.heal('/v2/merchants/me');
     expect(square.requests.at(-1)).toEqual({ path: '/oauth2/revoke', onlyToken: true });
@@ -106,7 +110,7 @@ describe('connecting a Square seller (#89)', () => {
     expect(square.takes(issued.at(-1) ?? '')).toBe(false);
   });
 
-  it("revokes, its token only, the grant of a doubled callback that lost to its refused twin", async () => {
+  it('revokes, its token only, the grant of a doubled callback that lost to its refused twin', async () => {
     let answered: Promise<unknown> = Promise.resolve();
     const held: typeof fetch = async (input, init) => {
       const req = new Request(input, init);

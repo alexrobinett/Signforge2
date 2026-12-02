@@ -85,14 +85,7 @@ export async function othersHoldGrant(d1: D1Database, provider: string, external
   const other = await drizzle(d1)
     .select({ one: sql`1` })
     .from(t)
-    .where(
-      and(
-        eq(t.provider, provider),
-        eq(t.externalId, externalId),
-        isNotNull(t.credentialsSealed),
-        or(ne(t.orgId, except.orgId), ne(t.id, except.id)),
-      ),
-    )
+    .where(and(eq(t.provider, provider), eq(t.externalId, externalId), isNotNull(t.credentialsSealed), or(ne(t.orgId, except.orgId), ne(t.id, except.id))))
     .limit(1)
     .get();
   return other !== undefined;

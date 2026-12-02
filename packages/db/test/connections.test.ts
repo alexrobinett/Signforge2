@@ -136,13 +136,17 @@ describe('a connection', () => {
     expect(await ds.claimForConnection(conn.id, NOW + 5_000, 60_000)).toEqual([]);
     expect((await ds.get('menu-lease'))?.nextPollAt).toBe(NOW + 5_000);
     // Nor does the cron, while the lease lasts.
-    expect((await claimDueDataSources(env.DB, NOW + 10_000, { limit: 100, leaseMs: 60_000, backoffMaxMs: 3_600_000 })).map((c) => c.id)).not.toContain('menu-lease');
+    expect((await claimDueDataSources(env.DB, NOW + 10_000, { limit: 100, leaseMs: 60_000, backoffMaxMs: 3_600_000 })).map((c) => c.id)).not.toContain(
+      'menu-lease',
+    );
     // The poll in progress saves: the source stays due, held for its gap.
     await ds.savePoll('menu-lease', { source: { nextPollAt: NOW + 300_000, leasedUntil: NOW + 30_000, failures: 0 }, claimedNextPollAt: claimed });
     expect(await ds.get('menu-lease')).toMatchObject({ nextPollAt: NOW + 5_000, leasedUntil: NOW + 30_000 });
     expect(await ds.claimForConnection(conn.id, NOW + 20_000, 60_000)).toEqual([]);
     // Once the gap ends, the cron takes it.
-    expect((await claimDueDataSources(env.DB, NOW + 30_000, { limit: 100, leaseMs: 60_000, backoffMaxMs: 3_600_000 })).map((c) => c.id)).toContain('menu-lease');
+    expect((await claimDueDataSources(env.DB, NOW + 30_000, { limit: 100, leaseMs: 60_000, backoffMaxMs: 3_600_000 })).map((c) => c.id)).toContain(
+      'menu-lease',
+    );
     // A poll whose source nobody made due meanwhile sets its next poll as it says.
     const next = (await ds.get('menu-lease'))!.nextPollAt;
     await ds.savePoll('menu-lease', { source: { nextPollAt: NOW + 330_000, leasedUntil: NOW + 60_000 }, claimedNextPollAt: next });
