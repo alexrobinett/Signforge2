@@ -27,7 +27,7 @@ export function sheetCsvUrl(link: string): string | undefined {
   if (!path) return undefined;
   const [, published, id, action] = path;
   // The address bar carries the open tab after the hash (`#gid=12`); the Publish dialog's link, in the query.
-  const gid = [url.searchParams.get('gid'), new URLSearchParams(url.hash.slice(1)).get('gid')].find((g) => g !== null && /^\d+$/.test(g));
+  const gid = [url.searchParams.get('gid'), new URLSearchParams(url.hash.slice(1)).get('gid')].find((g): g is string => g !== null && /^\d+$/.test(g));
   const base = `https://docs.google.com/spreadsheets/d/${published ?? ''}${id}`;
   if (published || action === 'pub' || action === 'pubhtml')
     return `${base}/pub?${new URLSearchParams({ ...(gid === undefined ? {} : { gid, single: 'true' }), output: 'csv' })}`;
