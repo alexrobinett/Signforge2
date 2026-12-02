@@ -300,8 +300,8 @@ export const createSpotSourceSlice: SliceCreator<SpotSourceSlice> = (set, get, {
         if (!table) return;
         const url = tableUrl.trim();
         const id = await create(t.orgId, {
-          // Never the address itself, as for a feed: it may be a secret.
-          name: tableName.trim() || (URL.canParse(url) ? new URL(url).hostname : 'Table'),
+          // Never the address itself, as for a feed: it may be a secret. A Google Sheet's host would name every sheet alike (#85).
+          name: tableName.trim() || (URL.canParse(url) ? new URL(url).hostname.replace(/^docs\.google\.com$/, 'Google Sheet') : 'Table'),
           format: tableFormat,
           feedUrl: url,
           ...(tableFormat === 'json-table' && rowsPath.trim() ? { rowsPath: rowsPath.trim() } : {}),
