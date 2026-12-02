@@ -12,6 +12,7 @@ import { parseCsv, parseJsonTable, readCsv, type TableOptions } from './table';
 export { FeedError, LIMITS, type FeedErrorCode } from './errors';
 export { rendition } from './renditions';
 export { sheetCsvUrl, sheetNotPublished } from './sheets';
+export { SQUARE_COLUMNS, type SquareMenu, type SquareRead, squareMenu } from './square';
 export { FEED_URL_PROBLEMS, feedUrlProblem, type FeedUrlProblem } from './url';
 export {
   parseCalendar,
