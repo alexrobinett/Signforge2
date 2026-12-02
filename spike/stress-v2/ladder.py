@@ -9,8 +9,9 @@ track (and per codec for the video wall), waits for the page to finish, and puts
 The page measures (ladder/verdict.js says when a step holds); a track's score is the last step that held, "≥" when
 it held the top step. The HDR track runs every step. DevTools' Media domain names the decoder each video played on.
 
-Stop signforge-supervisor and signforge-soak first (and start them after): the ladder page does not beat the
-supervisor's /alive, so it restarts the kiosk 30 s into a run, and the soak logger zeroes the counters.
+Hold signforge-supervisor and signforge-soak off for the run (README, How to run); it refuses to start while they
+run: the ladder page does not beat the supervisor's /alive, so it restarts the kiosk 30 s into a run, and the soak
+logger zeroes the counters.
 
 SF_CDP is where DevTools listens (127.0.0.1:9222). From a Mac: `ssh -L 9222:127.0.0.1:9222 <device>` first, and pass
 --ssh <device> so each step records the output's mode as the compositor has it (wlr-randr): a supervisor or a hotplug
@@ -20,7 +21,7 @@ the display's own refresh rate still sets the frame budget.
 """
 import argparse, json, statistics, sys, time
 from cdp import Page
-from host import MODE_SH, parse_mode, run_sh
+from host import HOLD_OFF, MODE_SH, parse_mode, run_sh, spoilers_running
 
 TRACKS = ["photo", "video", "canvas2d", "webgl", "webgpu", "html", "hdr"]
 CODECS = ["h264-1080p30", "h264-1080p60", "h264-2160p30", "h264-2160p60", "hevc-2160p30", "hevc-2160p60", "av1-2160p30", "av1-2160p60"]
@@ -109,6 +110,9 @@ def main():
     if unknown:
         sys.exit(f"ladder.py: no track {', '.join(unknown)}; the tracks are {', '.join(TRACKS)}")
     options = {k: getattr(args, k) for k in ("settle", "measure", "all", "size", "ssh", "page")}
+    running = spoilers_running(args.ssh)
+    if running:
+        sys.exit(f"ladder.py: {', '.join(running)} running; hold them off for the run as root: {HOLD_OFF}")
 
     p = Page(":8090/")
     back = p.ev("location.href")
@@ -149,7 +153,7 @@ def main():
             if args.size:
                 p.call("Emulation.clearDeviceMetricsOverride")
             p.call("Page.navigate", url=back)
-        except (LOST, RuntimeError) as e:
+        except (*LOST, RuntimeError) as e:
             print(f"could not put the kiosk back on {back}: {e}", file=sys.stderr)
 
     info = next((r["info"] for r in runs if r.get("info")), {})

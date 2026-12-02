@@ -10,17 +10,18 @@ output's mode. One JSON line a sample. At the end, or on Ctrl-C, it prints a sum
 cores or a busy GPU under 75% of their maximum: on a 6 W N100 or N5100 the power limit, PL1, does this without any
 thermal counter moving), from when, the drops before and after, thermal events apart, and kiosk restarts.
 
-Stop signforge-soak (the old logger zeroes the counters every minute) and signforge-supervisor (its mode watch sets
-the output back to its own mode, 4K on the N100 rig, and its watchdog restarts a kiosk whose page does not beat), and
-start both again after. A kiosk restart is still logged as an event, and the soak reloads --url after it.
+Hold signforge-soak (the old logger zeroes the counters every minute) and signforge-supervisor (its mode watch sets
+the output back to its own mode, 4K on the N100 rig, and its watchdog restarts a kiosk whose page does not beat) off
+for the run (README, How to run); it refuses to start while they run. A kiosk restart is still logged as an event,
+and the soak reloads --url after it.
 
 --url loads the player there first (for example http://127.0.0.1:8090/index.html?debug=1&hud=0&content=./content/stress-v2);
 without it the kiosk's page plays what it plays. --ssh reads the sensors on that host, for a run from a Mac through
 `ssh -L 9222:127.0.0.1:9222 <device>` (SF_CDP sets the DevTools address); without it they are read on this machine.
 """
-import argparse, json, signal, time
+import argparse, json, signal, sys, time
 from cdp import Page
-from host import MODE_SH, parse_mode, run_sh
+from host import HOLD_OFF, MODE_SH, parse_mode, run_sh, spoilers_running
 
 # A busy core or GPU below this share of its maximum clock counts as held back, by power (PL1) or heat. Below 100%
 # because the all-core turbo sits under the single-core maximum (cpuinfo_max_freq) on these chips.
@@ -211,6 +212,9 @@ def main():
     a.add_argument("--ssh")
     a.add_argument("--out", default="soak.jsonl")
     args = a.parse_args()
+    running = spoilers_running(args.ssh)
+    if running:
+        sys.exit(f"soak.py: {', '.join(running)} running; hold them off for the run as root: {HOLD_OFF}")
 
     def connect():
         page = Page(":8090/")
