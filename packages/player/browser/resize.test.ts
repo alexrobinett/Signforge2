@@ -161,7 +161,9 @@ parent.postMessage({ sf: 1, type: 'loaded' }, '*');
     for (const rotate of ['90', '270']) {
       const p = await h.openPlayer((s) => s.publish(h.content([{ id: 'a', durationMs: 60_000 }])), { rotate });
       // The wrapper's box on the screen is the turned portrait frame.
-      await expect.poll(() => fitted(p.page), { timeout: 15_000 }).toMatchObject({ viewport: '540x960 portrait', inits: '1', playing: '1', wrapper: '960x540' });
+      await expect
+        .poll(() => fitted(p.page), { timeout: 15_000 })
+        .toMatchObject({ viewport: '540x960 portrait', inits: '1', playing: '1', wrapper: '960x540' });
     }
   });
 });
