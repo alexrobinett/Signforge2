@@ -12,6 +12,7 @@ import { emailOTP, organization } from 'better-auth/plugins';
 import type { EmailSender } from '../email';
 import { agentGrants, type ConsentLink, type GrantDeps, OAUTH_SCOPES } from './agent-grants';
 import { clientNameRefusal } from './client-names';
+import { type CodeCounts, codeLimits } from './code-limits';
 import { ac, ROLES, roles } from './roles';
 
 /** Session cookies are `sf.*` (`__Secure-sf.*` over https). */
@@ -178,12 +179,14 @@ export interface AuthDeps {
   grants: GrantDeps;
   /** This instance's consent link (./agent-grants.ts); `createAuth` completes it. */
   consent: ConsentLink;
+  /** Sign-in codes sent and tried per email (./code-limits.ts). */
+  codeCounts: CodeCounts;
 }
 
 const HOUR_S = 60 * 60;
 const DAY_S = 24 * HOUR_S;
 
-export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, grants, consent }: AuthDeps) {
+export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, grants, consent, codeCounts }: AuthDeps) {
   return {
     basePath: '/api/auth',
     // The provider's routes that would go around the grant, none of which the CMS uses. Its own consent
@@ -219,6 +222,7 @@ export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, gr
     },
     // Stored in D1, so limits hold across isolates and restarts. Per IP and path; Better Auth's
     // defaults are 100 per 10 s, 3 per 10 s for sign-in, and 3 per minute for sending a code.
+    // Codes are limited per email too (./code-limits.ts).
     rateLimit: { enabled: true, storage: 'database' as const },
     advanced: {
       cookiePrefix: COOKIE_PREFIX,
@@ -234,8 +238,10 @@ export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, gr
     telemetry: { enabled: false },
     hooks: { after: refreshCacheAfterOrgChange },
     plugins: [
+      codeLimits(codeCounts),
+      // Eight digits: with the per-email tries (./code-limits.ts), a guesser's chance an hour is 10 in 10^8.
       emailOTP({
-        otpLength: 6,
+        otpLength: 8,
         expiresIn: 10 * 60,
         storeOTP: 'hashed',
         async sendVerificationOTP({ email: to, otp }) {

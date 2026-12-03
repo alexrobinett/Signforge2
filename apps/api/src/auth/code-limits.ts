@@ -1,0 +1,60 @@
+/**
+ * Sign-in codes are limited per email as well as per address. Better Auth counts only per address and path, and
+ * every new code starts its three tries again, so guesses from many addresses at one email were never refused.
+ * Here each email gets `SENDS` codes and `TRIES` tries in a window, counted in D1 (`takeCount` in @signforge/db) so
+ * the count holds across isolates and locations: a rate limit binding counts per location, and approximately.
+ *
+ * A try is taken before Better Auth checks the code, right or wrong, so tries made at once cannot run past the limit.
+ * Once an email's tries are spent, it is sent no more codes either, until the window ends.
+ */
+import type { BetterAuthPlugin } from 'better-auth';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
+import type { CountWindow } from '@signforge/db';
+
+const HOUR_MS = 60 * 60_000;
+const SENDS: CountWindow = { limit: 5, ms: HOUR_MS };
+const TRIES: CountWindow = { limit: 10, ms: HOUR_MS };
+
+/** Better Auth's paths that email a code to the `email` in their body. */
+const SEND_PATHS = new Set(['/email-otp/send-verification-otp', '/email-otp/request-password-reset', '/forget-password/email-otp']);
+/** Better Auth's paths that check a code for the `email` in their body. */
+const TRY_PATHS = new Set(['/sign-in/email-otp', '/email-otp/check-verification-otp', '/email-otp/verify-email', '/email-otp/reset-password']);
+
+export interface CodeCounts {
+  take: (key: string, window: CountWindow) => Promise<boolean>;
+  reached: (key: string, window: CountWindow) => Promise<boolean>;
+}
+
+const refused = () =>
+  // The CMS knows this refusal by its code (apps/cms/src/lib/auth-client.ts).
+  new APIError('TOO_MANY_REQUESTS', {
+    code: 'CODE_LIMIT_FOR_EMAIL',
+    message: 'Too many sign-in codes were sent or tried for this email. Try again in an hour.',
+  });
+
+export function codeLimits(counts: CodeCounts) {
+  return {
+    id: 'code-limits',
+    hooks: {
+      before: [
+        {
+          matcher: (ctx: { path?: string }) => Boolean(ctx.path && (SEND_PATHS.has(ctx.path) || TRY_PATHS.has(ctx.path))),
+          handler: createAuthMiddleware(async (ctx) => {
+            const body: unknown = ctx.body;
+            const raw = typeof body === 'object' && body !== null && 'email' in body ? body.email : undefined;
+            // Better Auth refuses a body with no email itself.
+            if (typeof raw !== 'string') return;
+            // Lower-cased as Better Auth keys the stored code.
+            const email = raw.toLowerCase();
+            const tries = `code-tries:${email}`;
+            if (TRY_PATHS.has(ctx.path)) {
+              if (!(await counts.take(tries, TRIES))) throw refused();
+              return;
+            }
+            if ((await counts.reached(tries, TRIES)) || !(await counts.take(`code-sends:${email}`, SENDS))) throw refused();
+          }),
+        },
+      ],
+    },
+  } satisfies BetterAuthPlugin;
+}
