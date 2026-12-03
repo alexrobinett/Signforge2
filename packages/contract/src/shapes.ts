@@ -760,8 +760,8 @@ export const TABLE_ROWS_PATH = 'rows';
  * How a table's rows fill a list field (`Binding.table`). Each row becomes an item: the column
  * named for each item property fills it, converted to the property's type (a number written as
  * text in the screen's locale, as a price: 4.5 is "4.50"; a select matched to its options in any
- * case). A property with no column takes its default. A row that does not fit the item, or leaves
- * a property with no default empty, is left out; when every row the filter keeps is left out, the
+ * case). A property with no column takes its default. A text property named in `cut` is cut to its
+ * `maxLength` first. A row that does not fit the item, or leaves a property with no default empty, is left out; when every row the filter keeps is left out, the
  * binding has no value, so the last good snapshot or the fallback stays. The rows kept are
  * filtered, then sorted, then cut to the field's `maxItems`.
  */
@@ -772,6 +772,11 @@ export interface TableMapping {
   filter?: { column: string; equals: string };
   /** Rows in the order of `column`: numbers by value, text in the screen's locale with its digits as numbers. Absent: the file's order. */
   sort?: { column: string; descending?: boolean };
+  /**
+   * Text properties cut to fit their `maxLength` instead of leaving the row out (#732): at the last
+   * word that fits, with an ellipsis. Text whose first word alone is too long is not cut.
+   */
+  cut?: string[];
 }
 
 export interface Binding {

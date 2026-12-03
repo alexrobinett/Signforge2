@@ -609,6 +609,13 @@ function tableBindingProblems(name: string, def: FieldDef, path: unknown, t: unk
     out.push(`${where}: filter needs a column and the text it equals`);
   if (t.sort !== undefined && !(isObj(t.sort) && isText(t.sort.column) && (t.sort.descending === undefined || typeof t.sort.descending === 'boolean')))
     out.push(`${where}: sort needs a column, and descending true or false`);
+  if (t.cut !== undefined) {
+    if (!Array.isArray(t.cut)) out.push(`${where}: cut must be a list of item properties`);
+    else
+      for (const prop of t.cut)
+        if (!isStr(prop) || !Object.hasOwn(def.item, prop) || def.item[prop]!.type !== 'text')
+          out.push(`${where}: cut names ${JSON.stringify(prop)}, which is not a text property of its items`);
+  }
   return out;
 }
 
@@ -733,6 +740,21 @@ export function missingColumns(columns: readonly string[], t: TableMapping): str
   return [...new Set(named.filter((c) => !columns.includes(c)))];
 }
 
+/**
+ * Text cut to `max` characters at the last word that fits, with an ellipsis, and the punctuation
+ * that would hang before it dropped: "Butter croissant, laminated…". Text that fits, or whose first
+ * word alone does not, comes back as it was.
+ */
+function cutToFit(text: string, max: number): string {
+  if (text.length <= max) return text;
+  // The partial word at the end goes, and with it at least one character: room for the ellipsis.
+  const words = text
+    .slice(0, max)
+    .replace(/\s*\S*$/u, '')
+    .replace(/[\s,;:.\-–—(&]+$/u, '');
+  return words ? `${words}…` : text;
+}
+
 const TRUE = new Set(['true', 'yes', 'y', '1']);
 const FALSE = new Set(['false', 'no', 'n', '0', '']);
 
@@ -822,7 +844,8 @@ export function tableItems(
       const column = own(t.columns, prop);
       const cell = isStr(column) ? cells[at(column)] : undefined;
       // A cell that does not convert is checked as written, so the problem names what is wrong with it.
-      const v = cell === undefined ? d.default : (cellValue(d, cell, locale) ?? (isStr(cell) ? cell.trim() : cell));
+      const read = cell === undefined ? d.default : (cellValue(d, cell, locale) ?? (isStr(cell) ? cell.trim() : cell));
+      const v = d.type === 'text' && d.maxLength && isStr(read) && t.cut?.includes(prop) ? cutToFit(read, d.maxLength) : read;
       problem ??=
         v === undefined || (d.default === undefined && v === '')
           ? `row ${line} has no ${prop}`
@@ -1205,6 +1228,7 @@ const bindingShape = object(
           columns: textMap('column'),
           filter: optional(object({ column: text('column'), equals: text('equals') }, 'filter must be an object')),
           sort: optional(object({ column: text('column'), descending: optional(is(isBool, 'descending must be true or false')) }, 'sort must be an object')),
+          cut: optional(listOf('cut', text('property'))),
         },
         'table must be an object',
       ),

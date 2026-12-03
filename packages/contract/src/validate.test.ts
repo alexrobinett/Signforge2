@@ -1044,6 +1044,57 @@ describe('table bindings', () => {
     });
   });
 
+  it('cuts the text properties named in cut to fit, at a word, instead of leaving their rows out (#732)', () => {
+    const board: Extract<FieldDef, { type: 'list' }> = {
+      type: 'list',
+      label: 'Items',
+      item: {
+        name: { type: 'text', label: 'Name', maxLength: 36 },
+        description: { type: 'text', label: 'Description', default: '', maxLength: 70 },
+        price: { type: 'text', label: 'Price', maxLength: 10 },
+      },
+    };
+    const square = {
+      columns: ['Name', 'Description', 'Price'],
+      rows: [
+        ['Latte', 'Double shot', '$4.50'],
+        ['Cold Brew Concentrate (Large, Oat Milk)', 'Steeped for eighteen hours in small batches, then poured over ice, with your choice of milk', '$6.25'],
+        ['Pneumonoultramicroscopicsilicovolcanoconiosis Tart', 'Flaky', '$3.00'],
+        ['Scone', 'Cream and jam', 'Market price'],
+      ],
+    };
+    const columns = { name: 'Name', description: 'Description', price: 'Price' };
+    expect(tableItems(board, { columns }, square, 'en-US')).toEqual({
+      items: [{ name: 'Latte', description: 'Double shot', price: '$4.50' }],
+      problems: ['row 2: name is longer than 36', 'row 3: name is longer than 36', 'row 4: price is longer than 10'],
+    });
+    const cut = tableItems(board, { columns, cut: ['name', 'description'] }, square, 'en-US');
+    expect(cut).toEqual({
+      items: [
+        { name: 'Latte', description: 'Double shot', price: '$4.50' },
+        {
+          name: 'Cold Brew Concentrate (Large, Oat…',
+          description: 'Steeped for eighteen hours in small batches, then poured over ice…',
+          price: '$6.25',
+        },
+      ],
+      // A first word too long to cut keeps its row out, and so does a column not named in cut.
+      problems: ['row 3: name is longer than 36', 'row 4: price is longer than 10'],
+    });
+    expect(cut.items?.every((i) => String(i.name).length <= 36 && String(i.description).length <= 70)).toBe(true);
+  });
+
+  it("holds a table binding's cut to its items' text properties", () => {
+    const fields = { items: { ...menuItems, default: [] } };
+    const binding = (cut: unknown) => ({ ...tableBinding(), table: { columns: { name: 'Item', price: 'Price' }, cut } });
+    expect(validateSpotData(fields, {}, {}, { items: binding(['name', 'price']) })).toEqual([]);
+    expect(validateSpotData(fields, {}, {}, { items: binding(['hot', 'colour']) })).toEqual([
+      'binding for "items": cut names "hot", which is not a text property of its items',
+      'binding for "items": cut names "colour", which is not a text property of its items',
+    ]);
+    expect(validateSpotData(fields, {}, {}, { items: binding('name') })).toEqual(['binding for "items": cut must be a list of item properties']);
+  });
+
   it('gives no items for a table without a mapped column, or not a table at all', () => {
     expect(tableItems(menuItems, { columns: { name: 'Dish', price: 'Price' }, sort: { column: 'Rank' } }, menuTable, 'en-US')).toEqual({
       problems: ['the table has no column "Dish", "Rank"'],
