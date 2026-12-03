@@ -203,10 +203,12 @@ jobs:
         # `desktop` and `phone` are sharded, and `poller` (table-sources) runs in a job of its own, alone, with
         # its own database, which is what the dependency was for.
         include:
-          - { shard: 1, args: --project=desktop --project=phone --shard=1/4 }
-          - { shard: 2, args: --project=desktop --project=phone --shard=2/4 }
-          - { shard: 3, args: --project=desktop --project=phone --shard=3/4 }
-          - { shard: 4, args: --project=desktop --project=phone --shard=4/4 }
+          - { shard: 1, args: --project=desktop --project=phone --shard=1/6 }
+          - { shard: 2, args: --project=desktop --project=phone --shard=2/6 }
+          - { shard: 3, args: --project=desktop --project=phone --shard=3/6 }
+          - { shard: 4, args: --project=desktop --project=phone --shard=4/6 }
+          - { shard: 5, args: --project=desktop --project=phone --shard=5/6 }
+          - { shard: 6, args: --project=desktop --project=phone --shard=6/6 }
           - { shard: poller, args: --project=poller --no-deps }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
