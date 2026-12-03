@@ -9,6 +9,7 @@ Digital signage: a CMS publishes immutable manifests, and an offline-first web p
 - **Screens are untrusted territory and so are templates.** Templates run sandboxed with no network; URL spots are https pages on another origin; the device supervisor acts only with its token. Keep those boundaries when touching the player, SDK or device scripts.
 - **Org isolation lives in one place.** Only `packages/db`'s scoped repositories touch tenant tables.
 - **Docs are plain and current.** Update the doc a change makes wrong, in the same change.
+- **Sign off every commit** (`git commit -s`): contributions come under the DCO (CONTRIBUTING.md), and the `DCO` check fails a pull request with an unsigned commit.
 
 ## Keep it lean
 

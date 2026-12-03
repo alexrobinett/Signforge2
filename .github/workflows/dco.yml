@@ -1,0 +1,38 @@
+# Every commit in a pull request carries a Signed-off-by line for its author (CONTRIBUTING.md, "Sign off your
+# commits (DCO)"). Reads the commits through the API with the pull request's read-only token: nothing is checked out.
+name: DCO
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  dco:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check sign-offs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # A sign-off counts when one of the message's Signed-off-by lines names the commit author's email.
+          missing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/commits" --jq "$(cat <<'JQ'
+            .[]
+            | (.commit.author.email | ascii_downcase) as $email
+            | select([.commit.message | split("\n")[] | select(startswith("Signed-off-by:")) | ascii_downcase
+                      | contains("<" + $email + ">")] | any | not)
+            | "\(.sha[0:12]) \(.commit.message | split("\n")[0])"
+          JQ
+          )")
+          if [ -n "$missing" ]; then
+            echo "These commits have no Signed-off-by line for their author (CONTRIBUTING.md, DCO):"
+            echo "$missing"
+            echo "Fix: git rebase --signoff origin/master && git push --force-with-lease"
+            exit 1
+          fi
+          echo "Every commit is signed off."
