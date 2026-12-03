@@ -26,3 +26,10 @@ minimumReleaseAgeExclude:
 # value is the selected value, the test Item uses for aria-selected. Drop it once a release fixes #413.
 patchedDependencies:
   cmdk@1.1.1: patches/cmdk@1.1.1.patch
+# Security overrides: each names its advisory. Drop one once its parents ship a range that admits the patched version.
+overrides:
+  # GHSA-37g9-w4hg-h9qr (ws < 8.23.0): miniflare pins ws 8.21.0 and @cloudflare/vite-plugin pins 8.22.0, latest betas included.
+  "ws@>=8.0.0 <8.23.0": ^8.23.0
+  # GHSA-67mh-4wv8-2f99 (esbuild <= 0.24.2): @esbuild-kit/core-utils (deprecated, via drizzle-kit 0.31.11, the latest
+  # stable) pins esbuild ~0.18.20. It calls only esbuild's transform API, which 0.25 keeps.
+  "@esbuild-kit/core-utils>esbuild": ^0.25.0

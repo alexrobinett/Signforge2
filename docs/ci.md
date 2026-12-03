@@ -196,7 +196,7 @@ Required GitHub Actions repository secrets (environments need GitHub Pro on a pr
 `.github/workflows/cve-scan.yml` runs `pnpm audit --audit-level moderate` on the lockfile (no install), daily at 06:00 UTC, on every push to `master` that changes `pnpm-lock.yaml`, and by hand (`gh workflow run cve-scan.yml`). The run's page lists what it found. A report that does not parse fails the job, so a broken scan never reads as clean; findings do not fail it.
 
 When it finds advisories at moderate or above, it posts them to a T3 Code webhook task on the owner's Mac (secret `T3_CVE_WEBHOOK_URL`; whoever holds the URL can start the task). That task checks the run and the open pull requests labelled `security`, and if they do not already cover the findings it hands the fix to an agent on the agent devbox. The agent:
-- updates within range first, then raises the parent, then adds a `pnpm.overrides` entry only if neither works;
+- updates within range first, then raises the parent, then adds an `overrides` entry in `pnpm-workspace.yaml` only if neither works (pnpm 12 no longer reads `pnpm.overrides` in `package.json`);
 - runs lint, typecheck, knip, jscpd and the unit tests;
 - opens one pull request labelled `security`. It never merges and never deploys;
 - turns a fix that needs a breaking major version into an issue labelled `security` and `needs-triage`.
