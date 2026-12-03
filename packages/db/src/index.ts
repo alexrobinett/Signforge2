@@ -16,7 +16,7 @@ export { published, draftChanged, contentJson, type DraftRow, type PublishedPlay
 export { findDeviceScreen, type DeviceScreen, type ScreenRelease } from './device';
 export { claimDueDataSources, findConnections, findPushSources, othersHoldGrant } from './poller';
 export { PUSH_FORMATS } from './schema';
-export { collectPairing, startPairing, PAIRING_TTL_MS, type PairingCollected } from './pairing';
+export { collectPairing, handOffPairing, startPairing, PAIRING_TTL_MS, type PairingCollected } from './pairing';
 export { findMembership, isLastOwnerRefusal, memberOrgNames, memberships, organizationExists, orgMembers, startingOrg } from './members';
 export { AGENT_GRANT_IDLE_MS, agentGrantForToken, FIRST_PARTY_CLIENT_IDS, grantOfToken, pruneUnconsentedClients, UNCONSENTED_CLIENT_MS } from './agent-grants';
 export { findAlertWork, findUnfinishedRollouts, type AlertWork } from './alerts';

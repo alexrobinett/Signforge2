@@ -29,6 +29,7 @@ export {
   type DataScope,
   type FeedUrlSealer,
   type Place,
+  type PairDirectory,
   type PlaceFinder,
   type TableReader,
   type TemplateChecker,
@@ -70,7 +71,7 @@ export { r2Presigner, type R2PresignConfig, type UploadSigner } from './upload';
 export { UPLOAD_URL_SECONDS } from './assets';
 export { IDENTIFY_SECONDS, liveOverride, OVERRIDE_LIMIT_MS } from './screens';
 export { entryToDelete, entryView } from './schedule';
-export { MAX_RENDITION_BYTES, PAIRING_CODE_ALPHABET, PAIRING_CODE_LENGTH, saveDataSourceInput } from './inputs';
+export { MAX_RENDITION_BYTES, saveDataSourceInput } from './inputs';
 export { kitColors, type StoredColors } from './brand';
 export type { StoredCheckReport } from './templates';
 export { AI_PROVIDERS, AUDIENCE_ROLES } from './outputs';

@@ -78,7 +78,15 @@ interface AgentCallSettings {
   /** An API token with Account Analytics: Read, for the SQL API. A secret. Without it, a deployed environment shows no call numbers. */
   ANALYTICS_TOKEN?: string;
 }
-interface Env extends AuthSettings, UploadSettings, DataSourceSettings, ConnectorSettings, AgentSettings, AgentCallSettings {}
+/** Pairing through a default pairing server (src/device/pairing.ts, docs/proposals/screen-server.md). */
+interface PairingSettings {
+  /**
+   * The default pairing server's device API base, such as https://pair.example.com/v1/device: where `claim_screen` hands a
+   * code this server does not know. Unset or empty: codes pair only here. The default pairing server itself leaves it unset.
+   */
+  PAIR_DIRECTORY?: string;
+}
+interface Env extends AuthSettings, UploadSettings, DataSourceSettings, ConnectorSettings, AgentSettings, AgentCallSettings, PairingSettings {}
 declare namespace Cloudflare {
-  interface Env extends AuthSettings, UploadSettings, DataSourceSettings, ConnectorSettings, AgentSettings, AgentCallSettings {}
+  interface Env extends AuthSettings, UploadSettings, DataSourceSettings, ConnectorSettings, AgentSettings, AgentCallSettings, PairingSettings {}
 }

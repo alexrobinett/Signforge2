@@ -17,7 +17,7 @@ import { feedGuards } from './data/fetch';
 import { openMeteoPlaces } from './data/places';
 import { tableReader } from './data/tables';
 import { deliverAlert } from './deliveries';
-import { clientIp } from './device/pairing';
+import { clientIp, pairDirectory } from './device/pairing';
 import { screenNotifier } from './device/screens';
 import { emailSenderFor, type EmailSender } from './email';
 import { templateCheckAllowed, templateChecker } from './template-check';
@@ -74,6 +74,7 @@ export function toolServices<E extends { Bindings: Env }>(c: Context<E>, scope: 
     notify: screenNotifier(env),
     cursors: cursorSealer(env),
     cmsOrigin: env.CMS_ORIGIN,
+    pairDirectory: pairDirectory(env, c.req.url),
     deliverNow:
       orgId === null
         ? undefined
