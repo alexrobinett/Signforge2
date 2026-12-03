@@ -35,13 +35,12 @@ export const createConnectSlice: SliceCreator<ConnectSlice> = (set, get) => {
   async function decide(pending: 'allow' | 'cancel', body: Record<string, unknown>) {
     if (get().agentConnect.pending) return;
     set((s) => ({ agentConnect: { ...s.agentConnect, pending, error: null } }));
-    const { data, error } = await authClient.$fetch<{ url: string }>('/agent-grants/consent', { method: 'POST', body });
+    // On success Better Auth's client follows the answer's `{ redirect: true, url }` back to the agent, and the
+    // pending state stays until the page goes. A navigation here too would cancel that one and race what follows it.
+    const { error } = await authClient.$fetch('/agent-grants/consent', { method: 'POST', body });
     if (error) {
       set((s) => ({ agentConnect: { ...s.agentConnect, pending: null, error: authErrorMessage(error, 'SignForge could not finish connecting. Try again.') } }));
-      return;
     }
-    // Leaving the site: the pending state stays until the page goes.
-    window.location.assign(data.url);
   }
 
   return {
