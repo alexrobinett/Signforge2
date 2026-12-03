@@ -39,6 +39,7 @@ The programs and the player build are in the image, under `/usr`, and change onl
 
 ```
 /usr/lib/signforge/          supervisor.py, updater.py, player_web.py, wifi_setup.py, player-release.pub, player-release.floor
+/usr/libexec/signforge/cage  the kiosk's compositor, cage with cage-hdr.patch
 /usr/share/signforge/player/ the player build the image was made with; its content is a link to ~/signforge/content
 ```
 

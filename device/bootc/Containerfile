@@ -30,8 +30,9 @@ COPY rootfs/ /
 # and `player` (dist/player). Its content link is what players/<v>/content is on a Pi.
 COPY --from=pi supervisor.py updater.py player_web.py wifi_setup.py player-release.pub player-release.floor /usr/lib/signforge/
 COPY --from=player . /usr/share/signforge/player/
-# The Fedora cage package stays for its libraries (wlroots); the kiosk runs this one.
-COPY --from=cage /tmp/cage-0.3.1/build/cage /usr/lib/signforge/cage
+# The Fedora cage package stays for its libraries (wlroots); the kiosk runs this one. Under libexec, not lib: SELinux
+# labels it bin_t there, so systemd runs it in a service domain rather than init_t.
+COPY --from=cage /tmp/cage-0.3.1/build/cage /usr/libexec/signforge/cage
 RUN ln -s /var/home/kiosk/signforge/content /usr/share/signforge/player/content
 
 # printf, not sed: a SignForge URL carries ? and &.
