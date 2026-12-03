@@ -4,7 +4,7 @@ What it takes to run SignForge on your own Cloudflare account, with your own scr
 
 **Self-hosting means your own Cloudflare account.** That is the supported way to host SignForge; there is no other target.
 
-**Licence: AGPL-3.0** (see `LICENSE` at the repository root). If you run SignForge as a service for others, you must offer those users the source of the version you run, your changes included.
+**Licence: AGPL-3.0-only** (see `LICENSE` at the repository root). If you run SignForge as a service for others, you must offer those users the source of the version you run, your changes included.
 
 ## What you need
 
@@ -140,7 +140,7 @@ Later deploys repeat steps 4 to 8; migrations are applied before the API that ne
 
 ## Screens
 
-The aim is that SignForge's own published screen images and player releases work for anyone, with the server a screen talks to set per org. That is not built yet: today the server address is baked into the image at build time, so the published images are tied to the owner's server. Until a follow-up makes the server something you set at setup (tracked in [#758](https://github.com/alexrobinett/Signforge2/issues/758)), a self-hoster builds their own images, as below.
+The aim is that SignForge's own published screen images and player releases work for anyone, with the server a screen talks to set per org. That is not built yet: today the server address is baked into the image at build time, so the published images are tied to the owner's server. Until a follow-up makes the server something you set at setup ([#762](https://github.com/alexrobinett/Signforge2/issues/762)), a self-hoster builds their own images, as below.
 
 A screen opens its player at `http://127.0.0.1:8090/index.html?content=https://<host>/v1/device`, the kiosk URL. `<host>` is your CMS hostname, which forwards `/v1/device`, or the API's own address. The screen pairs with that API by code and sends its credential to that API only. Three things on a screen come from the build and are the owner's unless you replace them.
 
@@ -167,7 +167,7 @@ Every place tied to the owner's deployment that a self-hoster edits by hand toda
 - **`.github/workflows/deploy-demo.yml`:** deploys `demo` only, and seeds through `https://signforge-api-demo.signforge-spike-m3-platform.workers.dev`, the owner's `workers.dev` subdomain. A fork's copy must name its own environment and address.
 - **Player release key:** `device/pi/player-release.pub` and the `demo` `PLAYER_RELEASE_PUBLIC_KEY` are the owner's; `player-release.floor` follows the owner's release numbers.
 - **Signage OS channel:** `ghcr.io/alexrobinett/signforge-os` is the default image in `device/bootc/build-iso.sh` and the tag in `device/bootc/README.md`. The workflows already use the repository's owner (`ghcr.io/<owner>/signforge-os`).
-- **Kiosk URL:** the images are built with one server address; there is no setup step that asks for it, and no per-org server setting, so each self-hoster builds their own images (tracked in #758).
+- **Kiosk URL:** the images are built with one server address; there is no setup step that asks for it, and no per-org server setting, so each self-hoster builds their own images (#762).
 - **Images and Queues budgets:** demo's and prod's shares of one account's allowances, set for the owner's account.
 - **Docs** name the owner's demo host and buckets as the examples: `docs/ci.md`, `apps/cms/README.md`.
 
