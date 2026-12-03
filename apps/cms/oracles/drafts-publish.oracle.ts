@@ -5,7 +5,7 @@
  * `publishPlaylist`.
  *
  * ```ts
- * publishSchedule(org)          // → every entry with changes, its playlist's changes and that playlist's changed spots
+ * publishSchedule(org)          // → every entry with changes, its playlist's changes and that playlist's changed spots; none: nothing sent
  * publishSchedule(org, ['e1'])  // → e1 (a removal too) with the same; a removal needs nothing more
  * publishEntry(org, 'e1')       // → e1 alone; its playlist and that playlist's never-published spots only while the playlist was never published
  * confirmPublishAll()           // → every draft with changes, at the version read; nothing sent when there is none
@@ -22,12 +22,12 @@
  * The reach: what each draft takes with it (an entry its playlist, a playlist its spots), changed
  * drafts for the Schedule page and an editor, never-published ones for an entry alone.
  *
- * The laws, from the `PublishingSlice` comments in src/state/publishing.ts (publishSchedule,
- * publishEntry, publishTogether, publishPlaylist, PublishAll), the module's opening comment, #181,
- * #361 and the publish tests in test/publish-toast.test.ts:
- *
- * - schedule, entry, all, together and playlist: each pins exactly the drafts its line above names,
- *   each at the version read and each once, and sends one `publish` for the org it was asked in.
+ * The laws: each way of publishing pins exactly the drafts its line above names, each at the version
+ * read and each once, and sends one `publish` for the org it was asked in, or none when it has
+ * nothing to pin. Sources: M3-19 and the owner's decision of 2026-12-03 (with nothing to publish the
+ * Schedule page sends nothing, as the sidebar does, review of #621) for schedule; #181 for entry;
+ * #361 and the review of #621 for all. together and playlist are new laws for the owner to approve:
+ * only the `PublishingSlice` comments in src/state/publishing.ts state them.
  *
  * The model (`drafts-publish-model.ts`) states each pin set as a set over the drafts. Histories are
  * an org of up to four spots, three playlists and three entries, with any mix of published, changed
@@ -38,7 +38,7 @@
  * Limits. No default playlist choice (`withDefault`), no sample text and its question, no takeovers
  * (they change the Undo, not the pins), no refusals or conflicts, and no editor with an unsaved
  * draft: those decide whether a publish goes, not what it pins. The sidebar's limit of 500 pins, and
- * a publish of no draft that a preview shows changing screens, are not generated.
+ * its publish of no draft that a preview shows changing screens, are not generated.
  */
 import { createRootRoute, createRouter } from '@tanstack/react-router';
 import { QueryClient } from '@tanstack/react-query';
@@ -46,12 +46,14 @@ import { differs, type Observation, oracleProperty, pass, type Verdict } from '@
 import fc from 'fast-check';
 import { vi } from 'vitest';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import { initialOrgs, type OrgsState } from '../src/state/orgs';
+import { initialOrgs } from '../src/state/orgs';
 import { createPublishingSlice, type PublishingSlice } from '../src/state/publishing';
-import type { StoreDeps } from '../src/state/store';
+import type { AppState, StoreDeps } from '../src/state/store';
 import { expectedPins, type History, type Kind, type Org, type Publish } from './drafts-publish-model';
+import { rec } from './drafts-steps';
 
-// `test` runs on a pinned seed (this repo bans tests that depend on chance); a nightly campaign sets ORACLE_SEED itself.
+// `test` pins ORACLE_SEED, but a bare `vitest run --config vitest.oracle.config.ts` draws a new one each run (checked
+// 2026-12-03): this keeps that run the same; a nightly campaign sets ORACLE_SEED itself.
 process.env.ORACLE_SEED ??= '20261204';
 
 const ORG = 'org_1';
@@ -98,14 +100,37 @@ vi.mock('~/server/spots.functions', () => ({
 }));
 vi.mock('~/server/assets.functions', () => ({ getAssets: async () => ({ assets: [] }) }));
 
-/** What the publishing slice reads of the rest of the store: no editor holds a draft. */
-type Store = PublishingSlice & {
-  orgs: OrgsState;
-  spotEditor: { drafts: Record<string, unknown> };
-  playlistEditor: { drafts: Record<string, unknown> };
-  saveSpotDraft: (spotId: string) => Promise<unknown>;
-  savePlaylistDraft: (playlistId: string) => Promise<unknown>;
-  closeScheduleDialog: () => void;
+/** The publishing slice, and what it reads of the rest of the store, as the app store has it. */
+type Store = Pick<AppState, keyof PublishingSlice | 'orgs' | 'spotEditor' | 'playlistEditor' | 'saveSpotDraft' | 'savePlaylistDraft' | 'closeScheduleDialog'>;
+/** The editors as a page that opened none has them: no editor holds a draft. */
+const closedEditors: Pick<Store, 'spotEditor' | 'playlistEditor'> = {
+  spotEditor: {
+    drafts: {},
+    picking: null,
+    holding: false,
+    refusals: [],
+    holdingVersion: null,
+    playing: false,
+    playingSpot: null,
+    stageError: null,
+    fits: {},
+    stageBox: null,
+    newSpot: { open: false, kind: 'template', templateVersionId: null, name: null, url: '', assetId: null, pending: false, error: null, key: null },
+    checks: {},
+    deleting: { open: false, pending: false, error: null, playlists: [], savedSince: false },
+  },
+  playlistEditor: {
+    drafts: {},
+    playlistId: null,
+    leftOut: [],
+    adding: false,
+    addQuery: '',
+    dragging: null,
+    focusAfterMove: null,
+    moved: '',
+    newPlaylist: { open: false, name: '', pending: false, error: null, key: null },
+    deleting: { open: false, pending: false, error: null },
+  },
 };
 /**
  * The slice built on that store, typed without a cast: a method's parameters are compared both ways,
@@ -153,8 +178,7 @@ function driver(publish: () => fc.Arbitrary<Publish>) {
       const store = createStore<Store>()((set, get) => ({
         ...slices.publishing(set, get, deps),
         orgs: initialOrgs,
-        spotEditor: { drafts: {} },
-        playlistEditor: { drafts: {} },
+        ...closedEditors,
         saveSpotDraft: async () => undefined,
         savePlaylistDraft: async () => undefined,
         closeScheduleDialog: () => undefined,
@@ -206,9 +230,6 @@ function driver(publish: () => fc.Arbitrary<Publish>) {
 
 type Driver = ReturnType<typeof driver>;
 
-/** An observed value's fields, or none. */
-const rec = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? Object.fromEntries(Object.entries(v)) : {});
-
 /**
  * The publish observed: one `publish` call, for the org asked, with exactly the pins owed, which the action says it
  * published; with none owed, no call, and the action says so. The sidebar's question also counts what it publishes.
@@ -252,7 +273,7 @@ const addOne = corrupt((pins) => [...pins, 'spot:s9@1'].sort());
 
 const SOURCE = 'src/state/publishing.ts, opening comment and PublishingSlice';
 const LIMITS =
-  'No default choice, sample text, takeover, refusal or unsaved editor draft; at most four spots, three playlists and three entries; no publish of over 500 pins or of no draft.';
+  'No default choice, sample text, takeover, refusal or unsaved editor draft; at most four spots, three playlists and three entries; no publish of over 500 pins, nor the sidebar’s publish of no draft that its preview shows changing screens.';
 
 /** Each property's histories: its own grammar, the org legal (`resolve`), and the states its law needs. */
 const STATES = [
@@ -262,6 +283,7 @@ const STATES = [
   'its playlist never published',
   'nothing to publish',
   'drafts to publish',
+  'nothing in the schedule to publish',
   'a changed spot in it',
 ];
 function histories(d: Driver, constructed: { name: string; enters: string[]; build: (h: History) => History }[]) {
@@ -273,6 +295,7 @@ const reached = (plan: History): string[] => {
   const { org, publish } = plan;
   const playlistOf = (entryId: string) => org.playlists.find((p) => p.id === org.entries.find((e) => e.id === entryId)?.playlistId);
   if (publish.kind === 'schedule' && org.entries.some((e) => e.deleted && (publish.entryIds?.includes(e.id) ?? true))) states.push('a removal');
+  if (publish.kind === 'schedule' && expectedPins(plan) === null) states.push('nothing in the schedule to publish');
   if (publish.kind === 'schedule' && org.playlists.some((p) => p.draftChanged && org.spots.some((s) => s.draftChanged && p.spotIds.includes(s.id))))
     states.push('a changed playlist with a changed spot');
   if (publish.kind === 'entry' || publish.kind === 'together') {
@@ -307,8 +330,8 @@ oracleProperty({
   id: 'publish.schedule',
   law: {
     statement:
-      'Publishing the schedule pins exactly the entries named, or with none named every entry with a changed draft, removals too; and for each that is not a removal, its playlist when its draft has changes and the spots in that playlist whose drafts have changes; each at the version read, once, in one publish for the org.',
-    authority: `${SOURCE} (publishSchedule); M3-19`,
+      'Publishing the schedule pins exactly the entries named, or with none named every entry with a changed draft, removals too; and for each that is not a removal, its playlist when its draft has changes and the spots in that playlist whose drafts have changes; each at the version read, once, in one publish for the org. With no entry to pin it sends no publish.',
+    authority: `${SOURCE} (publishSchedule); M3-19; owner's decision of 2026-12-03 (Q1 of #805: nothing to publish sends nothing, as the sidebar, review of #621)`,
     limits: LIMITS,
   },
   owns: ['src/state/publishing.ts#publishSchedule'],
@@ -332,13 +355,26 @@ oracleProperty({
           entries: org.entries.map((e, i) => (i === 0 ? { ...e, draftChanged: true, playlistId: 'p1' } : e)),
         })),
     },
+    {
+      name: 'nothing in the schedule to publish, another tab having published it',
+      enters: ['nothing in the schedule to publish'],
+      build: (h) => settled({ ...h, publish: { kind: 'schedule', entryIds: null } }, (org) => org),
+    },
   ]),
   resolve,
   model,
   driver: schedule.run,
   reached,
   check: check('schedule'),
-  calibrations: [{ name: 'a changed spot left out', law: 'schedule', history: { constructed: 'a changed playlist with a changed spot' }, corrupt: dropLast }],
+  calibrations: [
+    { name: 'a changed spot left out', law: 'schedule', history: { constructed: 'a changed playlist with a changed spot' }, corrupt: dropLast },
+    {
+      name: 'a publish of no draft sent',
+      law: 'schedule',
+      history: { constructed: 'nothing in the schedule to publish, another tab having published it' },
+      corrupt: (trace) => trace.map((o) => (o.checkpoint === 'publish' ? { ...o, value: { ...rec(o.value), pins: [[]], orgs: ['org_1'], result: true } } : o)),
+    },
+  ],
 });
 
 oracleProperty({
@@ -387,7 +423,7 @@ oracleProperty({
   law: {
     statement:
       'The sidebar’s Publish, asked and confirmed, pins every draft with changes at the version read, once, in one publish for the org, and its question counts them by kind; with none it sends no publish.',
-    authority: `${SOURCE} (PublishAll, askPublishAll, confirmPublishAll); #361`,
+    authority: `${SOURCE} (PublishAll, askPublishAll, confirmPublishAll); #361 ("N unpublished changes · Publish"); review of #621 (no publish of no draft unless its preview showed the screens)`,
     limits: LIMITS,
   },
   owns: ['src/state/publishing.ts#askPublishAll', 'src/state/publishing.ts#confirmPublishAll'],
@@ -412,7 +448,7 @@ oracleProperty({
   law: {
     statement:
       'Publishing the agent’s drafts together pins each one at the version read; with a playlist, the spots in it whose drafts have changes; with an entry, its playlist and that playlist’s never-published spots while the playlist was never published; each once, in one publish for the org.',
-    authority: `${SOURCE} (publishTogether)`,
+    authority: `${SOURCE} (publishTogether): new law, owner approves`,
     limits: LIMITS,
   },
   owns: ['src/state/publishing.ts#publishTogether'],
@@ -447,7 +483,7 @@ oracleProperty({
   law: {
     statement:
       'A playlist editor’s Publish pins the playlist and the spots in it whose drafts have changes, each at the version read, once, in one publish for the org.',
-    authority: `${SOURCE} (publishPlaylist, "A playlist publishes with its spots that have unpublished changes")`,
+    authority: `${SOURCE} (publishPlaylist, "A playlist publishes with its spots that have unpublished changes"): new law, owner approves`,
     limits: LIMITS,
   },
   owns: ['src/state/publishing.ts#publishPlaylist'],

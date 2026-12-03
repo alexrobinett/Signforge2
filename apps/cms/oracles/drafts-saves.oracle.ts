@@ -35,24 +35,34 @@
  * - saved is true: a draft that says saved holds what the server has for its form at its version.
  * - shown: the form shows its draft's text, or the record once the page has read past a saved draft;
  *   and typing there starts from what it shows.
- * - waiting: closing the tab warns exactly while some form's draft is not saved.
+ * - waiting: closing the tab warns exactly while some form's draft is not saved: editing, invalid,
+ *   saving, refused or stale.
+ * - switch: no draft outlives an org switch (the owner's decision of 2026-12-03; README rule 3 covers
+ *   an answer after it): once `switchOrg` has switched, no form has a draft and nothing is waiting.
  *
  * The model (`drafts-saves-model.ts`) keeps what was typed, sent, answered and refused, and reads each
- * state from those facts. Histories take up to 24 actions over two forms: typing, Save, the server's
- * answer or another refusal, someone else's save, a refetch and Reload. Constructed histories enter a
+ * state from those facts. Histories take up to 24 actions over two forms: typing (an invalid edit
+ * too), an edit to the open draft, opening a form, Save, the server's answer, an answer whose later
+ * step fails after the write (`moved`), another refusal, someone else's save, the record deleted, a
+ * refetch, Reload, the tab leaving the org and coming back, and a switch from the org switcher, which
+ * ends a history. Constructed histories enter a
  * follow-up, a conflict, the other form's save moving a draft on, typing past a saved draft that
  * someone else's save overtook, a save again after a refusal, and an answer after Reload. The driver
  * observes each save the fake server receives, then each form after the action settles. The check
  * compares at those checkpoints.
  *
- * Limits. One org: leaving it, which strands saves, is not generated. No creates, idempotency keys,
- * `invalid`, `gone`, multi-write saves (`moved`), `put`, autosave or `open`. A save's answer brings
- * the page's read of the record as saved, as every store's save does; someone else's save reaches the
- * page only by a refetch. One record: lanes of different records are not generated.
+ * Limits. One record and two forms of it: lanes of different records are not generated. No creates or
+ * idempotency keys (`put`, `create`), autosave, or `forget`. A save is answered with the page holding
+ * the record as saved, in the org on screen; someone else's save reaches the page only by a refetch.
+ * While the tab shows another org the person only saves.
  */
 import { differs, type Observation, oracleProperty, pass, type Verdict, violation } from '@tanstack/oracles';
 import fc from 'fast-check';
+import { vi } from 'vitest';
+import { createStore, type StoreApi } from 'zustand/vanilla';
 import { Refusal } from '../src/lib/tools';
+import { createOrgsSlice, type OrgsSlice } from '../src/state/orgs';
+import type { AppState, StoreDeps } from '../src/state/store';
 import { createVersionedDrafts, draftError, type Drafts, forgetDrafts, type Saved, savesWaiting, shown } from '../src/state/versioned-draft';
 import {
   type Action,
@@ -70,9 +80,23 @@ import {
   type Sent,
   type View,
 } from './drafts-saves-model';
+import { rec, settle, storeDeps } from './drafts-steps';
 
-// `test` runs on a pinned seed (this repo bans tests that depend on chance); a nightly campaign sets ORACLE_SEED itself.
+// `test` pins ORACLE_SEED, but a bare `vitest run --config vitest.oracle.config.ts` draws a new one each run (checked
+// 2026-12-03): this keeps that run the same; a nightly campaign sets ORACLE_SEED itself.
 process.env.ORACLE_SEED ??= '20261204';
+
+/** The org the tab shows: the switcher's switch moves it. */
+const tab = vi.hoisted(() => ({ org: 'org_1' }));
+vi.mock('~/lib/orgs', () => ({ switchOrganization: async (_router: unknown, id: string) => void (tab.org = id), createOrganization: async () => undefined }));
+
+/** The orgs slice, and what it reads of the rest of the store, as the app store has it: the other stores' forgetting is not this oracle's. */
+type OrgsStore = Pick<AppState, keyof OrgsSlice | 'forgetAgentDrawer' | 'cancelPublishAll' | 'dropSampleCheck' | 'forgetOrgSettings'>;
+/** The slice built on that store, typed without a cast: a method's parameters are compared both ways. */
+interface Slices {
+  orgs(set: StoreApi<OrgsStore>['setState'], get: StoreApi<OrgsStore>['getState'], deps: StoreDeps): OrgsSlice;
+}
+const slices: Slices = { orgs: createOrgsSlice };
 
 const ORG = 'org_1';
 const RECORD = 'settings';
@@ -94,6 +118,7 @@ const actionArb: fc.Arbitrary<Action> = fc.oneof(
   { weight: 1, arbitrary: fc.record({ kind: on('reload'), form }) },
   { weight: 1, arbitrary: fc.record({ kind: on('leave') }) },
   { weight: 1, arbitrary: fc.record({ kind: on('back') }) },
+  { weight: 1, arbitrary: fc.record({ kind: on('switch') }) },
 );
 const MAX = 24;
 const historyArb: fc.Arbitrary<History> = fc.record({ actions: fc.array(actionArb, { maxLength: MAX, size: 'max' }) });
@@ -116,7 +141,14 @@ async function driver(plan: History, observe: (checkpoint: string, value: unknow
   const history: Record<number, { a: string; b: string }> = { 1: { ...server.fields } };
   let page = { version: 1, fields: { ...server.fields } };
   const read = () => (page = { version: server.version, fields: { ...server.fields } });
-  let away = false;
+  tab.org = ORG;
+  const orgs = createStore<OrgsStore>()((set, get) => ({
+    ...slices.orgs(set, get, storeDeps()),
+    forgetAgentDrawer: () => undefined,
+    cancelPublishAll: () => undefined,
+    dropSampleCheck: () => undefined,
+    forgetOrgSettings: () => undefined,
+  }));
   const held: Held[] = [];
   let ids = 0;
   let step = 0;
@@ -131,7 +163,7 @@ async function driver(plan: History, observe: (checkpoint: string, value: unknow
         held.push({ form: f, ifVersion: draft.version ?? -1, text: draft.edit.text, resolve, reject, moved });
       }),
     makeId: () => `id_${++ids}`,
-    currentOrg: () => (away ? 'org_2' : ORG),
+    currentOrg: () => tab.org,
     clock: { now: () => 0, after: () => () => undefined },
     invalid: (d) => invalid(d.edit.text),
     gone: (refusal) => refusal.code === 'not_found',
@@ -145,7 +177,6 @@ async function driver(plan: History, observe: (checkpoint: string, value: unknow
     history[server.version] = { ...server.fields };
     return server.version;
   };
-  const settle = () => new Promise((resolve) => setImmediate(resolve));
   try {
     // Every store's drafts from earlier histories go, so `savesWaiting` reads only this one's.
     forgetDrafts();
@@ -181,7 +212,7 @@ async function driver(plan: History, observe: (checkpoint: string, value: unknow
             h.moved(made);
             h.reject(new Refusal('invalid_input', LATER_STEP));
           } else {
-            if (!away) read();
+            if (tab.org === ORG) read();
             // Form a's save answers with the version, as the spot editor's does; form b's moves it itself and answers
             // without one, as the settings forms' do.
             if (h.form === 'a') h.resolve({ version: made });
@@ -212,11 +243,14 @@ async function driver(plan: History, observe: (checkpoint: string, value: unknow
           read();
           break;
         case 'leave':
-          away = true;
+          tab.org = 'org_2';
           break;
         case 'back':
-          away = false;
+          tab.org = ORG;
           read();
+          break;
+        case 'switch':
+          await orgs.getState().switchOrg({ id: 'org_3', name: 'Harbor' }, 'switcher');
           break;
       }
     } catch (err) {
@@ -252,9 +286,6 @@ const LIMITS =
 
 const afterOf = (trace: readonly Observation[], i: number) => trace.find((o) => o.checkpoint === `after ${i}`)?.value;
 const sendsOf = (trace: readonly Observation[], i: number) => trace.filter((o) => o.checkpoint.startsWith(`send ${i}.`)).map((o) => o.value);
-
-/** An observed value's fields, or none. */
-const rec = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? Object.fromEntries(Object.entries(v)) : {});
 
 /** The parts of an observation a law compares. */
 const pick = (v: unknown, keys: readonly string[]) => (typeof v === 'object' && v !== null ? Object.fromEntries(keys.map((k) => [k, rec(v)[k]])) : v);
@@ -369,6 +400,7 @@ const constructed = [
     enters: ['later step refused while away'],
     build: enter([t('a'), t('b'), s('a'), { kind: 'leave' }, { kind: 'partial' }, { kind: 'back' }, s('b'), ANSWER]),
   },
+  { name: 'a switch with drafts open', enters: ['switched org'], build: enter([t('a'), s('a'), t('b'), { kind: 'switch' }]) },
   {
     name: 'opened and saved unchanged',
     enters: ['opened and saved unchanged'],
@@ -544,7 +576,8 @@ oracleProperty({
 oracleProperty({
   id: 'drafts.waiting',
   law: {
-    statement: 'Closing the tab warns (savesWaiting) exactly while some form has a draft that is not saved: editing, saving, refused or stale.',
+    statement:
+      'Closing the tab warns (savesWaiting) exactly while, in the org on screen, some form has a draft that is not saved: editing, invalid, saving, refused or stale.',
     authority: `${SOURCE}; #479`,
     limits: LIMITS,
   },
@@ -567,6 +600,43 @@ oracleProperty({
         );
         return o && trace.map((x) => (x === o ? { ...x, value: { ...rec(o.value), waiting: false } } : x));
       },
+    },
+  ],
+});
+
+/** No draft outlives a switch: after it, neither form has a draft, and nothing waits. A relation on the trace. */
+const checkSwitch = (plan: History, trace: readonly Observation[]): Verdict => {
+  for (const [i, a] of plan.actions.entries()) {
+    if (a.kind !== 'switch') continue;
+    const got = rec(afterOf(trace, i));
+    const verdict = differs(
+      `after ${i} (switch)`,
+      'switch',
+      { a: rec(got.a).kind, b: rec(got.b).kind, waiting: got.waiting },
+      { a: null, b: null, waiting: false },
+    );
+    if (verdict) return verdict;
+  }
+  return pass;
+};
+
+oracleProperty({
+  id: 'drafts.switch',
+  law: {
+    statement: 'No draft outlives an org switch: once the switcher has switched the tab, no form has a draft and closing the tab warns of nothing.',
+    authority: 'owner’s decision of 2026-12-03 (Q3 of #805); apps/cms/README.md, State, rule 3, for an answer after it',
+    limits: LIMITS,
+  },
+  owns: ['src/state/orgs.ts#switchOrg', 'src/state/versioned-draft.ts#forgetDrafts'],
+  ...shared,
+  check: checkSwitch,
+  calibrations: [
+    {
+      name: 'a draft kept across the switch',
+      law: 'switch',
+      history: { constructed: 'a switch with drafts open' },
+      corrupt: (trace) =>
+        trace.map((o) => (o.checkpoint === 'after 3' ? { ...o, value: { ...rec(o.value), b: { ...rec(rec(o.value).b), kind: 'editing' } } } : o)),
     },
   ],
 });

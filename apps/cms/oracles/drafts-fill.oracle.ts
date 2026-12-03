@@ -6,6 +6,8 @@
  * ```ts
  * fillChanges(fields, data, data)                     // → []: nothing of what stayed
  * fillChanges(fields, { title: '' }, { title: 'Lunch' }) // → Title: (empty) → Lunch
+ * fillChanges(fields, { title: '' }, {})              // → Title: (empty) → its default; (not set) with none
+ * fillChanges(fields, {}, { title: its default })     // → []: a screen drew the default already
  * fillChanges(fields, menu, menuWithLatteRepriced)    // → Items: Latte's Price $4.50 → $4.75; Flat white · $4.00 added; Mocha · $5.00 removed
  * fillChanges(fields, menu, menuInAnotherOrder)       // → Items: nothing changed, added or removed, in a new order
  * ```
@@ -14,37 +16,40 @@
  * (a Version move dropped one, #667), or a row lacked a cell the update writes as its default (the
  * sold-out flag, #89): a screen draws both the same, so the review says nothing of them.
  *
- * Two parts decide the review. What a screen shows: a value, empty and missing alike, and a list's
- * rows reduced to the list's own cells, each missing cell at its default. The match: rows told apart
- * by name, trimmed and in any case, each row before matched at most once (a nameless row matches
- * nothing), or by place in a list with no text column.
+ * Two parts decide the review. What a screen draws: a value or cell left out, or null, takes the
+ * template's default, while `''` is drawn empty (the compiler's `withDefaults` fills `value ??
+ * default`; template-sdk's `bind` writes `''` and leaves a value it was not given), so empty and
+ * missing differ; a list's rows are reduced to the list's own cells. The match: rows told apart by
+ * name, trimmed and in any case, the nth row of a name matching the nth before it of that name (a
+ * nameless row matches nothing), or by place in a list with no text column.
  *
- * The laws, from the opening comment of src/lib/fill-changes.ts ("so the review shows all of the
- * change and nothing else"), `matchRows`' comment (apps/api/src/agent/inline-shapes.ts) and
- * test/fill-changes.test.ts:
+ * The laws, from #264 ("show what would change before anything is kept: changed, added and removed
+ * rows") and the owner's decisions of 2026-12-03 on empty against missing (decision 4) and on rows of
+ * one name (decision 2):
  *
- * - nothing else: a field is in the review exactly when it changes what a screen shows.
- * - all of the change: a value field says its value before and after, in words; a list says each
- *   matched row whose own cells changed (named by its name before, or "Row n", with each changed
- *   cell before and after), each row added and each removed as a menu line, and whether the kept rows
- *   moved.
+ * - nothing else: a field is in the review exactly when it changes what a screen draws. New law,
+ *   owner approves: #264 asks for the change; "nothing else" is the module's own promise.
+ * - all of the change: a value field says its value before and after as a screen draws it, in words;
+ *   a list says each matched row whose own cells changed (named by its name before, or "Row n", with
+ *   each changed cell before and after), each row added and each removed as a menu line, and whether
+ *   the kept rows moved. Whether the kept rows moved is new law, owner approves.
  *
  * The model (`drafts-fill-model.ts`) computes the review from the two data. Histories fill one
  * template: a text, a link and a number field, a menu list (name, price, a link and a sold-out flag
  * with defaults) and a list with no text column, from small alphabets so rows match, repeat names in
- * other cases and spacing, lack cells, and carry cells the list does not have. The check compares the
- * whole review.
+ * other cases and spacing, repeat a name in one list, lack values and cells, and carry cells the list
+ * does not have. The check compares the whole review.
  *
- * Limits. Two rows of one list with the same name are not generated: which of them a row after
- * matches is not stated. No select or date cells, and only this one template. `alsoOn` and
- * `applyRows`, which carry a change to other spots, are not covered.
+ * Limits. No select or date cells, and only this one template. `alsoOn` and `applyRows`, which carry
+ * a change to other spots, are not covered.
  */
 import { differs, oracleProperty, pass, type Observation, type Verdict } from '@tanstack/oracles';
 import fc from 'fast-check';
 import { fillChanges } from '../src/lib/fill-changes';
 import { type Change, FIELDS, type History, model } from './drafts-fill-model';
 
-// `test` runs on a pinned seed (this repo bans tests that depend on chance); a nightly campaign sets ORACLE_SEED itself.
+// `test` pins ORACLE_SEED, but a bare `vitest run --config vitest.oracle.config.ts` draws a new one each run (checked
+// 2026-12-03): this keeps that run the same; a nightly campaign sets ORACLE_SEED itself.
 process.env.ORACLE_SEED ??= '20261204';
 
 const absent = undefined;
@@ -60,12 +65,11 @@ const menuRow = fc.record(
   },
   { requiredKeys: ['name'] },
 );
-/** Names unique by how people tell them apart, so which row matches is decided. */
-const menu = fc.uniqueArray(menuRow, { maxLength: 4, selector: (r) => r.name.trim().toLocaleLowerCase() || Symbol('nameless') });
+const menu = fc.array(menuRow, { maxLength: 4 });
 const marks = fc.array(fc.record({ n: fc.constantFrom(1, 2, absent), done: fc.constantFrom(false, true, absent) }, { requiredKeys: [] }), { maxLength: 3 });
 const data = fc.record(
   {
-    title: fc.constantFrom('', 'Morning', 'Lunch', null),
+    title: fc.constantFrom('', 'Morning', 'Today', null),
     link: fc.constantFrom('', 'https://cafe.example/', null),
     count: fc.constantFrom(0, 1, 2),
     items: menu,
@@ -89,8 +93,9 @@ const review = (trace: readonly Observation[]) => trace.find((o) => o.checkpoint
 /** The fields in the review, by name: what `nothing else` judges. */
 const fieldsOf = (v: unknown) => (Array.isArray(v) ? v.map((c: unknown) => (typeof c === 'object' && c !== null ? Reflect.get(c, 'field') : c)) : v);
 
-const SOURCE = 'src/lib/fill-changes.ts, opening comment; apps/api/src/agent/inline-shapes.ts, matchRows; test/fill-changes.test.ts';
-const LIMITS = 'One template; no two rows of a list with one name; no select or date cells; alsoOn and applyRows are not covered.';
+const SOURCE =
+  '#264; owner’s decisions of 2026-12-03 (2: rows of one name; 4: empty against missing, as packages/compiler withDefaults and template-sdk bind draw them)';
+const LIMITS = 'One template; no select or date cells; alsoOn and applyRows are not covered.';
 
 const item = (r: object) => r;
 const base: History = { before: {}, after: {} };
@@ -112,6 +117,22 @@ const constructed = [
     }),
   },
   {
+    name: 'two rows of one name, the second repriced',
+    enters: ['rows of one name'],
+    build: (h: History): History => ({
+      before: { ...h.before, items: [item({ name: 'Latte', price: '$4.50' }), item({ name: 'Latte', price: '$4.75' })] },
+      after: { ...h.before, items: [item({ name: 'Latte', price: '$4.50' }), item({ name: ' latte ', price: '' })] },
+    }),
+  },
+  {
+    name: 'a value emptied that had been left out',
+    enters: ['empty against missing'],
+    build: (h: History): History => {
+      const { title: _, link: __, ...rest } = h.before;
+      return { before: rest, after: { ...rest, title: '', link: '' } };
+    },
+  },
+  {
     name: 'only a cell the list does not have, or a default written',
     enters: ['a list that differs and changes nothing'],
     build: (h: History): History => ({
@@ -131,6 +152,12 @@ const reached = (h: History, _trace: readonly Observation[], expected: Change[])
   if (rows.some((c) => c.changed.length && c.added.length && c.removed.length)) states.push('rows changed, added and removed');
   if (rows.some((c) => c.reordered)) states.push('reordered');
   if (expected.some((c) => c.kind === 'value')) states.push('a value changed');
+  const missing = (v: unknown) => v === undefined || v === null;
+  if (['title', 'link'].some((f) => (h.before[f] === '' && missing(h.after[f])) || (missing(h.before[f]) && h.after[f] === '')))
+    states.push('empty against missing');
+  const named = (d: unknown) => (Array.isArray(d) ? d.map((r: unknown) => (typeof r === 'object' && r !== null ? Reflect.get(r, 'name') : undefined)) : []);
+  const keys = (d: unknown) => named(d).flatMap((n) => (typeof n === 'string' && n.trim() ? [n.trim().toLocaleLowerCase()] : []));
+  if ([h.before.items, h.after.items].some((d) => new Set(keys(d)).size < keys(d).length)) states.push('rows of one name');
   if (['items', 'marks'].some((f) => JSON.stringify(h.before[f] ?? null) !== JSON.stringify(h.after[f] ?? null) && !expected.some((c) => c.field === f)))
     states.push('a list that differs and changes nothing');
   return states;
@@ -154,8 +181,8 @@ oracleProperty({
   id: 'fill.nothing-else',
   law: {
     statement:
-      'A field is in the review exactly when it changes what a screen shows: a value, empty and missing alike; a list’s rows, each reduced to the list’s own cells with every missing cell at its default.',
-    authority: `${SOURCE} ("the review shows all of the change and nothing else"; #667; #89)`,
+      'A field is in the review exactly when it changes what a screen draws: a value left out or null as its default, and empty as empty, so empty and missing differ; a list’s rows, each reduced to the list’s own cells, drawn the same way.',
+    authority: `${SOURCE}; "nothing else" (src/lib/fill-changes.ts): new law, owner approves`,
     limits: LIMITS,
   },
   owns: ['src/lib/fill-changes.ts#fillChanges'],
@@ -184,8 +211,8 @@ oracleProperty({
   id: 'fill.all-of-it',
   law: {
     statement:
-      'Each field in the review says all of its change: a value field its value before and after in words; a list each matched row whose own cells changed, named by its name before (or "Row n"), with each changed cell before and after, each row added and removed as a menu line, and whether the kept rows moved. Rows match by name, trimmed and in any case, each row before at most once; a nameless row matches none; a list with no text column matches by place.',
-    authority: SOURCE,
+      'Each field in the review says all of its change: a value field its value before and after as a screen draws it, in words, "(not set)" for none; a list each matched row whose own cells changed, named by its name before (or "Row n"), with each changed cell before and after, each row added and removed as a menu line, and whether the kept rows moved. Rows match by name, trimmed and in any case, the nth row of a name with the nth before it of that name; a nameless row matches none; a list with no text column matches by place.',
+    authority: `${SOURCE}; whether the kept rows moved: new law, owner approves`,
     limits: LIMITS,
   },
   owns: ['src/lib/fill-changes.ts#fillChanges'],

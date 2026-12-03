@@ -1,13 +1,17 @@
 /**
  * The model of `drafts-fill.oracle.ts`: what a review of an update from a flyer, photo or link (#264)
- * says changed, from the template's fields and the spot's data before and after. Written from the
- * opening comment of `src/lib/fill-changes.ts`, `matchRows`' comment in apps/api's inline shapes, and
- * test/fill-changes.test.ts; it imports nothing from the CMS.
+ * says changed, from the template's fields and the spot's data before and after. Written from #264,
+ * the owner's decisions of 2026-12-03 on matching rows of one name and on empty against missing, and
+ * how a screen gets a value (the compiler's `withDefaults`, template-sdk's `bind`); it imports nothing
+ * from the CMS.
+ *
+ * What a screen draws: a value or cell left out, or null, takes the template's default; `''` is drawn
+ * empty. With no default, a value left out is not set, and the template's own words stay.
  */
 
-/** The template every history fills: two value fields, a menu list told apart by name, and a list with no text column. */
+/** The template every history fills: three value fields (one with a default), a menu list told apart by name, and a list with no text column. */
 export const FIELDS = {
-  title: { label: 'Headline', type: 'text' },
+  title: { label: 'Headline', type: 'text', default: 'Today' },
   link: { label: 'Web link', type: 'url' },
   count: { label: 'How many', type: 'number' },
   items: {
@@ -41,16 +45,16 @@ export type Change =
   | { kind: 'value'; field: string; label: string; before: string; after: string }
   | { kind: 'rows'; field: string; label: string; changed: RowLine[]; added: string[]; removed: string[]; reordered: boolean };
 
-/** A value in words (test/fill-changes.test.ts): nothing reads "(empty)", text reads as it is, anything else as JSON. */
+/** A value in words, as a screen draws it: not set, empty, text as it is, anything else as JSON. */
 function words(v: unknown): string {
-  if (v === undefined || v === null || v === '') return '(empty)';
+  if (v === undefined) return '(not set)';
+  if (v === '') return '(empty)';
   return typeof v === 'string' ? v : JSON.stringify(v);
 }
-/** Two values are the same when a screen shows them the same: no value and null alike. */
-function same(a: unknown, b: unknown): boolean {
-  const seen = (x: unknown) => JSON.stringify(x === undefined ? null : x);
-  return seen(a) === seen(b);
-}
+/** A value as a screen gets it: its own, unless left out or null, else the template's default. */
+const drawn = (v: unknown, def: object): unknown => (v !== undefined && v !== null ? v : 'default' in def ? def.default : undefined);
+/** Two drawn values are the same when they are equal. */
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 /** A list's rows: only the objects in it. */
 function rows(v: unknown): Row[] {
   const out: Row[] = [];
@@ -62,16 +66,19 @@ const key = (r: Row) => (typeof r.name === 'string' ? r.name.trim().toLocaleLowe
 
 export function model({ before, after }: History): Change[] {
   return Object.entries(FIELDS).flatMap(([field, def]): Change[] => {
-    if (same(before[field], after[field])) return [];
-    if (def.type !== 'list') return [{ field, label: def.label, kind: 'value', before: words(before[field]), after: words(after[field]) }];
+    const from = drawn(before[field], def);
+    const to = drawn(after[field], def);
+    if (same(from, to)) return [];
+    if (def.type !== 'list') return [{ field, label: def.label, kind: 'value', before: words(from), after: words(to) }];
     const columns = Object.entries(def.item);
-    /** A row as a screen draws it: only the list's own cells, and a cell it lacks at its default. */
-    const own = (r: Row) => Object.fromEntries(columns.map(([c, d]) => [c, r[c] ?? ('default' in d ? d.default : undefined)]));
-    const was = rows(before[field]);
-    const now = rows(after[field]);
+    /** A row as a screen draws it: only the list's own cells, each drawn. */
+    const own = (r: Row) => Object.fromEntries(columns.map(([c, d]) => [c, drawn(r[c], d)]));
+    const was = rows(from);
+    const now = rows(to);
     if (same(was.map(own), now.map(own))) return [];
     const named = columns.some(([c]) => c === 'name');
-    // Matched as people tell items apart: by name (a nameless row matches none), or by place in a list without names.
+    // Matched as people tell items apart: by name (a nameless row matches none), the nth row of a name with the nth
+    // before it of that name (owner, 2026-12-03); or by place in a list without names.
     const free = was.map((_, i) => i);
     const pairs: [number, number][] = [];
     const added: number[] = [];

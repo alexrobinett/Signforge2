@@ -2,7 +2,8 @@
  * The model of `drafts-saves.oracle.ts`: two forms of one page that edit one record (the org's
  * settings, say, a form for each of two fields), the server that holds the record, and someone else
  * who saves or deletes it. It is written from GLOSSARY.md (Versioned draft), apps/cms/README.md
- * (State, rule 3) and the comments of `src/state/versioned-draft.ts`, and imports nothing from the
+ * (State, rule 3), the owner's decision of 2026-12-03 that no draft outlives an org switch, and the
+ * comments of `src/state/versioned-draft.ts`, and imports nothing from the
  * CMS. It keeps facts (what was typed, sent, answered and refused) and reads a draft's state from
  * them, rather than stepping a state machine.
  */
@@ -38,7 +39,9 @@ export type Action =
   /** The tab shows another org, without dropping the drafts. */
   | { kind: 'leave' }
   /** The tab shows this org again, and the page reads the record. */
-  | { kind: 'back' };
+  | { kind: 'back' }
+  /** The person switches the tab to another org: every draft is forgotten. A history ends with it. */
+  | { kind: 'switch' };
 
 export interface History {
   actions: Action[];
@@ -84,11 +87,19 @@ export interface Expected {
   reach: Set<string>;
 }
 
-/** The legal run: while the tab shows another org, the person does nothing on this org's page but Save (an autosave firing). */
+/**
+ * The legal run: while the tab shows another org, the person does nothing on this org's page but Save (an autosave
+ * firing). A switch is made from this org's page, and ends the history: the page and its drafts are gone.
+ */
 export function resolve(h: History): History {
   let away = false;
   const actions: Action[] = [];
   for (const a of h.actions) {
+    if (a.kind === 'switch') {
+      if (away) continue;
+      actions.push(a);
+      break;
+    }
     if (a.kind === 'leave' || a.kind === 'back') {
       if (away === (a.kind === 'back')) actions.push(a);
       away = a.kind === 'leave';
@@ -346,6 +357,12 @@ export function model(plan: History): Expected {
       case 'back':
         away = false;
         read();
+        break;
+      case 'switch':
+        reach.add('switched org');
+        delete drafts.a;
+        delete drafts.b;
+        away = true;
         break;
     }
     sends.push(sent);

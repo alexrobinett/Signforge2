@@ -1,7 +1,8 @@
 /**
  * The model of `drafts-publish.oracle.ts`: an org's drafts as the publish reads them, and the drafts
  * each way of publishing pins. Written from the `PublishingSlice` comments in
- * `src/state/publishing.ts`, #181 and #361, and imports nothing from the CMS. Each pin set is stated
+ * `src/state/publishing.ts`, M3-19, #181, #361 and the owner's decision of 2026-12-03 on the Schedule
+ * page's Publish with nothing to publish, and imports nothing from the CMS. Each pin set is stated
  * as a set comprehension over the drafts, the way the comments state it.
  */
 
@@ -31,7 +32,7 @@ export interface Org {
 }
 
 export type Publish =
-  /** The Schedule page's Publish: the entries named, or with none named every entry with a changed draft. */
+  /** The Schedule page's Publish: the entries named, or with none named every entry with a changed draft; none to pin, no publish (owner, 2026-12-03). */
   | { kind: 'schedule'; entryIds: string[] | null }
   /** One entry's dialog publishing it alone (#181). */
   | { kind: 'entry'; entryId: string }
@@ -83,6 +84,8 @@ export function expectedPins(h: History): string[] | null {
           .flatMap((e) => playlist(e.playlistId))
           .flatMap((p) => [...(p.draftChanged ? [pin('playlist')(p)] : []), ...spotsOf(p, changed).map(pin('spot'))]),
       ];
+      // Nothing to publish (another tab published it first): no publish, which would compile every screen unseen.
+      if (!chosen.length) return null;
       break;
     }
     case 'entry':
