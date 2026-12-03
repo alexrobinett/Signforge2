@@ -363,8 +363,15 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
     else if (msg?.type === 'error' && !stage.inView) stage.owed = true;
     else if (msg?.type === 'error') editor((x) => ({ ...x, stageError: msg.message }));
     else if (msg?.type === 'fit') {
+      // Templates are untrusted: only fields the staged spot's template declares are kept, so the store stays
+      // bounded and the publish warning names only real fields.
       const { spot, fit } = msg;
-      editor((x) => ({ ...x, fits: { ...x.fits, [spot]: { ...x.fits[spot], ...Object.fromEntries(fit.fields.map((f) => [f, fit.scale])) } } }));
+      const { orgId } = stage.target;
+      const saved = 'spotId' in stage.target && stage.target.spotId === spot ? savedSpot(orgId, spot) : undefined;
+      const shownVersion = saved && (spotShown(get().spotEditor, orgId, saved) ?? draftOf(saved)).templateVersionId;
+      const fields = versionsById(queryClient.getQueryData(templatesQuery(orgId).queryKey)?.templates ?? []).get(shownVersion ?? '')?.manifest.fields ?? {};
+      const known = fit.fields.filter((f) => Object.hasOwn(fields, f));
+      if (known.length) editor((x) => ({ ...x, fits: { ...x.fits, [spot]: { ...x.fits[spot], ...Object.fromEntries(known.map((f) => [f, fit.scale])) } } }));
     }
   };
 

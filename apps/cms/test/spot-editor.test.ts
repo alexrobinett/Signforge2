@@ -65,7 +65,7 @@ const spot = (id: string, version: number): SpotView => ({
   updatedAt: 0,
 });
 
-let answers: ((body: unknown) => void)[] = [];
+let answers: ((body: unknown, status?: number) => void)[] = [];
 /** Each tool call, in order: its name and input. */
 let calls: { name: string; input: Record<string, unknown> }[] = [];
 /** The router as the store reads it: the org its shell shows. */
@@ -92,7 +92,7 @@ beforeEach(() => {
   vi.stubGlobal('location', { origin: 'http://cms.test' });
   vi.stubGlobal('fetch', (url: string, init: { body: string }) => {
     calls.push({ name: url.split('/').at(-1) ?? '', input: JSON.parse(init.body) });
-    return new Promise<Response>((resolve) => answers.push((body) => resolve(new Response(JSON.stringify(body), { status: 200 }))));
+    return new Promise<Response>((resolve) => answers.push((body, status = 200) => resolve(new Response(JSON.stringify(body), { status }))));
   });
 });
 afterEach(() => {
@@ -183,7 +183,19 @@ describe('copy shrunk to fit (#456)', () => {
     background: '#111827',
   };
 
-  it('warns on a field its template reports below 0.6 until a later report clears it, and Publish warns, naming the spot and field, then publishes', async () => {
+  /** The API's answer to a publish that was made. */
+  const PUBLISHED = {
+    publish: { id: 'pub_1', revision: 1, screens: 1, previousId: null },
+    promoted: [],
+    held: [],
+    removed: [],
+    removedDataSources: [],
+    screens: [{ screenId: 'scr_1', outcome: 'updated', problems: [] }],
+  };
+  beforeEach(() => toasts.warning.mockClear());
+
+  /** An Alert spot staged in the editor: `report` is its template's fit message, `form` its fields as drawn. */
+  function staged() {
     const queryClient = new QueryClient();
     let hear: (e: unknown) => void = () => {};
     vi.stubGlobal('window', { addEventListener: (_: string, f: (e: unknown) => void) => (hear = f) });
@@ -221,6 +233,11 @@ describe('copy shrunk to fit (#456)', () => {
       const provider: ComponentProps<typeof StoreProvider> = { store: createStore(() => store.getState()) as never, children: el };
       return renderToStaticMarkup(createElement(StoreProvider, provider));
     };
+    return { store, lunch, report, form };
+  }
+
+  it('warns on a field its template reports below 0.6 until a later report clears it, and Publish warns, naming the spot and field, then publishes', async () => {
+    const { store, lunch, report, form } = staged();
     const warning = (field: string) => new RegExp(`id="field-${field}-fit"[^>]*>.*?This copy is shrunk to (\\d+)% to fit\\. Shorten it\\.`).exec(form())?.[1];
 
     report(['headline', 'instructions'], 0.42);
@@ -234,13 +251,63 @@ describe('copy shrunk to fit (#456)', () => {
     expect(warning('instructions')).toBeUndefined();
 
     report(['instructions'], 0.42);
-    void store.getState().publishSpot(ORG, lunch.id);
+    const done = store.getState().publishSpot(ORG, lunch.id);
     await vi.advanceTimersByTimeAsync(0);
+    // Said once published, not before.
+    expect(toasts.warning).not.toHaveBeenCalled();
+    answers[0]!(PUBLISHED);
+    expect(await done).toBe(true);
     expect(toasts.warning).toHaveBeenCalledWith(
       'Fire drill has copy shrunk to fit',
       expect.objectContaining({ description: expect.stringMatching(/^Instructions at 42%\. It is published as it is/) }),
     );
     expect(calls).toEqual([{ name: 'publish', input: { drafts: [{ kind: 'spot', id: lunch.id, version: 3 }] } }]);
+  });
+
+  it('says nothing of the shrunk copy when the publish is cancelled at the sample-text question', async () => {
+    const { store, lunch, report } = staged();
+    report(['instructions'], 0.42);
+    const done = store.getState().publishSpot(ORG, lunch.id);
+    await vi.advanceTimersByTimeAsync(0);
+    answers[0]!(
+      {
+        error: 'sample_text',
+        message: 'still holding sample text',
+        details: { spots: [{ id: lunch.id, name: 'Fire drill', version: 3, fields: ['headline'] }] },
+      },
+      409,
+    );
+    await vi.waitFor(() => expect(store.getState().publishing.sampleCheck).not.toBeNull());
+    store.getState().dropSampleCheck();
+    expect(await done).toBe(false);
+    expect(toasts.warning).not.toHaveBeenCalled();
+  });
+
+  it('says nothing of the shrunk copy when the publish fails', async () => {
+    const { store, lunch, report } = staged();
+    report(['instructions'], 0.42);
+    const done = store.getState().publishSpot(ORG, lunch.id);
+    await vi.advanceTimersByTimeAsync(0);
+    answers[0]!({ error: 'conflict', message: 'changed', details: { id: lunch.id, version: 4 } }, 409);
+    expect(await done).toBe(false);
+    expect(toasts.warning).not.toHaveBeenCalled();
+  });
+
+  it("keeps only fields the template's manifest declares, so a field it makes up never reaches the publish warning", async () => {
+    const { store, lunch, report } = staged();
+    report(['<b>Call 555-0100</b>', 'instructions'], 0.42);
+    report(
+      Array.from({ length: 100 }, (_, i) => `made-up ${i}`),
+      0.1,
+    );
+    expect(store.getState().spotEditor.fits).toEqual({ [lunch.id]: { instructions: 0.42 } });
+
+    const done = store.getState().publishSpot(ORG, lunch.id);
+    await vi.advanceTimersByTimeAsync(0);
+    answers[0]!(PUBLISHED);
+    expect(await done).toBe(true);
+    expect(toasts.warning).toHaveBeenCalledTimes(1);
+    expect(toasts.warning.mock.calls[0]?.[1]?.description).toMatch(/^Instructions at 42%\. It is published as it is/);
   });
 });
 

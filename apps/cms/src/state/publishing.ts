@@ -627,12 +627,14 @@ export const createPublishingSlice: SliceCreator<PublishingSlice> = (set, get, {
           ? versionsById(queryClient.getQueryData(templatesQuery(orgId).queryKey)?.templates ?? []).get(spot.templateVersionId ?? '')?.manifest.fields
           : undefined;
       const shrunk = Object.entries(get().spotEditor.fits[spotId] ?? {}).filter(([, scale]) => scale < FIT_FLOOR);
-      if (shrunk.length)
+      const published = await publish(orgId, [{ kind: 'spot', id: spot.id, version: spot.version }]);
+      // Said once it is true: a publish cancelled at the sample-text question, refused or failed published nothing.
+      if (published && shrunk.length)
         toast.warning(`${spot.name} has copy shrunk to fit`, {
           description: `${shrunk.map(([field, scale]) => `${labels?.[field]?.label ?? field} at ${Math.round(scale * 100)}%`).join(', ')}. It is published as it is; shorten it to show it at full size.`,
           duration: 10_000,
         });
-      return publish(orgId, [{ kind: 'spot', id: spot.id, version: spot.version }]);
+      return published;
     },
 
     async publishPlaylist(orgId, playlistId) {
