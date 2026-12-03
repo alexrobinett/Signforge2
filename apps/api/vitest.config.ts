@@ -123,6 +123,9 @@ export const workers = (extra: Record<string, string> = {}) =>
         ...extra,
       },
       serviceBindings: { TEMPLATE_CHECK: templateCheck },
+      // DIRECTORY_DB: a second server's database, for the pairing handoff's tests (test/pair-handoff.test.ts), which run
+      // the app twice, as the default pairing server and as a server claiming its codes.
+      d1Databases: { DIRECTORY_DB: 'directory-db' },
     },
   }));
 

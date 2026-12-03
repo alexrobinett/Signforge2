@@ -1110,7 +1110,7 @@ export function scoped(d1: D1Database, orgId: string) {
           await db
             .select({ kind: pcodes.kind })
             .from(pcodes)
-            .where(and(eq(pcodes.code, code), isNull(pcodes.claimedOrgId), sql`${pcodes.expiresAt} > ${now}`))
+            .where(and(eq(pcodes.code, code), isNull(pcodes.claimedOrgId), isNull(pcodes.handedOffApi), sql`${pcodes.expiresAt} > ${now}`))
             .get()
         )?.kind,
       stage: {
@@ -1125,7 +1125,7 @@ export function scoped(d1: D1Database, orgId: string) {
             db
               .update(pcodes)
               .set({ claimedOrgId: orgId, claimedScreenId: screenId, claimedAt: now })
-              .where(and(eq(pcodes.code, code), isNull(pcodes.claimedOrgId), sql`${pcodes.expiresAt} > ${now}`)),
+              .where(and(eq(pcodes.code, code), isNull(pcodes.claimedOrgId), isNull(pcodes.handedOffApi), sql`${pcodes.expiresAt} > ${now}`)),
             // json() of text that is not JSON raises an error, which aborts the batch.
             db
               .select({
@@ -1133,6 +1133,27 @@ export function scoped(d1: D1Database, orgId: string) {
               })
               .from(s.organization)
               .where(eq(s.organization.id, orgId)),
+          ),
+        /**
+         * A code the default pairing server handed to this server, stored claimed for `screenId`, staged after the
+         * screen's insert. Its poll token hash is the screen's handoff hash, so the screen collects with the secret
+         * behind it, through `collectPairing` as any code. The batch fails, writing nothing, if this server already
+         * stored that handoff (another claim here won it) or holds the code.
+         */
+        handedIn: (v: { code: string; handoffHash: string; kind: ScreenKind; screenId: string; now: number }): Staged =>
+          staged(
+            undefined,
+            db.insert(pcodes).values({
+              id: newId('pair'),
+              code: v.code,
+              pollTokenHash: v.handoffHash,
+              kind: v.kind,
+              expiresAt: v.now,
+              claimedOrgId: orgId,
+              claimedScreenId: v.screenId,
+              claimedAt: v.now,
+              createdAt: v.now,
+            }),
           ),
       },
       /**

@@ -7,15 +7,17 @@
  *   pnpm render:wrangler apps/api/wrangler.jsonc apps/api/wrangler.deploy.jsonc
  *
  * Write the output beside the input: Wrangler resolves the config's paths (main, migrations_dir) from its folder.
+ *
+ * `${NAME?}` is an optional value, such as PAIR_DIRECTORY: empty while its variable is unset.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const [from, to] = process.argv.slice(2);
 if (!from || !to) throw new Error('usage: render:wrangler <config> <output>');
 const unset = new Set<string>();
-const rendered = readFileSync(from, 'utf8').replace(/\$\{([A-Z0-9_]+)\}/g, (_, name: string) => {
+const rendered = readFileSync(from, 'utf8').replace(/\$\{([A-Z0-9_]+)(\?)?\}/g, (_, name: string, optional?: string) => {
   const value = process.env[name];
-  if (!value) unset.add(name);
+  if (!value && !optional) unset.add(name);
   // Every placeholder sits inside a JSON string.
   return JSON.stringify(value ?? '').slice(1, -1);
 });

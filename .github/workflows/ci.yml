@@ -3,7 +3,7 @@
 # packages its diff affects; a push to master runs those affected since master's last green run; the
 # nightly run and a manual run cover everything. Either way, a task whose inputs are unchanged since
 # an earlier run replays from the Turbo cache. Performance is not checked here: that is measured on
-# the Pi (docs/template-spec.md).
+# the Pi (docs/template-spec.md). The CMS e2e runs in the `e2e` jobs, split across runners beside `check`.
 name: CI
 
 # A push to master of nothing but docs and Markdown starts no run: no package reads them, except
@@ -29,6 +29,7 @@ on:
 # push cancels its older run. A push to master never cancels the run in progress: the demo deploys only after a
 # master run passes, and with merges minutes apart a cancelling group let none finish. GitHub keeps one run waiting
 # behind it, the newest, and cancels older waiting ones.
+# The group holds the whole run, `check` and every e2e job, so they wait or are cancelled together.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -41,8 +42,8 @@ jobs:
   check:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-24.04
-    # A master run with cold caches spends about 16 min on typecheck, test and lint; the CMS e2e takes about 6 beside them since #283 (it took 20, and runs 44896506918, 44908695033 timed out at 30).
-    timeout-minutes: 60
+    # A run with cold caches spends about 13 min on typecheck, test and lint; the CMS e2e runs in its own jobs.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -97,84 +98,20 @@ jobs:
         run: pnpm --filter @signforge/db exec vitest run --project node
       # The Pi supervisor's tests (device/pi/test_supervisor.py, #558; test_updater.py, #628; test_tune.py, tune.sh's boot
       # files): unittest against a faked wlr-randr, API and sudo, no package to make them affected, so on every change.
-      # Well under a second. The update channel checks Ed25519 with python3-cryptography, which Raspberry Pi OS ships;
+      # About 1 s (it was 11 before the tests' servers stopped at once and test_tune faked sync, #796). The update channel checks Ed25519 with python3-cryptography, which Raspberry Pi OS ships;
       # installed here when the runner lacks it.
       - name: Pi supervisor tests
         run: |
           python3 -c 'import cryptography' 2>/dev/null || sudo apt-get install -y -qq python3-cryptography
           python3 -m unittest discover -s device/pi -p 'test_*.py'
 
-      # Which tasks run, whether any of them needs Chromium (the tests of a package that declares a
-      # Playwright dependency, or the template harness, launch it), and whether any needs the stress media (the cli's golden
-      # test builds examples/stress; the tools' publishing test compares against that golden).
+      # What runs, by the rules in scripts/ci-plan.sh, which the e2e shard jobs run as well.
       - name: Plan
         id: plan
-        run: |
-          # A pull request runs its affected packages' typecheck, tests and lint against the base it
-          # merges into; the CMS e2e runs on master, and locally before a pull request is marked ready
-          # (docs/ci.md). A push to master runs every task, the e2e included, of the packages affected
-          # since the newest master commit whose CI passed: each green run vouches for the one before it,
-          # so nothing a red or cancelled run missed goes untested. With no such commit it runs everything,
-          # as the nightly and manual runs do. The nightly run is skipped when master has not moved since
-          # the last nightly that passed.
-          tasks='typecheck test test:e2e lint'
-          base=
-          affected=
-          case $GITHUB_EVENT_NAME in
-            pull_request)
-              tasks='typecheck test lint'
-              base=${{ github.event.pull_request.base.sha }}
-              ;;
-            push)
-              if shas=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=master&status=success&per_page=20" \
-                --jq '.workflow_runs[] | select(.event != "pull_request") | .head_sha' 2> "$RUNNER_TEMP/runs.err"); then
-                for sha in $shas; do
-                  if git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then base=$sha; break; fi
-                done
-                [ -n "$base" ] || echo "None of the 20 newest green master runs is on a commit HEAD contains: running everything."
-              else
-                echo "Could not list master's green runs: $(cat "$RUNNER_TEMP/runs.err"). Running everything."
-              fi
-              ;;
-            schedule)
-              last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""') || last=
-              if [ "$last" = "$GITHUB_SHA" ]; then
-                echo "The last nightly run passed on $GITHUB_SHA: nothing new to run."
-                tasks=
-              fi
-              ;;
-          esac
-          # Turbo puts the root package.json (the TypeScript compiler most packages use, tsx, the root
-          # scripts) and the lockfile's root importer (those versions, and pnpm's) in no package, so
-          # --affected would plan nothing for a change to them: run everything instead. ci.yml itself is a
-          # global dependency in turbo.json; the other workflows run no task, so they change nothing here.
-          root_deps() { git show "$1:pnpm-lock.yaml" | awk '/^  \.:$/ { f = 1; next } /^[^ ]|^  [^ ]/ { f = 0 } f'; }
-          if [ -n "$base" ] && { ! git diff --quiet "$base" HEAD -- package.json || [ "$(root_deps "$base")" != "$(root_deps HEAD)" ]; }; then
-            echo "The root package.json or the lockfile's root importer changed since $base: running everything."
-            base=
-          fi
-          browsers=false
-          stress_media=false
-          script_fonts=false
-          if [ -n "$tasks" ]; then
-            [ -z "$base" ] || affected=--affected
-            TURBO_SCM_BASE=$base pnpm exec turbo run $tasks $affected --dry=json > "$RUNNER_TEMP/plan.json"
-            for dir in $(jq -r '.tasks[] | select(.command != "<NONEXISTENT>" and (.task == "test" or .task == "test:e2e")) | .directory' "$RUNNER_TEMP/plan.json" | sort -u); do
-              grep -qE 'playwright|@signforge/template-test' "$dir/package.json" && browsers=true
-              case $dir in packages/cli | packages/tools) stress_media=true ;; templates/alert) script_fonts=true ;; esac
-            done
-          fi
-          {
-            echo "base=$base"
-            echo "affected=$affected"
-            echo "tasks=$tasks"
-            echo "browsers=$browsers"
-            echo "stress_media=$stress_media"
-            echo "script_fonts=$script_fonts"
-            echo "playwright=$(sed -n 's/^  playwright-core@\([^:(]*\):.*/\1/p' pnpm-lock.yaml | sort -u | paste -sd- -)"
-          } >> "$GITHUB_OUTPUT"
+        run: sh scripts/ci-plan.sh
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
 
       # Playwright's headless shell, which every browser test launches, cached per Playwright version.
       # System packages are installed only if the runner lacks a library the shell links against.
@@ -228,7 +165,7 @@ jobs:
           path: examples/stress/media
           key: ${{ steps.stress-media-cache.outputs.cache-primary-key }}
 
-      - name: Typecheck, test, e2e, lint
+      - name: Typecheck, test, lint
         if: steps.plan.outputs.tasks != ''
         # One task per core: Turbo's default of 10 starts that many Chromiums on the runner's four cores
         # (two while the repository was private), and browser tests then miss their waits (#277).
@@ -243,17 +180,6 @@ jobs:
           TURBO_TOKEN: ${{ vars.TURBO_API != '' && secrets.TURBO_TOKEN || '' }}
           TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
 
-      - name: Upload e2e results
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: cms-e2e
-          path: |
-            apps/cms/test-results
-            apps/cms/playwright-report
-            apps/cms/.e2e
-          if-no-files-found: ignore
-          include-hidden-files: true # apps/cms/.e2e holds the API's and the CMS's logs
       - name: Timing summary
         if: always()
         run: sh scripts/ci-summary.sh >> "$GITHUB_STEP_SUMMARY"
@@ -261,3 +187,92 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TURBO_SCM_BASE: ${{ steps.plan.outputs.base }}
           NIGHTLY_SKIPPED: ${{ steps.plan.outcome == 'success' && steps.plan.outputs.tasks == '' }}
+
+  # The CMS e2e, split across runners beside `check` (docs/ci.md, "The CMS e2e's shards"). Each job starts its
+  # own API and CMS. Never on a pull request: run it locally before marking one ready.
+  e2e:
+    name: e2e ${{ matrix.shard }}
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    # A shard's job takes 2–6 min (docs/ci.md); the whole e2e on one runner took 12.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false # one shard's failure does not hide another's
+      matrix:
+        # `poller` depends on `desktop`, and a shard that holds a project's tests runs its dependencies whole: so
+        # `desktop` and `phone` are sharded, and `poller` (table-sources) runs in a job of its own, alone, with
+        # its own database, which is what the dependency was for.
+        include:
+          - { shard: 1, args: --project=desktop --project=phone --shard=1/6 }
+          - { shard: 2, args: --project=desktop --project=phone --shard=2/6 }
+          - { shard: 3, args: --project=desktop --project=phone --shard=3/6 }
+          - { shard: 4, args: --project=desktop --project=phone --shard=4/6 }
+          - { shard: 5, args: --project=desktop --project=phone --shard=5/6 }
+          - { shard: 6, args: --project=desktop --project=phone --shard=6/6 }
+          - { shard: poller, args: --project=poller --no-deps }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0 # the plan's --affected diffs against the base
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0, version from package.json's packageManager
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+      # `check` saves the pnpm store and Playwright; these jobs only restore them.
+      - name: pnpm store path
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - name: Restore pnpm store
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Plan
+        id: plan
+        run: sh scripts/ci-plan.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Restore Playwright
+        if: steps.plan.outputs.e2e == 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.plan.outputs.playwright }}
+      - name: Install Playwright
+        if: steps.plan.outputs.e2e == 'true'
+        run: |
+          pnpm --filter @signforge/player exec playwright install --only-shell chromium
+          if find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell -o -name '*.so*' \) -exec ldd {} + 2>/dev/null | grep -q 'not found'; then
+            pnpm --filter @signforge/player exec playwright install-deps chromium
+          fi
+      # The script fonts, as `check` installs them for the Alert: spots.spec.ts types U+FDFD, the widest glyph, into
+      # an Alert and waits for the shrink warning, and without an Arabic font it draws as a narrow empty box.
+      - name: Install script fonts
+        if: steps.plan.outputs.e2e == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends fonts-thai-tlwg fonts-noto-core
+
+      # The e2e's setup (apps/cms/e2e/global-setup.ts) builds the player and the CMS, starts the API with a fresh
+      # local database and seeds the templates, so it needs nothing built here. Turbo's test:e2e waits for its
+      # dependencies' typecheck, which leaves no files; `check` runs those.
+      - name: CMS e2e
+        if: steps.plan.outputs.e2e == 'true'
+        run: pnpm --filter @signforge/cms test:e2e ${{ matrix.args }}
+
+      - name: Upload e2e results
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cms-e2e-${{ matrix.shard }}
+          path: |
+            apps/cms/test-results
+            apps/cms/playwright-report
+            apps/cms/.e2e
+          if-no-files-found: ignore
+          include-hidden-files: true # apps/cms/.e2e holds the API's and the CMS's logs

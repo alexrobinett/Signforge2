@@ -76,7 +76,7 @@ export function createAuth(env: Env, request: Request, email: EmailSender) {
       grants: grantStore(env.DB),
       consent,
       codeCounts: {
-        take: (key, window) => takeCount(env.DB, key, window, Date.now()),
+        take: async (key, window) => (await takeCount(env.DB, key, window, Date.now())) !== undefined,
         reached: (key, window) => countReached(env.DB, key, window, Date.now()),
       },
     }),

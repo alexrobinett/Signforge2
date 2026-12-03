@@ -36,7 +36,7 @@ The API's bindings, in `env.prod` of `apps/api/wrangler.jsonc`:
 | `IMAGES` | Images | None to create. Transformations count against the account's monthly allowance ([Images budget](#images-and-queues-budgets)). |
 | `EMAIL` | Email Sending | A sending domain on the account that matches the variable `EMAIL_FROM`. |
 | `AGENT_CALLS` | Analytics Engine | Dataset `signforge_agent_calls_prod`; Cloudflare creates it on the first write. |
-| `PAIR_START_LIMIT` and ten more `*_LIMIT` | Rate limiting | None to create: each has its own `namespace_id` in the config. |
+| `PAIR_START_LIMIT` and eleven more `*_LIMIT` | Rate limiting | None to create: each has its own `namespace_id` in the config. |
 | `TEMPLATE_CHECK` | Service binding | The `signforge-template-check` Worker, deployed first. |
 
 It also has two Cron Triggers (`* * * * *` and `*/5 * * * *`: the data-source poller, cleanup, offline alerts).
@@ -92,6 +92,7 @@ The built-in agent has no server-side model key: each org saves its own in the C
 | `BUILD_VERSION` | Set at deploy to the commit (`--var "BUILD_VERSION:$(git rev-parse --short HEAD)"`). |
 | `EMAIL_FROM` | The variable `EMAIL_FROM`: your sender, `SignForge <no-reply@your-domain>`. |
 | `CMS_ORIGIN` | `https://` and the variable `CMS_HOSTNAME`: trusted for sign-in, and where invitation links point. |
+| `DEVICE_API` | `https://` and the variable `CMS_HOSTNAME`, then `/v1/device`: the device API base a handoff to the default pairing server names, where the screen collects its credential. |
 | `R2_S3_ENDPOINT` | `https://<CLOUDFLARE_ACCOUNT_ID>.r2.cloudflarestorage.com`. |
 | `R2_BUCKET_NAME` | `signforge-prod`, the bucket bound as `BLOBS`. Bucket names are per account, so it stays. |
 | `AGENT_CALLS_DATASET` | The Analytics Engine dataset's name. |
@@ -119,7 +120,7 @@ Nothing else: deploying a Worker with R2, D1 or other bindings takes no permissi
 
 ## Your values
 
-Wrangler reads no variables inside its config, so the tracked configs hold `"${NAME}"` placeholders where a deployment's own values go, in the API's and CMS's `demo` and `prod` environments. Before a deploy, `pnpm render:wrangler <config> <output>` (`scripts/render-wrangler.ts`) writes a copy with each placeholder replaced by that environment variable, and Wrangler is given the copy with `--config`. It refuses while any is unset. `dev` has none, so local work needs no setup.
+Wrangler reads no variables inside its config, so the tracked configs hold `"${NAME}"` placeholders where a deployment's own values go, in the API's and CMS's `demo` and `prod` environments. Before a deploy, `pnpm render:wrangler <config> <output>` (`scripts/render-wrangler.ts`) writes a copy with each placeholder replaced by that environment variable, and Wrangler is given the copy with `--config`. It refuses while any is unset, except an optional one, written `"${NAME?}"`, which is left empty. `dev` has none, so local work needs no setup.
 
 `.env.example` lists the variables with what each is. Copy it to `.env` (git ignores it), fill it in, and export it in the shell you deploy from: `set -a; . ./.env; set +a`.
 
@@ -130,6 +131,7 @@ Wrangler reads no variables inside its config, so the tracked configs hold `"${N
 | `D1_DATABASE_ID` | The API's `DB` binding. |
 | `CMS_HOSTNAME` | The CMS's custom-domain route, and the API's `CMS_ORIGIN`. |
 | `EMAIL_FROM` | The API's `EMAIL_FROM`. |
+| `PAIR_DIRECTORY` | Optional. The API's `PAIR_DIRECTORY`, the default pairing server's device API base ([Screens](#screens)). |
 | `WORKERS_DEV_SUBDOMAIN` | The address templates are seeded through, `signforge-api-<env>.<it>.workers.dev`. |
 
 The rendered API config is `apps/api/wrangler.deploy.jsonc`, written beside the tracked one so its paths resolve, and gitignored. The CMS's build writes its own config, `apps/cms/dist/server/wrangler.json`, from `apps/cms/wrangler.jsonc` with the placeholder still in it, so that file is rendered in place after the build.
@@ -173,6 +175,10 @@ Later deploys repeat steps 3 to 8; migrations are applied before the API that ne
 The aim is that SignForge's own published screen images and player releases work for anyone, with the server a screen talks to set per org. That is not built yet: today the server address is baked into the image at build time, so the published images are tied to the owner's server. Until a follow-up makes the server something you set at setup ([#762](https://github.com/alexrobinett/Signforge2/issues/762)), a self-hoster builds their own images, as below.
 
 A screen opens its player at `http://127.0.0.1:8090/index.html?content=https://<host>/v1/device`, the kiosk URL. `<host>` is your CMS hostname, which forwards `/v1/device`, or the API's own address. The screen pairs with that API by code and sends its credential to that API only. Three things on a screen come from the build and are the owner's unless you replace them.
+
+**Pairing through a default pairing server** ([docs/proposals/screen-server.md](proposals/screen-server.md), being built). A screen with no server of its own will start pairing on a default pairing server, the owner's, and any SignForge server can claim its code there. With `PAIR_DIRECTORY` set to that server's device API base, such as `https://pair.example.com/v1/device`, a code your server did not give out is passed to it (`POST /v1/device/pair/handoff`). It checks that your server's `DEVICE_API` answers a pairing poll, hands the code over, and the screen collects its credential from your server with a secret the default server never sees. The default server learns which server claimed a code, and the screen's address; nothing else. Left empty, codes pair only on your server. The default pairing server leaves it empty itself, and answers handoffs from any server, at 10 a minute per address and, past 100 failed handoffs in an hour, only with the token in the screen's QR code link. Every server answers handoffs, so a fork that builds its own images can be the default pairing server for them. The API side is built; the supervisor, player and images that use it are not yet.
+
+When your `PLAYER_RELEASE_PUBLIC_KEY` is not the key in SignForge's images, your API names it to each screen it pairs (`releaseKey`), for the supervisor to trust beside the image's key once it can.
 
 **The kiosk URL.**
 - Pi image (`device/pi/image/build.sh`): `KIOSK_URL` at build time, or in CI the repository variable `SIGNFORGE_KIOSK_URL` (`.github/workflows/pi-image.yml`). Unset, it is the placeholder `https://api.example.com/v1/device`, which pairs with nothing. It is written to `~/signforge/kiosk.env` on the card.

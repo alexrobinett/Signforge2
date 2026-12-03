@@ -1,9 +1,9 @@
 /**
- * A request's body as bytes, or undefined once it is over `max`: a declared length is refused unread, and no body is
+ * A request's (or a response's) body as bytes, or undefined once it is over `max`: a declared length is refused unread, and no body is
  * read past the ceiling. With a declared length the bytes are read into one buffer of that size, so a body near the
  * ceiling is held once, not once per copy.
  */
-export async function boundedBytes(req: Request, max: number): Promise<Uint8Array | undefined> {
+export async function boundedBytes(req: Pick<Request, 'headers' | 'body'>, max: number): Promise<Uint8Array | undefined> {
   const declared = Number(req.headers.get('content-length') ?? Number.NaN);
   if (declared > max) return undefined;
   if (!req.body) return new Uint8Array();

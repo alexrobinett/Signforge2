@@ -10,6 +10,8 @@ import {
   BINDING_PATH,
   ID_PATTERN,
   imageSizeProblem,
+  PAIRING_CODE_ALPHABET,
+  PAIRING_CODE_LENGTH,
   SCREEN_BOX,
   safeUrl,
   TABLE_ROWS_PATH,
@@ -169,11 +171,6 @@ const bytes = z
   .int()
   .positive()
   .max(MAX_RENDITION_BYTES, `a rendition may be at most ${MAX_RENDITION_BYTES / 1024 / 1024} MB`);
-
-/** Codes are 6 of these 32 letters (about a billion codes): no 0/O, 1/I, so a code read off a screen types cleanly. */
-export const PAIRING_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
-export const PAIRING_CODE_LENGTH = 6;
 
 const CODE = new RegExp(`^[${PAIRING_CODE_ALPHABET}]{${PAIRING_CODE_LENGTH}}$`);
 
@@ -849,6 +846,11 @@ export const inputs = {
     displayHours: displayHours.optional().describe('Omit for always on'),
     labels: labels.optional().describe('Its first labels, by key, such as { "region": "north" }; as update_screen_labels sets them'),
     place: screenPlace.optional(),
+    token: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{22}$/, 'the token is the 22 characters after #token= in the link')
+      .optional()
+      .describe("The token from the link in the screen's QR code (after #token=), when the code came from it"),
     idempotencyKey,
   }),
   // ------------------------------------------------------------ playlists

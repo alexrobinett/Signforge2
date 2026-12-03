@@ -12,7 +12,7 @@ import { feedBlobKey } from '../data/feed-photos';
 import { baseBlobKey, blobHeaders, manifestKey, matches, orgBlobKey, playerReleaseKey } from '../r2';
 import { deviceAuth, type DeviceEnv } from './auth';
 import { fileManifests, screenManifests } from './manifests';
-import { pairPoll, pairStart } from './pairing';
+import { pairHandoff, pairPoll, pairStart } from './pairing';
 import { socketRoute } from './socket';
 import { syncRoute } from './sync';
 
@@ -40,6 +40,8 @@ device.get('/ws', socketRoute);
 // And pairing, which a screen does before it has a credential (./pairing.ts).
 device.post('/pair/start', pairStart);
 device.post('/pair/poll', pairPoll);
+// Server to server: another server claiming a code this one gave out (./pairing.ts).
+device.post('/pair/handoff', pairHandoff);
 device.use('*', deviceAuth);
 
 device.post('/sync', syncRoute);
