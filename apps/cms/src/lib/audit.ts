@@ -163,6 +163,7 @@ export const ACTIONS: Record<string, { group: string; words: string; unlisted?: 
   finish_connection: { group: 'Connections', words: 'Connected' },
   rename_connection: { group: 'Connections', words: 'Renamed' },
   disconnect: { group: 'Connections', words: 'Disconnected' },
+  create_template_upload: { group: 'Templates', words: 'Upload started' },
   register_template_version: { group: 'Templates', words: 'Version registered' },
   set_template_version_status: { group: 'Templates', words: 'Version status changed' },
   update_org_settings: { group: 'Organization', words: 'Settings changed' },

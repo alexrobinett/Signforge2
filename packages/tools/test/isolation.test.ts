@@ -8,7 +8,7 @@ import { ORG_ROW_IDS, seedTeam, seedTwoOrgs, type Seeded, type SeededOrg } from 
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { dispatch, manifestKey, orgBlobKey, registry, TOOLS, type AnyTool, type Caller } from '../src';
+import { dispatch, manifestKey, orgBlobKey, registry, templateUploadKey, TOOLS, type AnyTool, type Caller } from '../src';
 import { pendingFor } from './connectors-stub';
 import { fakeServices } from './services';
 
@@ -242,6 +242,31 @@ describe("every tool, as org B's owner with one of org A's ids", () => {
     expect(paths('save_brand_kit')).toEqual(['brandKitId', 'logoOnDarkAssetId', 'logoOnLightAssetId']);
     expect(paths('save_group')).toEqual(['groupId', 'screenIds']);
     expect(paths('save_spot')).toContain('bindings.*.dataSourceId');
+  });
+
+  it("signs template uploads into org B's upload area only, and registers none of org A's uploads (M4-12)", async () => {
+    const theirs = files(s.a).bundle;
+    const created = await dispatch(
+      registry,
+      'create_template_upload',
+      { bundle: { sha256: theirs, size: 15 }, sources: { sha256: 'a'.repeat(64), size: 2 } },
+      callerB,
+    );
+    expect(created).toMatchObject({
+      ok: true,
+      output: {
+        uploads: [
+          { url: expect.stringContaining(`/blobs/${templateUploadKey('org-b', theirs)}?`) },
+          { url: expect.stringContaining(`/blobs/${templateUploadKey('org-b', 'a'.repeat(64))}?`) },
+        ],
+      },
+    });
+
+    // Org A's upload, PUT and not registered yet: org B's register neither finds it nor, as a mismatch, deletes it.
+    await env.BLOBS.put(templateUploadKey('org-a', theirs), '<!doctype html>');
+    const registered = await dispatch(registry, 'register_template_version', { manifest: {}, bundleId: theirs, sourcesId: files(s.b).sources }, callerB);
+    expect(registered).toMatchObject({ ok: false, error: 'not_found', message: expect.stringContaining(theirs) });
+    expect(await env.BLOBS.head(templateUploadKey('org-a', theirs))).not.toBeNull();
   });
 
   it("refuses a draft pin naming org A's draft as not there (version 0), for publish and request_publish", async () => {

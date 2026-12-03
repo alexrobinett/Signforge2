@@ -70,6 +70,7 @@ describe('the registry', () => {
       'check_publish_request',
       'claim_screen',
       'count_drafts',
+      'create_template_upload',
       'decline_publish_request',
       'delete',
       'delete_group',
@@ -167,6 +168,7 @@ describe('the registry', () => {
       .sort();
     expect(keyed).toEqual([
       'claim_screen',
+      'create_template_upload',
       'request_publish',
       'save_brand_kit',
       'save_data_source',

@@ -1106,6 +1106,7 @@ export const outputs = {
   list_templates: z.object({ templates: z.array(templateOutput), next: nextOutput }),
   get_template: z.object({ template: templateOutput }),
   register_template_version: z.object({ template: templateOutput, version: versionOutput, changed: z.boolean() }),
+  create_template_upload: z.object({ uploads: uploadTargets.describe('One per file the org does not already hold') }),
   set_template_version_status: z.object({ version: versionOutput, changed: z.boolean() }),
   list_assets: z.object({ assets: z.array(assetOutput.extend({ usageCount: z.number().describe('How many spots use it') })), next: nextOutput }),
   get_asset: z.object({ asset: assetOutput, spotIds: z.array(z.string()) }),

@@ -65,7 +65,7 @@ export { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT } from './fields';
 export { agentOutput, platformRegistry, PLATFORM_TOOLS, registry, TOOLS } from './registry';
 export { isReadType, READ_TOOLS, READ_TYPES, readDescription, readTypes, servedByRead, toolsOf } from './read';
 export { describeInput, type ReadType, readInput } from './inputs';
-export { baseBlobKey, manifestKey, orgBlobKey, playerReleaseKey, uploadKey } from './r2';
+export { baseBlobKey, manifestKey, orgBlobKey, playerReleaseKey, templateUploadKey, uploadKey } from './r2';
 export { r2Presigner, type R2PresignConfig, type UploadSigner } from './upload';
 export { UPLOAD_URL_SECONDS } from './assets';
 export { IDENTIFY_SECONDS, liveOverride, OVERRIDE_LIMIT_MS } from './screens';

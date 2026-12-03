@@ -103,6 +103,7 @@ export const NEVER_OFFERED: ReadonlySet<string> = new Set([
   'find_connection_resources',
   'read_connection_resource',
   // Code that runs on screens.
+  'create_template_upload',
   'register_template_version',
 ]);
 

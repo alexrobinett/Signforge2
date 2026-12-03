@@ -374,3 +374,45 @@ describe('an upload whose URLs expired', () => {
     expect(outcome.listed).toEqual([outcome.asset.id]);
   }, 30_000);
 });
+
+describe('a template (M4-12)', () => {
+  const html =
+    '<!doctype html><html><head><style>h1{color:var(--sf-primary,red)}</style></head><body><h1 data-sf="title"></h1><script>"use strict";parent.postMessage({type:"loaded"},"*")</script></body></html>';
+  const sources = JSON.stringify({
+    'index.html': '<h1 data-sf="title"></h1>',
+    'main.ts': "import { defineTemplate } from '@signforge/template-sdk';\ndefineTemplate({});\n",
+  });
+  const manifest = {
+    id: 'pushed',
+    version: '1.0.0',
+    name: 'Pushed',
+    fields: { title: { type: 'text', label: 'Title', default: 'Hi' } },
+    duration: { defaultMs: 8000, minMs: 4000, maxMs: 60000 },
+    orientations: ['landscape'],
+    uses: [],
+    background: '#000',
+    protocol: 1,
+  };
+  const hash = async (s: string) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))).toString('hex');
+  const callTool = async (name: string, input: unknown) => (await fetch(`${origin}/tools/${name}`, { method: 'POST', body: JSON.stringify(input) })).json();
+
+  it('is PUT to the presigned URLs, refused at another size, and registered as a draft with its runtime report', async () => {
+    const [bundleId, sourcesId] = await Promise.all([hash(html), hash(sources)]);
+    const created = await callTool('create_template_upload', {
+      bundle: { sha256: bundleId, size: Buffer.byteLength(html) },
+      sources: { sha256: sourcesId, size: Buffer.byteLength(sources) },
+    });
+    expect(created.ok, JSON.stringify(created)).toBe(true);
+    const [bundleUrl, sourcesUrl] = created.output.uploads;
+    const put = (target: { url: string; headers: Record<string, string> }, body: string) =>
+      fetch(target.url, { method: 'PUT', headers: target.headers, body }).then((r) => r.status);
+    expect(await put(bundleUrl, `${html} `)).toBe(403);
+    expect([await put(bundleUrl, html), await put(sourcesUrl, sources)]).toEqual([200, 200]);
+
+    const registered = await callTool('register_template_version', { manifest, bundleId, sourcesId });
+    expect(registered.ok, JSON.stringify(registered)).toBe(true);
+    expect(registered.output.version).toMatchObject({ status: 'draft', bundleSha256: bundleId, checkReport: { runtime: { ok: true } } });
+    expect((await stored(bundleId))?.toString()).toBe(html);
+    expect((await (await mf.getR2Bucket('BLOBS')).list({ prefix: 'up/' })).objects).toEqual([]);
+  }, 30_000);
+});

@@ -4,7 +4,7 @@ import { platform, scoped } from '@signforge/db';
 import { claimFileForSweep, seedOrg, type SeededOrg, tombstoneFile } from '@signforge/db/testing';
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { baseBlobKey, dispatch, orgBlobKey, platformRegistry, registry, type Caller, type TemplateChecker } from '../src';
+import { baseBlobKey, dispatch, orgBlobKey, platformRegistry, registry, templateUploadKey, type Caller, type TemplateChecker } from '../src';
 import type { PlatformScope } from '@signforge/db';
 import type { TemplateRuntimeReport } from '@signforge/contract';
 import { fakeServices } from './services';
@@ -253,6 +253,179 @@ describe('register_template_version', () => {
     expect(
       await dispatch(registry, 'register_template_version', { manifest: manifest(), bundleId: 'e'.repeat(64), sourcesId: 'e'.repeat(64) }, owner),
     ).toMatchObject({ ok: false, error: 'not_found' });
+  });
+});
+
+describe('create_template_upload (M4-12)', () => {
+  /** A bundle and sources as the tool claims them, with their bytes. */
+  const files = async (bundle: string, src = sources(`defineTemplate({});\n// ${bundle.length}${bundle.slice(30, 60)}\n`)) => {
+    const [b, s] = [encoder.encode(bundle), encoder.encode(src)];
+    const [bundleId, sourcesId] = await Promise.all([sha256(bundle), sha256(src)]);
+    return {
+      bytes: { [bundleId]: b, [sourcesId]: s },
+      ids: { bundleId, sourcesId },
+      input: { bundle: { sha256: bundleId, size: b.byteLength }, sources: { sha256: sourcesId, size: s.byteLength } },
+    };
+  };
+  /** What a client's PUT to each URL stores: `bytes` for the file the URL is for, unless `instead` replaces it. */
+  const put = async (uploads: { url: string; sha256: string }[], bytes: Record<string, Uint8Array>, instead: Record<string, Uint8Array> = {}) => {
+    for (const u of uploads) await env.BLOBS.put(decodeURIComponent(new URL(u.url).pathname.replace(/^\/blobs\//, '')), instead[u.sha256] ?? bytes[u.sha256]!);
+  };
+
+  it("signs a PUT of each file's size and type into the caller's upload area; registering checks and stores them as a draft with its runtime report", async () => {
+    const f = await files(html('h1{color:navy}'));
+    const { uploads } = await call('create_template_upload', f.input);
+    expect(uploads.map((u: { sha256: string }) => u.sha256)).toEqual([f.ids.bundleId, f.ids.sourcesId]);
+    for (const [u, type, size] of [
+      [uploads[0], 'text/html', f.input.bundle.size],
+      [uploads[1], 'application/json', f.input.sources.size],
+    ] as const) {
+      const url = new URL(u.url);
+      expect(url.pathname).toBe(`/blobs/${templateUploadKey(o.orgId, u.sha256)}`);
+      expect(url.searchParams.get('X-Amz-SignedHeaders')).toBe('content-length;content-type;host');
+      expect(u).toMatchObject({ method: 'PUT', headers: { 'content-type': type } });
+      expect(f.bytes[u.sha256]!.byteLength).toBe(size);
+    }
+    await put(uploads, f.bytes);
+
+    const out = await call('register_template_version', { manifest: manifest({ id: 'pushed' }), ...f.ids });
+    expect(out.version).toMatchObject({ status: 'draft', bundleSha256: f.ids.bundleId });
+    expect(out.version.checkReport.runtime).toEqual(runtimeReport());
+    // Moved to the content-addressed keys; nothing left in the upload area.
+    expect(await (await env.BLOBS.get(orgBlobKey(o.orgId, f.ids.bundleId)))?.text()).toBe(html('h1{color:navy}'));
+    expect(await env.BLOBS.head(orgBlobKey(o.orgId, f.ids.sourcesId))).not.toBeNull();
+    expect((await env.BLOBS.list({ prefix: `up/${o.orgId}/t/` })).objects).toEqual([]);
+    // Held now: no URL for either.
+    expect((await call('create_template_upload', f.input)).uploads).toEqual([]);
+  });
+
+  it('refuses a file whose bytes do not match its hash, deletes it, and registers nothing', async () => {
+    const f = await files(html('h1{color:olive}'));
+    const { uploads } = await call('create_template_upload', f.input);
+    // Same length and type, other bytes: the signature binds those, not the content.
+    await put(uploads, f.bytes, { [f.ids.bundleId]: new Uint8Array(f.input.bundle.size).fill(32) });
+    expect(await dispatch(registry, 'register_template_version', { manifest: manifest({ id: 'tampered' }), ...f.ids }, owner)).toMatchObject({
+      ok: false,
+      error: 'invalid_input',
+      details: [{ path: 'bundleId', message: 'does not match the uploaded file' }],
+    });
+    expect(await env.BLOBS.head(templateUploadKey(o.orgId, f.ids.bundleId))).toBeNull();
+    expect(await env.BLOBS.head(orgBlobKey(o.orgId, f.ids.bundleId))).toBeNull();
+    expect(await scoped(env.DB, o.orgId).templates.ownByKey('tampered')).toBeUndefined();
+  });
+
+  it('refuses sources whose bytes do not match their hash, as for the bundle', async () => {
+    const f = await files(html('h1{color:sienna}'));
+    const { uploads } = await call('create_template_upload', f.input);
+    await put(uploads, f.bytes, { [f.ids.sourcesId]: new Uint8Array(f.input.sources.size).fill(32) });
+    expect(await dispatch(registry, 'register_template_version', { manifest: manifest({ id: 'tampered-src' }), ...f.ids }, owner)).toMatchObject({
+      ok: false,
+      error: 'invalid_input',
+      details: [{ path: 'sourcesId', message: 'does not match the uploaded file' }],
+    });
+    expect(await env.BLOBS.head(templateUploadKey(o.orgId, f.ids.sourcesId))).toBeNull();
+    expect(await env.BLOBS.head(orgBlobKey(o.orgId, f.ids.sourcesId))).toBeNull();
+    expect(await scoped(env.DB, o.orgId).templates.ownByKey('tampered-src')).toBeUndefined();
+  });
+
+  it("never stores an upload that fails the lint or the runtime check in the org's storage", async () => {
+    const failing: TemplateChecker = async () => runtimeReport(['did not report ready within 2000 ms']);
+    for (const [id, bundle, as, error] of [
+      ['glass-pushed', html('.panel{backdrop-filter: blur(3px)}'), owner, 'forbidden-css'],
+      ['leaky-pushed', html('h1{color:plum}'), { ...owner, services: { ...owner.services, templateCheck: failing } }, 'runtime'],
+    ] as const) {
+      const f = await files(bundle);
+      await put((await call('create_template_upload', f.input)).uploads, f.bytes);
+      expect(await dispatch(registry, 'register_template_version', { manifest: manifest({ id }), ...f.ids }, as)).toMatchObject({
+        ok: false,
+        error: 'invalid_input',
+        details: [{ path: error }],
+      });
+      for (const sha of [f.ids.bundleId, f.ids.sourcesId]) expect(await env.BLOBS.head(orgBlobKey(o.orgId, sha)), id).toBeNull();
+      expect(await scoped(env.DB, o.orgId).templates.ownByKey(id)).toBeUndefined();
+    }
+  });
+
+  it('refuses and deletes an uploaded file over the budget without reading it', async () => {
+    const f = await files(html('h1{color:tan}'));
+    await env.BLOBS.put(templateUploadKey(o.orgId, f.ids.bundleId), new Uint8Array(600_001));
+    expect(await dispatch(registry, 'register_template_version', { manifest: manifest({ id: 'oversized' }), ...f.ids }, owner)).toMatchObject({
+      ok: false,
+      error: 'invalid_input',
+      details: [{ path: 'bundleId', message: 'is over the template budget' }],
+    });
+    expect(await env.BLOBS.head(templateUploadKey(o.orgId, f.ids.bundleId))).toBeNull();
+  });
+
+  it('refuses to sign while the storage sweep claims a file, and signs once the claim ends (#235)', async () => {
+    const at = Date.UTC(2026, 4, 2);
+    vi.useFakeTimers({ toFake: ['Date'], now: at });
+    try {
+      const f = await files(html('h1{color:linen}'));
+      await claimFileForSweep(env.DB, o.orgId, f.ids.bundleId, at + 60_000);
+      expect(await dispatch(registry, 'create_template_upload', f.input, owner)).toMatchObject({
+        ok: false,
+        error: 'conflict',
+        message: expect.stringContaining('storage clean-up'),
+      });
+      vi.setSystemTime(at + 60_000);
+      expect((await call('create_template_upload', f.input)).uploads).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuses a file over the 600 kB budget before signing anything', async () => {
+    const f = await files(html('h1{color:maroon}'));
+    expect(await dispatch(registry, 'create_template_upload', { ...f.input, bundle: { ...f.input.bundle, size: 600_001 } }, owner)).toMatchObject({
+      ok: false,
+      error: 'invalid_input',
+      details: [{ path: 'bundle.size', message: 'a template file may be at most 600 kB' }],
+    });
+  });
+
+  it('uploads again a file the storage sweep deleted, and registering it clears the tombstone (#235)', async () => {
+    const f = await files(html('h1{color:indigo}'));
+    await env.BLOBS.put(orgBlobKey(o.orgId, f.ids.bundleId), f.bytes[f.ids.bundleId]!);
+    await tombstoneFile(env.DB, o.orgId, f.ids.bundleId, Date.now() - 1000);
+    const { uploads } = await call('create_template_upload', f.input);
+    expect(uploads.map((u: { sha256: string }) => u.sha256)).toEqual([f.ids.bundleId, f.ids.sourcesId]);
+    await put(uploads, f.bytes);
+    expect((await call('register_template_version', { manifest: manifest({ id: 'swept-pushed' }), ...f.ids })).changed).toBe(true);
+    expect(await scoped(env.DB, o.orgId).storage.deleted([f.ids.bundleId], Date.now())).toEqual([]);
+  });
+
+  it('records each grant of upload URLs in the audit log, and a retry with its key gets the first response without a second row', async () => {
+    const f = await files(html('h1{color:teal}'));
+    const audited = async () => (await owner.org.auditLog.list({ limit: 1000 })).filter((r) => r.action === 'create_template_upload');
+    const before = (await audited()).length;
+    const keyed = { ...f.input, idempotencyKey: 'tpl-upload-teal' };
+    const first = await call('create_template_upload', keyed);
+    expect(first.uploads).toHaveLength(2);
+    expect(await audited()).toHaveLength(before + 1);
+    // Held now, so a fresh call would sign only the sources: the retry gets the first response, both URLs.
+    await env.BLOBS.put(orgBlobKey(o.orgId, f.ids.bundleId), f.bytes[f.ids.bundleId]!);
+    expect(await call('create_template_upload', keyed)).toEqual(first);
+    expect(await audited()).toHaveLength(before + 1);
+    expect((await call('create_template_upload', f.input)).uploads.map((u: { sha256: string }) => u.sha256)).toEqual([f.ids.sourcesId]);
+  });
+
+  it('refuses a key reused with other files as a conflict', async () => {
+    const [a, b] = await Promise.all([files(html('h1{color:coral}')), files(html('h1{color:khaki}'))]);
+    await call('create_template_upload', { ...a.input, idempotencyKey: 'tpl-upload-reused' });
+    expect(await dispatch(registry, 'create_template_upload', { ...b.input, idempotencyKey: 'tpl-upload-reused' }, owner)).toMatchObject({
+      ok: false,
+      error: 'conflict',
+      details: { idempotencyKey: true },
+    });
+  });
+
+  it('is for editors', async () => {
+    const f = await files(html());
+    expect(await dispatch(registry, 'create_template_upload', f.input, memberOf(scoped(env.DB, o.orgId), 'viewer'))).toMatchObject({
+      ok: false,
+      error: 'forbidden',
+    });
   });
 });
 

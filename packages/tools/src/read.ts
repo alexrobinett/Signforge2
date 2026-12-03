@@ -5,7 +5,7 @@
  * against its limits and one D1 budget. Today's tools stay in the registry for the CMS and for clients that call them
  * by name; agents are no longer listed them (`READ_TOOLS`).
  */
-import { VIDEO_SPEC } from '@signforge/contract';
+import { TEMPLATE_BUDGET, VIDEO_SPEC } from '@signforge/contract';
 import { z } from 'zod';
 import { effectiveScopes, type Grant, grantOf, permits } from './dispatch';
 import { agentTimeProperties, applyTimes, type TimePlan, timePlan } from './agent-times';
@@ -117,6 +117,7 @@ export const READ_TYPES = {
   },
   template: {
     about: 'templates a spot can use; summary: key, name, the latest approved version and its fields',
+    rules: `A built template is uploaded with create_template_upload: its bundle (the built HTML file) and its sources (a JSON object of the author's file names to text), each by SHA-256 and size, at most ${TEMPLATE_BUDGET.maxBundleBytes / 1000} kB. It gives { uploads }, a PUT URL and headers per file the org lacks, until expiresAt. register_template_version then checks each file against its hash: one that does not match is deleted and refused, so upload it again. It lints them as \`sf build\` does: the manifest, forbidden CSS (backdrop-filter), the size budget and network references on the bundle, and forbidden code (fetch, navigation) on the sources. An org's new version is then rendered headless in the player's sandbox, with no network, in each orientation it supports (a few seconds): any request, navigation, uncaught error, failed prepare, no ready within 2 s, or no second of frames within 3 s of play refuses it. Colour literals in the CSS outside a var(--sf-*) fallback are warnings in the check report and do not stop the version. Registering an existing version with the same bundle and manifest changes nothing, and with different ones is refused: bump the version. A change that breaks a move to or from its neighbours on the same major is refused unless the major goes up. A person approves a version before spots use it.`,
     list: { tool: 'list_templates', items: 'templates' },
     get: { tool: 'get_template', id: 'templateId', item: 'template', maxIds: 18 },
     summary: templateSummary,
@@ -230,7 +231,7 @@ const CHANGED_BY = {
   publish: ['publish', 'roll_back_publish', 'takeover'],
   publish_request: ['request_publish'],
   draft_count: ['publish'],
-  template: ['register_template_version'],
+  template: ['create_template_upload', 'register_template_version'],
   asset: ['start_upload', 'finalize_upload', 'delete'],
   font: [],
   brand_kit: ['save_brand_kit', 'assign_brand_kit'],
