@@ -65,10 +65,13 @@ interface Posted {
 }
 
 /** The page as the store sees it, and a player frame that records its drafts. */
-function page() {
+function page(extra: TemplateManifest[] = []) {
+  const all = [...manifests, ...extra];
   const queryClient = new QueryClient();
-  queryClient.setQueryData(templatesQuery(ORG).queryKey, { templates });
-  for (const m of manifests)
+  queryClient.setQueryData(templatesQuery(ORG).queryKey, {
+    templates: [...templates, ...extra.map((m): TemplateView => ({ id: `tpl_${m.id}`, owner: 'org', key: m.id, name: m.name, versions: [versionOf(m)] }))],
+  });
+  for (const m of all)
     for (const orientation of ['landscape', 'portrait'] as const)
       queryClient.setQueryData(spotPreviewQuery(ORG, { orientation, templateVersionId: `tpv_${m.id}` }).queryKey, {
         preview: { templates: { [templateKey(m)]: { manifest: m, html: HTML } }, files: { [HTML]: { size: 100, type: 'text/html' } }, dataSources: [] },
@@ -113,6 +116,18 @@ describe('the template preview', () => {
     listening(frame);
     const spot = (await next()).manifest.spots['template-preview'];
     expect(spot?.kind === 'template' && spot.data.target).toBe('2026-12-10T18:00');
+  });
+
+  it("keeps a date field's own default rather than a week on (review of #785)", async () => {
+    const countdown = manifests.find((m) => m.id === 'countdown')!;
+    const target = countdown.fields.target!;
+    if (target.type !== 'datetime') throw new Error("countdown's target is not a datetime");
+    const own: TemplateManifest = { ...countdown, id: 'countdown-own', fields: { ...countdown.fields, target: { ...target, default: '2027-01-01T09:00' } } };
+    const { store, frame, next } = page([own]);
+    store.getState().attachTemplatePreview({ frame, orgId: ORG, versionId: 'tpv_countdown-own', orientation: 'landscape' });
+    listening(frame);
+    const spot = (await next()).manifest.spots['template-preview'];
+    expect(spot?.kind === 'template' && spot.data.target).toBe('2027-01-01T09:00');
   });
 
   it('posts the next version to a player kept across the change, which says it listens only once', async () => {

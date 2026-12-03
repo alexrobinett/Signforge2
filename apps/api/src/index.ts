@@ -124,7 +124,8 @@ const CRON_JOBS: Record<string, (env: Env, now: number) => Promise<unknown>> = {
           ]
         : [refuseStuckSubmissions(env.DB, now)]),
     ]);
-    const audit = results[checks.length + 1];
+    // Only the midnight run expires audit rows; every other run's slot here is the submissions sweep's.
+    const audit = daily ? results[checks.length + 1] : undefined;
     if (audit?.status === 'fulfilled' && audit.value === AUDIT_ROWS_PER_RUN)
       console.warn(`audit retention hit its cap of ${AUDIT_ROWS_PER_RUN} rows: a backlog is left for the next runs`);
     const failed = results.filter((r) => r.status === 'rejected').map((r) => r.reason);

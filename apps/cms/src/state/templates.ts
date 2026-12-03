@@ -90,7 +90,7 @@ function standIns(m: TemplateManifest, now: Date): { data: Record<string, unknow
   const day = new Date(now.getTime() + 7 * 86_400_000).toISOString().slice(0, 10);
   for (const [name, def] of Object.entries(m.fields)) {
     if (def.type === 'image') assets[name] = PLACEHOLDER.id;
-    if ((def.type === 'date' || def.type === 'datetime') && !data[name]) {
+    if ((def.type === 'date' || def.type === 'datetime') && def.default === undefined && !data[name]) {
       const sample = def.type === 'date' ? day : `${day}T18:00`;
       data[name] = def.min !== undefined && sample < def.min ? def.min : def.max !== undefined && sample > def.max ? def.max : sample;
     }
