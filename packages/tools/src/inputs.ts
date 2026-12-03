@@ -6,7 +6,7 @@
  */
 import { fontById, HEX_COLOR } from '@signforge/compiler';
 import { PLACE_SOURCE_PREFIX } from '@signforge/compiler/weather';
-import { BINDING_PATH, ID_PATTERN, imageSizeProblem, SCREEN_BOX, safeUrl, TABLE_ROWS_PATH, TEMPLATE_BUDGET, VIDEO_SPEC } from '@signforge/contract';
+import { BINDING_PATH, ID_PATTERN, imageSizeProblem, SCREEN_BOX, safeUrl, TABLE_ROWS_PATH, TEMPLATE_BUDGET, TEMPLATE_SOURCE, VIDEO_SPEC } from '@signforge/contract';
 import { FEED_URL_PROBLEMS, type FeedUrlProblem, feedUrlProblem } from '@signforge/feeds';
 import { RENDITION_TYPES } from '@signforge/media/image-info';
 import { z } from 'zod';
@@ -64,6 +64,7 @@ export const READ_TYPE_NAMES = [
   'publish_request',
   'draft_count',
   'template',
+  'template_submission',
   'asset',
   'font',
   'brand_kit',
@@ -1051,6 +1052,19 @@ export const inputs = {
     sources: templateFileInput,
     idempotencyKey,
   }),
+  submit_template_source: z.strictObject({
+    files: z
+      .record(z.string(), z.string())
+      .refine((files) => Object.keys(files).length === TEMPLATE_SOURCE.files.length && TEMPLATE_SOURCE.files.every((f) => Object.hasOwn(files, f)), {
+        message: `must be exactly ${TEMPLATE_SOURCE.files.join(', ')}`,
+      })
+      .refine((files) => Object.values(files).reduce((n, t) => n + new TextEncoder().encode(t).byteLength, 0) <= TEMPLATE_SOURCE.maxBytes, {
+        message: `the files may be at most ${TEMPLATE_SOURCE.maxBytes / 1000} kB in all`,
+      })
+      .describe(`${TEMPLATE_SOURCE.files.join(', ')}, as text`),
+    idempotencyKey,
+  }),
+  get_template_submission: z.object({ submissionId: id('template submission') }),
   set_template_version_status: z.object({
     templateVersionId: id('template version'),
     status: z.enum(['approved', 'retired']),

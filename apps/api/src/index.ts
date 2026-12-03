@@ -42,6 +42,7 @@ import { refuseSession } from './auth/guards';
 import { emailSenderFor } from './email';
 import type { PublishNotice } from './device/screens';
 import { deliverNotices } from './publish';
+import { buildSubmissions, type TemplateSubmissionJob } from './template-builds';
 import { ingest } from './data/ingest';
 import { squareWebhook } from './connectors/square-webhook';
 
@@ -128,16 +129,19 @@ const CRON_JOBS: Record<string, (env: Env, now: number) => Promise<unknown>> = {
 };
 
 /** Whether a batch is the photos queue's: each environment names its queues with its own suffix (wrangler.jsonc). */
-const isFeedImages = (batch: MessageBatch<PublishNotice | FeedImageJob>): batch is MessageBatch<FeedImageJob> =>
+const isFeedImages = (batch: MessageBatch<PublishNotice | FeedImageJob | TemplateSubmissionJob>): batch is MessageBatch<FeedImageJob> =>
   batch.queue.startsWith('signforge-feed-images');
-const isNotices = (batch: MessageBatch<PublishNotice | FeedImageJob>): batch is MessageBatch<PublishNotice> =>
+const isNotices = (batch: MessageBatch<PublishNotice | FeedImageJob | TemplateSubmissionJob>): batch is MessageBatch<PublishNotice> =>
   batch.queue.startsWith('signforge-publish-notices');
+const isSubmissions = (batch: MessageBatch<PublishNotice | FeedImageJob | TemplateSubmissionJob>): batch is MessageBatch<TemplateSubmissionJob> =>
+  batch.queue.startsWith('signforge-template-submissions');
 
 export default {
   fetch: app.fetch,
   queue: async (batch, env) => {
     if (isFeedImages(batch)) return storeFeedImages(batch, env.DB, photoDeps(env, Date.now()));
     if (isNotices(batch)) return deliverNotices(batch, env);
+    if (isSubmissions(batch)) return buildSubmissions(batch, env);
     throw new Error(`No consumer for queue "${batch.queue}"`);
   },
   scheduled(controller, env, ctx) {
@@ -145,7 +149,7 @@ export default {
     if (!job) throw new Error(`No job for cron "${controller.cron}"`);
     ctx.waitUntil(job(env, controller.scheduledTime));
   },
-} satisfies ExportedHandler<Env, PublishNotice | FeedImageJob>;
+} satisfies ExportedHandler<Env, PublishNotice | FeedImageJob | TemplateSubmissionJob>;
 
 // Durable Object classes are exported from the Worker's entry point.
 export { ScreenObject } from './device/screen-object';
