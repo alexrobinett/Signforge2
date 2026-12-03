@@ -3,6 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./build": "./src/runner/build.ts",
+    "./toolchain": "./toolchain.ts"
+  },
   "scripts": {
     "build": "node build.ts",
     "dev": "wrangler dev",
@@ -15,6 +19,8 @@
     "@signforge/compiler": "workspace:*",
     "@signforge/contract": "workspace:*",
     "@signforge/player-core": "workspace:*",
+    "@signforge/template-build": "workspace:*",
+    "esbuild": "^0.28.2",
     "playwright-core": "^1.65.1"
   },
   "devDependencies": {
@@ -22,11 +28,11 @@
     "@signforge/template-agenda": "workspace:*",
     "@signforge/template-alert": "workspace:*",
     "@signforge/template-announcement": "workspace:*",
-    "@signforge/template-build": "workspace:*",
     "@signforge/template-clock": "workspace:*",
     "@signforge/template-countdown": "workspace:*",
     "@signforge/template-cstore-promo": "workspace:*",
     "@signforge/template-info-frame": "workspace:*",
+    "@signforge/template-looks": "workspace:*",
     "@signforge/template-menu-board": "workspace:*",
     "@signforge/template-news": "workspace:*",
     "@signforge/template-photo-promo": "workspace:*",
@@ -34,7 +40,6 @@
     "@signforge/template-sdk": "workspace:*",
     "@signforge/template-weather": "workspace:*",
     "@types/node": "^26.6.6",
-    "esbuild": "^0.28.2",
     "vitest": "^5.1.0",
     "wrangler": "^4.164.0"
   }

@@ -3,12 +3,21 @@
  * Each org's checks run in its own container (`org:<id>`), base templates in `base`; each fixture is
  * refused with its problem, every base template passes, no container can reach the network, and
  * past MAX_CONTAINERS (3 here, test/wrangler-dev.ts) a new org is refused to retry. Run with
- * `pnpm test:container` (Docker); it prints the check's cost per push.
+ * `pnpm test:container` (Docker); it prints the check's cost per push. Submitted source (M4-14) is built in the org's
+ * container and then checked there, as the API's build queue does it; it prints each submission's cost too.
  */
 import { buildTemplate } from '@signforge/template-build';
-import { parseTemplateRuntimeReport, type TemplateManifest, type TemplateRuntimeReport } from '@signforge/contract';
+import {
+  parseTemplateBuildResult,
+  parseTemplateRuntimeReport,
+  TEMPLATE_SOURCE,
+  type TemplateBuildResult,
+  type TemplateManifest,
+  type TemplateRuntimeReport,
+} from '@signforge/contract';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 
 const root = new URL('../../../templates/', import.meta.url).pathname;
@@ -34,7 +43,11 @@ let hostile: { manifest: TemplateManifest; html: string };
 beforeAll(async () => {
   hostile = await buildTemplate(new URL('fixtures/hostile', import.meta.url).pathname);
 });
-afterAll(() => console.table(costs));
+const submissions: { what: string; startMs: number; buildMs: number; checkMs: number; submissionMs: number }[] = [];
+afterAll(() => {
+  console.table(costs);
+  console.table(submissions);
+});
 
 const inMode = (mode: string): TemplateManifest => {
   const fields = structuredClone(hostile.manifest.fields);
@@ -131,5 +144,70 @@ describe('each container', () => {
     const { report } = await check('after a stop', 'org/org-a', inMode('ok'), hostile.html);
     expect(report.ok).toBe(true);
     expect(report.cost.startMs).toBeGreaterThan(0);
+  });
+});
+
+describe("an org's submitted source", () => {
+  const sourcesOf = (dir: string, template = (t: string) => t) =>
+    Object.fromEntries(TEMPLATE_SOURCE.files.map((f) => [f, f === 'template.json' ? template(readFileSync(join(dir, f), 'utf8')) : readFileSync(join(dir, f), 'utf8')]));
+  const hostileIn = (mode: string) =>
+    sourcesOf(new URL('fixtures/hostile/', import.meta.url).pathname, (t) => {
+      const manifest = JSON.parse(t);
+      manifest.fields.mode.default = mode;
+      return JSON.stringify(manifest);
+    });
+
+  async function build(files: Record<string, string>): Promise<TemplateBuildResult> {
+    const res = await fetch(`${inject('checkUrl').replace(/\/check$/, '')}/build/org/org-a`, { method: 'POST', body: JSON.stringify({ files }) });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-check-instance')).toBe('org:org-a');
+    const parsed = parseTemplateBuildResult(await res.json());
+    if (!parsed.ok) throw new Error(parsed.problems.join('; '));
+    return parsed.value;
+  }
+
+  /** Built, then checked, in the org's container: what one submission costs from a stopped container and from a running one. */
+  async function submit(what: string, files: Record<string, string>) {
+    const started = Date.now();
+    const result = await build(files);
+    if (!result.built) throw new Error(result.problems.join('; '));
+    const { report } = await check(what, 'org/org-a', result.built.manifest, result.built.html);
+    submissions.push({ what, ...result.cost, checkMs: report.cost.checkMs, submissionMs: Date.now() - started });
+    return { result, report };
+  }
+
+  it("builds the clock's sources and passes their check, from a stopped container and a running one", async () => {
+    for (const name of checkContainers()) docker(['kill', name]);
+    const cold = await submit('clock (cold)', sourcesOf(`${root}clock`));
+    expect(cold.result.problems).toEqual([]);
+    expect(cold.report.problems).toEqual([]);
+    expect(cold.result.cost.startMs).toBeGreaterThan(0);
+    const warm = await submit('clock (warm)', sourcesOf(`${root}clock`));
+    expect(warm.result.cost.startMs).toBe(0);
+    expect(warm.result.built?.html).toBe(cold.result.built?.html);
+  });
+
+  const refused: [string, string][] = [
+    ['fetch', 'requested https://example.com/leak (blocked)'],
+    ['navigate-top', 'tried to navigate the page around it (blocked)'],
+    ['no-ready', 'did not report ready within 2000 ms'],
+    ['throw', 'failed to prepare: prepare blew up'],
+    ['webrtc', 'failed to prepare: RTCPeerConnection is not defined'],
+  ];
+  for (const [mode, problem] of refused) {
+    it(`is built and then refused by its check when it does this: ${mode}`, async () => {
+      const { report } = await submit(`hostile: ${mode}`, hostileIn(mode));
+      expect(report.ok).toBe(false);
+      expect(report.problems).toEqual([problem]);
+    });
+  }
+
+  it('is refused at build when it imports anything but the SDK and the frame contract', async () => {
+    const files = sourcesOf(`${root}clock`);
+    const result = await build({ ...files, 'main.ts': `import 'node:child_process';\n${files['main.ts']}` });
+    expect(result).toMatchObject({ ok: false, built: null });
+    expect(result.problems).toEqual([
+      'main.ts:1: node:child_process is not allowed: a submitted template imports only @signforge/template-sdk and @signforge/contract/frame',
+    ]);
   });
 });
