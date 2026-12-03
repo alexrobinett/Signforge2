@@ -1,9 +1,15 @@
 /**
  * The client side of `sf template push`: send one built template to the API and register it.
- * TEMPORARY, like the `/admin` routes it calls (apps/api/src/admin), until templates are submitted
- * through the CMS and agents hold OAuth grants (Milestone 4).
  *
  * No Node imports, so the API's own tests run it inside workerd against the real routes.
+ *
+ * An org's template goes over `/mcp` with the person's `sf login` (`pushOrgTemplate`, M4-13), as any
+ * agent's would: `create_template_upload` signs a PUT for each file the org does not hold, the files
+ * are PUT, and `register_template_version` checks them, runs the runtime check and stores a draft.
+ * Every call is audited as the agent, client `sf-cli`. Only a person approves it, in the CMS.
+ *
+ * A base template, and the fonts (`sf template seed`, on each deploy), still go through the `/admin`
+ * routes (apps/api/src/admin) with the `ADMIN_TOKEN` deploy secret (`pushTemplate`, `pushFonts`):
  *
  *   1. Upload the bundle and the author's sources (a JSON object of file name to text): base
  *      templates to `sys/b/`, an org's to its prefix. The API checks each against its hash.
@@ -13,6 +19,7 @@
  */
 import { FONTS, fontFilePath } from '@signforge/compiler';
 import type { TemplateManifest } from '@signforge/contract';
+import { z } from 'zod';
 
 export interface TemplatePushOptions {
   /** Base URL of the API, e.g. `http://127.0.0.1:8787`. */
@@ -44,6 +51,13 @@ export interface TemplatePushResult {
 }
 
 export class TemplatePushError extends Error {}
+
+/** No live sign-in for the org at the API: the person signs in again. */
+export class SignedOutError extends TemplatePushError {
+  constructor(api: string, why: string) {
+    super(`${why}: sign in again with \`sf login --api ${new URL(api).origin}\``);
+  }
+}
 
 const encoder = new TextEncoder();
 const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -126,4 +140,97 @@ export async function pushFonts(opts: {
   }
   opts.log?.(`uploaded ${files.length} font files (${(bytes / 1024).toFixed(0)} kB) to sys/b/`);
   return { uploaded: files.length, bytes };
+}
+
+const rpcAnswer = z.object({
+  result: z.object({ isError: z.boolean().optional(), structuredContent: z.record(z.string(), z.unknown()).optional() }).optional(),
+  error: z.object({ message: z.string() }).optional(),
+});
+const refusal = z.object({ error: z.string(), message: z.string(), details: z.unknown().optional() });
+const uploads = z.object({
+  uploads: z.array(z.object({ sha256: z.string(), url: z.string(), headers: z.record(z.string(), z.string()) })),
+});
+const registered = z.object({
+  version: z.object({
+    id: z.string(),
+    key: z.string(),
+    status: z.enum(['draft', 'approved', 'retired']),
+    checkReport: z
+      .object({ runtime: z.object({ renders: z.array(z.object({ orientation: z.string(), readyMs: z.number().nullable() })) }).optional() })
+      .nullable(),
+  }),
+  changed: z.boolean(),
+});
+
+export interface OrgTemplatePushOptions {
+  /** The SignForge site, where `/mcp` is: the CMS's origin. */
+  api: string;
+  /** A live access token from `sf login` for the org (`accessToken` in ./login.ts). Never logged. */
+  accessToken: string;
+  manifest: TemplateManifest;
+  html: string;
+  sources: Record<string, string>;
+  fetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  log?: (line: string) => void;
+}
+
+/** Push one built template to the org the access token's grant is for, over `/mcp`, as a draft. */
+export async function pushOrgTemplate(opts: OrgTemplatePushOptions): Promise<TemplatePushResult> {
+  const doFetch = opts.fetch ?? fetch;
+  const log = opts.log ?? (() => {});
+  const api = new URL(opts.api).origin;
+  let id = 0;
+  /** One `tools/call`, as a stateless MCP client sends it; a refusal is thrown with its code, message and details. */
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const res = await doFetch(`${api}/mcp`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${opts.accessToken}`,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        'mcp-protocol-version': '2025-06-18',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } }),
+    });
+    if (res.status === 401) throw new SignedOutError(api, 'the sign-in for this org has ended');
+    if (!res.ok) throw new TemplatePushError(`${name}: ${res.status} ${await res.text()}`);
+    const answer = rpcAnswer.parse(await res.json());
+    if (answer.error || !answer.result) throw new TemplatePushError(`${name}: ${answer.error?.message ?? 'no result'}`);
+    if (answer.result.isError) {
+      const r = refusal.parse(answer.result.structuredContent);
+      const problems = Array.isArray(r.details) ? r.details.map((d) => `\n  - ${JSON.stringify(d)}`).join('') : '';
+      throw new TemplatePushError(`${name}: ${r.error}: ${r.message}${problems}`);
+    }
+    return answer.result.structuredContent;
+  };
+
+  const bundle = encoder.encode(opts.html);
+  const sources = encoder.encode(JSON.stringify(opts.sources));
+  const [bundleId, sourcesId] = await Promise.all([sha256(bundle), sha256(sources)]);
+  const bytes = new Map([
+    [bundleId, bundle],
+    [sourcesId, sources],
+  ]);
+  const created = uploads.parse(
+    await call('create_template_upload', { bundle: { sha256: bundleId, size: bundle.byteLength }, sources: { sha256: sourcesId, size: sources.byteLength } }),
+  );
+  let sent = 0;
+  for (const target of created.uploads) {
+    const body = bytes.get(target.sha256);
+    if (!body) throw new TemplatePushError(`create_template_upload: an upload for ${target.sha256}, which is neither file`);
+    const res = await doFetch(target.url, { method: 'PUT', headers: target.headers, body });
+    if (!res.ok) throw new TemplatePushError(`uploading ${target.sha256.slice(0, 12)}: ${res.status} ${await res.text()}`);
+    sent += body.byteLength;
+  }
+  log(`uploaded ${created.uploads.length} of 2 files (${(sent / 1024).toFixed(0)} kB); the org held any other`);
+
+  const r = registered.parse(await call('register_template_version', { manifest: opts.manifest, bundleId, sourcesId }));
+  const renders = r.version.checkReport?.runtime?.renders ?? [];
+  log(
+    r.changed
+      ? `${r.version.key} registered, ${r.version.status}`
+      : `${r.version.key} was already registered with these bytes (${r.version.status}); nothing changed`,
+  );
+  if (renders.length) log(`runtime check passed: ${renders.map((x) => `${x.orientation} ready in ${x.readyMs} ms`).join(', ')}`);
+  return { key: r.version.key, templateVersionId: r.version.id, status: r.version.status, changed: r.changed };
 }

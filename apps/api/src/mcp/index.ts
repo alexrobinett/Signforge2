@@ -35,7 +35,7 @@ import { recordCall, type CallRecord, UNKNOWN_TOOL } from '../agents/calls';
 import { agentLimiter, refusalAlertDue } from '../agents/grant-object';
 import { alertAgentRefused } from '../alerts';
 import { createAuth } from '../auth';
-import { OAUTH_SCOPES } from '../auth/agent-grants';
+import { OAUTH_SCOPES, tokenHash } from '../auth/agent-grants';
 import { refuseSession } from '../auth/guards';
 import { emailSenderFor } from '../email';
 import { publishLock } from '../publish';
@@ -87,15 +87,6 @@ const INSTRUCTIONS = `SignForge runs digital signage. You act as one member in o
 
 /** The CMS's origin, where `/mcp` and its issuer are, as the provider has them (src/auth/index.ts). */
 const appUrlOf = (c: Context<McpEnv>) => c.env.CMS_ORIGIN ?? new URL(c.req.url).origin;
-
-/** SHA-256 in base64url, as the provider stores a token (`agentGrantForToken`). */
-async function tokenHash(token: string): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
-  return btoa(String.fromCharCode(...digest))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
-}
 
 /** 401 with where to get a token (RFC 9728 §5.1), and every scope, since a client must ask for all of them up front. */
 function challenge(c: Context<McpEnv>, error?: 'invalid_token') {

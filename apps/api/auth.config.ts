@@ -17,6 +17,8 @@ export const auth = betterAuth({
       create: async () => ({ ok: false, refused: 'not_a_member' }),
       revokeMember: async () => {},
       revokeUnissued: async () => {},
+      orgOfToken: async () => undefined,
+      revokeByClient: async () => {},
       offers: async () => [],
     },
     consent: { complete: async () => ({ redirect: false, url: '' }) },

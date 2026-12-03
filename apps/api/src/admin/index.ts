@@ -12,7 +12,9 @@
  *   PUT  /admin/base/blobs/:sha              body: a base template's HTML, stored under sys/b/.
  *   PUT  /admin/screens/:screen/manifest     body: the manifest. Stored, then published by the tool.
  *
- * `sf template push` (packages/cli/src/template-push.ts) uploads a built template the same way:
+ * `sf template push` (packages/cli/src/template-push.ts) uploads a base template the same way. An
+ * org's goes over `/mcp` with `sf login` (M4-13); the `orgs` routes are left to test/templates.test.ts
+ * until they are removed:
  *
  *   PUT  /admin/base/blobs/:sha              a base template's bundle or sources, under sys/b/
  *   PUT  /admin/orgs/:org/blobs/:sha         an org template's bundle or sources, under the org
