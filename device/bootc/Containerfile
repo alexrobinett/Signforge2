@@ -7,7 +7,7 @@ RUN dnf -y install gcc meson patch wlroots-devel wayland-devel wayland-protocols
  && echo 'edafc173b6f56a3e1564933e272a54aaa9fe158d330e6a415d57b44ab880fe2b  /tmp/cage.tar.gz' | sha256sum -c \
  && tar -C /tmp -xzf /tmp/cage.tar.gz && cd /tmp/cage-0.3.1 \
  && patch -p1 < /tmp/cage-hdr.patch \
- && meson setup -Dman-pages=disabled build && ninja -C build
+ && meson setup -Dbuildtype=release -Dman-pages=disabled build && ninja -C build
 
 FROM quay.io/fedora/fedora-bootc:44
 
