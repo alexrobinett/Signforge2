@@ -18,6 +18,7 @@ import {
   type FrameTheme,
   type InitPayload,
   type Orientation,
+  type TemplateFit,
   type TemplateManifest,
 } from '@signforge/contract';
 import { containedFrames } from '@signforge/player-core';
@@ -163,6 +164,8 @@ export interface Host {
   post(frame: string, type: 'play' | 'stop'): Promise<void>;
   /** Wait until the frame has sent `type` `count` times in all. */
   waitFor(frame: string, type: string, count: number): Promise<void>;
+  /** The fit reports the host took from the frame (#456), checked as a screen checks them, in order. */
+  fits(frame: string): Promise<TemplateFit[]>;
   /** The template's frame, inside its wrapper, once started. */
   frame(frame: string): Frame;
   /** The frame's whole document, with object URLs (which differ per load) made equal. */
@@ -194,9 +197,10 @@ export async function host(orientation: Orientation = 'landscape', full: boolean
   await page.addScriptTag({ content: frameHost });
   await page.addStyleTag({ content: 'iframe{display:block;border:0}' });
   await page.evaluate(() => {
-    const w = window as unknown as { hosts: Record<string, Hosted>; msgs: Record<string, string[]>; onMsg: Array<() => void> };
+    const w = window as unknown as { hosts: Record<string, Hosted>; msgs: Record<string, string[]>; fits: Record<string, unknown[]>; onMsg: Array<() => void> };
     w.hosts = {};
     w.msgs = {};
+    w.fits = {};
     w.onMsg = [];
   });
   /** Frames in the order opened: the page's child frames, each a wrapper. */
@@ -374,6 +378,7 @@ export async function host(orientation: Orientation = 'landscape', full: boolean
           const w = window as unknown as {
             hosts: Record<string, Hosted>;
             msgs: Record<string, string[]>;
+            fits: Record<string, TemplateFit[]>;
             onMsg: Array<() => void>;
             SFFrameHost: { openFrameHost: typeof openFrameHost };
           };
@@ -382,6 +387,7 @@ export async function host(orientation: Orientation = 'landscape', full: boolean
           box.style.cssText = 'position:absolute;left:0;top:0';
           document.body.appendChild(box);
           w.msgs[frame] = [];
+          w.fits[frame] = [];
           const hosted: Hosted = {
             box,
             started: false,
@@ -399,6 +405,7 @@ export async function host(orientation: Orientation = 'landscape', full: boolean
               label: frame,
               signal: new AbortController().signal,
               onNavigatedAway: () => w.msgs[frame]!.push('error:navigated away'),
+              onFit: (fit) => w.fits[frame]!.push(fit),
             }),
           };
           hosted.wrapper = box.querySelector('iframe')!.contentWindow!;
@@ -426,6 +433,7 @@ export async function host(orientation: Orientation = 'landscape', full: boolean
         { frame, type, sf },
       ),
     waitFor,
+    fits: (frame) => page.evaluate((f) => (window as unknown as { fits: Record<string, TemplateFit[]> }).fits[f]!, frame),
     frame: frameOf,
     dom: async (frame) => {
       const html = await frameOf(frame).evaluate(() => document.documentElement.outerHTML);

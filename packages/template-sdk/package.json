@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./contrast": "./src/contrast.ts",
+    "./fit-report": "./src/fit-report.ts",
     "./backdrop": "./src/backdrop.ts",
     "./qr": "./src/qr.ts",
     "./rows": "./src/rows.ts",

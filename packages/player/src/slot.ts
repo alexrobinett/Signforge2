@@ -14,6 +14,7 @@ import {
   type Orientation,
   type ScreenManifest,
   type Spot,
+  type TemplateFit,
   type TemplateManifest,
 } from '@signforge/contract';
 import { alive, READY_TIMEOUT_MS, resolveSpotData, screenLocale } from '@signforge/player-core';
@@ -347,8 +348,12 @@ export class Slot {
   /**
    * `died` hears that the spot loaded here died after its load, and the slot is blank: a refit
    * failed, or the template navigated away. A failure while loading rejects `prepare` instead.
+   * `reportFit` hears a spot's template report how it fitted its text (#456); playback never acts on it.
    */
-  constructor(private readonly died: (why: string) => void) {
+  constructor(
+    private readonly died: (why: string) => void,
+    private readonly reportFit: (spot: string, fit: TemplateFit) => void,
+  ) {
     this.el.className = 'slot';
     document.body.appendChild(this.el);
     addEventListener('resize', () => this.refit());
@@ -563,6 +568,8 @@ export class Slot {
         this.abort?.abort();
         this.died(`${live!.spot.id}: template navigated away`);
       },
+      // `live.spot` follows a preview update: the report is the spot's on screen now.
+      onFit: (f) => this.reportFit(live!.spot.id, f),
     });
     live = this.live = {
       host,

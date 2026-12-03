@@ -24,6 +24,7 @@ export type FixtureMode =
   | 'ok'
   | 'throw'
   | 'hang'
+  | 'fit'
   // Hostile: each tries to reach `target`.
   | 'navigate'
   | 'navigate-on-play'
