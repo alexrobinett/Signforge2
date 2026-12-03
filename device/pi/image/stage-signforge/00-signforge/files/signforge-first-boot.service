@@ -9,7 +9,7 @@ ConditionPathExists=!/var/lib/signforge/tuned
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh /home/kiosk/signforge/tune.sh
+ExecStart=/bin/sh /usr/lib/signforge/tune.sh
 ExecStart=/usr/bin/install -D -m 644 /dev/null /var/lib/signforge/tuned
 ExecStart=/usr/bin/systemctl reboot
 

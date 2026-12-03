@@ -6,7 +6,7 @@ What runs on a Raspberry Pi 4 player, and how to set one up: from the Pi image, 
 
 | Unit | What it does |
 | --- | --- |
-| `signforge-kiosk` | cage (Wayland kiosk compositor) running `kiosk.sh`: forces 1080p 60 Hz, then Chromium in kiosk mode on the URL in `~/signforge/kiosk.env` |
+| `signforge-kiosk` | cage (Wayland kiosk compositor, without `-s`, so a keyboard cannot switch to a login console) running `kiosk.sh`: forces 1080p 60 Hz, then Chromium in kiosk mode on the URL in `~/signforge/kiosk.env` |
 | `signforge-player-web` | `player_web.py`: serves `~/signforge/www` on 127.0.0.1:8090, standing in for the CDN: a link to the player build in use, `players/<version>/` (below), followed on each request, every reply `no-store` so Chromium keeps no build in its cache |
 | `signforge-supervisor` | `supervisor.py`: display power and the screen's credential, on 127.0.0.1:8091. It restarts `signforge-kiosk` when the player has not beaten `POST /alive` for 30 s, or within 120 s of the supervisor's start or a kiosk restart (a kiosk that hangs before its first beat), at most 3 times in a row with no beat between, allowed by the polkit rule `signforge-supervisor.rules` for that unit only. The player beats only after an animation frame while its panel is on and its page visible, so a renderer that runs its timers but draws nothing counts as hung. CEC runs outside the lock the mode check takes, each `cec-ctl` call at most 5 s, and a request that stalls for 10 s is dropped. While the panel is on it reads the output's mode once a minute and sets it back to 1080p 60 Hz when a hotplug or an input switch has brought the panel's own back, but not every minute for a panel that refuses it (see below) |
 | `signforge-wifi-setup` | `wifi_setup.py`, once at boot, before the supervisor and the kiosk, on a screen that was never paired and has no network 20 s into its boot: the Wi-Fi setup from a phone, as on the signage OS image (`device/bootc/README.md`, "Setup from a phone"), with `signforge-wifi-setup-screen` showing its page. The Pi image enables it; a Pi set up by hand does not |
@@ -39,6 +39,7 @@ None of them waits for the network. The player is offline-first and plays its ca
 A screen can be set up by writing the Pi image to a card: `signforge-pi-<version>.img.xz`. It is Raspberry Pi OS Lite 64-bit (Trixie) as Raspberry Pi builds it, so Raspberry Pi's kernel, firmware, GPU stack and Chromium, with one stage on top, `image/stage-signforge`, that does what the steps by hand below do:
 - installs `packages`, and the image's own: Plymouth, and the Wi-Fi setup's `python3-qrcode` and `dnsmasq-base`;
 - lays out `~/signforge` as `scripts/deploy-pi.sh` does, for the user `kiosk` (UID 1000): the same programs, units and polkit rule, the player build as `players/0`, the release key and floor, and `kiosk.env` with the kiosk URL;
+- installs what root runs, `wifi_setup.py` and `tune.sh`, in `/usr/lib/signforge`, owned by root: `kiosk` owns `~/signforge`, and must not be able to rewrite a program root runs;
 - enables the three services, the Wi-Fi setup and `signforge-first-boot`;
 - adds the signage OS image's boot splash, the same files from `device/bootc/rootfs`, with `quiet splash plymouth.ignore-serial-consoles` in `cmdline.txt`.
 
@@ -59,7 +60,7 @@ pnpm install && pnpm build:player
 KIOSK_URL='http://127.0.0.1:8090/index.html?content=https://<api-host>/v1/device' ./device/pi/image/build.sh dev
 ```
 
-It fetches pi-gen at the commit pinned in `image/build.sh` and prints the image's path. A new pi-gen commit is a new Raspberry Pi OS base, so it changes only there. The packages come from Raspberry Pi's and Debian's archives as they are on the day, so two builds of one commit can differ. `sudo ./device/pi/image/check.sh <image>` then checks it loop-mounted on Linux, without booting it: the units run as `kiosk`, the polkit rule names `kiosk`, nothing names `alex`, the services are enabled, `kiosk`'s password is locked and it has no sudo, and the boot settings and player build are in place. CI runs the same check.
+It fetches pi-gen at the commit pinned in `image/build.sh` and prints the image's path. A new pi-gen commit is a new Raspberry Pi OS base, so it changes only there. The packages come from Raspberry Pi's and Debian's archives as they are on the day, so two builds of one commit can differ. `sudo ./device/pi/image/check.sh <image>` then checks it loop-mounted on Linux, without booting it: the units run as `kiosk`, the root units run and read nothing under `/home` and only root can write `/usr/lib/signforge`, cage allows no VT switching, the polkit rule names `kiosk`, nothing names `alex`, the services are enabled, `kiosk`'s password is locked and it has no sudo, and the boot settings and player build are in place. CI runs the same check.
 
 **Not yet tested on a Pi.** No image has booted on real hardware yet: it is checked only loop-mounted (above). Before it is called ready it must be booted and measured on the rig, since it is not the Pi everything here was measured on. What differs from the rig, set up by hand:
 - **Chromium and the kernel** are the archive's on the day of the build: in a build on 2026-11-28, Chromium 156.0.8078.114 and kernel 6.18.60. The rig runs Chromium 156 too, its exact version and kernel not recorded here. Run the stress playlist (`bench.sh`) and the transitions (`isolate.py`) on it.
@@ -77,7 +78,7 @@ The test rig was set up this way, before the image. A Pi set up by hand runs wha
 
 1. Flash Raspberry Pi OS Lite 64-bit with Raspberry Pi Imager (user, Wi-Fi and ssh set there) and boot it once.
 2. Install the packages in `packages`: from a checkout, `ssh <user>@<host> sudo apt install -y $(sed 's/#.*//' device/pi/packages)`.
-3. From a checkout: `pnpm build && PI=<user>@<host> sh scripts/deploy-pi.sh`. It copies the player, these scripts and the units, and enables and starts the services. Put the kiosk URL in `~/signforge/kiosk.env` (the cloud demo's is `kiosk.env.cloud`).
+3. From a checkout: `pnpm build && PI=<user>@<host> sh scripts/deploy-pi.sh`. It copies the player, these scripts and the units (and `wifi_setup.py` to `/usr/lib/signforge`, owned by root, for the Wi-Fi setup's unit, which it does not enable), and enables and starts the services. Put the kiosk URL in `~/signforge/kiosk.env` (the cloud demo's is `kiosk.env.cloud`).
 4. On the Pi: `sh ~/signforge/tune.sh`, then `sudo systemctl reboot`. It is idempotent, and `sh tune.sh --undo` reverts it. Each setting has a comment saying what it does and what it measured:
    - CPU governor `performance` instead of `ondemand`, through a udev rule. Frames dropped during a 600 ms fade halved, for about 2 C.
    - `systemd-user-sessions.service` no longer waits for `network.target`. logind holds every login session, the kiosk's included, until that unit has run.
