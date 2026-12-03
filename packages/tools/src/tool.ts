@@ -130,6 +130,8 @@ export type TemplateChecker = (template: { orgId: string; manifest: TemplateMani
 export interface Connectors {
   /** The providers this deployment can connect. */
   providers: readonly string[];
+  /** Each provider's format, as its sources are made: a Google calendar's is `ical`. */
+  formats: Readonly<Record<string, string>>;
   /**
    * The URL to send the person to for a new authorization: the provider's authorize endpoint
    * with `state` and a fresh PKCE challenge (S256). Also its code verifier, sealed for the
@@ -145,10 +147,38 @@ export interface Connectors {
     authorization: { orgId: string; stateHash: string; verifierSealed: string },
     code: string,
     connection: { orgId: string; id: string },
-  ): Promise<{ credentialsSealed: string; account: string; scopes: string[]; expiresAt: number | null }>;
-  /** Revoke the sealed grant at the provider, where it can. A failure there is logged, not thrown: the credentials are deleted anyway. */
-  revoke(provider: string, connection: { orgId: string; id: string }, credentialsSealed: string): Promise<void>;
+  ): Promise<{ credentialsSealed: string; account: string; externalId: string | null; scopes: string[]; expiresAt: number | null }>;
+  /**
+   * Revoke the sealed grant at the provider, where it can. `token`: this grant's access token only. `account`: the
+   * account's whole authorization of SignForge, unless another connection, in any org, holds a grant from the same
+   * account (`externalId`): then this token only, so that one keeps working (#89). A failure there is logged, not
+   * thrown: the credentials are deleted anyway.
+   */
+  revoke(
+    provider: string,
+    connection: { orgId: string; id: string; externalId: string | null },
+    credentialsSealed: string,
+    reach: 'token' | 'account',
+  ): Promise<void>;
+  /**
+   * What the connection can read, for a person to pick a source's resource from (a Google account's calendars, a Square account's locations), read
+   * from the provider now with its grant, refreshed first where it runs out. A connection that cannot be read
+   * through, or a provider that fails, is a `ToolError`.
+   */
+  resources(org: OrgScope, connection: ConnectionRow): Promise<{ id: string; name: string; kind: string }[]>;
+  /**
+   * A resource read through the connection now, as the poller reads a source of it (in the provider's format, a
+   * calendar `horizonDays` ahead), and what the read came to in counts. Nothing is stored but a refreshed grant.
+   */
+  read(
+    org: OrgScope,
+    connection: ConnectionRow,
+    resource: string,
+    horizonDays: number | null,
+  ): Promise<{ format: string; data: unknown; counts: Record<string, number> }>;
 }
+
+type ConnectionRow = NonNullable<Awaited<ReturnType<OrgScope['connections']['get']>>>;
 
 /** What a test of an org's key came to: the models the provider offers it, or why it could not be reached, in a word. */
 export type AiProviderTest = { ok: true; models: string[] } | { ok: false; problem: 'refused' | 'busy' | 'unreachable' | 'blocked' };
@@ -271,8 +301,11 @@ export interface ToolContext<I, D extends DataScope = OrgScope, N extends Servic
   input: I;
   /** The R2 bucket holding blobs and manifests (keys in ./r2.ts). */
   blobs: R2Bucket;
-  /** The caller's services, as it passed them: the tool sees those it `needs`, each there, and the CMS's origin if the caller knows it. */
-  services: Pick<Required<ToolServices>, N> & Pick<ToolServices, 'cmsOrigin'>;
+  /**
+   * The caller's services, as it passed them: the tool sees those it `needs`, each there, the CMS's origin if the caller
+   * knows it, and the connectors where there, for `save_data_source` to check a provider source's format without needing them.
+   */
+  services: Pick<Required<ToolServices>, N> & Pick<ToolServices, 'cmsOrigin' | 'connectors'>;
   /**
    * Add a staged change (a repository's `stage.*`) to this call's writes, and get its row back.
    * A tool never writes to D1 itself: the dispatcher runs the writes and the audit row in one
@@ -315,7 +348,8 @@ export interface ToolContext<I, D extends DataScope = OrgScope, N extends Servic
  * What the adapter counts against a rate limit, keyed by what it knows of the caller (the API: the
  * member and the address). `pairing_claim`: every claim of a pairing code, right or wrong.
  * `place_search`: every `find_places`, each a request to a third party's free service.
- * `table_read`: every `read_table`, each a fetch of a URL the caller typed.
+ * `table_read`: every `read_table`, each a fetch of a URL the caller typed, and every read through a connection now
+ * (`find_connection_resources`, `read_connection_resource`), each a request against the provider's quota for the account.
  * `chat_turn`: every turn of the agent's drawer (#267), each one to several model requests, counted
  * apart from the org's daily turns so one person cannot spend them all in a minute.
  * `page_read`: every link the agent's fill reads (#263, #314), a fetch of a URL the caller pasted, which
@@ -438,6 +472,12 @@ export interface Tool<S extends z.ZodType = z.ZodType, R extends z.ZodType = z.Z
    * asking it for the right to publish. Declared, so a test holds every such tool to saying why (#122, review of #419).
    */
   partialAgents?: string;
+  /**
+   * Why an agent needs the right to publish for this tool, though a person needs only its scope: what it changes has no
+   * draft, so the next publish by anyone carries it to screens (#388). Dispatch refuses an agent without that right with
+   * `forbidden`, holds the right to the commit, and lists the tool to such an agent only with it (`permits`).
+   */
+  agentsPublish?: string;
   /** The services the handler uses. Dispatch refuses a call whose caller lacks one, with `forbidden`, before the handler runs. */
   needs?: readonly N[];
   input: S;
@@ -455,11 +495,11 @@ export interface Tool<S extends z.ZodType = z.ZodType, R extends z.ZodType = z.Z
   /** A valid input, shown to agents and used by the generated tests. Id fields name their kind (`screenId`, `groupIds`). */
   example: z.input<S>;
   /**
-   * What the change was made to, for the audit log. A refusal that changed something (`ToolError`'s
-   * `changed`) has no output: a tool that refuses so either names its target from the input, or
-   * takes the output as possibly undefined and returns undefined for no target.
+   * What the change was made to, for the audit log. A refused call has no output (`undefined`): a refusal that changed
+   * something (`ToolError`'s `changed`), and a person's press of a card refused (`refusedPress`). A tool then names its
+   * target from the input, or returns undefined for no target.
    */
-  target?: (input: z.output<S>, output: NoInfer<z.output<R>>) => { kind: string; id: string } | undefined;
+  target?: (input: z.output<S>, output: NoInfer<z.output<R>> | undefined) => { kind: string; id: string } | undefined;
   /**
    * What the call's audit row records beyond its input: a change its input does not name
    * (`publish`'s new default). Recorded under `detail`, redacted as the input is.

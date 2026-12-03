@@ -215,7 +215,7 @@ function PlayingNow({ rows, anyScreen }: { rows: Playing[]; anyScreen: boolean }
               <Link
                 to="/spots/$spotId"
                 params={{ spotId: r.spot.id }}
-                className="group flex h-full flex-col overflow-hidden rounded-xl border bg-card outline-none hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="group flex h-full flex-col overflow-hidden rounded-xl border bg-card focus-visible:outline-hidden hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring"
               >
                 <SpotThumb spot={r.spot} />
                 <span className="space-y-0.5 px-4 py-3">
@@ -230,9 +230,7 @@ function PlayingNow({ rows, anyScreen }: { rows: Playing[]; anyScreen: boolean }
           ))}
         </ul>
       ) : (
-        <p className="text-muted-foreground">
-          {anyScreen ? 'None of the screens is playing its latest publish right now.' : 'No screen is playing anything yet.'}
-        </p>
+        <p className="text-muted-foreground">{anyScreen ? 'No screen is playing the latest publish.' : 'No screen is playing anything yet.'}</p>
       )}
     </Section>
   );

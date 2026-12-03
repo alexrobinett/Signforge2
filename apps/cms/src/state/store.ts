@@ -17,6 +17,7 @@ import { createAgentDrawerSlice, type AgentDrawerSlice } from './agent-drawer';
 import { createAssetsSlice, type AssetsSlice } from './assets';
 import { createAuditSlice, type AuditSlice } from './audit';
 import { createBrandKitsSlice, type BrandKitsSlice } from './brand-kits';
+import { createCalendarSetupSlice, type CalendarSetupSlice } from './calendar-setup';
 import { createConnectSlice, type ConnectSlice } from './connect';
 import { createGroupsSlice, type GroupsSlice } from './groups';
 import { createIntegrationsSlice, type IntegrationsSlice } from './integrations';
@@ -33,6 +34,7 @@ import { createSignInSlice, type SignInSlice } from './sign-in';
 import { createSpotEditorSlice, type SpotEditorSlice } from './spot-editor';
 import { createSpotSourceSlice, type SpotSourceSlice } from './spot-source';
 import { createTargetPickerSlice, type TargetPickerSlice } from './target-picker';
+import { createVersionMoveSlice, type VersionMoveSlice } from './version-move';
 
 export type AppState = UiSlice &
   SignInSlice &
@@ -43,9 +45,11 @@ export type AppState = UiSlice &
   CommandMenuSlice &
   SettingsSlice &
   SpotEditorSlice &
+  VersionMoveSlice &
   PlaylistEditorSlice &
   SpotSourceSlice &
   IntegrationsSlice &
+  CalendarSetupSlice &
   AuditSlice &
   BrandKitsSlice &
   PublishingSlice &
@@ -81,10 +85,12 @@ export function createAppStore(deps: StoreDeps): AppStore {
     ...createCommandMenuSlice(set, get, deps),
     ...createSettingsSlice(set, get, deps),
     ...createSpotEditorSlice(set, get, deps),
+    ...createVersionMoveSlice(set, get, deps),
     ...createSpotSourceSlice(set, get, deps),
     ...createPlaylistEditorSlice(set, get, deps),
     ...createBrandKitsSlice(set, get, deps),
     ...createIntegrationsSlice(set, get, deps),
+    ...createCalendarSetupSlice(set, get, deps),
     ...createAuditSlice(set, get, deps),
     ...createPublishingSlice(set, get, deps),
     ...createScheduleSlice(set, get, deps),

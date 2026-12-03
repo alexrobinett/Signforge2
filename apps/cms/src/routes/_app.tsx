@@ -61,7 +61,7 @@ function NoActiveOrg({ shell }: { shell: Shell }) {
                   type="button"
                   onClick={() => void switchOrg(org, 'picker')}
                   disabled={pending !== null}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset disabled:opacity-60"
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors focus-visible:outline-hidden hover:bg-accent focus-visible:bg-accent focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-60"
                 >
                   <OrgAvatar name={org.name} hue={hues.get(org.id)!} />
                   <span className="flex-1 truncate font-medium">{org.name}</span>

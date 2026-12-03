@@ -40,12 +40,29 @@ export function termsOf(l: unknown): LabelTerm[] {
 }
 
 /** The chips as a selector: one value `eq`, several `in`. */
-export const selectorOf = (terms: readonly LabelTerm[]): Selector => ({
+/** A `Selector` whose arrays are its own: what a tool's input takes (`save_group`'s rule), and `matches` reads. */
+export interface SelectorInput {
+  all: { key: string; op: Selector['all'][number]['op']; values: string[] }[];
+}
+
+export const selectorOf = (terms: readonly LabelTerm[]): SelectorInput => ({
   all: terms.map(({ key, values }) => ({ key, op: values.length === 1 ? 'eq' : 'in', values })),
 });
 
 /** The chips with `term` in: a chip on the same key is replaced, as a key has one value per screen. */
 export const withTerm = (terms: readonly LabelTerm[], term: LabelTerm): LabelTerm[] => [...terms.filter((t) => t.key !== term.key), term];
+
+/**
+ * The chips with `value` ticked, or not, on `key`'s, as the Filter menu ticks them (UX audit B4). Values compare as
+ * selectors fold them: a chip's `North` is the list's `north`, ticked and unticked as one (review of #601). A chip left
+ * with no value goes; one ticked on a new key goes last.
+ */
+export function tickTerm(terms: readonly LabelTerm[], key: string, value: string, ticked: boolean): LabelTerm[] {
+  const others = (terms.find((t) => t.key === key)?.values ?? []).filter((v) => foldValue(v) !== foldValue(value));
+  const values = ticked ? [...others, value] : others;
+  if (!terms.some((t) => t.key === key)) return values.length ? [...terms, { key, values }] : [...terms];
+  return values.length ? terms.map((t) => (t.key === key ? { key, values } : t)) : terms.filter((t) => t.key !== key);
+}
 
 /** What a screen is matched on: its labels, and its system labels (orientation, kind, timezone, locale). */
 export const factsOf = (s: Pick<ScreenView, 'labels' | 'systemLabels'>): Record<string, string> => ({ ...s.systemLabels, ...s.labels });

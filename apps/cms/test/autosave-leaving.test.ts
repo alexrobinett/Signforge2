@@ -52,7 +52,7 @@ it('goes at once, is answered before the tab leaves, and is never sent twice', a
   expect([left, savesWaiting()]).toEqual([false, true]);
   answers[0]!({ version: 2 });
   await leaving;
-  expect(drafts.a).toMatchObject({ status: 'saved', version: 2 });
+  expect(drafts.a).toMatchObject({ state: { kind: 'saved' }, version: 2 });
   expect(savesWaiting()).toBe(false);
   // Its timer went with it.
   expect(timers).toHaveLength(0);
@@ -80,13 +80,13 @@ it('a save that fails with no answer counts until tried again: closing the tab a
   module.edit('a', { orgId: 'org_a', record: 'spt_a', version: 1, edit: { name: '' } }, () => ({ name: 'Lunch' }));
   soon('a');
   await settle();
-  expect(drafts.a).toMatchObject({ status: 'unsaved', error: 'Could not reach SignForge. Check your connection and try again.' });
+  expect(drafts.a).toMatchObject({ state: { kind: 'refused', error: 'Could not reach SignForge. Check your connection and try again.' } });
   // Nothing waits or is on its way, but the edit is not saved: the tab asks before it closes.
   expect(savesWaiting()).toBe(true);
   failing = false;
   await module.save('a');
   expect(sent).toEqual(['Lunch', 'Lunch']);
-  expect(drafts.a).toMatchObject({ status: 'saved', error: null });
+  expect(drafts.a).toMatchObject({ state: { kind: 'saved' } });
   expect(savesWaiting()).toBe(false);
   // Dropped instead (Reload), a failed draft no longer counts either.
   failing = true;

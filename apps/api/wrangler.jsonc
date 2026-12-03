@@ -29,6 +29,7 @@
       // Table reads (read_table): per member and per address, each a fetch of a URL the member typed.
       // Agent calls (src/agents/grant-object.ts): per agent grant, AGENT_LIMITS' 120 a minute. Writes are counted in the grant's object.
       // Player releases (src/releases): per address, before the secret is checked, so it cannot be guessed at speed.
+      // Pushes (src/data/ingest.ts, #86): per push source, once its token is checked, so no one without it can use its allowance up.
       // Template checks (src/template-check.ts): per org, which has one check container. Also counted per
       // location, so an org pushing through two gets two allowances; its container's queue (4) is the exact bound.
       "ratelimits": [
@@ -41,14 +42,15 @@
         { "name": "PAGE_READ_LIMIT", "namespace_id": "808", "simple": { "limit": 30, "period": 60 } },
         { "name": "CHAT_TURN_LIMIT", "namespace_id": "809", "simple": { "limit": 10, "period": 60 } },
         { "name": "AGENT_CALL_LIMIT", "namespace_id": "807", "simple": { "limit": 120, "period": 60 } },
-        { "name": "PLAYER_RELEASE_LIMIT", "namespace_id": "800", "simple": { "limit": 10, "period": 60 } }
+        { "name": "PLAYER_RELEASE_LIMIT", "namespace_id": "800", "simple": { "limit": 10, "period": 60 } },
+        { "name": "INGEST_LIMIT", "namespace_id": "830", "simple": { "limit": 60, "period": 60 } }
       ],
       "send_email": [{ "name": "EMAIL" }],
       // Agents' calls over /mcp, one data point each (src/agents/calls.ts); read back through the SQL API.
       "analytics_engine_datasets": [{ "binding": "AGENT_CALLS", "dataset": "signforge_agent_calls_dev" }],
       // One Durable Object per screen, holding its nudge socket (src/device/screen-object.ts), one
       // per agent grant, counting its calls against its limits (src/agents/grant-object.ts), and one
-      // per org, holding its publish lock (src/publish.ts).
+      // per org, holding its publish lock (src/org-object.ts).
       "durable_objects": {
         "bindings": [
           { "name": "SCREENS", "class_name": "ScreenObject" },
@@ -109,7 +111,10 @@
         "PLAYER_RELEASE_PUBLIC_KEY": "MCowBQYDK2VwAyEAwCkrMWF7x/CTowuvNj/Nf1gY+pzpogvDKvv1JMlgfks=",
         "ENVIRONMENT": "demo",
         "BUILD_VERSION": "dev",
-        "EMAIL_FROM": "SignForge <no-reply@signforge.invalid>",
+        "EMAIL_FROM": "SignForge <no-reply@alexrobinett.dev>",
+        "CMS_ORIGIN": "https://demo.signforge.alexrobinett.dev",
+        "R2_S3_ENDPOINT": "https://30e327dbb4fcf68bf6605f549d9b6198.r2.cloudflarestorage.com",
+        "R2_BUCKET_NAME": "signforge-demo",
         "AGENT_CALLS_DATASET": "signforge_agent_calls_demo",
         // The demo's real-feed test: every shown story gets its photo. Past what six feeds polling hourly can bring in a
         // day (250 each, at ten a poll); unset elsewhere, which keeps 60 an org and 30 a source (docs/backend-plan.md).
@@ -128,6 +133,7 @@
       // Table reads (read_table): per member and per address, each a fetch of a URL the member typed.
       // Agent calls (src/agents/grant-object.ts): per agent grant, AGENT_LIMITS' 120 a minute. Writes are counted in the grant's object.
       // Player releases (src/releases): per address, before the secret is checked, so it cannot be guessed at speed.
+      // Pushes (src/data/ingest.ts, #86): per push source, once its token is checked, so no one without it can use its allowance up.
       "ratelimits": [
         { "name": "PAIR_START_LIMIT", "namespace_id": "811", "simple": { "limit": 10, "period": 60 } },
         { "name": "PAIR_POLL_LIMIT", "namespace_id": "812", "simple": { "limit": 600, "period": 60 } },
@@ -138,7 +144,8 @@
         { "name": "PAGE_READ_LIMIT", "namespace_id": "818", "simple": { "limit": 30, "period": 60 } },
         { "name": "CHAT_TURN_LIMIT", "namespace_id": "819", "simple": { "limit": 10, "period": 60 } },
         { "name": "AGENT_CALL_LIMIT", "namespace_id": "817", "simple": { "limit": 120, "period": 60 } },
-        { "name": "PLAYER_RELEASE_LIMIT", "namespace_id": "810", "simple": { "limit": 10, "period": 60 } }
+        { "name": "PLAYER_RELEASE_LIMIT", "namespace_id": "810", "simple": { "limit": 10, "period": 60 } },
+        { "name": "INGEST_LIMIT", "namespace_id": "831", "simple": { "limit": 60, "period": 60 } }
       ],
       "send_email": [{ "name": "EMAIL" }],
       "analytics_engine_datasets": [{ "binding": "AGENT_CALLS", "dataset": "signforge_agent_calls_demo" }],
@@ -201,6 +208,7 @@
       // Table reads (read_table): per member and per address, each a fetch of a URL the member typed.
       // Agent calls (src/agents/grant-object.ts): per agent grant, AGENT_LIMITS' 120 a minute. Writes are counted in the grant's object.
       // Player releases (src/releases): per address, before the secret is checked, so it cannot be guessed at speed.
+      // Pushes (src/data/ingest.ts, #86): per push source, once its token is checked, so no one without it can use its allowance up.
       "ratelimits": [
         { "name": "PAIR_START_LIMIT", "namespace_id": "821", "simple": { "limit": 10, "period": 60 } },
         { "name": "PAIR_POLL_LIMIT", "namespace_id": "822", "simple": { "limit": 600, "period": 60 } },
@@ -211,7 +219,8 @@
         { "name": "PAGE_READ_LIMIT", "namespace_id": "828", "simple": { "limit": 30, "period": 60 } },
         { "name": "CHAT_TURN_LIMIT", "namespace_id": "829", "simple": { "limit": 10, "period": 60 } },
         { "name": "AGENT_CALL_LIMIT", "namespace_id": "827", "simple": { "limit": 120, "period": 60 } },
-        { "name": "PLAYER_RELEASE_LIMIT", "namespace_id": "820", "simple": { "limit": 10, "period": 60 } }
+        { "name": "PLAYER_RELEASE_LIMIT", "namespace_id": "820", "simple": { "limit": 10, "period": 60 } },
+        { "name": "INGEST_LIMIT", "namespace_id": "832", "simple": { "limit": 60, "period": 60 } }
       ],
       "send_email": [{ "name": "EMAIL" }],
       "analytics_engine_datasets": [{ "binding": "AGENT_CALLS", "dataset": "signforge_agent_calls_prod" }],
@@ -240,6 +249,7 @@
       },
       "images": { "binding": "IMAGES" },
       "triggers": { "crons": ["* * * * *", "*/5 * * * *"] },
+      // Placeholder id until the database exists: `pnpm --filter @signforge/api check:deploy prod` refuses a deploy while it is.
       "d1_databases": [
         {
           "binding": "DB",

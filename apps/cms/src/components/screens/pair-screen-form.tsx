@@ -1,5 +1,5 @@
 /**
- * Claim the code a screen shows: name it, give its time zone, orientation, labels (#185: typed, or copied from
+ * Claim the code a screen shows: name it, give its time zone, orientation, place (#241), labels (#185: typed, or copied from
  * another screen), groups and display hours. `claim_screen` makes the screen with its labels; it is then added to its groups with `save_group`, the
  * same tools an agent would use (M3-08: no groups in the claim).
  */
@@ -11,7 +11,7 @@ import { EditorFields } from '~/components/editor';
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import { isOrientation, listedGroups, type GroupView } from '~/lib/screen-types';
 import { useOrgId } from '~/lib/live';
 import { byName } from '~/lib/targets';
@@ -21,6 +21,7 @@ import { labelRowsOf } from '~/state/labels';
 import { useAppStore } from '~/state/provider';
 import { hoursProblems } from '~/lib/screen-types';
 import { DisplayHoursEditor } from './display-hours-editor';
+import { PlaceField } from './place-field';
 import { normaliseCode, PAIRING_CODE_LENGTH, PairingCodeInput } from './pairing-code-input';
 
 function timezones(): string[] {
@@ -54,7 +55,7 @@ export function PairScreenForm({ groups: all, compact = false }: { groups: Group
   const groups = listedGroups(all);
   const browser = useBrowserZone();
   const orgDefaults = screensPage.useLoaderData({ select: (d) => d.settings });
-  const { code, name, timezone: chosenZone, orientation, groupIds, hours: chosenHours, pending, error } = useAppStore((s) => s.screens.pairing);
+  const { code, name, timezone: chosenZone, orientation, groupIds, hours: chosenHours, place, pending, error } = useAppStore((s) => s.screens.pairing);
   const enterPairingCode = useAppStore((s) => s.enterPairingCode);
   const nameNewScreen = useAppStore((s) => s.nameNewScreen);
   const chooseNewScreenZone = useAppStore((s) => s.chooseNewScreenZone);
@@ -103,26 +104,27 @@ export function PairScreenForm({ groups: all, compact = false }: { groups: Group
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor={`${id}-tz`}>Time zone</Label>
-              <NativeSelect id={`${id}-tz`} value={timezone} onChange={(e) => chooseNewScreenZone(e.target.value)}>
-                {zones.map((z) => (
-                  <option key={z} value={z}>
-                    {z.replaceAll('_', ' ')}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select
+                id={`${id}-tz`}
+                value={timezone}
+                onValueChange={chooseNewScreenZone}
+                native
+                options={zones.map((z) => ({ value: z, label: z.replaceAll('_', ' ') }))}
+              />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor={`${id}-or`}>Orientation</Label>
-              <NativeSelect
+              <Select
                 id={`${id}-or`}
                 value={orientation}
-                onChange={(e) => {
-                  if (isOrientation(e.target.value)) chooseNewScreenOrientation(e.target.value);
+                onValueChange={(chosen) => {
+                  if (isOrientation(chosen)) chooseNewScreenOrientation(chosen);
                 }}
-              >
-                <option value="landscape">Landscape (16:9)</option>
-                <option value="portrait">Portrait (9:16)</option>
-              </NativeSelect>
+                options={[
+                  { value: 'landscape', label: 'Landscape (16:9)' },
+                  { value: 'portrait', label: 'Portrait (9:16)' },
+                ]}
+              />
             </div>
             {groups.length > 0 && (
               <fieldset className="grid gap-1.5">
@@ -143,18 +145,17 @@ export function PairScreenForm({ groups: all, compact = false }: { groups: Group
               </fieldset>
             )}
           </div>
+          <PlaceField form="pairing" id={id} place={place} timezone={timezone} onUseZone={chooseNewScreenZone} />
           {labelled.length > 0 && (
             <div className="flex flex-wrap items-end gap-2">
               <div className="grid gap-1.5 sm:max-w-xs">
                 <Label htmlFor={`${id}-copy`}>Copy labels from…</Label>
-                <NativeSelect id={`${id}-copy`} value={copyFrom} onChange={(e) => chooseLabelSource(e.target.value)}>
-                  <option value="">Another screen</option>
-                  {labelled.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </NativeSelect>
+                <Select
+                  id={`${id}-copy`}
+                  value={copyFrom}
+                  onValueChange={chooseLabelSource}
+                  options={[{ value: '', label: 'Another screen' }, ...labelled.map((s) => ({ value: s.id, label: s.name }))]}
+                />
               </div>
               {/* Only this button copies, so choosing in the list (arrow keys change it) never replaces what is typed. */}
               <Button type="button" variant="outline" disabled={!source} onClick={() => source && copyLabelsForPairing(source.labels)}>

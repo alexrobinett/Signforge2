@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { axe, createOrg, hydrated, shots, signInAs, tool } from './helpers';
+import { axe, choose, createOrg, hydrated, shots, signInAs, tool } from './helpers';
 import { API_PORT } from './servers';
 
 // Screen labels in the CMS (#185): a screen labelled on its page, with the typo guard, and a new screen paired with
@@ -41,9 +41,9 @@ test('label a screen on its page, see a lonely value flagged, and pair a new scr
   await page.goto(`/screens/${first.id}`);
   await hydrated(page);
   const labels = page.getByRole('region', { name: 'Labels' });
-  await expect(labels.getByText('No labels yet.')).toBeVisible();
-  // System labels are shown, read-only, from its settings.
-  await expect(labels.getByText('orientation: landscape')).toBeVisible();
+  // With none of the person's own, it says so, and the labels its settings set are apart, under their own heading (UX audit B2).
+  await expect(labels.getByText('No labels of your own yet.')).toBeVisible();
+  await expect(labels.getByRole('list', { name: 'Automatic labels' }).getByText('orientation: landscape')).toBeVisible();
   await labels.getByRole('button', { name: 'Edit labels' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Labels' });
@@ -78,7 +78,7 @@ test('label a screen on its page, see a lonely value flagged, and pair a new scr
   await page.goto('/screens?pair=true');
   await hydrated(page);
   const pair = page.getByRole('dialog', { name: 'Pair a screen' });
-  await pair.getByLabel('Copy labels from…').selectOption({ label: 'Lobby' });
+  await choose(pair.getByRole('combobox', { name: 'Copy labels from…' }), 'Lobby');
   // Choosing copies nothing: only the button does, so arrowing through the list never replaces typed labels.
   await expect(pair.getByLabel('Label 1 key')).toHaveCount(0);
   await pair.getByRole('button', { name: 'Copy its labels' }).click();
@@ -89,7 +89,7 @@ test('label a screen on its page, see a lonely value flagged, and pair a new scr
     .first()
     .fill(await pairingCode(request));
   await pair.getByLabel('Name it').fill('Drive 2');
-  await shotsBoth(page, '185-pair-labels', pair.getByLabel('Copy labels from…'));
+  await shotsBoth(page, '185-pair-labels', pair.getByRole('combobox', { name: 'Copy labels from…' }));
   await pair.getByRole('button', { name: 'Pair' }).click();
   await expect(page.getByRole('heading', { name: 'Drive 2', level: 1 })).toBeVisible();
   const paired = page.getByRole('region', { name: 'Labels' });
@@ -114,7 +114,7 @@ test('find screens by label: a typed chip kept in the URL across a reload, "+ Fi
   // The search finds label values too; a typed key=value becomes a chip.
   await page.getByLabel('Search screens').fill('region=north');
   await page.getByLabel('Search screens').press('Enter');
-  const chips = page.getByRole('list', { name: 'Label filters' });
+  const chips = page.getByRole('list', { name: 'Filters' });
   await expect(chips.getByText('region: north')).toBeVisible();
   await expect(page.getByLabel('Search screens')).toHaveValue('');
   await expect(rows).toHaveCount(3);
@@ -135,19 +135,39 @@ test('find screens by label: a typed chip kept in the URL across a reload, "+ Fi
   await expect(box).toHaveValue('driveXY north');
   await box.fill('');
 
-  // "+ Filter" adds a chip from the keys and values the screens have.
+  // The Filter menu's labels: a key's values, from those the screens have, each a chip as it is ticked, with no
+  // dialog and no Apply, the menu open for the next (UX audit B4).
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
-  const filter = page.getByRole('dialog', { name: 'Filter by a label' });
-  await filter.getByLabel('Label', { exact: true }).selectOption('type');
-  await filter.getByLabel('drive-thru').check();
-  await axe(page);
-  await filter.getByRole('button', { name: 'Apply' }).click();
+  await page.getByRole('menuitem', { name: 'type', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: /^drive-thru/ }).click();
+  await expect(page.getByRole('menuitemcheckbox', { name: /^drive-thru/ })).toBeChecked();
+  await expect(page).toHaveURL(/type%3Adrive-thru|type:drive-thru/);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
   await expect(chips.getByText('type: drive-thru')).toBeVisible();
+  await expect(rows).toHaveCount(2);
+  // Its chip opens the same ticks: unticked there, it goes.
+  await axe(page);
+  await chips.getByRole('button', { name: 'type: drive-thru' }).click();
+  await page.getByRole('menuitemcheckbox', { name: /^drive-thru/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(chips.getByText('type: drive-thru')).toHaveCount(0);
+  await expect(rows).toHaveCount(3);
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'type', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: /^drive-thru/ }).click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
   await expect(rows).toHaveCount(2);
 
   // Group by store: a section per store, and one for the screens without it.
   await page.getByRole('button', { name: 'Remove filter type' }).click();
-  await page.getByLabel('Group by').selectOption('store');
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'store' }).click();
   await expect(page.getByRole('rowheader', { name: 'store: 0009 · 1 screen' })).toBeVisible();
   await expect(page.getByRole('rowheader', { name: 'store: 0142 · 2 screens' })).toBeVisible();
   await page.getByRole('button', { name: 'Remove filter region' }).click();
@@ -191,7 +211,7 @@ test('#185 done when: label 3 selected screens in bulk, filter by a chip and kee
   // What the selection has now, by key, with the case exactly as shown: "north" and "North" are counted as one value.
   await expect(dialog.getByText('North (2), south (1)', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Takes effect at the next publish.')).toBeVisible();
-  await dialog.getByLabel('Label', { exact: true }).fill('store');
+  await dialog.getByRole('combobox', { name: 'Label', exact: true }).fill('store');
   await dialog.getByLabel('Value').fill('0142');
   await expect(dialog.getByText('0142: no screen has this value yet')).toBeVisible();
   await shotsBoth(page, '185-bulk-labels');
@@ -209,12 +229,13 @@ test('#185 done when: label 3 selected screens in bulk, filter by a chip and kee
   await expect(rows).toHaveCount(3);
   await page.reload();
   await hydrated(page);
-  await expect(page.getByRole('list', { name: 'Label filters' }).getByText('store: 0142')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Filters' }).getByText('store: 0142')).toBeVisible();
   await expect(rows).toHaveCount(3);
 
   // Group by store: the three in 0142, Lobby in 0009.
   await page.getByRole('button', { name: 'Remove filter store' }).click();
-  await page.getByLabel('Group by').selectOption('store');
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'store' }).click();
   await expect(page.getByRole('rowheader', { name: 'store: 0142 · 3 screens' })).toBeVisible();
   await expect(page.getByRole('rowheader', { name: 'store: 0009 · 1 screen' })).toBeVisible();
 });
@@ -229,7 +250,7 @@ test('#188: download the labels as CSV, edit the file, see what the import chang
 
   await page.goto('/screens?view=table');
   await hydrated(page);
-  await page.getByRole('button', { name: 'Labels as a file' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   const downloading = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Download labels (CSV)' }).click();
   const csv = await (await (await downloading).createReadStream()).toArray().then((parts) => Buffer.concat(parts).toString('utf8'));
@@ -243,7 +264,7 @@ test('#188: download the labels as CSV, edit the file, see what the import chang
     ...lines.map((l) => (l.includes('Drive 2') ? `${l.replace(',south,', ',South,')},"Back door, ""staff"""` : `${l},`)),
     'scr_nope,Gone,north,1,',
   ].join('\r\n');
-  await page.getByRole('button', { name: 'Labels as a file' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Import labels…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Import labels' });
   await dialog.getByLabel('File').setInputFiles({ name: 'labels.csv', mimeType: 'text/csv', buffer: Buffer.from(`﻿${edited}`) });

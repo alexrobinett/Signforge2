@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { createHash, randomUUID } from 'node:crypto';
-import { type Browser, expect, request as playwrightRequest, type Frame, type Locator, type Page, type Route } from '@playwright/test';
+import { type APIRequestContext, type Browser, expect, request as playwrightRequest, type Frame, type Locator, type Page, type Route } from '@playwright/test';
 import { manifestIdInput, MANIFEST_SCHEMA, type ScreenManifest } from '@signforge/contract';
 import { png } from '@signforge/media/testing';
 import { slugify } from '../src/lib/paths';
@@ -61,6 +61,19 @@ export async function fillUntilEnabled(page: Page, label: string, value: string,
     await page.getByLabel(label).fill(value);
     await expect(page.getByRole('button', { name: button })).toBeEnabled({ timeout: 1_000 });
   }).toPass();
+}
+
+/**
+ * Choose an option, by its words, in a select (ui/select.tsx): with a fine pointer, as the desktop specs have, from the
+ * menu below the control (#675). A `native` one, a time zone, takes `selectOption`.
+ */
+export async function choose(select: Locator, option: string) {
+  // The hidden native select can share the name (it takes the trigger's): the one shown is the one a person uses.
+  await select.filter({ visible: true }).click();
+  const menu = select.page().getByRole('listbox');
+  await menu.getByRole('option', { name: option, exact: true }).click();
+  // Gone, its closing fade over: until then it is in the page, and a check of the page meets it.
+  await expect(menu).toHaveCount(0);
 }
 
 /** Wait until React has hydrated the page (`data-hydrated` on body), so clicks reach handlers. */
@@ -194,9 +207,9 @@ export async function axe(page: Page) {
     await page.evaluate(() => document.documentElement.classList.remove('dark'));
     // The CMS's own document first, its transitions off: nothing in it moves, so one analysis.
     expect(report('light', (await new AxeBuilder({ page }).withTags(WCAG).exclude('iframe').analyze()).violations), page.url()).toEqual([]);
-    // Then the players' frames alone, so each analysis is short beside the spots' 4 s. A play or slot
-    // fade that began during one may have shown it a spot mid-intro or half faded: settle, hold,
-    // analyse again.
+    // Then the players' frames alone, so each analysis is short beside the spots' 4 s. A play, a slot
+    // fade or a template's init that began during one may have shown it a spot mid-intro or half
+    // faded: settle, hold, analyse again.
     if ((await page.locator('iframe').count()) > 0) {
       const release = await holdPlayers(page);
       let found: string[] = [];
@@ -319,24 +332,32 @@ async function slotFades(page: Page): Promise<number | undefined> {
 
 /**
  * Hold every template frame (a document with `--sf-duration`) at rest: its animations paused after
- * its intro and before its outro. True when none was playing: a frame the SDK has just prepared is
- * paused (at 0) and hidden until it plays, so it is moved to rest but does not count as playing. A
- * frame the player removed in the meantime is skipped: it is no longer on the page.
+ * its intro and before its outro. True when none was playing, and each was held as it is now by
+ * the call before. The SDK pauses a frame where its init ends, which can be well into its intro on
+ * a busy machine, until it plays: the player prepares the next spot that way, under the one on
+ * screen, from a timer set before `holdPlayers`. So a frame that appeared, or that an init or a
+ * reset changed (a reset puts a fresh body in, and takes `--sf-duration` off until the next init),
+ * since the call before was not held through the analysis between them, though it is paused now
+ * (#738). A frame the player removed in the meantime is skipped: it is no longer on the page.
  */
 async function holdTemplates(page: Page): Promise<boolean> {
   let held = true;
   for (const frame of page.frames()) {
     const still = await frame
       .evaluate(() => {
+        const w: Window & { sfAxeHeld?: HTMLElement } = window;
         const ms = Number.parseFloat(document.documentElement.style.getPropertyValue('--sf-duration'));
-        if (!ms) return true;
+        const body = ms ? document.body : undefined;
+        const unchanged = w.sfAxeHeld === body;
+        w.sfAxeHeld = body;
+        if (!ms) return unchanged;
         const animations = document.getAnimations();
         const playing = animations.some((a) => a.playState === 'running');
         for (const a of animations) {
           a.pause();
           a.currentTime = ms - 1500;
         }
-        return !playing;
+        return unchanged && !playing;
       })
       .catch(() => true);
     held &&= still;
@@ -533,4 +554,24 @@ export async function deleteQuestionGivesFocusBack(page: Page) {
     await expect(question).toBeHidden();
     await expect(more, close).toBeFocused();
   }
+}
+
+/** One sync, as a player playing `active` (by default nothing) would send it. */
+export async function sync(request: APIRequestContext, credential: string, display = { on: true }, active?: string) {
+  const res = await request.post(`http://127.0.0.1:${API_PORT}/v1/device/sync`, {
+    headers: { authorization: `Bearer ${credential}` },
+    data: {
+      seq: 0,
+      epoch: 'e2e',
+      player: { version: '0.0.0-e2e', manifestSchemas: [2], protocols: [1, 2] },
+      manifest: { ...(active ? { active } : {}), filesMissing: 0 },
+      display,
+      deviceTime: new Date().toISOString(),
+      clock: { offsetMs: 0, trusted: true },
+      playCounts: [],
+      snapshots: {},
+    },
+  });
+  expect(res.status()).toBe(200);
+  return (await res.json()) as { commands: unknown[] };
 }

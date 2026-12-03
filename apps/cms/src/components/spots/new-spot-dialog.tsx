@@ -92,7 +92,8 @@ export function NewSpotDialog({ orgId, templates, asked = false }: { orgId: stri
           New spot
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl" onCloseAutoFocus={focusBack}>
+      {/* Scroll padding the height of the stuck footer, so a template focused near the foot scrolls clear of it. */}
+      <DialogContent className="max-h-[calc(100dvh-2rem)] scroll-pb-52 overflow-y-auto sm:max-w-2xl" onCloseAutoFocus={focusBack}>
         <DialogHeader>
           <DialogTitle>New spot</DialogTitle>
           <DialogDescription>It starts as a draft. No screen shows it until you publish.</DialogDescription>
@@ -164,20 +165,24 @@ export function NewSpotDialog({ orgId, templates, asked = false }: { orgId: stri
               <p className="text-sm text-muted-foreground">An https page. Screens show it full screen.</p>
             </div>
           )}
-          <div className="space-y-2">
-            <Label htmlFor="new-spot-name">Name</Label>
-            <Input id="new-spot-name" value={name} onChange={(e) => edit({ name: e.target.value })} maxLength={100} />
-          </div>
-          <p role="alert" className="text-sm font-medium text-destructive empty:hidden">
-            {d.error}
-          </p>
-          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
-            <p id="new-spot-why" className="text-sm text-muted-foreground empty:hidden">
-              {why}
+          {/* Name and Create stuck to the dialog's foot, as the Schedule dialog's (#674 C5): above them the flyer path and the
+              template grid run past the fold. The negative margins span the dialog's padding. */}
+          <div className="sticky -bottom-6 -mx-6 -mb-6 space-y-3 border-t bg-popover px-6 pt-4 pb-6">
+            <div className="space-y-2">
+              <Label htmlFor="new-spot-name">Name</Label>
+              <Input id="new-spot-name" value={name} onChange={(e) => edit({ name: e.target.value })} maxLength={100} />
+            </div>
+            <p role="alert" className="text-sm font-medium text-destructive empty:hidden">
+              {d.error}
             </p>
-            <Button type="submit" disabled={!ready} aria-describedby={why ? 'new-spot-why' : undefined}>
-              {d.pending ? 'Creating…' : 'Create spot'}
-            </Button>
+            <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+              <p id="new-spot-why" className="text-sm text-muted-foreground empty:hidden">
+                {why}
+              </p>
+              <Button type="submit" disabled={!ready} aria-describedby={why ? 'new-spot-why' : undefined}>
+                {d.pending ? 'Creating…' : 'Create spot'}
+              </Button>
+            </div>
           </div>
         </form>
       </DialogContent>

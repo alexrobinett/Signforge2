@@ -7,19 +7,22 @@
  * (#193) has one such block for each, under its label. State and actions: src/state/spot-source.ts.
  */
 import type { LiveData, LiveSourceDef, TemplateManifest } from '@signforge/contract';
-import { useSuspenseQuery } from '@tanstack/react-query';
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { ChevronRightIcon } from 'lucide-react';
 import { useCallback } from 'react';
 import { FieldForm } from '~/components/spots/field-form';
 import { KeepSource, LiveCard, SourceChoice } from '~/components/spots/source-parts';
 import { TableSource } from '~/components/spots/table-source';
 import { Button } from '~/components/ui/button';
+import { choiceVariants } from '~/components/ui/choice';
 import { Input } from '~/components/ui/input';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import type { AssetView } from '~/lib/assets';
 import { useNow } from '~/lib/live';
 import {
   boundSource,
+  placeModeOf,
+  withPlaceMode,
   freshness,
   isFresh,
   liveFields,
@@ -31,10 +34,11 @@ import {
   withUnit,
   type DataSourceView,
   type PlaceView,
-  type WeatherUnits,
 } from '~/lib/live-data';
+import { madeBySpotEditor, type WeatherUnits } from '@signforge/compiler/weather';
 import { fieldProblems, type SpotDraft, type SpotView } from '~/lib/spots';
 import { cn } from '~/lib/utils';
+import { screensQuery } from '~/queries/screens';
 import { dataSourceQuery, dataSourcesQuery } from '~/queries/spots';
 import { useAppStore } from '~/state/provider';
 import { sourceStateOf, type SourceTarget } from '~/state/spot-source';
@@ -174,6 +178,50 @@ function LiveValues({
   );
 }
 
+/**
+ * Whose weather a spot shows (#241): each screen's own place, with this source's place for screens with none, or this
+ * place on every screen. It counts the org's screens with a place and without, not those the spot plays on. Screens get a
+ * change at the next publish.
+ */
+function PlaceChoice({ target, ids, draft, canManage, onChange }: { target: SourceTarget; ids: string; draft: SpotDraft; canManage: boolean; onChange: Edit }) {
+  const { orgId, live } = target;
+  const mode = placeModeOf(live, draft.bindings) ?? 'source';
+  const screens = (useQuery(screensQuery(orgId)).data?.screens ?? []).filter((s) => s.status !== 'revoked');
+  const placed = screens.filter((s) => s.place).length;
+  const named = live.place ? draft.data[live.place] : undefined;
+  const fallback = typeof named === 'string' && named.trim() ? named : 'this place';
+  const choose = (next: 'screen' | 'source') => onChange((d) => ({ ...d, bindings: withPlaceMode(live, d.bindings, next) }));
+  const option = (value: 'screen' | 'source', title: string, help: string) => (
+    <label className={choiceVariants({ className: 'flex gap-3 rounded-lg p-3 text-sm' })}>
+      <input
+        type="radio"
+        name={`${ids}.whose`}
+        className="mt-0.5 size-4 accent-primary"
+        checked={mode === value}
+        disabled={!canManage}
+        onChange={() => choose(value)}
+      />
+      <span className="flex flex-col gap-0.5">
+        <span className="font-medium">{title}</span>
+        <span className="text-muted-foreground">{help}</span>
+      </span>
+    </label>
+  );
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-2 font-medium">Whose weather</legend>
+      {option('screen', "Each screen's place", `Screens with no place set show ${fallback}'s.`)}
+      {option('source', `${fallback} on every screen`, 'Every screen shows the same forecast.')}
+      {mode === 'screen' && (
+        <p className="text-sm text-muted-foreground">
+          {placed} of your screens {placed === 1 ? 'has' : 'have'} a place · {screens.length - placed} {screens.length - placed === 1 ? 'uses' : 'use'}{' '}
+          {fallback} (no place set)
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
 function PlacePicker({ target, ids, draft, bound }: { target: SourceTarget; ids: string; draft: SpotDraft; bound: boolean }) {
   const { manifest, live } = target;
   const st = useAppStore((s) => sourceStateOf(s.spotSource, target));
@@ -188,16 +236,15 @@ function PlacePicker({ target, ids, draft, bound }: { target: SourceTarget; ids:
     if (def?.type !== 'select') return null;
     return (
       <div className="flex flex-col gap-1.5">
-        <label htmlFor={`${ids}.${kind}`} className="font-medium">
+        <label htmlFor={`${ids}.${kind}`} className="text-sm font-medium">
           {label}
         </label>
-        <NativeSelect id={`${ids}.${kind}`} value={units[kind]} onChange={(e) => pickUnits(target, withUnit(units, kind, e.target.value))}>
-          {def.options.map((o) => (
-            <option key={o} value={o}>
-              {o}
-            </option>
-          ))}
-        </NativeSelect>
+        <Select
+          id={`${ids}.${kind}`}
+          value={units[kind]}
+          onValueChange={(chosen) => pickUnits(target, withUnit(units, kind, chosen))}
+          options={def.options.map((o) => ({ value: o, label: o }))}
+        />
       </div>
     );
   };
@@ -389,6 +436,9 @@ function LiveSource({
           onChange={() => changeSource(target, true, typeof place === 'string' ? place : '')}
         />
       )}
+      {boundId && madeBySpotEditor(boundId) && live.source === 'open-meteo' && !changing && (
+        <PlaceChoice target={target} ids={ids} draft={draft} canManage={canManage} onChange={onChange} />
+      )}
       {canManage && (!boundId || changing) && live.source === 'open-meteo' && (
         <PlacePicker target={target} ids={ids} draft={draft} bound={boundId !== undefined} />
       )}
@@ -410,7 +460,7 @@ function LiveSource({
           aria-expanded={fallbackShown}
           aria-controls={`${ids}.fallback`}
           onClick={() => toggleFallback(target, fallbackBad || !fallbackShown)}
-          className="flex w-full cursor-pointer items-center gap-2 rounded-lg py-2.5 text-left text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="flex w-full cursor-pointer items-center gap-2 rounded-lg py-2.5 text-left text-sm font-medium focus-visible:outline-hidden focus-visible:ring-3 focus-visible:ring-ring"
         >
           <ChevronRightIcon className={cn('size-4 text-muted-foreground transition-transform', fallbackShown && 'rotate-90')} aria-hidden />
           If the source is down

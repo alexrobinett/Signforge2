@@ -1,0 +1,4 @@
+{"spot": "weather", "first": 291, "p": {"play": {"count": 1733, "dropped": 7}, "prepare": {"count": 53, "dropped": 7}}, "st": [], "pr": [297, 368, 334], "worst": 50, "skipped": 0, "err": "", "played": 4}
+{"spot": "weather", "first": 298, "p": {"play": {"count": 1744, "dropped": 6}, "prepare": {"count": 42, "dropped": 9}}, "st": [[50, "play"]], "pr": [282, 281, 281], "worst": 50, "skipped": 0, "err": "", "played": 4}
+{"spot": "photo-promo", "first": 465, "p": {"play": {"count": 1716, "dropped": 0}, "prepare": {"count": 84, "dropped": 1}}, "st": [], "pr": [465, 474, 480], "worst": 33, "skipped": 0, "err": "", "played": 4}
+{"spot": "photo-promo", "first": 479, "p": {"play": {"count": 1722, "dropped": 0}, "prepare": {"count": 79, "dropped": 0}}, "st": [], "pr": [482, 365, 463], "worst": 17, "skipped": 0, "err": "", "played": 4}

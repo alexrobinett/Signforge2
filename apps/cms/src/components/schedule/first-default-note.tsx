@@ -8,7 +8,7 @@
  * default first (`set_default_playlist`).
  */
 import { useId } from 'react';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import type { PlaylistView } from '~/lib/playlists';
 
 const BOX = 'min-w-0 rounded-md border border-status-updating bg-status-updating-muted px-3 py-2 text-sm text-status-updating-foreground wrap-anywhere';
@@ -26,7 +26,7 @@ export function FirstDefaultNote({ playlists, playlistId, action }: { playlists:
 }
 
 /** Given focus as it is drawn: the choice Change opened (#371). Defined once, so React calls it on mount only. */
-const focusOnMount = (el: HTMLSelectElement | null) => el?.focus();
+const focusOnMount = (el: HTMLElement | null) => el?.focus();
 
 /**
  * For a takeover or a narrower entry: the entry's playlist also becomes the default, said once (#371);
@@ -68,21 +68,15 @@ export function FirstDefaultChoice({
         This organization has no default playlist yet: every screen plays it when nothing is scheduled, and until there is one, screens this does not cover get
         nothing. {action} makes the one chosen here the default first.
       </p>
-      <NativeSelect
+      <Select
         id={id}
         ref={changing ? focusOnMount : undefined}
         aria-describedby={`${id}-help`}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onValueChange={onChange}
         className="bg-background"
-      >
-        <option value="">No default for now</option>
-        {playlists.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
-          </option>
-        ))}
-      </NativeSelect>
+        options={[{ value: '', label: 'No default for now' }, ...playlists.map((p) => ({ value: p.id, label: p.name }))]}
+      />
     </div>
   );
 }
@@ -98,7 +92,10 @@ export function UnpublishedDefault({ playlists, checked, onChange }: { playlists
       </p>
       <label className="flex items-center gap-2 font-medium">
         <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="size-4 accent-primary" />
-        Publish <bdi>{current.name}</bdi> too, with its unpublished spots
+        {/* One text run: as the label's own flex items, its words and the name were spaced by the gap (#674). */}
+        <span>
+          Publish <bdi>{current.name}</bdi> too, with its unpublished spots
+        </span>
       </label>
     </div>
   );

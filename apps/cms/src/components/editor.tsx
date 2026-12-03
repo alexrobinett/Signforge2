@@ -5,19 +5,37 @@
  */
 import { Link } from '@tanstack/react-router';
 import { ChevronLeftIcon, MoreHorizontalIcon } from 'lucide-react';
-import { type ReactNode, useCallback } from 'react';
+import { type ReactNode, useCallback, useRef } from 'react';
 import { Alert, AlertDescription } from '~/components/ui/alert';
 import { AlertDialog, AlertDialogContent } from '~/components/ui/alert-dialog';
 import { Button } from '~/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
+import { focusSelect } from '~/components/ui/select';
 import { useHydrated } from '~/lib/hydrated';
+import type { DraftState } from '~/state/versioned-draft';
 
-/** How the save is going, in the header's words. */
-export function saveWord(status: 'saved' | 'unsaved' | 'saving' | 'invalid', savedAt: number | null) {
-  if (status === 'saving') return 'Saving…';
-  if (status === 'invalid') return 'Not saved: fix the marked field';
-  if (status === 'unsaved') return 'Unsaved changes';
-  return savedAt ? `Saved ${new Date(savedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'No changes yet';
+/** How the draft's save is going, in the header's words; no draft has no changes. */
+export function saveWord(state: DraftState | undefined) {
+  switch (state?.kind) {
+    case undefined:
+    case 'opened':
+      return 'No changes yet';
+    case 'saving':
+      return 'Saving…';
+    case 'invalid':
+      return 'Not saved: fix the marked field';
+    // Never sent again: Reload, in the alert below, shows their change.
+    case 'stale':
+      return 'Not saved: changed since you opened it';
+    case 'saved':
+      return `Saved ${new Date(state.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    // Nothing more is saved: the page says the record was deleted.
+    case 'gone':
+      return 'Not saved: deleted';
+    case 'editing':
+    case 'refused':
+      return 'Unsaved changes';
+  }
 }
 
 /**
@@ -38,7 +56,8 @@ export function EditorFields({ disabled = false, children }: { disabled?: boolea
 export function EditorSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <fieldset className="flex min-w-0 flex-col gap-3.5">
-      <legend className="mb-3 text-xs font-semibold tracking-[0.06em] text-muted-foreground uppercase">{title}</legend>
+      {/* A heading in sentence case, with room above it (UX audit B7): no capitals spaced out as an eyebrow. */}
+      <legend className="mb-3 text-sm font-semibold">{title}</legend>
       {children}
     </fieldset>
   );
@@ -127,16 +146,38 @@ const MORE_ID = 'editor-more';
 /**
  * The editor's ⋯ menu (#378), after Publish: Delete is in it, away from Publish, where
  * a slip would hit it. It asks first (`EditorDeleteQuestion`), which gives focus back to ⋯.
+ * A spot's menu has Change version… (#667) when its template has another approved version: focus goes to
+ * the picker it opens, whose id is `changeVersion.focus`.
  */
-export function EditorMoreMenu({ onDelete }: { onDelete: () => void }) {
+export function EditorMoreMenu({ onDelete, changeVersion }: { onDelete: () => void; changeVersion?: { onSelect: () => void; focus: string } }) {
+  // Read as the menu closes, which would give focus back to ⋯.
+  const chose = useRef(false);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button id={MORE_ID} variant="outline" size="icon" aria-label="More actions: delete">
+        <Button id={MORE_ID} variant="outline" size="icon" aria-label={changeVersion ? 'More actions: change version, delete' : 'More actions: delete'}>
           <MoreHorizontalIcon aria-hidden />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent
+        align="end"
+        onCloseAutoFocus={(e) => {
+          if (!chose.current || !changeVersion) return;
+          chose.current = false;
+          e.preventDefault();
+          focusSelect(changeVersion.focus);
+        }}
+      >
+        {changeVersion && (
+          <DropdownMenuItem
+            onSelect={() => {
+              chose.current = true;
+              changeVersion.onSelect();
+            }}
+          >
+            Change version…
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={onDelete}>
           Delete…
         </DropdownMenuItem>

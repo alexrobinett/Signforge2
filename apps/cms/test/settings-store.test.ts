@@ -240,7 +240,7 @@ describe('Settings save on change (#366)', () => {
     store.getState().editSettings(A, 'screens', 1, { unreachableAfterMinutes: '15' });
     await store.getState().saveSettings(A, 'screens', settings);
     expect(lastCall()).toEqual({ name: 'update_org_settings', input: { unreachableAfterMinutes: 15, ifVersion: 1 } });
-    expect(store.getState().settings.drafts.screens).toMatchObject({ status: 'saved' });
+    expect(store.getState().settings.drafts.screens).toMatchObject({ state: { kind: 'saved' } });
     expect(toast).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
   });
@@ -251,7 +251,7 @@ describe('Settings save on change (#366)', () => {
     store.getState().editSettings(A, 'general', 1, { auditRetentionDays: '12' });
     await store.getState().saveSettings(A, 'general', settings, { id: A, name: 'Northside' });
     expect(calls).toEqual([]);
-    expect(store.getState().settings.drafts.general?.status).toBe('invalid');
+    expect(store.getState().settings.drafts.general?.state.kind).toBe('invalid');
     expect(settingsProblems({ auditRetentionDays: '12' }, settings)).toEqual({ auditRetentionDays: 'A whole number of days, 30 to 3,650.' });
     expect(settingsProblems({ name: ' ', updateTo: '02:00' }, settings)).toEqual({
       name: 'Enter a name.',
@@ -276,7 +276,7 @@ describe('Settings save on change (#366)', () => {
       { editorsPublish: false, ifVersion: 1 },
       { editorsPublish: true, ifVersion: 2 },
     ]);
-    expect(store.getState().settings.drafts.publishing).toMatchObject({ status: 'saved', version: 3 });
+    expect(store.getState().settings.drafts.publishing).toMatchObject({ state: { kind: 'saved' }, version: 3 });
   });
 
   it('an AI choice made while the one before it saves follows it, on the version that save made: not dropped, not a conflict', async () => {
@@ -384,6 +384,13 @@ describe('the settings pages share one version (third re-check of #143)', () => 
 });
 
 describe('edits and actions belong to their org (re-check of #143, 2)', () => {
+  it('a role picked for an invite in one org is not the one picked in the next (review of #675)', () => {
+    const store = settingsStore();
+    store.getState().chooseInviteRole('viewer');
+    store.getState().forgetOrgSettings();
+    expect(store.getState().settings.inviteRole).toBe('editor');
+  });
+
   it('a switch drops the old org’s display hours; its late answer changes nothing in the new one, and a save there sends only its own edits', async () => {
     const write = held<Reply>();
     replies.push(write.promise, saved(8));
@@ -784,6 +791,6 @@ describe('the org name and the AI version, saved on change (review of #466)', ()
     store.getState().editSettings(A, 'general', 1, { timezone: 'Europe/London' });
     await store.getState().saveSettings(A, 'general', settings, { id: A, name: 'Northside' });
     expect(calls).toEqual([]);
-    expect(store.getState().settings.drafts.general?.status).toBe('invalid');
+    expect(store.getState().settings.drafts.general?.state.kind).toBe('invalid');
   });
 });

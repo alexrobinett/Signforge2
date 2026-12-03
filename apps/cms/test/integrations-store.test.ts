@@ -1,7 +1,7 @@
 // The Integrations store's news photos switch (#195): optimistic state while saving, cleared once
 // the refreshed source lands, and rolled back with an error when update_data_source is refused.
 import { QueryClient } from '@tanstack/react-query';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStore } from 'zustand/vanilla';
 import type { ListedSource } from '../src/lib/integrations';
 import { Refusal } from '../src/lib/tools';
@@ -28,6 +28,7 @@ const feed: ListedSource = {
   name: 'Local news',
   format: 'rss',
   connectionId: null,
+  places: 0,
   refreshS: 300,
   horizonDays: null,
   rowsPath: null,
@@ -35,6 +36,7 @@ const feed: ListedSource = {
   nextPollAt: null,
   failures: 0,
   lastError: null,
+  pushRefusedAt: null,
   version: 3,
   createdAt: 0,
   updatedAt: 0,
@@ -92,6 +94,92 @@ describe('setSourcePhotos', () => {
       settingPhotos: null,
       pending: false,
       error: 'Editors and owners only.',
+    });
+  });
+});
+
+describe('push sources (#86)', () => {
+  const KEY = /^[A-Za-z0-9_-]{32,128}$/;
+  // Opening the dialog notes what had focus; these tests run without a page.
+  beforeEach(() => void vi.stubGlobal('document', { activeElement: null }));
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('adds one with a token and secret made here, and keeps them only until they are saved', async () => {
+    callTool.mockResolvedValueOnce({ dataSource: { id: 'src_till' } });
+    const { store } = makeStore();
+    store.getState().openSources('push', { adding: true });
+    store.getState().editNewSource({ name: 'Till', pushFormat: 'push-table' });
+    await store.getState().addSource(ORG, 'push-table');
+    const [name, input] = callTool.mock.calls[0]!;
+    expect(name).toBe('save_data_source');
+    expect(input).toMatchObject({ name: 'Till', format: 'push-table', ingestToken: expect.stringMatching(KEY), signingSecret: expect.stringMatching(KEY) });
+    expect(input.ingestToken).not.toBe(input.signingSecret);
+    expect(store.getState().integrations).toMatchObject({
+      adding: false,
+      issued: { sourceId: 'src_till', token: input.ingestToken, secret: input.signingSecret },
+    });
+    store.getState().dismissKeys();
+    expect(store.getState().integrations.issued).toBeNull();
+  });
+
+  it('makes new keys with the version read, shows them once, and forgets them when the dialog closes', async () => {
+    callTool.mockResolvedValueOnce({ dataSource: { id: 'src_till' } });
+    const { store } = makeStore();
+    const till = { ...feed, id: 'src_till', format: 'push-table' as const, version: 7 };
+    store.getState().openSources('push');
+    store.getState().askToRotateKeys('src_till');
+    await store.getState().rotateKeys(ORG, till);
+    const [, input] = callTool.mock.calls[0]!;
+    expect(input).toEqual({ dataSourceId: 'src_till', ingestToken: expect.stringMatching(KEY), signingSecret: expect.stringMatching(KEY), ifVersion: 7 });
+    expect(store.getState().integrations).toMatchObject({ rotating: null, issued: { sourceId: 'src_till', token: input.ingestToken } });
+    store.getState().openSources(null);
+    expect(store.getState().integrations.issued).toBeNull();
+  });
+});
+
+describe('adding a source from a connection (#89)', () => {
+  beforeEach(() => void vi.stubGlobal('document', { activeElement: null }));
+  afterEach(() => void vi.unstubAllGlobals());
+  const connection = {
+    id: 'con_sq',
+    provider: 'square',
+    account: 'Corner Café',
+    scopes: [],
+    status: 'active' as const,
+    expiresAt: null,
+    createdBy: 'u',
+    lastError: null,
+    createdAt: 0,
+    updatedAt: 0,
+  };
+
+  it("lists the connection's locations, then adds the one picked as a provider source and closes", async () => {
+    const { store, invalidate } = makeStore();
+    callTool.mockResolvedValueOnce({ resources: [{ id: 'L1MAIN', name: 'Main St', kind: 'Location' }] });
+    await store.getState().pickResource(connection);
+    expect(callTool).toHaveBeenLastCalledWith('find_connection_resources', { connectionId: 'con_sq' });
+    expect(store.getState().integrations.picking).toEqual({ connection, resources: [{ id: 'L1MAIN', name: 'Main St', kind: 'Location' }] });
+
+    callTool.mockResolvedValueOnce({ dataSource: { id: 'main-st' } });
+    await store.getState().addResourceSource(ORG, { id: 'L1MAIN', name: 'Main St', kind: 'Location' });
+    expect(callTool).toHaveBeenLastCalledWith('save_data_source', {
+      name: 'Main St',
+      format: 'json-table',
+      connectionId: 'con_sq',
+      resource: 'L1MAIN',
+      idempotencyKey: expect.any(String),
+    });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: dataSourceKeys.all(ORG), exact: true });
+    expect(store.getState().integrations.picking).toBeNull();
+  });
+
+  it('says why the locations could not be read, and keeps the dialog open', async () => {
+    const { store } = makeStore();
+    callTool.mockRejectedValueOnce(new Refusal('conflict', 'the provider no longer accepts this connection; connect the account again'));
+    await store.getState().pickResource(connection);
+    expect(store.getState().integrations).toMatchObject({
+      picking: { connection, resources: null },
+      error: 'the provider no longer accepts this connection; connect the account again',
     });
   });
 });

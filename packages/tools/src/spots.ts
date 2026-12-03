@@ -8,65 +8,29 @@
  * holds it back until then.
  */
 import { spotProblems } from '@signforge/compiler';
-import { bindingOf, DEFAULT_FIT, draftCheck, sampleAfterEdit, sampleData, sampleFieldsOf, unverified } from '@signforge/compiler/draft';
+import { DEFAULT_FIT, draftCheck, planMove, sampleAfterEdit, sampleData, sampleFieldsOf, unverified } from '@signforge/compiler/draft';
 import {
-  BINDING_PATH,
+  liveSources,
   missingColumns,
   readPath,
-  safeUrl,
-  TABLE_ROWS_PATH,
   templateKey,
   validateTableFeed,
-  type Binding,
   type SampleFields,
   type TableFeed,
   type TemplateManifest,
 } from '@signforge/contract';
 import { contentJson, draftChanged, published, StaleVersionError, type OrgScope, type SpotRow } from '@signforge/db';
-import { z } from 'zod';
-import { DECIDING, decidedMeanwhile, keptFor, shownVersion, spotContent } from './agent-drafts';
-import { id, idempotencyKey, ifVersion, name, orientation } from './fields';
-import { page, pageInput } from './paging';
-import { loadOrg, previewInput, spotDraft } from './publishing';
+import type { z } from 'zod';
+import { DECIDING, decidedMeanwhile, keptFor, spotContent } from './agent-drafts';
+import { page } from './paging';
+import { loadOrg, previewInput, spotDraft, storedBinding, type StoredBinding } from './publishing';
 import { defineTool, invalidFields, isAgent, notFound, ToolError } from './tool';
-import { outputs, SPOT_FITS, SPOT_KINDS, tableMapping, type SpotView } from './outputs';
+import { outputs, type SpotView } from './outputs';
+import { type bindings, inputs } from './inputs';
+import { madeBySpotEditor } from '@signforge/compiler/weather';
 
 /** A new image, video or URL spot's length when none is given. */
 const DEFAULT_MEDIA_MS = 10_000;
-
-const durationMs = z
-  .number()
-  .int()
-  .min(1000)
-  .max(24 * 3600_000)
-  .describe('How long the spot stays on screen, in ms');
-const data = z.record(z.string(), z.unknown()).describe("The template's field values by name, the whole set; one left out takes its default");
-const assets = z.record(z.string(), id('asset')).describe('Image fields to verified asset ids, by name, the whole set');
-const url = z.string().refine(safeUrl, 'must be an https URL').describe('An https page on another origin');
-const binding = z.object({
-  dataSourceId: id('data source'),
-  path: z
-    .string()
-    .max(200)
-    .regex(BINDING_PATH, 'must be a dot path such as current.temperature_2m')
-    .describe(`A dot path into the source's snapshot; numbers index arrays: daily.temperature_2m_max.0, items. With table, ${TABLE_ROWS_PATH}`),
-  table: tableMapping.optional(),
-});
-const bindings = z
-  .record(z.string(), binding)
-  .describe(
-    "Template fields bound to the organization's data sources, by field name: the whole set, replacing the draft's ({} unbinds every field). describe(spot) says how binding works",
-  );
-
-/** The fields that belong to one kind of spot (KIND_FIELDS), as save_spot takes them. */
-const kindInput = {
-  data: data.optional(),
-  assets: assets.optional(),
-  bindings: bindings.optional(),
-  assetId: id('asset').optional(),
-  fit: z.enum(SPOT_FITS).optional(),
-  url: url.optional(),
-};
 
 /** A JSON column as the repository stored it. */
 function parsed<T>(text: string | null): T | null {
@@ -97,7 +61,16 @@ async function requireVersion(org: OrgScope, templateVersionId: string) {
   if (!v) throw notFound('template version', templateVersionId);
   // Registering checked it (register_template_version).
   const manifest: TemplateManifest = JSON.parse(v.manifestJson);
-  return { key: templateKey(manifest, v.orgId ?? 'base'), manifest, html: v.bundleSha256 };
+  return { key: templateKey(manifest, v.orgId ?? 'base'), manifest, html: v.bundleSha256, templateId: v.templateId, status: v.status };
+}
+
+/** Where a Version move (#451) may go: an approved version of the spot's own template, newer or older. */
+async function moveTarget(org: OrgScope, from: Awaited<ReturnType<typeof requireVersion>>, templateVersionId: string) {
+  const to = await requireVersion(org, templateVersionId);
+  if (to.templateId !== from.templateId)
+    throw invalid('templateVersionId', [`${to.key} is another template's version: a spot moves only between versions of its own (${from.key})`]);
+  if (to.status !== 'approved') throw invalid('templateVersionId', [`${to.key} is ${to.status}: a spot moves only to an approved version`]);
+  return to;
 }
 
 const invalid = (path: string, problems: string[]) =>
@@ -114,7 +87,7 @@ const invalid = (path: string, problems: string[]) =>
  */
 function checkTemplateDraft(
   t: { key: string; manifest: TemplateManifest; html: string },
-  draft: { durationMs: number; data: Record<string, unknown>; assets: Record<string, string>; bindings: Record<string, Binding> },
+  draft: { durationMs: number; data: Record<string, unknown>; assets: Record<string, string>; bindings: Record<string, StoredBinding> },
 ) {
   const checked = draftCheck(t.manifest.fields, draft);
   for (const name of Object.keys(draft.assets))
@@ -132,6 +105,8 @@ function checkTemplateDraft(
     },
     { [t.key]: { manifest: { ...t.manifest, fields: checked.fields }, html: t.html } },
   );
+  const places = placeProblems(t.manifest, draft.bindings);
+  if (places.length) throw invalid('bindings', places);
   const range = problems.filter((p) => p.startsWith('duration'));
   if (range.length) throw invalid('durationMs', range);
   const bound = problems.filter((p) => p.startsWith('binding') || p.endsWith('cannot be bound to live data'));
@@ -140,7 +115,28 @@ function checkTemplateDraft(
 }
 
 /**
- * What a news (`rss`), calendar (`ical`) or table (`csv`, `json-table`) source's snapshot holds,
+ * What is wrong with the bindings' `place` (#241): it is for an Open-Meteo source's fields bound to a weather source
+ * the spot editor made from a place (the place sources stand in for one by its units), and one source's fields all say
+ * the same, since its forecast and its place field come from one place.
+ */
+function placeProblems(m: TemplateManifest, bindings: Record<string, StoredBinding>): string[] {
+  const problems: string[] = [];
+  const weather = Object.values(m.live ? liveSources(m.live) : {}).filter((live) => live.source === 'open-meteo');
+  for (const [field, b] of Object.entries(bindings)) {
+    if (!b.place) continue;
+    if (!weather.some((live) => field in live.fields)) problems.push(`binding for "${field}": place is for a weather field only`);
+    else if (!madeBySpotEditor(b.source)) problems.push(`binding for "${field}": ${b.source} was not made from a place, so it cannot follow each screen's`);
+  }
+  for (const live of weather) {
+    const bound = Object.keys(live.fields).flatMap((f) => (bindings[f] ? [bindings[f].place ?? 'source'] : []));
+    if (new Set(bound).size > 1)
+      problems.push(`the fields of one weather source all show each screen's place, or none does: ${Object.keys(live.fields).join(', ')}`);
+  }
+  return problems;
+}
+
+/**
+ * What a news (`rss`), calendar (`ical`) or table (`csv`, `json-table`, `push-table`) source's snapshot holds,
  * one row of each list: the server converts those feeds to the contract's `NewsFeed`,
  * `CalendarFeed` and `TableFeed`, so a path the shape lacks never finds a value. A JSON source's
  * shape is its feed's, unknown until it is polled.
@@ -151,6 +147,7 @@ const FEED_SHAPES = {
   ical: { what: 'a calendar feed', shape: { events: [{ title: '', start: '', end: '', allDay: false, location: '', organizer: '' }] } },
   csv: TABLE_SHAPE,
   'json-table': TABLE_SHAPE,
+  'push-table': TABLE_SHAPE,
 } as const;
 const isFeedShaped = (format: string | undefined): format is keyof typeof FEED_SHAPES => format !== undefined && Object.hasOwn(FEED_SHAPES, format);
 
@@ -170,7 +167,7 @@ const reaches = (shape: unknown, path: string) => readPath(shape, path.replace(/
  * and each path one its feed's shape has. A table binding's source must be a table, and once it
  * has been read, have every column the mapping names. Undefined when the input has none.
  */
-async function bindingsOf(org: OrgScope, input: z.infer<typeof bindings> | undefined): Promise<Record<string, Binding> | undefined> {
+async function bindingsOf(org: OrgScope, input: z.infer<typeof bindings> | undefined): Promise<Record<string, StoredBinding> | undefined> {
   if (!input) return undefined;
   const ids = [...new Set(Object.values(input).map((b) => b.dataSourceId))];
   const sources = new Map((await Promise.all(ids.map((i) => org.dataSources.get(i)))).flatMap((d) => (d ? [[d.id, d] as const] : [])));
@@ -182,7 +179,7 @@ async function bindingsOf(org: OrgScope, input: z.infer<typeof bindings> | undef
     const feed = isFeedShaped(format) ? FEED_SHAPES[format] : undefined;
     if (table) {
       if (feed !== TABLE_SHAPE)
-        problems.push(`binding for "${field}": ${dataSourceId} is ${feed?.what ?? `a ${format} source`}, not a table (csv or json-table)`);
+        problems.push(`binding for "${field}": ${dataSourceId} is ${feed?.what ?? `a ${format} source`}, not a table (csv, json-table or push-table)`);
       else {
         const columns = await columnsOf(org, dataSourceId);
         const missing = columns ? missingColumns(columns, table) : [];
@@ -193,11 +190,11 @@ async function bindingsOf(org: OrgScope, input: z.infer<typeof bindings> | undef
       problems.push(`${dataSourceId} is ${feed.what}, which has no ${path} (it has ${Object.keys(feed.shape).join(', ')})`);
   }
   if (problems.length) throw invalid('bindings', problems);
-  return Object.fromEntries(Object.entries(input).map(([field, b]) => [field, bindingOf(b)]));
+  return Object.fromEntries(Object.entries(input).map(([field, b]) => [field, storedBinding(b)]));
 }
 
 /** Bindings for the row: none is stored as no bindings at all. */
-const bindingsJson = (b: Record<string, Binding>) => (Object.keys(b).length ? JSON.stringify(b) : null);
+const bindingsJson = (b: Record<string, StoredBinding>) => (Object.keys(b).length ? JSON.stringify(b) : null);
 
 /** Fields that belong to one kind of spot only. */
 const KIND_FIELDS = { template: ['data', 'assets', 'bindings'], image: ['assetId', 'fit'], video: ['assetId', 'fit'], url: ['url'] } as const;
@@ -230,11 +227,7 @@ const listSpots = defineTool({
   scope: 'content:read',
   minRole: 'viewer',
   mutates: false,
-  input: z.object({
-    ...pageInput,
-    kind: z.enum(SPOT_KINDS).optional().describe('Only spots of this kind'),
-    unpublished: z.boolean().optional().describe('Only those whose draft differs from what is published (never published included)'),
-  }),
+  input: inputs.list_spots,
   output: outputs.list_spots,
   example: {},
   handler: async ({ org, input }) => {
@@ -251,7 +244,7 @@ const getSpot = defineTool({
   scope: 'content:read',
   minRole: 'viewer',
   mutates: false,
-  input: z.object({ spotId: id('spot'), published: z.boolean().optional().describe("The version screens have, not the draft's") }),
+  input: inputs.get_spot,
   output: outputs.get_spot,
   example: { spotId: 'spt_example' },
   handler: async ({ org, input }) => {
@@ -267,28 +260,17 @@ const getSpot = defineTool({
 const saveSpot = defineTool({
   name: 'save_spot',
   description:
-    "Create a spot as a draft, or change one's draft. Without spotId, a name, a kind and an idempotencyKey: kind template, a templateVersionId (an approved version from read) with optional data and assets; kind image or video, an assetId and a fit; kind url, an https url. With spotId and the ifVersion you read, the fields you give change, each of data, assets and bindings as a whole set. describe(spot) has the rules: defaults, the template's checks, what is fixed once made, sample copy and bindings. Returns { spot }.",
+    "Create a spot as a draft, or change one's draft. Without spotId, a name, a kind and an idempotencyKey: kind template, a templateVersionId (an approved version from read) with optional data and assets; kind image or video, an assetId and a fit; kind url, an https url. With spotId and the ifVersion you read, the fields you give change, each of data, assets and bindings as a whole set. describe(spot) has the rules: defaults, the template's checks, version moves, what is fixed once made, sample copy and bindings. Returns { spot, dropped }.",
   scope: 'content:draft',
   minRole: 'editor',
   mutates: true,
   idempotent: true,
   partialAgents: "an agent's edit is its proposal (#116), held to the version it read",
   // Strict, as every save is: a field it does not take is refused by name, not dropped (review of #499).
-  input: z.strictObject({
-    spotId: id('spot').optional().describe('The spot to change; omit to create one'),
-    name: name('spot').optional(),
-    kind: z.enum(SPOT_KINDS).optional().describe("A new spot's kind; fixed once made"),
-    durationMs: durationMs.optional(),
-    templateVersionId: id('template version').optional().describe("A new template spot's template version; fixed once made"),
-    ...kindInput,
-    sample: z.boolean().optional().describe("A new template spot: start with the template's sample copy in place of data (describe(spot))"),
-    ifVersion,
-    idempotencyKey,
-  }),
+  input: inputs.save_spot,
   output: outputs.save_spot,
   example: { name: 'Fresh picked', kind: 'template', templateVersionId: 'tpv_example', data: { title: 'Fresh picked' } },
-  // Behind the drawer's card, a refused press has no output (`refusedPress`): no target then, for a new spot.
-  target: (input, output: { spot: { id: string } } | undefined) => {
+  target: (input, output) => {
     const spotId = input.spotId ?? output?.spot.id;
     return spotId === undefined ? undefined : { kind: 'spot', id: spotId };
   },
@@ -321,62 +303,70 @@ const saveSpot = defineTool({
             sampleFieldsJson: sample && JSON.stringify(sample),
           }),
         );
-        return { spot: spotView(row) };
+        return { spot: spotView(row), dropped: [] };
       }
       if (input.templateVersionId) throw invalid('templateVersionId', [`a ${kind} spot has no template`]);
       const durationMs = input.durationMs ?? DEFAULT_MEDIA_MS;
       if (kind === 'url') {
         if (!input.url) throw invalid('url', ['a url spot needs a url']);
-        return { spot: spotView(write(await org.spots.stage.insert({ name, kind: 'url', durationMs, url: input.url }))) };
+        return { spot: spotView(write(await org.spots.stage.insert({ name, kind: 'url', durationMs, url: input.url }))), dropped: [] };
       }
       if (!input.assetId) throw invalid('assetId', [`a ${kind} spot needs an assetId`]);
       await checkMedia(org, kind, input.assetId);
       return {
         spot: spotView(write(await org.spots.stage.insert({ name, kind, durationMs, assetId: input.assetId, fit: input.fit ?? DEFAULT_FIT }))),
+        dropped: [],
       };
     }
-    for (const fixed of ['kind', 'templateVersionId', 'sample'] as const)
+    for (const fixed of ['kind', 'sample'] as const)
       if (input[fixed] !== undefined) throw invalid(fixed, [`a spot's ${fixed} is fixed once made: create another spot for another`]);
     // An edit that changes nothing writes nothing to guard it, so it is refused, as save_playlist's is (review of #410).
-    if (![name, input.durationMs, input.data, input.assets, input.bindings, input.assetId, input.fit, input.url].some((x) => x !== undefined))
+    if (
+      ![name, input.durationMs, input.templateVersionId, input.data, input.assets, input.bindings, input.assetId, input.fit, input.url].some(
+        (x) => x !== undefined,
+      )
+    )
       throw invalid('spotId', ['nothing to change']);
     const row = await requireSpot(org, spotId);
     refuseOtherKinds(row.kind, input);
+    if (input.templateVersionId !== undefined && row.kind !== 'template') throw invalid('templateVersionId', [`a ${row.kind} spot has no template`]);
     const bound = await bindingsOf(org, input.bindings);
-    const t = row.kind === 'template' && row.templateVersionId ? await requireVersion(org, row.templateVersionId) : null;
-    if (t) {
-      checkTemplateDraft(t, {
-        durationMs: input.durationMs ?? row.durationMs,
-        data: input.data ?? parsed(row.dataJson) ?? {},
-        assets: input.assets ?? parsed(row.assetMapJson) ?? {},
-        bindings: bound ?? parsed(row.bindingsJson) ?? {},
-      });
-    }
+    const from = row.kind === 'template' && row.templateVersionId ? await requireVersion(org, row.templateVersionId) : null;
+    // A Version move (#451): to the same version is none.
+    const to =
+      from && input.templateVersionId && input.templateVersionId !== row.templateVersionId ? await moveTarget(org, from, input.templateVersionId) : null;
+    const was = {
+      data: parsed<Record<string, unknown>>(row.dataJson) ?? {},
+      assets: parsed<Record<string, string>>(row.assetMapJson) ?? {},
+      bindings: parsed<Record<string, StoredBinding>>(row.bindingsJson) ?? {},
+      sample: parsed<SampleFields>(row.sampleFieldsJson),
+    };
+    const moved = from && to ? planMove(was, from.manifest, to.manifest) : { ...was, dropped: [] };
+    const t = to ?? from;
+    const content = { data: input.data ?? moved.data, assets: input.assets ?? moved.assets, bindings: bound ?? moved.bindings };
+    if (t) checkTemplateDraft(t, { durationMs: input.durationMs ?? row.durationMs, ...content });
     if ((row.kind === 'image' || row.kind === 'video') && input.assetId) await checkMedia(org, row.kind, input.assetId);
     // A sample field this edit changes, or binds, is the person's now (#360).
-    const sample = parsed<SampleFields>(row.sampleFieldsJson);
-    const left =
-      sample &&
-      sampleAfterEdit(
-        sample,
-        t?.manifest.fields ?? {},
-        { data: parsed(row.dataJson) ?? {} },
-        { data: input.data ?? parsed(row.dataJson) ?? {}, bindings: bound ?? parsed(row.bindingsJson) ?? {} },
-      );
+    const left = moved.sample && sampleAfterEdit(moved.sample, t?.manifest.fields ?? {}, { data: moved.data }, content);
     const patch = {
       name: input.name,
       durationMs: input.durationMs,
-      dataJson: input.data && JSON.stringify(input.data),
-      assetMapJson: input.assets && JSON.stringify(input.assets),
-      bindingsJson: bound && bindingsJson(bound),
+      // A move writes the content it planned, whatever the input left out.
+      templateVersionId: to ? input.templateVersionId : undefined,
+      dataJson: input.data || to ? JSON.stringify(content.data) : undefined,
+      assetMapJson: input.assets || to ? JSON.stringify(content.assets) : undefined,
+      bindingsJson: bound || to ? bindingsJson(content.bindings) : undefined,
       assetId: input.assetId,
       fit: input.fit,
       url: input.url,
-      ...(sample && { sampleFieldsJson: left && JSON.stringify(left) }),
+      ...(was.sample && { sampleFieldsJson: left && JSON.stringify(left) }),
     };
     // An agent's edit is its proposal (#116): the draft it replaces is kept beside it, so it is held to the version read.
     write(await keptFor(org, actor, 'spot', row));
-    return { spot: spotView(write(await org.spots.stage.update(row, patch, input.ifVersion ?? (isAgent(actor) ? row.rowVersion : undefined)))) };
+    return {
+      spot: spotView(write(await org.spots.stage.update(row, patch, input.ifVersion ?? (isAgent(actor) ? row.rowVersion : undefined)))),
+      dropped: moved.dropped,
+    };
   },
 });
 
@@ -387,15 +377,12 @@ async function spotAt(org: OrgScope, spotId: string, version: number) {
   return row;
 }
 
-/** Reject's and Keep's input: the spot, at the version shown. */
-const decideSpotInput = z.object({ spotId: id('spot'), ifVersion: shownVersion });
-
 const revertSpotDraft = defineTool({
   name: 'revert_spot_draft',
   description:
     "Reject an agent's draft of a spot (#116): the draft goes back to the one the agent wrote over (the person's, or as published), with its sample-text marks, and the agent's is kept beside it; the same call again puts the agent's back (its Undo). Refused with a conflict if neither is kept (no agent's draft to reject), and if the spot changed since ifVersion. People only. Returns { spot, rejected }.",
   ...DECIDING,
-  input: decideSpotInput,
+  input: inputs.revert_spot_draft,
   output: outputs.revert_spot_draft,
   example: { spotId: 'spt_example', ifVersion: 3 },
   target: (input) => ({ kind: 'spot', id: input.spotId }),
@@ -425,7 +412,7 @@ const keepSpotDraft = defineTool({
   description:
     "Keep an agent's draft of a spot as the draft (#116): it is no longer a proposal, and the draft it was written over is let go. The draft is not changed and not published. Refused with a conflict if it is not an agent's proposal, or the spot changed since ifVersion. People only. Returns { spot }.",
   ...DECIDING,
-  input: decideSpotInput,
+  input: inputs.keep_spot_draft,
   output: outputs.keep_spot_draft,
   example: { spotId: 'spt_example', ifVersion: 3 },
   target: (input) => ({ kind: 'spot', id: input.spotId }),
@@ -448,7 +435,7 @@ const getSpotPreview = defineTool({
   scope: 'content:read',
   minRole: 'viewer',
   mutates: false,
-  input: z.object({ orientation, templateVersionId: id('template version').optional(), brandKitId: id('brand kit').optional() }),
+  input: inputs.get_spot_preview,
   output: outputs.get_spot_preview,
   example: { orientation: 'landscape', templateVersionId: 'tpv_example', brandKitId: 'bk_example' },
   handler: async ({ org, input }) => {
@@ -483,7 +470,7 @@ const deleteSpot = defineTool({
   mutates: true,
   // #242: deleting is a person's choice, as its confirmation in the spot editor says; no ticket gives it to an agent.
   people: true,
-  input: z.object({ spotId: id('spot'), ifVersion }),
+  input: inputs.delete_spot,
   output: outputs.delete_spot,
   example: { spotId: 'spt_example' },
   target: (input) => ({ kind: 'spot', id: input.spotId }),

@@ -12,18 +12,18 @@ import { DownloadIcon, LoaderCircleIcon, RotateCwIcon } from 'lucide-react';
 import { useDeferredValue, useId, useMemo, type MouseEvent, type SubmitEvent } from 'react';
 import { EditorFields } from '~/components/editor';
 import { PageHeader } from '~/components/page';
-import { SettingsNav } from '~/components/settings/parts';
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import {
   ACTION_GROUPS,
   auditInput,
   auditTime,
   csvRow,
-  detailText,
+  detailWords,
   isWhen,
+  knownNames,
   TARGET_KINDS,
   targetLabel,
   viaText,
@@ -31,8 +31,10 @@ import {
   whatText,
   WHENS,
   WHO_OPTIONS,
+  targetName,
   whoText,
   type AuditEntry,
+  type AuditWords,
   type AuditFilters,
 } from '~/lib/audit';
 import { useNow, useOrgId } from '~/lib/live';
@@ -107,100 +109,98 @@ function AuditLogPage() {
   const names = useMemo(() => new Map(members.map((m) => [m.userId, m.user.name || m.user.email])), [members]);
   const entries = data.pages.flatMap((p) => p.entries);
   const timezone = settings?.timezone ?? 'UTC';
+  const words = { known: knownNames(entries, names), time: (t: number) => auditTime(t, timezone, now) };
   const kept = settings ? ` Kept ${settings.auditRetentionDays} days.` : '';
   const filtered = Object.values(search).some(Boolean) || query !== '';
 
   return (
-    <div className="flex flex-col gap-6 lg:flex-row lg:gap-8">
-      <SettingsNav />
-      <div className="min-w-0 flex-1 space-y-4">
-        <PageHeader title="Audit log" description={`Every change by a person, agent or screen.${kept} Times in ${timezone}.`}>
-          <EditorFields>
-            <Button
-              variant="outline"
-              disabled={exporting}
-              onClick={() => void exportAuditLog(auditInput(shownSearch, shownQuery, Date.now()), (e) => csvRow(e, names))}
-            >
-              {exporting ? <LoaderCircleIcon className="animate-spin" aria-hidden /> : <DownloadIcon aria-hidden />} Export CSV
-            </Button>
-          </EditorFields>
-        </PageHeader>
-        <p role="status" className={cn('text-sm empty:hidden', exportNote?.failed ? 'font-medium text-destructive' : 'text-muted-foreground')}>
-          {exportNote?.text}
+    <div className="space-y-4">
+      <PageHeader title="Audit log" description={`Every change by a person, agent or screen.${kept} Times in ${timezone}.`}>
+        <EditorFields>
+          <Button
+            variant="outline"
+            disabled={exporting}
+            onClick={() => void exportAuditLog(auditInput(shownSearch, shownQuery, Date.now()), (e) => csvRow(e, names))}
+          >
+            {exporting ? <LoaderCircleIcon className="animate-spin" aria-hidden /> : <DownloadIcon aria-hidden />} Export CSV
+          </Button>
+        </EditorFields>
+      </PageHeader>
+      <p role="status" className={cn('text-sm empty:hidden', exportNote?.failed ? 'font-medium text-destructive' : 'text-muted-foreground')}>
+        {exportNote?.text}
+      </p>
+
+      <Filters members={members.map((m) => ({ id: m.userId, name: names.get(m.userId) ?? m.userId }))} />
+
+      {search.targetId && (
+        <p className="text-sm">
+          Only {targetLabel(search.target ?? '')} {words.known.get(search.targetId) ?? <span className="font-mono text-meta">{search.targetId}</span>}.{' '}
+          <Link from="/audit" to="/audit" search={({ targetId: _, ...rest }) => rest} className="font-medium text-primary underline-offset-4 hover:underline">
+            Show every {targetLabel(search.target ?? '').toLowerCase()}
+          </Link>
         </p>
+      )}
 
-        <Filters members={members.map((m) => ({ id: m.userId, name: names.get(m.userId) ?? m.userId }))} />
-
-        {search.targetId && (
-          <p className="text-sm">
-            Only {targetLabel(search.target ?? '')} <span className="font-mono text-meta">{search.targetId}</span>.{' '}
-            <Link from="/audit" to="/audit" search={({ targetId: _, ...rest }) => rest} className="font-medium text-primary underline-offset-4 hover:underline">
-              Show every {targetLabel(search.target ?? '').toLowerCase()}
-            </Link>
-          </p>
-        )}
-
-        {entries.length ? (
-          <div aria-busy={updating || undefined} className={cn('overflow-x-auto rounded-xl border bg-card', updating && 'opacity-60')}>
-            <table className="w-full border-collapse text-md sm:min-w-[44rem]">
-              <thead className="bg-muted/60 text-left text-sm text-muted-foreground">
-                <tr>
-                  <th scope="col" className="w-24 px-3 py-2 font-semibold">
-                    Time
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-semibold">
-                    Who
-                  </th>
-                  <th scope="col" className="px-3 py-2 font-semibold">
-                    What
-                  </th>
-                  <th scope="col" className="hidden px-3 py-2 font-semibold sm:table-cell">
-                    Target
-                  </th>
-                  <th scope="col" className="hidden px-3 py-2 font-semibold sm:table-cell">
-                    Via
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {entries.map((e, i) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: entries carry no id (#77) and a row holds no state, so a shifted key only redraws its text.
-                  <EntryRow key={`${e.at}-${i}`} entry={e} who={whoText(e, names, me)} time={auditTime(e.at, timezone, now)} />
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="rounded-xl border bg-card p-8 text-center text-muted-foreground">
-            {filtered ? 'Nothing matches these filters.' : 'Nothing has been changed yet. Changes appear here as they are made.'}
-          </p>
-        )}
-
-        {isFetchNextPageError && (
-          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm font-medium text-destructive">
-            Could not load older entries: {error?.message}
-            {/* The loader reads only the unsearched log again, so a search is read again here. */}
-            <Button type="button" variant="outline" size="sm" onClick={() => void router.invalidate().then(() => (query ? refetch() : undefined))}>
-              <RotateCwIcon aria-hidden /> Reload
-            </Button>
-          </div>
-        )}
-        <div className="flex flex-wrap items-center justify-between gap-3 text-md">
-          <span id={countId} tabIndex={-1} role="status" className="text-muted-foreground outline-none">
-            Showing {entries.length} {entries.length === 1 ? 'entry' : 'entries'}
-            {entries.length > 0 && !hasNextPage ? ', all there are' : ''}
-          </span>
-          {hasNextPage && (
-            <Button
-              variant="outline"
-              disabled={isFetchingNextPage}
-              // The last page takes the button away: focus moves to the count, which says it is all there is.
-              onClick={() => void fetchNextPage().then((r) => r.hasNextPage || document.getElementById(countId)?.focus())}
-            >
-              {isFetchingNextPage && <LoaderCircleIcon className="animate-spin" aria-hidden />} Load older
-            </Button>
-          )}
+      {entries.length ? (
+        <div aria-busy={updating || undefined} className={cn('overflow-x-auto rounded-xl border bg-card', updating && 'opacity-60')}>
+          <table className="w-full border-collapse text-md sm:min-w-[44rem]">
+            <thead className="bg-muted/60 text-left text-sm text-muted-foreground">
+              <tr>
+                <th scope="col" className="w-24 px-3 py-2 font-semibold">
+                  Time
+                </th>
+                <th scope="col" className="px-3 py-2 font-semibold">
+                  Who
+                </th>
+                <th scope="col" className="px-3 py-2 font-semibold">
+                  What
+                </th>
+                <th scope="col" className="hidden px-3 py-2 font-semibold sm:table-cell">
+                  Target
+                </th>
+                <th scope="col" className="hidden px-3 py-2 font-semibold sm:table-cell">
+                  Via
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map((e, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: entries carry no id (#77) and a row holds no state, so a shifted key only redraws its text.
+                <EntryRow key={`${e.at}-${i}`} entry={e} who={whoText(e, names, me)} words={words} />
+              ))}
+            </tbody>
+          </table>
         </div>
+      ) : (
+        <p className="rounded-xl border bg-card p-8 text-center text-muted-foreground">
+          {filtered ? 'Nothing matches these filters.' : 'Nothing has been changed yet. Changes appear here as they are made.'}
+        </p>
+      )}
+
+      {isFetchNextPageError && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm font-medium text-destructive">
+          Could not load older entries: {error?.message}
+          {/* The loader reads only the unsearched log again, so a search is read again here. */}
+          <Button type="button" variant="outline" size="sm" onClick={() => void router.invalidate().then(() => (query ? refetch() : undefined))}>
+            <RotateCwIcon aria-hidden /> Reload
+          </Button>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3 text-md">
+        <span id={countId} tabIndex={-1} role="status" className="text-muted-foreground outline-none">
+          Showing {entries.length} {entries.length === 1 ? 'entry' : 'entries'}
+          {entries.length > 0 && !hasNextPage ? ', all there are' : ''}
+        </span>
+        {hasNextPage && (
+          <Button
+            variant="outline"
+            disabled={isFetchingNextPage}
+            // The last page takes the button away: focus moves to the count, which says it is all there is.
+            onClick={() => void fetchNextPage().then((r) => r.hasNextPage || document.getElementById(countId)?.focus())}
+          >
+            {isFetchingNextPage && <LoaderCircleIcon className="animate-spin" aria-hidden />} Load older
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -210,27 +210,30 @@ function AuditLogPage() {
 const ACTOR_COLOR: Record<AuditEntry['actor']['kind'], string> = { user: '', system: '', agent: 'text-actor-agent', device: 'text-actor-device' };
 const actorColor = (e: AuditEntry) => (e.actor.clientId === CMS_AGENT ? 'text-actor-agent' : ACTOR_COLOR[e.actor.kind]);
 
-function EntryRow({ entry: e, who, time }: { entry: AuditEntry; who: string; time: string }) {
-  const detail = detailText(e);
+function EntryRow({ entry: e, who, words }: { entry: AuditEntry; who: string; words: AuditWords }) {
+  const detail = detailWords(e, words);
+  const name = targetName(e, words.known);
   return (
     <tr className={cn('border-t align-top', e.detail.refused !== undefined && 'bg-accent/50')}>
       <td className="px-3 py-2 text-meta whitespace-nowrap text-muted-foreground tabular-nums">
-        <time dateTime={new Date(e.at).toISOString()}>{time}</time>
+        <time dateTime={new Date(e.at).toISOString()}>{words.time(e.at)}</time>
       </td>
       <td className={cn('px-3 py-2 font-semibold whitespace-nowrap', actorColor(e))}>{who}</td>
       <td className="px-3 py-2">
         {whatText(e)}
         {/* In <bdi>: what a tool was given (an agent's reason for its publish request) cannot reorder the row around it. */}
         {detail && (
-          <span className="mt-0.5 block text-meta break-all text-muted-foreground">
+          <span className="mt-0.5 block text-meta wrap-anywhere text-muted-foreground">
             <bdi>{detail}</bdi>
           </span>
         )}
         {/* Phones have no room for the last two columns: they read under what was done. */}
-        <span className="mt-0.5 block text-sm break-all text-muted-foreground sm:hidden">
+        <span className="mt-0.5 block text-sm wrap-anywhere text-muted-foreground sm:hidden">
           {e.target && (
             <>
-              {targetLabel(e.target.kind)} <TargetLink target={e.target} className="inline" />
+              {name && `${targetLabel(e.target.kind)} `}
+              {/* Underlined: in a line of text, colour alone does not mark a link (WCAG 1.4.1). */}
+              <TargetLink target={e.target} name={name} className="inline underline" />
               {' · '}
             </>
           )}
@@ -240,8 +243,8 @@ function EntryRow({ entry: e, who, time }: { entry: AuditEntry; who: string; tim
       <td className="hidden px-3 py-2 sm:table-cell">
         {e.target && (
           <>
-            {targetLabel(e.target.kind)}
-            <TargetLink target={e.target} className="block" />
+            {name && targetLabel(e.target.kind)}
+            <TargetLink target={e.target} name={name} className="block" />
           </>
         )}
       </td>
@@ -250,17 +253,18 @@ function EntryRow({ entry: e, who, time }: { entry: AuditEntry; who: string; tim
   );
 }
 
-/** A target's id, narrowing the log to that one thing. */
-function TargetLink({ target, className }: { target: { kind: string; id: string }; className: string }) {
+/** A target by name, or by its kind when the log never named it, narrowing the log to that one thing; its id in the title. */
+function TargetLink({ target, name, className }: { target: { kind: string; id: string }; name: string | undefined; className: string }) {
   return (
     <Link
       from="/audit"
       to="/audit"
       search={(s) => ({ ...s, target: target.kind, targetId: target.id })}
-      className={cn('font-mono text-meta break-all text-primary underline-offset-4 hover:underline', className)}
-      aria-label={`Only ${targetLabel(target.kind).toLowerCase()} ${target.id}`}
+      className={cn('wrap-anywhere text-primary underline-offset-4 hover:underline', className)}
+      title={target.id}
+      aria-label={`Only ${targetLabel(target.kind).toLowerCase()} ${name ?? target.id}`}
     >
-      {target.id}
+      {name ?? targetLabel(target.kind)}
     </Link>
   );
 }
@@ -296,60 +300,50 @@ function Filters({ members }: { members: { id: string; name: string }[] }) {
         <EditorFields>
           <div className="grid w-full gap-1.5 sm:w-52">
             <Label htmlFor={`${id}-who`}>Who</Label>
-            <NativeSelect className="w-full" id={`${id}-who`} value={search.who ?? ''} onChange={(e) => set('who', e.target.value)}>
-              <option value="">Everyone</option>
-              {WHO_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-              {members.length > 0 && (
-                <optgroup label="Members">
-                  {members.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </NativeSelect>
+            <Select
+              className="w-full"
+              id={`${id}-who`}
+              value={search.who ?? ''}
+              onValueChange={(chosen) => set('who', chosen)}
+              options={[
+                { value: '', label: 'Everyone' },
+                ...WHO_OPTIONS,
+                ...(members.length > 0 ? [{ group: 'Members', options: members.map((m) => ({ value: m.id, label: m.name })) }] : []),
+              ]}
+            />
           </div>
           <div className="grid w-full gap-1.5 sm:w-52">
             <Label htmlFor={`${id}-what`}>What</Label>
-            <NativeSelect className="w-full" id={`${id}-what`} value={search.what ?? ''} onChange={(e) => set('what', e.target.value)}>
-              <option value="">All changes</option>
-              {ACTION_GROUPS.map((g) => (
-                <optgroup key={g.group} label={g.group}>
-                  {g.actions.map((a) => (
-                    <option key={a.value} value={a.value}>
-                      {g.group}: {a.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </NativeSelect>
+            <Select
+              className="w-full"
+              id={`${id}-what`}
+              value={search.what ?? ''}
+              onValueChange={(chosen) => set('what', chosen)}
+              options={[
+                { value: '', label: 'All changes' },
+                ...ACTION_GROUPS.map((g) => ({ group: g.group, options: g.actions.map((a) => ({ value: a.value, label: `${g.group}: ${a.label}` })) })),
+              ]}
+            />
           </div>
           <div className="grid w-[calc(50%-0.375rem)] gap-1.5 sm:w-40">
             <Label htmlFor={`${id}-target`}>Target</Label>
-            <NativeSelect className="w-full" id={`${id}-target`} value={search.target ?? ''} onChange={(e) => set('target', e.target.value)}>
-              <option value="">Everything</option>
-              {TARGET_KINDS.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select
+              className="w-full"
+              id={`${id}-target`}
+              value={search.target ?? ''}
+              onValueChange={(chosen) => set('target', chosen)}
+              options={[{ value: '', label: 'Everything' }, ...TARGET_KINDS]}
+            />
           </div>
           <div className="grid w-[calc(50%-0.375rem)] gap-1.5 sm:w-40">
             <Label htmlFor={`${id}-when`}>When</Label>
-            <NativeSelect className="w-full" id={`${id}-when`} value={search.when ?? ''} onChange={(e) => set('when', e.target.value)}>
-              <option value="">Any time</option>
-              {WHENS.map((w) => (
-                <option key={w.value} value={w.value}>
-                  {w.label}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select
+              className="w-full"
+              id={`${id}-when`}
+              value={search.when ?? ''}
+              onValueChange={(chosen) => set('when', chosen)}
+              options={[{ value: '', label: 'Any time' }, ...WHENS]}
+            />
           </div>
           <div className="grid min-w-48 flex-1 gap-1.5">
             <Label htmlFor={`${id}-q`}>Search</Label>

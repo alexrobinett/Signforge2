@@ -6,7 +6,7 @@
  */
 import { Choice } from '~/components/ui/choice';
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import { CloudOffIcon, TriangleAlertIcon, XIcon } from 'lucide-react';
 import { SourcesDialog } from '~/components/integrations/sources-dialog';
 import { PageHeader } from '~/components/page';
@@ -21,6 +21,7 @@ import {
   AlertDialogTitle,
 } from '~/components/ui/alert-dialog';
 import { Button } from '~/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '~/components/ui/dialog';
 import { Input } from '~/components/ui/input';
 import {
   CATALOGUE,
@@ -33,10 +34,11 @@ import {
   FIX_WORD,
   failingWords,
   hasAddress,
+  isPush,
   weatherFixWords,
   isShow,
-  KIND_WORD,
   kindOf,
+  kindWord,
   type ListedSource,
   providerName,
   SHOW,
@@ -127,6 +129,10 @@ function IntegrationsPage() {
   const all = CATALOGUE.flatMap((g) => g.items);
   const groups = CATALOGUE.map((g) => ({ ...g, items: g.items.filter((c) => shows(c, show, q, sources)) })).filter((g) => g.items.length);
   const notice = connectionNotice(search, connections);
+  // Back from Google's consent: the connector's own setup goes on with the account just connected.
+  const connected = connections.find((c) => c.id === search.connected);
+  const setupOf = connected && all.find((c) => c.setup?.provider === connected.provider)?.setup;
+  const setupAfter = connected && setupOf && canPublish ? { id: connected.id, setup: setupOf } : undefined;
   // One filled button on the page (#364): the first failing source's fix, else the first Connect shown, else none.
   const fixing = canFix && sources.some((s) => s.failures > 0 && hasAddress(s));
   const firstConnect = fixing ? undefined : groups.flatMap((g) => g.items).find((c) => actionOf(c, sources, canManage) === 'Connect')?.name;
@@ -142,7 +148,17 @@ function IntegrationsPage() {
             search.connectionError ? 'border-destructive/40 bg-card' : 'border-status-online/40 bg-card',
           )}
         >
-          <span className="flex-1">{notice}</span>
+          <span className="flex-1">
+            {notice}
+            {setupAfter && (
+              <>
+                {' '}
+                <Link to={setupAfter.setup.to} search={{ connection: setupAfter.id }} className="font-semibold underline underline-offset-4">
+                  Pick its calendars
+                </Link>
+              </>
+            )}
+          </span>
           <Button
             variant="ghost"
             size="icon"
@@ -199,7 +215,15 @@ function IntegrationsPage() {
                 </div>
                 <ul>
                   {g.items.map((c) => (
-                    <ConnectorRow key={c.name} connector={c} sources={sources} canManage={canManage} primary={c.name === firstConnect} />
+                    <ConnectorRow
+                      key={c.name}
+                      connector={c}
+                      sources={sources}
+                      canManage={canManage}
+                      canSetUp={canPublish && !!c.setup && providers.includes(c.setup.provider)}
+                      offered={!c.setup || providers.includes(c.setup.provider)}
+                      primary={c.name === firstConnect}
+                    />
                   ))}
                 </ul>
               </section>
@@ -221,24 +245,30 @@ function IntegrationsPage() {
 }
 
 /**
- * What a connector's row offers: Manage (or View) its sources, Connect a feed or a calendar, or nothing.
- * Feeds and calendars are added here by their address; weather from a place, in a weather spot; a table in a menu board spot.
+ * What a connector's row offers: Manage (or View) its sources, Connect a feed, a calendar or a push source, or nothing.
+ * Feeds and calendars are added here by their address, push sources by name; weather from a place, in a weather spot; a table in a menu board spot.
  */
 function actionOf(c: Connector, sources: ListedSource[], canManage: boolean) {
   if (!c.kind) return null;
   if (sourcesOf(c, sources).length) return canManage ? 'Manage' : 'View';
-  return canManage && (c.kind === 'rss' || c.kind === 'ical') ? 'Connect' : null;
+  return canManage && (c.kind === 'rss' || c.kind === 'ical' || c.kind === 'push') ? 'Connect' : null;
 }
 
 function ConnectorRow({
   connector: c,
   sources,
   canManage,
+  canSetUp,
+  offered,
   primary,
 }: {
   connector: Connector;
   sources: ListedSource[];
   canManage: boolean;
+  /** A connector with a setup page of its own, offered here, for someone who may add its sources (they reach screens with no publish). */
+  canSetUp: boolean;
+  /** Whether this deployment offers it: a connector whose provider needs an OAuth client the owner has not added says so. */
+  offered: boolean;
   /** The page's one filled button (#364): the first Connect, while no source needs fixing. */
   primary: boolean;
 }) {
@@ -260,8 +290,9 @@ function ConnectorRow({
           {c.state !== 'built' && <span className="text-meta font-semibold text-muted-foreground">{STATE_WORD[c.state]}</span>}
         </span>
         <span className="text-md text-muted-foreground">{c.does}</span>
+        {!offered && <span className="text-sm text-muted-foreground">Not switched on for this SignForge yet.</span>}
       </span>
-      {(mine.length > 0 || action) && (
+      {(mine.length > 0 || action || canSetUp) && (
         <span className="col-start-2 flex items-center gap-3 sm:col-start-3 sm:justify-end sm:text-right">
           {kind && mine.length > 0 && (
             <span className={cn('text-sm tabular-nums', failing ? 'text-status-updating-foreground' : 'text-status-online-foreground')}>
@@ -276,6 +307,13 @@ function ConnectorRow({
               onClick={() => openSources(kind, { adding: action === 'Connect' })}
             >
               {action}
+            </Button>
+          )}
+          {canSetUp && c.setup && (
+            <Button asChild variant="outline" className="min-h-10 px-3.5 text-md font-semibold">
+              <Link to={c.setup.to} aria-label={`${mine.length ? 'Add calendars from' : 'Set up'} ${c.name}`}>
+                {mine.length ? 'Add calendars' : 'Set up'}
+              </Link>
             </Button>
           )}
         </span>
@@ -297,7 +335,7 @@ function FailingSources({ sources, clock, canManage, canFix }: { sources: Listed
     <Alert key={s.id} variant="destructive" role="alert" aria-labelledby={`failing-${s.id}`}>
       <TriangleAlertIcon aria-hidden />
       <AlertTitle id={`failing-${s.id}`} className="wrap-anywhere">
-        {KIND_WORD[s.format]} · {s.name}
+        {kindWord(s)} · {s.name}
       </AlertTitle>
       <AlertDescription className="text-foreground">
         <p>
@@ -305,13 +343,22 @@ function FailingSources({ sources, clock, canManage, canFix }: { sources: Listed
           {s.spots.length > 0 && ` It feeds ${s.spots.length === 1 ? 'the spot' : 'the spots'} ${s.spots.map((x) => x.name).join(', ')}.`}
         </p>
         {s.format === 'json' && <p>{weatherFixWords(s)}</p>}
+        {isPush(s) &&
+          (s.lastError === 'signature' ? (
+            <p>
+              If your system's pushes are arriving, someone else has this source's token: make new keys. If they are not, your system signs with the wrong
+              secret.
+            </p>
+          ) : (
+            <p>The fix is in the system that pushes it: its next good push clears this.</p>
+          ))}
         {canManage && !canFix && hasAddress(s) && <p className="text-sm">Only an owner can fix its address here: screens follow it without a publish.</p>}
         {canFix && hasAddress(s) && (
           <Button
             type="button"
             variant={s.id === first ? 'default' : 'outline'}
             className="mt-1 justify-self-start"
-            onClick={() => openSources(kindOf(s.format), { editing: s.id })}
+            onClick={() => openSources(kindOf(s), { editing: s.id })}
           >
             {FIX_WORD[s.format]}
             <span className="sr-only"> for {s.name}</span>
@@ -358,7 +405,9 @@ function FeedingNow({
             return (
               <div key={s.id} className="contents">
                 <dt className="min-w-0 break-words">
-                  {KIND_WORD[s.format]} · {s.name}
+                  {kindWord(s)} · {s.name}
+                  {/* A weather source on each screen's place (#241): one source, polled once for each place its screens are at. */}
+                  {s.places > 0 && <span className="text-muted-foreground"> · covers {s.places === 1 ? '1 place' : `${s.places} places`}</span>}
                 </dt>
                 <dd className={cn('m-0 text-meta tabular-nums', state.tone === 'failing' ? 'font-semibold text-destructive' : 'text-muted-foreground')}>
                   {state.word}
@@ -394,6 +443,8 @@ function Accounts({
   sources: ListedSource[];
   canManage: boolean;
 }) {
+  const canPublish = useCanPublish();
+  const pickResource = useAppStore((s) => s.pickResource);
   const connecting = useAppStore((s) => s.integrations.connecting);
   const error = useAppStore((s) => s.integrations.connectError);
   const connect = useAppStore((s) => s.connect);
@@ -431,6 +482,16 @@ function Accounts({
                       {busy(c.id, 'connect') ? 'Opening…' : 'Reconnect'}
                     </Button>
                   )}
+                  {c.status === 'active' && RESOURCE_WORD[c.provider] && canPublish && (
+                    <Button
+                      variant="outline"
+                      disabled={connecting !== null}
+                      onClick={() => void pickResource(c)}
+                      aria-label={`Add a ${RESOURCE_WORD[c.provider]} from ${c.account}`}
+                    >
+                      Add a {RESOURCE_WORD[c.provider]}
+                    </Button>
+                  )}
                   {c.status !== 'disconnected' && (
                     <Button variant="outline" disabled={connecting !== null} onClick={() => askToDisconnect(c)} aria-label={`Disconnect ${c.account}`}>
                       Disconnect
@@ -454,7 +515,57 @@ function Accounts({
         {disconnecting ? null : error}
       </p>
       <ConfirmDisconnect orgId={orgId} sources={sources} />
+      <PickResource orgId={orgId} />
     </section>
+  );
+}
+
+/** What a source reads at each provider a person adds one from here: a Square location (#89). */
+const RESOURCE_WORD: Record<string, string> = { square: 'location' };
+
+/** Adds a source from one of what a connection can read, listed by the provider now: a Square location, for a Menu board. */
+function PickResource({ orgId }: { orgId: string }) {
+  const picking = useAppStore((s) => s.integrations.picking);
+  const pending = useAppStore((s) => s.integrations.pending);
+  const error = useAppStore((s) => s.integrations.error);
+  const pick = useAppStore((s) => s.pickResource);
+  const add = useAppStore((s) => s.addResourceSource);
+  const focusBack = useAppStore((s) => s.focusBack);
+  const word = picking ? (RESOURCE_WORD[picking.connection.provider] ?? 'source') : 'source';
+  return (
+    <Dialog open={picking !== null} onOpenChange={(open) => !open && void pick(null)}>
+      <DialogContent onCloseAutoFocus={(e) => focusBack('pick', e)}>
+        <DialogHeader>
+          <DialogTitle className="break-words">
+            Add a {word} from {picking?.connection.account}
+          </DialogTitle>
+          <DialogDescription>
+            Its items, prices and sold-out flags become a table a Menu board can show, choosing a category in its Source section. SignForge reads it every five
+            minutes, and at once when Square says something changed.
+          </DialogDescription>
+        </DialogHeader>
+        {picking?.resources === null && !error && (
+          <p className="text-sm text-muted-foreground">
+            Reading the {word}s from {providerName(picking.connection.provider)}…
+          </p>
+        )}
+        {picking?.resources?.length === 0 && <p className="text-sm text-muted-foreground">This account has no open {word}s.</p>}
+        {picking?.resources?.length ? (
+          <ul className="flex flex-col gap-2">
+            {picking.resources.map((r) => (
+              <li key={r.id}>
+                <Button variant="outline" className="w-full justify-start" disabled={pending} onClick={() => void add(orgId, r)}>
+                  {r.name}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <p role="alert" className="text-sm font-medium text-destructive empty:hidden">
+          {error}
+        </p>
+      </DialogContent>
+    </Dialog>
   );
 }
 

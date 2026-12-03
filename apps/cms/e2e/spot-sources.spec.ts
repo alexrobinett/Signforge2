@@ -4,7 +4,7 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { canonicalJson } from '@signforge/contract';
 import { normaliseFeed } from '@signforge/feeds';
-import { axe, createOrg, d1, hydrated, newSpot, orgOf, shots, signInAs, spotIdOf, stageShows, tool } from './helpers';
+import { axe, choose, createOrg, d1, hydrated, newSpot, orgOf, shots, signInAs, spotIdOf, stageShows, tool } from './helpers';
 
 /** This spec's own client address, so its sign-in has its own rate limit. */
 const ADDRESS = '192.0.2.33';
@@ -49,10 +49,10 @@ test('a weather spot: pick a place and units, see live weather on the stage, and
   // Nothing to type for the weather itself: those fields wait in the collapsed fallback.
   for (const label of ['Temperature', "Today's high", 'WMO weather code', 'Humidity %']) await expect(form.getByLabel(label, { exact: true })).toBeHidden();
 
-  await form.getByLabel('Temperature in').selectOption('°F');
+  await choose(form.getByRole('combobox', { name: 'Temperature in' }), '°F');
   // The status region is there before the first search, so its first message is announced.
   await expect(form.getByRole('status')).toHaveCount(1);
-  await form.getByLabel('Place').fill('Atl');
+  await form.getByLabel('Place', { exact: true }).fill('Atl');
   const places = form.getByRole('list', { name: 'Places found' });
   await expect(places.getByRole('button')).toHaveText(['Atlanta, Georgia, United States', 'Atlanta, Alabama, United States']);
   // Announced, not only shown: the search's state is a status message.
@@ -113,16 +113,16 @@ test('a second spot for the same place and units shares the source; moving it le
   const first = spotIdOf(page);
   const spotId = await newSpot(page, 'Weather Now', 'Front door weather');
   const form = page.getByRole('form', { name: 'Spot fields' });
-  await form.getByLabel('Place').fill('Atlanta');
+  await form.getByLabel('Place', { exact: true }).fill('Atlanta');
   await form.getByRole('list', { name: 'Places found' }).getByRole('button', { name: 'Atlanta, Georgia, United States' }).click();
   await expect(form.getByText('88°F, overcast')).toBeVisible();
   expect((await tool(page, 'list_data_sources', {})).dataSources).toHaveLength(1);
 
   // Change the place: the picker opens looking up the city the spot names.
   await form.getByRole('button', { name: 'Change source' }).click();
-  await expect(form.getByLabel('Place')).toHaveValue('Atlanta');
-  await form.getByLabel('Temperature in').selectOption('°C');
-  await form.getByLabel('Place').fill('Reyk');
+  await expect(form.getByLabel('Place', { exact: true })).toHaveValue('Atlanta');
+  await choose(form.getByRole('combobox', { name: 'Temperature in' }), '°C');
+  await form.getByLabel('Place', { exact: true }).fill('Reyk');
   await form.getByRole('list', { name: 'Places found' }).getByRole('button', { name: 'Reykjavík, Capital Region, Iceland' }).click();
   await expect(form.getByText('Weather, Reykjavík, Capital Region, Iceland (°C, mph)')).toBeVisible();
   await expect(page.getByText(/Saved \d/)).toBeVisible();
@@ -147,7 +147,7 @@ test('a second spot for the same place and units shares the source; moving it le
 
   // Moved again, the source it leaves is bound by no other spot: it goes, so it no longer counts against the org's ten.
   await form.getByRole('button', { name: 'Change source' }).click();
-  await form.getByLabel('Temperature in').selectOption('°F');
+  await choose(form.getByRole('combobox', { name: 'Temperature in' }), '°F');
   await form.getByRole('list', { name: 'Places found' }).getByRole('button', { name: 'Reykjavík, Capital Region, Iceland' }).click();
   await expect(form.getByText('Weather, Reykjavík, Capital Region, Iceland (°F, mph)')).toBeVisible();
   await expect(page.getByText(/Saved \d/)).toBeVisible();
@@ -163,7 +163,9 @@ test('a news spot: add a feed by its address, see the headlines live, and edit n
   await form.getByLabel('Address').fill('https://feeds.example.com/world.rss');
   await form.getByLabel('Name', { exact: true }).last().fill('World desk');
   await form.getByRole('button', { name: 'Add feed' }).click();
-  await expect(form.getByText('World desk')).toBeVisible();
+  // The bound feed's card. Until the bind lands, the org's list can land first and the picker offers the feed by name, in
+  // its two hidden selects (ours and Radix's): two hidden matches, which fail a strict check at once, not on retry (#722).
+  await expect(form.getByText('World desk').filter({ visible: true })).toBeVisible();
   await expect(page.getByText(/Saved \d/)).toBeVisible();
   const { dataSources } = await tool(page, 'list_data_sources', {});
   const feed = dataSources.find((d: { name: string }) => d.name === 'World desk');
@@ -203,7 +205,7 @@ test('a news spot: add a feed by its address, see the headlines live, and edit n
   // Another news spot picks the feed the org has.
   await newSpot(page, 'News', 'Lobby news');
   // Choosing in the list binds nothing (arrow keys change a closed select on Windows); the button does.
-  await form.getByLabel('News feed').selectOption({ label: 'World desk' });
+  await choose(form.getByRole('combobox', { name: 'News feed' }), 'World desk');
   await expect(form.getByRole('listitem').filter({ hasText: 'Harbour bridge reopens after repairs' })).toBeHidden();
   await form.getByRole('button', { name: 'Use this feed' }).click();
   await expect(form.getByRole('listitem').filter({ hasText: 'Harbour bridge reopens after repairs' })).toBeVisible();
@@ -216,14 +218,14 @@ test('a news spot: add a feed by its address, see the headlines live, and edit n
   await form.getByLabel('Address').fill('https://feeds.example.com/local.rss');
   await form.getByLabel('Name', { exact: true }).last().fill('Local desk');
   await form.getByRole('button', { name: 'Add feed' }).click();
-  await expect(form.getByText('Local desk')).toBeVisible();
+  await expect(form.getByText('Local desk').filter({ visible: true })).toBeVisible();
   await expect(page.getByText(/Saved \d/)).toBeVisible();
   // A save sends its cleanup's deletes before it says Saved (`dropUnbound`, src/state/spot-editor.ts).
   const deletes: string[] = [];
   const sent = (r: Request) => void (r.url().endsWith('/api/tools/delete') && deletes.push(r.url()));
   page.on('request', sent);
   await form.getByRole('button', { name: 'Change source' }).click();
-  await form.getByLabel('News feed').selectOption({ label: 'World desk' });
+  await choose(form.getByRole('combobox', { name: 'News feed' }), 'World desk');
   await form.getByRole('button', { name: 'Use this feed' }).click();
   await expect(form.getByRole('listitem').filter({ hasText: 'Harbour bridge reopens after repairs' })).toBeVisible();
   await expect(page.getByText(/Saved \d/)).toBeVisible();
@@ -247,7 +249,7 @@ test('a template with two sources: a place for the weather and a feed for the ne
   const weather = form.getByRole('group', { name: 'Weather', exact: true });
   const news = form.getByRole('group', { name: 'News', exact: true });
 
-  await weather.getByLabel('Place').fill('Atl');
+  await weather.getByLabel('Place', { exact: true }).fill('Atl');
   await weather.getByRole('list', { name: 'Places found' }).getByRole('button', { name: 'Atlanta, Georgia, United States' }).click();
   await expect(weather.getByText('Weather, Atlanta, Georgia, United States (°F, mph)')).toBeVisible();
   // Binding the weather leaves the news picker as it was. The org has feeds already: this one is added by its address.
@@ -255,7 +257,7 @@ test('a template with two sources: a place for the weather and a feed for the ne
   await news.getByLabel('Address').fill('https://feeds.example.com/frame.rss');
   await news.getByLabel('Name', { exact: true }).fill('Frame desk');
   await news.getByRole('button', { name: 'Add feed' }).click();
-  await expect(news.getByText('Frame desk')).toBeVisible();
+  await expect(news.getByText('Frame desk').filter({ visible: true })).toBeVisible();
   await expect(weather.getByText('Weather, Atlanta, Georgia, United States (°F, mph)')).toBeVisible();
   await expect(page.getByText(/Saved \d/)).toBeVisible();
   const feed = (await tool(page, 'list_data_sources', {})).dataSources.find((d: { name: string }) => d.name === 'Frame desk');
@@ -264,7 +266,11 @@ test('a template with two sources: a place for the weather and a feed for the ne
   const weatherId: string = spot.bindings.temp.dataSourceId;
   expect(weatherId).toMatch(/^weather-4180439-f-mph-/);
   expect(weatherId).toBe((await tool(page, 'get_spot', { spotId: first })).spot.bindings.temp.dataSourceId);
-  expect(spot.bindings).toEqual({ temp: { dataSourceId: weatherId, path: 'current.temperature_2m' }, items: { dataSourceId: feed.id, path: 'items' } });
+  // A new weather spot shows each screen's place (#241); the news is the feed's everywhere.
+  expect(spot.bindings).toEqual({
+    temp: { dataSourceId: weatherId, path: 'current.temperature_2m', place: 'screen' },
+    items: { dataSourceId: feed.id, path: 'items' },
+  });
 
   // Both polls land: each block shows its own source's values, and the stage plays both.
   await pollFound(spotId, weatherId, ATLANTA);

@@ -13,7 +13,7 @@ import { ActionError, SaveState, SettingsSection, useRunning } from '~/component
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import { useNow, useOrgId, useRole } from '~/lib/live';
 import { ago } from '~/lib/screen-status';
 import {
@@ -240,7 +240,7 @@ function RemoveChannel({ kind }: { kind: AlertChannel['kind'] }) {
       onKeyDown={(e) => e.key === 'Escape' && ask(orgId, null)}
     >
       {/* Focus comes here as Remove gives way to it (#289): the question first, then Tab to its answers. */}
-      <p ref={focus(`confirm:${kind}`)} tabIndex={-1} className="rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+      <p ref={focus(`confirm:${kind}`)} tabIndex={-1} className="rounded-sm focus-visible:outline-hidden focus-visible:ring-3 focus-visible:ring-ring">
         Stop sending alerts to {name}? Its URL is forgotten, and alerts still waiting for it are not sent.
       </p>
       <ActionError at={`remove:${kind}`} />
@@ -404,21 +404,16 @@ function RulesForm({ data, canEdit }: { data: Loaded; canEdit: boolean }) {
                     {kind === 'screen_offline' ? `After ${settings.unreachableAfterMinutes} minutes; one alert each way` : note}
                   </span>
                 </span>
-                <NativeSelect
+                <Select
                   name={`${kind}.who`}
                   aria-label={`Who hears: ${when}`}
                   value={rule(kind).who}
-                  onChange={(e) => {
-                    if (isAudience(e.target.value)) edit(kind, { who: e.target.value });
+                  onValueChange={(chosen) => {
+                    if (isAudience(chosen)) edit(kind, { who: chosen });
                   }}
                   disabled={!canEdit}
-                >
-                  {AUDIENCES.map((a) => (
-                    <option key={a.value} value={a.value}>
-                      {a.label}
-                    </option>
-                  ))}
-                </NativeSelect>
+                  options={AUDIENCES}
+                />
                 <div className="flex flex-wrap gap-4 sm:contents">
                   {box(kind, when, 'email')}
                   {box(kind, when, 'slack')}

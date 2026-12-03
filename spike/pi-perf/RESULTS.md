@@ -1543,6 +1543,103 @@ Each cell is **Pi 1080p / N100 1080p / N100 4K**. The repeat prepare is the medi
 
 **A rig fault, not a template's.** In the first pass of each landscape run, the player stopped getting any spot ready partway through: from the 11th spot at 4K and the 3rd at 1080p, every load reported `not ready within 2000 ms`. It stayed that way across fresh page loads, until the next `wlr-randr` mode change. The kiosk's journal had DRM page-flip errors (`Atomic commit failed: Device or resource busy`) as each stall began. Those errors also came during passes that ran clean, so they don't explain the stall alone. Plex (LXC 102) shares the iGPU, but its logs show no transcoding at those times. Both landscape passes were rerun spot by spot with memory logged, and came back whole: 31 of 31 each, memory steady (used 555 to 1,393 MB of 2,048, the most during Weather), with 13 of the same errors during the 1080p rerun and no stall. The tables use the reruns; the first passes are kept as `first-pass-*.jsonl`. On this rig, a run that stops getting spots ready is the rig: change the mode or restart the kiosk, and run it again.
 
+## The template set on the MeLE stick (2026-12-02)
+
+The #203 batch again, as on the N100 above, on the MeLE PCG02 Pro stick running the bootc signage OS ([`device/bootc`](../../device/bootc/README.md), image `signforge-os:canary`, the stick's first install): the same player build (master `c08fbb3f`) and the same content, 31 spots per orientation, the same method (a fresh load per spot, its first prepare, then 30 s measured from 10 s in), with the supervisor stopped. The hardware is an Intel Celeron N5100 (4 cores, 1.1 GHz base, 2.8 GHz boost, 6 W; UHD Graphics, Jasper Lake, up to 800 MHz) with 7.5 GiB RAM and eMMC storage. It runs Chromium 158.0.8127.36 from Fedora 44 (GL through ANGLE on Mesa 26.2.7), on an LG 4K panel over HDMI at 1920x1080 and 3840x2160, both 60 Hz, with portrait set by `wlr-randr --transform 90`. `cadence.py` read 60.00 fps (16.6 to 16.8 ms) in each mode, once with a light spot playing (see the cadence note below). Raw rows, memory per spot and the load samples are in [`results/mele-n5100/`](results/mele-n5100/).
+
+**What differs from the Pi and N100 runs.** The content was rebuilt at `c08fbb3f` with #203's own generator, and both manifests match the earlier run's ids (`9665cc8000c00a12` landscape, `db3559756ee74d47` portrait). The player was rebuilt at the same commit and reports `0.0.0+c08fbb3f`. The earlier bundle's file name was not recorded, so the player can't be compared byte for byte. The build was served from a writable directory by `python3 -m http.server` on another loopback port, as the earlier runs' builds were, since the OS's own player directory is read-only. The panel is real, where the N100's display is forced.
+
+Each cell is **Pi 1080p / N100 1080p / MeLE 1080p / MeLE 4K**. The Pi and N100 cells are copied from the tables above. The repeat prepare is the median of a spot's prepares while measured.
+
+**Landscape** (first prepare; median repeat prepare; dropped overall; worst frame: Pi 1080p / N100 1080p / MeLE 1080p / MeLE 4K)
+| Spot | First prepare, ms | Repeat prepare, ms | Dropped | Worst frame, ms |
+| --- | --- | --- | --- | --- |
+| announcement-pop | 613 / 232 / 393 / 393 | 326 / 132 / 179 / 176 | 0.39% / 0.00% / 0.06% / 0.00% | 67 / 17 / 33 / 17 |
+| announcement-poster | 594 / 224 / 406 / 411 | 329 / 133 / 164 / 176 | 0.39% / 0.00% / 0.00% / 0.17% | 67 / 17 / 17 / 33 |
+| announcement-night | 613 / 218 / 408 / 388 | 312 / 132 / 163 / 179 | 0.33% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| announcement-corporate | 611 / 218 / 382 / 393 | 312 / 134 / 177 / 179 | 0.33% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| countdown-pop | 614 / 198 / 336 / 361 | 225 / 99 / 114 / 129 | 0.22% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| countdown-poster | 612 / 183 / 335 / 342 | 230 / 99 / 114 / 115 | 0.22% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| countdown-night | 582 / 201 / 357 / 336 | 246 / 99 / 112 / 112 | 0.33% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| countdown-corporate | 587 / 226 / 345 / 348 | 208 / 83 / 113 / 127 | 0.22% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| info-frame-pop | 693 / 322 / 405 / 395 | 380 / 131 / 164 / 195 | 0.39% / 0.00% / 0.00% / 0.22% | 67 / 17 / 17 / 33 |
+| info-frame-poster | 696 / 249 / 370 / 419 | 361 / 133 / 161 / 177 | 0.44% / 0.00% / 0.00% / 0.00% | 67 / 17 / 17 / 17 |
+| info-frame-night | 716 / 241 / 395 / 357 | 394 / 132 / 177 / 192 | 0.67% / 0.00% / 0.00% / 0.00% | 100 / 17 / 17 / 17 |
+| info-frame-corporate | 680 / 231 / 386 / 373 | 375 / 133 / 160 / 209 | 0.50% / 0.00% / 0.00% / 0.00% | 67 / 17 / 17 / 17 |
+| news-pop | 539 / 189 / 353 / 320 | 197 / 100 / 130 / 117 | 0.22% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| news-poster | 550 / 162 / 321 / 363 | 191 / 99 / 115 / 116 | 1.11% / 0.00% / 0.00% / 0.00% | 283 / 17 / 17 / 17 |
+| news-night | 577 / 160 / 287 / 314 | 193 / 100 / 126 / 124 | 0.28% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| news-corporate | 561 / 172 / 352 / 283 | 202 / 100 / 112 / 121 | 0.22% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| room-status-pop | 638 / 185 / 370 / 309 | 211 / 100 / 111 / 124 | 0.28% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| room-status-poster | 560 / 172 / 310 / 308 | 217 / 97 / 114 / 123 | 0.28% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| room-status-night | 566 / 180 / 325 / 309 | 229 / 99 / 109 / 124 | 0.33% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| room-status-corporate | 558 / 160 / 323 / 324 | 214 / 97 / 120 / 116 | 0.28% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| alert-emergency | 366 / 125 / 244 / 238 | 195 / 82 / 96 / 99 | 0.11% / 0.11% / 0.11% / 0.06% | 33 / 33 / 33 / 33 |
+| alert-warning | 357 / 128 / 233 / 263 | 168 / 83 / 113 / 96 | 0.00% / 0.00% / 0.06% / 0.11% | 17 / 17 / 33 / 33 |
+| alert-advisory | 340 / 130 / 269 / 250 | 162 / 84 / 97 / 98 | 0.00% / 0.00% / 0.11% / 0.06% | 17 / 17 / 33 / 33 |
+| alert-notice | 336 / 135 / 233 / 227 | 161 / 83 / 97 / 97 | 0.72% / 0.00% / 0.11% / 0.11% | 233 / 17 / 33 / 33 |
+| menu-dark | 297 / 112 / 219 / 240 | 160 / 84 / 91 / 99 | 0.00% / 0.00% / 0.11% / 0.11% | 17 / 17 / 33 / 33 |
+| menu-light | 292 / 121 / 195 / 205 | 161 / 83 / 96 / 97 | 0.00% / 0.00% / 0.17% / 0.17% | 17 / 17 / 33 / 33 |
+| agenda | 307 / 122 / 221 / 230 | 144 / 67 / 98 / 95 | 0.22% / 0.06% / 0.00% / 0.00% | 67 / 33 / 17 / 17 |
+| clock | 322 / 110 / 262 / 236 | 165 / 83 / 96 / 96 | 0.11% / 0.11% / 0.17% / 0.11% | 33 / 33 / 33 / 33 |
+| cstore-promo | 337 / 133 / 210 / 216 | 178 / 82 / 97 / 99 | 0.11% / 0.00% / 0.00% / 0.00% | 33 / 17 / 17 / 17 |
+| photo-promo | 375 / 144 / 245 / 304 | 266 / 99 / 114 / 197 | 0.11% / 0.00% / 0.00% / 0.00% | 33 / 17 / 17 / 17 |
+| weather | 829 / 146 / 310 / 432 | 413 / 100 / 141 / 295 | 1.89% / 0.11% / 0.00% / 1.50% | 117 / 33 / 17 / 133 |
+
+**Portrait** (first prepare; median repeat prepare; dropped overall; worst frame: Pi 1080p / N100 1080p / MeLE 1080p / MeLE 4K)
+| Spot | First prepare, ms | Repeat prepare, ms | Dropped | Worst frame, ms |
+| --- | --- | --- | --- | --- |
+| announcement-pop | 1133 / 254 / 445 / 426 | 409 / 182 / 212 / 228 | 0.33% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| announcement-poster | 1016 / 253 / 441 / 418 | 413 / 183 / 213 / 212 | 0.17% / 0.00% / 0.00% / 0.00% | 33 / 17 / 17 / 17 |
+| announcement-night | 970 / 274 / 450 / 458 | 424 / 183 / 213 / 213 | 0.44% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| announcement-corporate | 990 / 261 / 475 / 443 | 425 / 183 / 211 / 212 | 0.33% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| countdown-pop | 629 / 205 / 360 / 342 | 223 / 99 / 130 / 130 | 0.17% / 0.00% / 0.00% / 0.00% | 33 / 17 / 17 / 17 |
+| countdown-poster | 594 / 196 / 347 / 329 | 304 / 99 / 147 / 144 | 0.44% / 0.00% / 0.00% / 0.00% | 67 / 17 / 17 / 17 |
+| countdown-night | 578 / 194 / 373 / 364 | 210 / 99 / 112 / 113 | 0.17% / 0.00% / 0.00% / 0.00% | 33 / 17 / 17 / 17 |
+| countdown-corporate | 584 / 199 / 334 / 348 | 229 / 99 / 113 / 112 | 0.22% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| info-frame-pop | 825 / 260 / 388 / 419 | 395 / 150 / 180 / 213 | 0.28% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| info-frame-poster | 811 / 242 / 444 / 441 | 411 / 149 / 192 / 211 | 0.22% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| info-frame-night | 762 / 251 / 437 / 429 | 394 / 133 / 181 / 196 | 0.33% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| info-frame-corporate | 762 / 259 / 409 / 407 | 392 / 150 / 179 / 197 | 0.33% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| news-pop | 551 / 161 / 359 / 367 | 200 / 99 / 112 / 119 | 0.28% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| news-poster | 557 / 181 / 294 / 341 | 204 / 100 / 120 / 112 | 0.28% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| news-night | 565 / 158 / 331 / 355 | 204 / 100 / 109 / 120 | 0.28% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| news-corporate | 558 / 174 / 327 / 357 | 193 / 98 / 121 / 111 | 0.17% / 0.00% / 0.00% / 0.00% | 33 / 17 / 17 / 17 |
+| room-status-pop | 596 / 182 / 280 / 324 | 236 / 99 / 118 / 111 | 0.28% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| room-status-poster | 574 / 194 / 319 / 318 | 226 / 100 / 115 / 115 | 0.22% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| room-status-night | 573 / 190 / 327 / 311 | 297 / 99 / 150 / 127 | 0.78% / 0.00% / 0.00% / 0.00% | 100 / 17 / 17 / 17 |
+| room-status-corporate | 573 / 182 / 308 / 315 | 234 / 96 / 114 / 115 | 0.33% / 0.00% / 0.00% / 0.00% | 50 / 17 / 17 / 17 |
+| alert-emergency | 401 / 143 / 269 / 260 | 261 / 82 / 95 / 113 | 0.28% / 0.17% / 0.00% / 0.00% | 50 / 34 / 17 / 17 |
+| alert-warning | 387 / 122 / 219 / 290 | 192 / 82 / 96 / 94 | 0.17% / 0.00% / 0.06% / 0.11% | 33 / 17 / 33 / 33 |
+| alert-advisory | 379 / 121 / 276 / 278 | 188 / 82 / 94 / 94 | 0.06% / 0.00% / 0.06% / 0.06% | 33 / 17 / 33 / 33 |
+| alert-notice | 378 / 125 / 239 / 261 | 191 / 82 / 97 / 111 | 0.06% / 0.00% / 0.11% / 0.00% | 33 / 17 / 33 / 17 |
+| menu-dark | 296 / 116 / 196 / 240 | 178 / 82 / 98 / 94 | 0.00% / 0.00% / 0.06% / 0.11% | 17 / 17 / 33 / 33 |
+| menu-light | 301 / 126 / 234 / 213 | 174 / 83 / 97 / 96 | 0.00% / 0.00% / 0.11% / 0.11% | 17 / 17 / 33 / 33 |
+| agenda | 310 / 110 / 190 / 198 | 150 / 84 / 97 / 95 | 0.00% / 0.00% / 0.00% / 0.00% | 17 / 17 / 17 / 17 |
+| clock | 325 / 119 / 214 / 230 | 202 / 83 / 97 / 96 | 0.28% / 0.00% / 0.06% / 0.11% | 50 / 17 / 34 / 33 |
+| cstore-promo | 349 / 130 / 200 / 217 | 197 / 82 / 97 / 115 | 0.17% / 0.00% / 0.00% / 0.00% | 33 / 17 / 17 / 17 |
+| photo-promo | 724 / 193 / 340 / 455 | 747 / 149 / 180 / 469 | 0.72% / 0.28% / 0.00% / 0.00% | 67 / 67 / 17 / 17 |
+| weather | 437 / 146 / 241 / 364 | 472 / 97 / 148 / 324 | 5.06% / 0.17% / 0.00% / 0.72% | 100 / 33 / 17 / 50 |
+
+**Reruns.** Weather at 4K was the only spec over budget. No other spec had a single long frame: every other worst frame is 17 to 50 ms. Weather at 4K and Photo promo at 4K portrait (repeat prepares near 500 ms) were measured twice more each:
+
+| Spot, 4K | First prepare, ms | Repeat prepares, ms | Dropped (playing) | Worst frame, ms |
+| --- | --- | --- | --- | --- |
+| weather, landscape | 432; 383; 294 | 295, 277, 464; 280, 372, 297; 351, 298, 367 | 1.50% (1.09%); 1.39% (1.09%); 1.39% (1.15%) | 133; 133; 133 |
+| weather, portrait | 364; 291; 298 | 382, 309, 324; 297, 368, 334; 282, 281, 281 | 0.72% (0.40%); 0.78% (0.40%); 0.83% (0.34%) | 50; 50; 50 |
+| photo-promo, portrait | 455; 465; 479 | 471, 468, 469; 465, 474, 480; 482, 365, 463 | 0.00%; 0.06%; 0.00% | 17; 33; 17 |
+
+**Against the Pi's budgets** (repeat prepare ≤ 500 ms, ≤ 1% dropped, first prepare about 600 ms):
+- **At 1080p60 the stick meets all three in every spot, in both orientations.** First prepares are 190 to 475 ms, against the Pi's 292 to 1,133 ms. Repeat prepares are 91 to 228 ms, and the median of each spot's median is 114 (landscape) and 118 ms (portrait), against the Pi's 214 and 229 ms. At most 0.17% is dropped, and the worst frame is 33 ms. Weather drops nothing; on the Pi it is over budget. The stick's first prepares take 1.3 to 2.4 times as long as the N100's (190 to 475 ms against 109 to 322 ms), and it drops as little.
+- **At 4K60, every spot meets them except Weather in landscape.** Weather dropped 1.39 to 1.50% in three runs (1.09 to 1.15% while playing), with a 133 ms frame each time. In portrait it stayed within budget, at 0.72 to 0.83%. Its repeat prepares are within budget (277 to 464 ms). Photo promo in portrait comes closest to the prepare budget: its 4K photo's repeat prepares are 365 to 482 ms and first prepares 455 to 479 ms, against 180 ms at 1080p. Every other spot's repeat prepares are within 50 ms of its 1080p ones, and its first prepares within 71 ms, either way; they drop 0.00 to 0.22%.
+- **Nothing was skipped**, no spot failed to get ready in any pass, and no pass had to be rerun.
+
+**What limits Weather at 4K is the GPU.** During each 4K Weather rerun, the GPU clock held at its 800 MHz ceiling (median 800 MHz), while the CPU was about 75% idle. A light spot at 4K (Menu board, dark) kept the GPU at 200 MHz, and Weather at 1080p at a median of 350 MHz with no drops ([`reruns-load.txt`](results/mele-n5100/reruns-load.txt)). Weather's rain fills the whole screen, so at four times the pixels it runs out of the iGPU's fill rate. The N100 shows the same at 4K (1.50 to 2.17% landscape), and so does the Pi at 1080p (#96). On the N100 portrait was worse (2.44 to 3.17%); here it is better. That run's Chromium (156) and display path differ, and this one didn't look into why.
+
+**Memory.** Used memory was 971 to 1,301 MB at 1080p and 1,122 to 2,051 MB at 4K, of 7.5 GiB, the most during Weather. At least 5.6 GB stayed available, with 12 or 13 Chromium processes.
+
+**Cadence.** Both of the 4K landscape `cadence.py` checks read 58.0 to 58.4 fps with a 133 ms frame, because the page was still playing Weather from the pass before. With a light spot playing, the same mode read 60.00 fps (16.6 to 16.8 ms).
+
 ## Weather's rain without the rotated field (issue #96, 2026-11-26)
 
 Weather 1.6.0's rain was two layers in a field 150% of the screen, rotated 14°. **A trace showed where the cost went:** a Pi 4 at 1080p60 in landscape drew 3 render passes per frame, against 2 with no rain at all; the other is the player's. The GPU process spent about 200 ms per second finishing passes, against 38 ms with no rain. Rotated content inside a clip needs an offscreen pass of its whole area every frame, and the template's own frame is such a clip. It isn't one that can be removed: taking `overflow: hidden` off the field dropped one pass, and taking it off `.stage` too dropped none.
@@ -1675,6 +1772,85 @@ Master's player, content built from master `9c09d376` (A) and from the branch (B
 - **Landscape is the same or better**, and later prepares are unchanged (portrait 356 to 410 ms in both; landscape 312 to 376 against 342 to 379).
 
 **Night's caption clipped again** (review of #638). Night's caption rises into place from just below the photo's edge (7 px at 380 ms); inside the panel, the panel's rounded clip hid that. `.photo-area` now clips to the same rounded edge in Night. It never animates, but a rounded clip over layers can take a render pass of its own, so Night portrait fades, the branch without the clip (A) against it (B), ABBA, two runs a pass: A 0.78, 0.78, 0.78, 0.72%; B 0.89, 0.89, 0.89, 0.94%. About 0.15 points, under 1%, so the clip stays.
+
+## Three portrait layout fixes (issues #616, #617, #618, 2026-11-29)
+
+Menu board 1.5.2 steps its rows' type down (to 70% at most) before it drops rows, so ten rows of 36-character names fit; Weather 1.7.2 steps three figures down to the card's width; Room status 1.3.1 gives a long name in Pop portrait a line or two of its own over the seats and floor. Each spot at its worst case: ten rows of "Slow-roasted heirloom tomato tartine", tagged every third; 104 °F, clear by day; Pop, "Conference room in the east wing", 8 seats, floor 3, no bookings.
+
+**Method.** The deployed player on the Pi 400 at 1080p60, content built per orientation from master `f9a632cd`'s templates (A) and from the branch (B) with the branch's `sf build`, served from `~/signforge/content` (`&content=`, removed afterwards). `device/pi/isolate.py 30 fade`, each spot on its own, ABBA (A then B, then B then A) per orientation, the supervisor and the soak logger stopped. Portrait with `wlr-randr --transform 90`, restored afterwards. Overall dropped, then the three prepares measured:
+
+| Orientation | Spot | A | B | Prepares A | Prepares B |
+| --- | --- | --- | --- | --- | --- |
+| landscape | Menu board | 0.00, 0.00% | 0.00, 0.00% | 145 to 162 ms | 229 to 244 ms |
+| | Weather | 0.11, 0.00% | 0.00, 0.06% | 145 to 162 ms | 144 to 163 ms |
+| | Room status | 0.33, 0.28% | 0.28, 0.28% | 211 to 215 ms | 203 to 217 ms |
+| portrait | Menu board | 0.00, 0.06% | 0.06, 0.00% | 162 to 177 ms | 246 to 265 ms |
+| | Weather | 0.61, 0.67% | 0.61, 0.50% | 145 to 177 ms | 150 to 161 ms |
+| | Room status | 0.28, 0.33% | 0.28, 0.28% | 220 to 225 ms | 220 to 235 ms |
+
+- **Every run is under 1%**, with no frame over 50 ms, in both builds.
+- **Menu board's prepare costs about 85 ms more** at this worst case: each 5% step lays the list out again. It is still about half the 500 ms budget, and a board that fits at full size takes no step.
+- **Weather and Room status prepare as before**: one measurement each.
+
+## C-Store Promo in Stage (issue #706, 2026-12-01)
+
+C-Store Promo 1.5.0 (Stage: products rising 30vmin, lines rising from behind their own clipping edges, the price stamped down from 1.35 with a rule drawn under it, nothing moving in the hold) against master's 1.4.1. **Stage costs no measurable frames in either orientation or transition,** though in portrait on a cut the ranges barely meet (master 0.08–0.14%, Stage 0.14–0.19%), both far under 1%. **Its next prepare's median is 13 ms slower in landscape and 23 ms in portrait on a cut, but both gaps sit within the run-to-run spread:** each side's range covers the other's median, and the crossfade rows, which should show the same cost, show none (225 against 223 ms, 237 against 241). Five passes a side cannot tell these gaps from noise. Every prepare is well inside the 500 ms budget.
+
+**Measured** on the Pi 400 at 1080p60: the demo example's `sport-drinks` spot (8 s) looped alone, built for each side and orientation and served beside the deployed player (release 4), `isolate.py 60` with #707's entrance column: `ENTRANCE_MS=2500 spike/motion-706/isolate_entrance.py 60 <cut|crossfade> sport-drinks` (`isolate.py` with one more column, copied from that branch) counts the frames in each play's first 2.5 s, here the whole entrance. Five passes per side, alternated (A B, B A, …), each about 8 plays and 1,200 entrance frames. Supervisor and soak logger stopped; portrait with the output rotated (`wlr-randr --transform 90`) and restored. Every spot played; no skip.
+
+| Median (range) | Overall | Entrance | Transition | Next prepare |
+| --- | --- | --- | --- | --- |
+| landscape cut, master | 0.14% (0.03–0.78) | 0.00% (0.00–2.00) | – | 218 ms (206–232) |
+| landscape cut, Stage | 0.14% (0.11–0.33) | 0.00% (0.00–0.58) | – | 231 ms (217–245) |
+| landscape crossfade, master | 0.17% (0.14–0.19) | 0.00% (0.00–0.08) | 0.00–0.42% | 225 ms (197–249) |
+| landscape crossfade, Stage | 0.19% (0.11–0.22) | 0.08% (0.08–0.17) | 0.00% | 223 ms (202–409) |
+| portrait cut, master | 0.11% (0.08–0.14) | 0.00% (0.00–0.08) | – | 234 ms (214–315) |
+| portrait cut, Stage | 0.14% (0.14–0.19) | 0.00% (0.00–0.00) | – | 257 ms (234–267) |
+| portrait crossfade, master | 1.72% (1.67–1.78) | 0.91% (0.74–1.00) | 19.3–20.2% | 237 ms (215–329) |
+| portrait crossfade, Stage | 1.75% (1.69–1.83) | 0.75% (0.58–0.91) | 19.6–21.3% | 241 ms (227–263) |
+
+- **The two worst landscape-cut passes are one stall each** (master 417 ms, Stage 133 ms, both while playing); every other pass's worst frame is 33 to 67 ms.
+- **Portrait with a crossfade is over 1% on master too.** About a fifth of the frames in the 500 ms crossfade drop on both sides: the player's crossfade of two portrait frames, not the template's motion.
+- **Stage does more style work each play.** A Chromium trace of each side (25 s, twice each, not timed above) has the template renderer spending 110 to 140 ms more in style recalculation (`UpdateLayoutTree`) on Stage. A 25 s trace holds about three plays of the 8 s spot, so that is about 35 to 45 ms a play, spread across it: more elements animate (an edge per line, the rule, a cut and a stamp on the price). It costs no frame above, and these passes do not show it reaching the next prepare.
+- **The stage's light holds still.** A first build faded it in (a 90vmin layer, 800 ms, from 0 s). Against master in landscape with a crossfade it dropped 0.47 to 0.67% overall (master 0.14 to 0.25%), 0.42 to 0.66% of entrance frames, and 0.42 to 2.08% in the crossfade; its prepares were 230 to 288 ms, about 40 ms over master's, in cut and crossfade alike; and two of its passes stalled 450 ms while playing. The same build with the light held still, alternated against it (3 passes each), measured 0.17 to 0.19% overall, 0.00% in the crossfade and prepares of 201 to 242 ms, as master. Why a finished fade on that layer slows the next prepare is not traced.
+
+## A portrait crossfade, and the turned output (issue #709, 2026-12-02)
+
+A crossfade into a portrait spot dropped about a fifth of its frames (#708: 1.72% overall). **The cause is the output's transform, not portrait or the player's crossfade.** wlroots scans Chromium's frames out directly only when the output is untransformed. With `wlr-randr --transform 90` (or any transform), cage draws each changed frame again, rotated, into its own buffer. During a crossfade the whole screen changes every frame, and that pass, added to Chromium's crossfade, takes the V3D past a frame's worth of work. **The player now turns its page instead (`?rotate=90|270`, the output left landscape): a portrait crossfade drops 0.28% (master 1.86%), 0.4 to 1.3% of its transition's frames (master 20 to 21%).** Landscape is unchanged.
+
+**Measured** on the Pi 400 at 1080p60: the demo example's `sport-drinks` spot (C-Store Promo, 8 s) looped alone, built per orientation and served beside the deployed player (release 4), `isolate.py 60 <crossfade|cut> sport-drinks`, 5 passes a side alternated (A B, B A, …), about 7 crossfades a pass. Master turned the output for portrait (`--transform 90`), as every earlier portrait row here did; the fix left it `normal` and added `&rotate=90` to the spot spec. Supervisor and soak logger stopped. **The panel was off** (HDMI disconnected), so the connector was forced on with a 1920x1080@60 EDID (`/sys/kernel/debug/dri/1/HDMI-A-1/edid_override`, `status` = `on-digital`) and cleared afterwards: the HVS scans out at 60 Hz as with the panel, and only the panel itself is missing. Master's portrait crossfade on this setup (1.83 to 1.89%) matches #708's with the panel (1.67 to 1.78%), and its landscape rows match too. GPU time is the V3D's busy time (bin plus render) per process, from `/proc/<pid>/fdinfo` (`drm-engine-*`), in 0.5 s windows; its 90th percentile falls on the crossfades.
+
+| Median (range) | Overall | Transition | Worst frame | Next prepare | GPU p90: cage + Chromium |
+| --- | --- | --- | --- | --- | --- |
+| portrait crossfade, master | 1.86% (1.83–1.89) | 20.2–21.1% | 50 ms | 257 ms (227–385) | 22 + 70–72% |
+| portrait crossfade, `rotate=90` | **0.28% (0.25–0.33)** | **0.42–1.25%** | 33–50 ms | 244 ms (215–271) | 0 + 46–51% |
+| landscape crossfade, master | 0.31% (0.22–0.39) | 0.00–0.42% | 33–50 ms | 229 ms (208–267) | 0 + 48–49% |
+| landscape crossfade, fix | 0.28% (0.22–0.31) | 0.00–1.66% | 33–50 ms | 232 ms (207–259) | 0 + 47–50% |
+| portrait cut, master (3 passes) | 0.22% (0.17–0.56) | – | 33–250 ms | 263 ms (239–280) | 18 + 59–60% |
+| portrait cut, `rotate=90` (3 passes) | 0.14% (0.14–0.17) | – | 33–50 ms | 240 ms (214–296) | 0 + 40% |
+
+- **How the cause was found.** Landscape content with the output turned 180° (no portrait anywhere) dropped 1.72% overall and 19.2% of its transition, as portrait does; untransformed, the same content dropped 0.28% and 0.42%. With no transform, cage used no GPU at all. With one, it used 21 to 28% of the V3D in a crossfade's windows. Neither portrait layout nor a 90° turn is the cause.
+- **Chromium's own GPU time falls too** when cage stops drawing (70–72% to 46–51% at p90 in a portrait crossfade, 59–60% to 40% on a cut), to what the same crossfade costs in landscape. The two processes share the V3D, and Chromium's jobs take longer while cage's run beside them. Why exactly is not traced.
+- **Not the cause: the black behind each spot.** A build that hid both slots' black halves during a crossfade (2 passes against master, portrait, output turned) dropped 1.75 and 1.92% against 1.97 and 1.89%, with the same GPU time.
+- **A cut in portrait gains a little too:** cage drew every frame in which a template moved. The 250 ms frame is one stall in one master pass, while playing.
+- **The next prepare** is 13 ms faster in portrait with the fix (median of 40 against 40), within the spread of either side.
+- **Earlier portrait rows here were measured with the output turned**, so each includes cage's pass. That pass costs most where the whole screen changes every frame: fades and crossfades (the look kit's 7.5 to 17.4% of portrait fade frames, Pop's and Poster's portrait fades over 1%). Those numbers overstate what a portrait screen set up with `rotate=` drops. They are not re-measured here.
+
+## Menu board's sold-out marks (issue #89, 2026-12-02)
+
+Menu board 1.6.0 draws a sold-out item in its place, name and price in the muted colour and "Sold out" for its price (or hides it, which draws less). **The marks cost no frames, and add about 12 ms to a prepare.** Two spots of the same 12 items, title, subtitle and footnote: `menu-plain` (none sold out) and `menu-soldout` (every third, four of twelve, marked).
+
+| Orientation | Spot | Overall dropped, four runs | Prepares |
+| --- | --- | --- | --- |
+| landscape | plain | 0.00, 0.06, 0.00, 0.11% | 225 to 237 ms |
+| | sold out | 0.00, 0.00, 0.00, 0.00% | 241 to 261 ms |
+| portrait | plain | 0.00, 0.00, 0.00, 0.06% | 216 to 231 ms |
+| | sold out | 0.00, 0.00, 0.00, 0.00% | 229 to 257 ms |
+
+- The plain board's few drops are single frames while loading (load% 2.38 to 4.76, worst frame 33 ms), not in play or a fade: noise.
+- Every prepare is under half the 500 ms budget. The marked board's median is about 12 ms over the plain one's: a sold-out row sets a class and a different price text, and nothing steps down.
+
+**Measured** on the Pi 400 at 1080p60 with the panel off, so a 1080p60 connector was forced (a generated 128-byte EDID written to debugfs `edid_override`, `status` set to `on-digital`, both undone afterwards; ~/.signforge-agent-notes/gh-709.md). The deployed player, content built with the branch's `sf build` and served beside it (`&content=`, removed afterwards), `device/pi/isolate.py 30 fade`, each spot on its own, ABBA twice per orientation (plain, sold out, sold out, plain; then the reverse). Portrait as #709 measures it: the output left normal and the player's `&rotate=90`, content built for a portrait screen. Supervisor and soak logger stopped, then started again; `kiosk.env` left equal to `kiosk.env.cloud`. That the marks were drawn is shown by menu-board's browser tests (`marks sold-out items`), not by a screenshot of the Pi.
 
 ## Overclock and a quiet console (2026-11-22 and 2026-11-27)
 

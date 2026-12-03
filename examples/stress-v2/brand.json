@@ -1,0 +1,12 @@
+{
+  "colors": {
+    "primary": "#1aa39a",
+    "accent": "#ff7a59",
+    "background": "#070b18",
+    "surface": "#111a33",
+    "text": "#f5f7fb",
+    "muted": "#9aa7c7"
+  },
+  "shape": "soft",
+  "fonts": { "display": "base/archivo", "body": "base/inter" }
+}

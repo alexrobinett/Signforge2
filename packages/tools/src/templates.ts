@@ -24,17 +24,15 @@ import {
   type TemplateManifest,
   type TemplateRuntimeReport,
 } from '@signforge/contract';
+import { breakingChanges, compareVersions, majorOf } from '@signforge/compiler/versions';
 import type { Template, TemplateVersion } from '@signforge/db';
 import { z } from 'zod';
-import { id } from './fields';
-import { page, pageInput, type SortKey } from './paging';
+import { page, type SortKey } from './paging';
 import { baseBlobKey, orgBlobKey } from './r2';
 import { clearOfSweep } from './assets';
 import { defineSharedTool, defineTool, notFound, ToolError, type DataScope } from './tool';
-import { outputs, TEMPLATE_STATUSES, type TemplateVersionView, type TemplateView } from './outputs';
-
-const SHA256 = /^[0-9a-f]{64}$/;
-const sha = (what: string) => z.string().regex(SHA256, `not a ${what} hash (64 lowercase hex characters)`);
+import { outputs, type TemplateVersionView, type TemplateView } from './outputs';
+import { inputs } from './inputs';
 
 export type StoredCheckReport = TemplateCheckReport & { checkedAt: number; sourcesSha256: string };
 
@@ -76,7 +74,7 @@ const listTemplates = defineTool({
   scope: 'content:read',
   minRole: 'viewer',
   mutates: false,
-  input: z.object({ status: z.enum(TEMPLATE_STATUSES).optional().describe('Only versions with this status'), ...pageInput }),
+  input: inputs.list_templates,
   output: outputs.list_templates,
   example: {},
   handler: async ({ org, input }) => {
@@ -99,7 +97,7 @@ const getTemplate = defineTool({
   scope: 'content:read',
   minRole: 'viewer',
   mutates: false,
-  input: z.object({ templateId: id('template') }),
+  input: inputs.get_template,
   output: outputs.get_template,
   example: { templateId: 'tpl_example' },
   handler: async ({ org, input }) => {
@@ -115,17 +113,13 @@ const sourcesSchema = z.record(z.string(), z.string());
 const registerTemplateVersion = defineSharedTool({
   name: 'register_template_version',
   description:
-    "Register a built template version whose bundle and sources are already uploaded (`sf template push` does both). The server lints them as `sf build` does: the manifest, forbidden CSS (backdrop-filter), the 600 kB size budget and network references on the bundle, and forbidden code (fetch, navigation) on the author's sources. An org's new version is then rendered headless in the player's sandbox, with no network, in each orientation it supports (a few seconds): any request, navigation, uncaught error, failed prepare, no ready within 2 s, or no second of frames within 3 s of play refuses it. Colour literals in the CSS outside a var(--sf-*) fallback are reported as warnings in the check report and do not stop the version. A version that fails is refused with each problem and nothing is stored. Versions are immutable: registering an existing version with the same bundle and manifest changes nothing, and with different ones is refused; bump the version instead. A new version is a draft. Returns { template, version, changed }.",
+    "Register a built template version whose bundle and sources are already uploaded (`sf template push` does both). The server lints them as `sf build` does: the manifest, forbidden CSS (backdrop-filter), the 600 kB size budget and network references on the bundle, and forbidden code (fetch, navigation) on the author's sources. An org's new version is then rendered headless in the player's sandbox, with no network, in each orientation it supports (a few seconds): any request, navigation, uncaught error, failed prepare, no ready within 2 s, or no second of frames within 3 s of play refuses it. Colour literals in the CSS outside a var(--sf-*) fallback are reported as warnings in the check report and do not stop the version. A version that fails is refused with each problem and nothing is stored. Versions are immutable: registering an existing version with the same bundle and manifest changes nothing, and with different ones is refused; bump the version instead. A change that breaks a move to or from its neighbours on the same major is refused unless the major goes up. A new version is a draft. Returns { template, version, changed }.",
   scope: 'content:draft',
   minRole: 'editor',
   mutates: true,
   // Only an org's new version uses them; /admin passes them for base templates too.
   needs: ['templateCheck', 'rateLimit'],
-  input: z.object({
-    manifest: z.record(z.string(), z.unknown()).describe("The built template's template.json, with the protocol the build added"),
-    bundleId: sha('bundle').describe("SHA-256 of the built HTML file, uploaded to the owner's prefix"),
-    sourcesId: sha('sources').describe("SHA-256 of the author's sources, uploaded as a JSON object of file name to text"),
-  }),
+  input: inputs.register_template_version,
   output: outputs.register_template_version,
   example: {
     manifest: {
@@ -142,7 +136,7 @@ const registerTemplateVersion = defineSharedTool({
     bundleId: '0'.repeat(64),
     sourcesId: '1'.repeat(64),
   },
-  target: (_input, output) => ({ kind: 'template_version', id: output.version.id }),
+  target: (_input, output) => (output ? { kind: 'template_version', id: output.version.id } : undefined),
   handler: async ({ org, blobs, input, write, services: { templateCheck, rateLimit } }) => {
     const [bundle, sourcesObj] = await Promise.all([blobs.get(blobKey(org, input.bundleId)), blobs.get(blobKey(org, input.sourcesId))]);
     if (!bundle) throw new ToolError('not_found', `bundle ${input.bundleId} has not been uploaded`);
@@ -189,6 +183,23 @@ const registerTemplateVersion = defineSharedTool({
         }
         return { template: templateView(existing, [prior]), version: versionView(prior), changed: false };
       }
+      // Semver (#451): a Version move within one major fits, either way, so the new version may break no draft made on
+      // the nearest lower version on its major, and the nearest higher one may break none made on it.
+      const major = (await org.templates.versions.forTemplate(existing.id))
+        .filter((v) => majorOf(v.version) === majorOf(manifest.version))
+        .sort((a, b) => compareVersions(a.version, b.version));
+      const below = major.findLast((v) => compareVersions(v.version, manifest.version) < 0);
+      const above = major.find((v) => compareVersions(v.version, manifest.version) > 0);
+      const breaks = [
+        ...(below ? breakingChanges(JSON.parse(below.manifestJson), manifest).map((b) => `${below.version} → ${manifest.version}: ${b}`) : []),
+        ...(above ? breakingChanges(manifest, JSON.parse(above.manifestJson)).map((b) => `${manifest.version} → ${above.version}: ${b}`) : []),
+      ];
+      if (breaks.length)
+        throw new ToolError(
+          'invalid_input',
+          `${manifest.version} would break a Version move within major ${majorOf(manifest.version)}, so it needs a new major version: ${breaks.join('; ')}`,
+          breaks.map((message) => ({ path: 'version', message })),
+        );
     }
     // An org's bundle and sources are content-addressed in its own prefix, as uploads are: not while a sweep deletes them.
     // After the version already registered returns, which writes nothing (review of #429, round 2).
@@ -247,10 +258,7 @@ const setTemplateVersionStatus = defineSharedTool({
   // Approving code that runs on every screen showing it is a person's review (#122): an agent could otherwise approve the
   // version it registered.
   people: true,
-  input: z.object({
-    templateVersionId: id('template version'),
-    status: z.enum(['approved', 'retired']),
-  }),
+  input: inputs.set_template_version_status,
   output: outputs.set_template_version_status,
   example: { templateVersionId: 'tpv_example', status: 'approved' },
   target: (input) => ({ kind: 'template_version', id: input.templateVersionId }),

@@ -41,6 +41,14 @@ export const name = (what: string) => z.string().trim().min(1, `the ${what} need
 
 export const timezone = z.string().refine(validTimezone, 'not an IANA time zone').describe('IANA time zone, such as Europe/London');
 
+/**
+ * A screen place (#241): a place from find_places, as its name, latitude, longitude and time zone. Set by hand, never
+ * detected; screens get it at the next publish.
+ */
+export const screenPlace = z
+  .strictObject({ name: z.string().trim().min(1).max(100), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), timezone })
+  .describe('A place from find_places: its name, latitude, longitude and timezone (describe(screen))');
+
 export const locale = z
   .string()
   .refine((v) => {
@@ -153,3 +161,18 @@ export const selector = z
   .describe(
     'Screens whose labels match every term: { all: [{ key, op, values }] }. Values match case-insensitively; a screen without the key matches only missing, so neq and notin need it. System labels count: { key: "orientation", op: "eq", values: ["portrait"] }',
   );
+
+export const DEFAULT_PAGE_LIMIT = 50;
+export const MAX_PAGE_LIMIT = 200;
+
+/** The input fields a list tool adds to its own. */
+export const pageInput = {
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_PAGE_LIMIT)
+    .default(DEFAULT_PAGE_LIMIT)
+    .describe(`How many to return, 1 to ${MAX_PAGE_LIMIT}; default ${DEFAULT_PAGE_LIMIT}`),
+  cursor: z.string().max(2000).optional().describe("The previous page's next, to get the page after it"),
+};

@@ -29,6 +29,9 @@ import { sql } from 'drizzle-orm';
 import { check, customType, foreignKey, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { newId } from './ids';
 
+/** The formats a system POSTs to (#86) instead of the poller reading them. */
+export const PUSH_FORMATS = ['push', 'push-table'] as const;
+
 const orgId = () =>
   text('org_id')
     .notNull()
@@ -393,6 +396,11 @@ export const screens = sqliteTable(
     kind: text('kind', { enum: SCREEN_KINDS }).notNull().default('device'),
     /** The contract's `DisplayHours`, or null for always on. */
     displayHoursJson: text('display_hours_json'),
+    /**
+     * The screen place (#241): `ScreenPlace` as JSON (a name from `find_places` with its latitude, longitude and time
+     * zone), or null. Set by a person or an agent, never detected; it reaches the screen at the next publish.
+     */
+    placeJson: text('place_json'),
     desiredManifestId: text('desired_manifest_id'),
     /** The desired manifest before the current one. A screen may still be fetching its files, so they stay servable. */
     previousManifestId: text('previous_manifest_id'),
@@ -402,6 +410,13 @@ export const screens = sqliteTable(
      * counts only while `manifest` is still `desiredManifestId`: null, or another manifest's, is not known.
      */
     desiredPhotoSourcesJson: text('desired_photo_sources_json'),
+    /**
+     * The place sources (#241) the desired manifest reads, and the previous one, as JSON lists of ids, written with them
+     * (`stage.setDesiredManifest`). A publish deletes the place sources neither names on any screen: Undo goes back to
+     * the previous, and a screen that cannot compile keeps the desired.
+     */
+    desiredPlaceSourcesJson: text('desired_place_sources_json'),
+    previousPlaceSourcesJson: text('previous_place_sources_json'),
     reportedManifestId: text('reported_manifest_id'),
     /**
      * When the screen observed `reported_manifest_id`, on the server's clock: a report replaces it
@@ -1175,17 +1190,28 @@ export const dataSources = sqliteTable(
     orgId: orgId(),
     name: text('name').notNull(),
     /**
-     * How the poller reads the feed (`@signforge/feeds`): `json` as it is; `ical`, `rss`, `csv`
-     * and `json-table` converted to the contract's feeds. `provider`: the connection's adapter
-     * fetches it and gives the snapshot's data.
+     * What the snapshot holds (`@signforge/feeds`): `json` as it is; `ical`, `rss`, `csv` and
+     * `json-table` converted to the contract's feeds. A provider source (`connection_id`) has its
+     * provider's format, which the connection's adapter fetches and normalises itself. `push` and
+     * `push-table` are never polled: a system POSTs them (apps/api src/data/ingest.ts), `push` read
+     * as JSON and `push-table` as `json-table` is.
      */
-    format: text('format', { enum: ['json', 'ical', 'rss', 'csv', 'json-table', 'provider'] }).notNull(),
+    format: text('format', { enum: ['json', 'ical', 'rss', 'csv', 'json-table', ...PUSH_FORMATS] }).notNull(),
     /**
      * The feed URL, encrypted: a private calendar URL is a secret. For a provider source, the
      * provider's resource (a calendar id, a sheet range), sealed the same way: a sheet's id can
-     * be all it takes to read it.
+     * be all it takes to read it. `''` for a place source, whose URL is `place_url`. For a push source, its
+     * ingest token and signing secret as JSON, sealed the same way.
      */
     urlEncrypted: text('url_encrypted').notNull(),
+    /**
+     * A place source's forecast URL (#241), or null for every source a person or an agent made. A publish makes one
+     * for each place where screens show "Each screen's place" weather: a rounded point and a forecast's public
+     * parameters, nothing secret, so a publish needs no sealer. Never listed; `org.dataSources.places` owns them.
+     */
+    placeUrl: text('place_url'),
+    /** A place source's: the sources whose spots it stands in for, as a sorted JSON list of ids, for their count of places. */
+    placeForJson: text('place_for_json'),
     /**
      * A provider source's connection. No foreign key: a column added to a table cannot carry a
      * composite one without rebuilding it. The repository checks it is the org's, and the
@@ -1208,17 +1234,30 @@ export const dataSources = sqliteTable(
     /** Moves on when a photo delivery invalidates RSS validators, even if they were already clear. */
     photoGeneration: integer('photo_generation').notNull().default(0),
     nextPollAt: integer('next_poll_at').notNull().default(0),
+    /**
+     * No poll of it starts before this (#89): while a poll runs, its lease; once saved, its start plus the gap a
+     * webhook's polls keep (apps/api src/data/poller.ts). Null for a source never polled.
+     */
+    leasedUntil: integer('leased_until'),
     etag: text('etag'),
     lastModified: text('last_modified'),
     failures: integer('failures').notNull().default(0),
     /** An error category, never the upstream body. */
     lastError: text('last_error'),
+    /** A push source's (#86): the SignForge-Timestamp of its last signed push, Unix seconds. One signed earlier is refused; one in the same second is taken. */
+    pushSignedAt: integer('push_signed_at'),
+    /** A push source's (#724): when a push was last refused after its token matched, `lastError` saying why. */
+    pushRefusedAt: integer('push_refused_at'),
     /** Moves on when someone changes the source, not with polls. */
     rowVersion: rowVersion(),
     createdAt: created(),
     updatedAt: updated(),
   },
-  (t) => [primaryKey({ columns: [t.orgId, t.id] })],
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.id] }),
+    // A push names its source by id alone (`findPushSources`): ids are per org, so this is not unique.
+    index('data_sources_push_id').on(t.id).where(sql`${t.format} IN ('push', 'push-table')`),
+  ],
 );
 
 /** The latest snapshot of each source, at most 64 kB. */
@@ -1295,8 +1334,8 @@ export const feedImages = sqliteTable(
 /**
  * Feed photo blobs (`o/<org>/f/<sha256>`) queued for R2 deletion when a `feed_images` row expires
  * or replaces its hashes at the same URL. Kept until R2 delete succeeds so failures retry on the
- * next cleanup run; a grace window (`FEED_IMAGE_DELETE_GRACE_MS`) plus `deleting_until` lease keep
- * cleanup from racing a concurrent consumer putting or reusing the same hash.
+ * next cleanup run; a grace window (`FEED_IMAGE_DELETE_GRACE_MS`) plus `deleting_until` lease (held by its sweep's
+ * `claim_owner`) keep cleanup from racing a concurrent consumer putting or reusing the same hash.
  */
 export const feedImageDeletes = sqliteTable(
   'feed_image_deletes',
@@ -1305,6 +1344,7 @@ export const feedImageDeletes = sqliteTable(
     sha256: text('sha256').notNull(),
     queuedAt: integer('queued_at').notNull(),
     deletingUntil: integer('deleting_until').notNull().default(0),
+    claimOwner: text('claim_owner'),
   },
   (t) => [primaryKey({ columns: [t.orgId, t.sha256] })],
 );
@@ -1409,10 +1449,17 @@ export const connections = sqliteTable(
     createdBy: text('created_by').notNull(),
     /** Why the provider last refused, as a category (`invalid_grant`), never its body. */
     lastError: text('last_error'),
+    /**
+     * The provider's own id for the account, which its webhooks name (Square's merchant id, #89): not a secret. Null
+     * for a provider without webhooks.
+     */
+    externalId: text('external_id'),
+    /** When the newest webhook taken for it was sent, by the provider's clock (ms): an older or the same one is a replay. */
+    lastEventAt: integer('last_event_at'),
     createdAt: created(),
     updatedAt: updated(),
   },
-  (t) => [uniqueIndex('connections_org_id_uq').on(t.orgId, t.id)],
+  (t) => [uniqueIndex('connections_org_id_uq').on(t.orgId, t.id), index('connections_external_id').on(t.provider, t.externalId)],
 );
 
 /**

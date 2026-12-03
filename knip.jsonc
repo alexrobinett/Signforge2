@@ -7,8 +7,9 @@
   // A system binary the CLI runs for video probes, not a package.
   "ignoreBinaries": ["ffprobe"],
   "workspaces": {
-    // Hand-run scripts (`tsx scripts/<name>.ts`).
-    ".": { "entry": ["scripts/*.ts"] },
+    // Hand-run scripts (`tsx scripts/<name>.ts`). The stress-v2 ladder's scripts are loaded by its HTML page, and its
+    // verdict test is run by `node --test`.
+    ".": { "entry": ["scripts/*.ts", "spike/stress-v2/ladder/*.{js,mjs}"] },
     // The Worker entry (wrangler.jsonc names `main` per environment, which knip's plugin misses: its
     // exports include the Durable Object classes). auth.config.ts and the `auth` package are the
     // Better Auth CLI (`pnpm exec auth generate --config auth.config.ts`).
@@ -19,9 +20,9 @@
     // The e2e run starts the API from apps/api, serves the player build as the test screen and the spot
     // editor's stage, and seeds the templates with the CLI; declaring them makes Turbo rerun the e2e when
     // one changes, and build the player before the CMS.
-    // The two-source fixture template is built and pushed by the e2e's global setup.
+    // The fixture templates are built and pushed by the e2e's global setup.
     "apps/cms": {
-      "entry": ["e2e/fixtures/two-sources/main.ts", "e2e/fixtures/two-sources/style.css"],
+      "entry": ["e2e/fixtures/*/main.ts", "e2e/fixtures/*/style.css"],
       "ignoreIssues": { "src/components/ui/**": ["exports"] },
       "ignoreDependencies": ["@signforge/player", "@signforge/template-.*"]
     },

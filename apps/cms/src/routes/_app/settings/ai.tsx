@@ -15,7 +15,7 @@ import { ActionError, SettingsSection, useRunning } from '~/components/settings/
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import { useOrgId, useRole } from '~/lib/live';
 import type { AiProvider } from '~/lib/settings';
 import { backToPage } from '~/server/form-post.server';
@@ -239,7 +239,7 @@ function RemoveKey() {
       onKeyDown={(e) => e.key === 'Escape' && ask(orgId, false)}
     >
       {/* Focus comes here as Remove key gives way to it (#289): the question first, then Tab to its answers. */}
-      <p ref={focus('confirm:key')} tabIndex={-1} className="rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+      <p ref={focus('confirm:key')} tabIndex={-1} className="rounded-sm focus-visible:outline-hidden focus-visible:ring-3 focus-visible:ring-ring">
         Remove the key? It is deleted, and the agent goes back to SignForge’s demo model and its daily limit.
       </p>
       <ActionError at="remove" />
@@ -314,25 +314,19 @@ function Choices({ provider, canEdit }: { provider: AiProvider; canEdit: boolean
               return (
                 <div key={m.name} className="space-y-1.5">
                   <Label htmlFor={`${id}-${m.name}`}>{m.label}</Label>
-                  <NativeSelect
+                  <Select
                     id={`${id}-${m.name}`}
                     name={m.name}
                     value={choices[m.name]}
                     className="w-full font-mono"
                     disabled={!options.length}
                     // A choice saves at once (#366).
-                    onChange={(e) => {
-                      editChoices(orgId, { [m.name]: e.target.value });
-                      saveNow({ [m.name]: e.target.value });
+                    onValueChange={(chosen) => {
+                      editChoices(orgId, { [m.name]: chosen });
+                      saveNow({ [m.name]: chosen });
                     }}
-                  >
-                    <option value="">Not chosen</option>
-                    {options.map((o) => (
-                      <option key={o} value={o}>
-                        {o}
-                      </option>
-                    ))}
-                  </NativeSelect>
+                    options={[{ value: '', label: 'Not chosen' }, ...options.map((o) => ({ value: o, label: o }))]}
+                  />
                   <p className="text-xs text-muted-foreground">{m.use}</p>
                 </div>
               );
@@ -358,7 +352,13 @@ function Choices({ provider, canEdit }: { provider: AiProvider; canEdit: boolean
           </div>
           <ActionError at="choices" onRetry={() => saveNow()} />
           <p className="text-sm text-muted-foreground" aria-live="polite">
-            {running === 'choices' ? 'Saving…' : edit ? 'Unsaved changes' : savedAt ? saveWord('saved', savedAt) : 'Changes save as you make them.'}
+            {running === 'choices'
+              ? 'Saving…'
+              : edit
+                ? 'Unsaved changes'
+                : savedAt
+                  ? saveWord({ kind: 'saved', at: savedAt })
+                  : 'Changes save as you make them.'}
           </p>
         </form>
       </EditorFields>

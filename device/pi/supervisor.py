@@ -5,7 +5,7 @@ the screen's credential and restarts a hung kiosk.
 The player decides *when* (it owns the schedule, display hours included, and works offline);
 the supervisor only does *how*, over a local HTTP API:
 
-  POST /display/on    signal on at 1080p60, then wake the TV and select this input over CEC
+  POST /display/on    signal on at MODE (see below), then wake the TV and select this input over CEC
   POST /display/off   put the TV in standby over CEC, then turn the video signal off
   GET  /display       last state, which methods worked, and the output's mode (see below)
   GET  /credential    the screen's API credential and the API it is for, for the player's own origin (see below)
@@ -17,12 +17,18 @@ Two methods, because panels differ:
   CEC     TVs and commercial displays. Ignored by most monitors.
   signal  turning the HDMI output off. A monitor goes to standby on no signal, and so do many TVs.
 Both run every time; whichever the panel honours does the work.
+SF_SIGNAL=off leaves the signal alone (see USE_SIGNAL): CEC alone powers the panel.
 
 Listens on 127.0.0.1 only, and acts only on requests that carry the device's secret token
 (~/signforge/supervisor.token, created on first run). The player collects it from GET /token, which
 answers only the player's own origin: browsers always send Origin on a cross-origin request and a
 page cannot forge it, so a template (origin "null") or a web page cannot obtain it. Keeping it out
 of the kiosk URL matters because a template frame can read its parent's URL.
+The boundary, exactly: the token and the credential go to a document of a PLAYER_ORIGINS origin in
+the kiosk's browser, and to a process on this machine, which can forge Origin. That is no more than
+the files' mode gives: every process here runs as the one user that owns them. So nothing a player
+origin serves may run unsandboxed (templates run in opaque-origin frames, URL spots on their own
+origin), and this listener stays on loopback.
 A plain POST from any page would otherwise reach it without a CORS preflight: the token header
 forces one, the preflight is granted only to the player's origin, and a request whose Host is not
 this address (DNS rebinding) is refused.
@@ -43,9 +49,11 @@ for a development API, with no user, query or fragment.
 The player's own watchdog runs in the renderer it watches, so a wedged renderer would leave a
 frozen panel. The player beats POST /alive with the token instead; with no beat for STALE_S the
 supervisor restarts the kiosk unit (allowed by signforge-supervisor.rules, a polkit rule for that
-one unit and verb). Only a beat arms the check, and a restart disarms it until the next beat, so a
-player that never beats (an older build, a kiosk URL without the player) is never restarted in a loop. A restart
-that fails is tried again RESTART_RETRY_S later, at most RESTART_TRIES times in all, then not until the next beat.
+one unit and verb). The check is armed at start and after each restart with START_GRACE_S for the first beat, so a
+kiosk that hangs as it starts, before it ever beats, is restarted too. A player that never beats (an older build, a
+kiosk URL without the player) is restarted QUIET_RESTARTS times in a row, then not until it beats: never in a loop. A
+restart that fails is tried again RESTART_RETRY_S later, at most RESTART_TRIES times in all, then not until the next beat. An update's
+kiosk restart gives its new player START_GRACE_S too, with a fresh count, and drops a pending retry or a watchdog that gave up (#668).
 
 The output's mode (#511). kiosk.sh sets 1920x1080 at 60 Hz before the browser starts (a Pi 4 cannot
 animate at 4K), but a panel can bring its own mode back during play: a hotplug, an input switch. So
@@ -55,10 +63,13 @@ does and logs it. GET /display reports the last reading and how often a set took
 "resets"}); the player sends it in its heartbeat, so the screen's tools show it. A panel that refuses
 MODE is set MODE_TRIES times in a row, then once every MODE_RETRY_S, its own mode reported meanwhile
 (#558); a reading other than the one it is stuck at, or none (the panel unplugged), ends the wait, so a panel
-plugged back in is set at its next check. A check that fails unexpectedly is logged (then once an hour while it goes on) and the
-reading dropped, so none looks current. Not read while the panel is off: the signal is off by design
+plugged back in is set at its next check. No reading drops the last one (#692), and so does a check that fails unexpectedly,
+which is logged (then once an hour while it goes on), so none looks current. Not read while the panel is off: the signal is off by design
 then, and setting a mode would turn it on.
+SF_MODE=preferred holds no mode: the signage OS image (device/bootc) meets panels of any size, so the signal comes on
+at the panel's preferred mode, and the check reads and reports the mode but never sets one.
 """
+from dataclasses import dataclass
 import hmac, ipaddress, json, os, random, re, secrets, subprocess, threading, time
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -66,14 +77,26 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 8091
-# The mode the output is held at: a Pi 4 at 1080p 60 Hz; the N100 rig sets its own (device/n100, SF_MODE).
-MODE = os.environ.get("SF_MODE", "1920x1080@60")
+# The mode the output is held at: a Pi 4 at 1080p 60 Hz; the N100 rig sets its own (device/n100, SF_MODE). None for
+# SF_MODE=preferred: the panel's own mode, whatever it is, stands.
+MODE = None if (_mode := os.environ.get("SF_MODE", "1920x1080@60")) == "preferred" else _mode
+# SF_SIGNAL=off leaves the video signal alone, so only CEC powers the panel: on the signage OS image, Chromium 158
+# crashes when cage's one output is turned off, and the kiosk's restart turns it on again (device/bootc/README.md).
+USE_SIGNAL = os.environ.get("SF_SIGNAL") != "off"
 CEC_DEV = "/dev/cec0"  # HDMI 0, the port next to the power socket
 PLAYER_ORIGINS = set(os.environ.get("SF_PLAYER_ORIGINS", "http://127.0.0.1:8090").split())
 TOKEN_FILE = os.path.expanduser("~/signforge/supervisor.token")
 KIOSK_UNIT = "signforge-kiosk.service"
 # Six missed beats: a page reload, or a busy moment in a slow prepare, is not a hang.
 STALE_S = 30
+# The first beat after a start or a restart: a cold boot reaches its first spot about 22 s after the kernel starts.
+START_GRACE_S = 120
+# Restarts in a row with no beat between before the watchdog waits for one: a player that never beats is not looped.
+QUIET_RESTARTS = 3
+# A request that stalls this long is dropped, so a client that sends half of one cannot hold a handler thread.
+REQUEST_TIMEOUT_S = 10
+# cec-ctl answers in under a second; one stuck on the bus must not hold a display switch for long.
+CEC_TIMEOUT_S = 5
 CREDENTIAL_FILE = os.path.expanduser("~/signforge/device.credential")
 MODE_CHECK_S = 60
 # Sets in a row that leave the panel off MODE before the supervisor stops setting it every check: a panel that
@@ -147,14 +170,17 @@ def delete_credential():
         pass
 
 
+# The output and `state`: held while wlr-randr runs, never across CEC, so the mode watch waits for no panel's CEC.
 lock = threading.Lock()
+# One display switch at a time, its CEC included.
+switch_lock = threading.Lock()
 state = {"on": True, "cec": "unknown", "signal": "unknown"}
 
 env = dict(os.environ)
 env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 
 
-def run(*cmd, timeout=10):
+def run(*cmd, timeout=10, env=env):
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
         return p.returncode, p.stdout + p.stderr
@@ -163,27 +189,31 @@ def run(*cmd, timeout=10):
 
 
 def wayland():
-    """The compositor's socket and its single output, or None if the kiosk is not running."""
+    """The compositor's single output and the environment that reaches it, or None if the kiosk is not running."""
     rd = env["XDG_RUNTIME_DIR"]
     sockets = sorted(f for f in os.listdir(rd) if f.startswith("wayland-") and not f.endswith(".lock")) if os.path.isdir(rd) else []
     if not sockets:
         return None
-    env["WAYLAND_DISPLAY"] = sockets[0]
-    rc, out = run("wlr-randr")
-    return out.split()[0] if rc == 0 and out else None
+    # A copy: another thread's run() may be reading the shared env.
+    wenv = {**env, "WAYLAND_DISPLAY": sockets[0]}
+    rc, out = run("wlr-randr", env=wenv)
+    return (out.split()[0], wenv) if rc == 0 and out else None
 
 
 def signal(on):
-    out = wayland()
-    if not out:
+    if not USE_SIGNAL:
+        return "not used"
+    found = wayland()
+    if not found:
         return "no compositor"
-    args = ["--on", "--mode", MODE] if on else ["--off"]
-    rc, msg = run("wlr-randr", "--output", out, *args)
+    out, wenv = found
+    args = ("--on", *(("--mode", MODE) if MODE else ("--preferred",))) if on else ("--off",)
+    rc, msg = run("wlr-randr", "--output", out, *args, env=wenv)
     return "ok" if rc == 0 else msg.strip()[:120]
 
 
 def cec(*args):
-    rc, out = run("cec-ctl", "-d", CEC_DEV, *args)
+    rc, out = run("cec-ctl", "-d", CEC_DEV, *args, timeout=CEC_TIMEOUT_S)
     return rc == 0 and "Not Acknowledged" not in out and "Error" not in out
 
 
@@ -194,7 +224,7 @@ def cec_power(on):
     if on:
         acked = cec("--to", "0", "--image-view-on")
         # Become the active source so the TV switches to this input.
-        rc, out = run("cec-ctl", "-d", CEC_DEV)
+        rc, out = run("cec-ctl", "-d", CEC_DEV, timeout=CEC_TIMEOUT_S)
         phys = next((l.split(":")[1].strip() for l in out.splitlines() if "Physical Address" in l), "")
         if phys and phys != "f.f.f.f":
             cec("--to", "15", "--active-source", f"phys-addr={phys}")
@@ -204,16 +234,21 @@ def cec_power(on):
 
 
 def set_display(on):
-    with lock:
+    with switch_lock:
         if on:
-            state["signal"] = signal(True)  # the TV needs a signal to switch to
-            state["cec"] = cec_power(True)
+            with lock:
+                state["signal"] = signal(True)  # the TV needs a signal to switch to
+                state["on"] = True
+            got = cec_power(True)
         else:
-            state["cec"] = cec_power(False)
-            state["signal"] = signal(False)
-        state["on"] = on
-        print(f"display {'on' if on else 'off'}: signal {state['signal']}, cec {state['cec']}", flush=True)
-        return dict(state)
+            got = cec_power(False)
+            with lock:
+                state["signal"] = signal(False)
+                state["on"] = False
+        with lock:
+            state["cec"] = got
+            print(f"display {'on' if on else 'off'}: signal {state['signal']}, cec {state['cec']}", flush=True)
+            return dict(state)
 
 
 def output_mode(randr):
@@ -225,52 +260,106 @@ def output_mode(randr):
 
 
 def read_mode():
-    """The output's name and current mode, or None while there is no compositor or the output is off."""
-    out = wayland()
-    if not out:
+    """The output's name, current mode and the environment that reaches it, or None while there is no compositor or the
+    output is off."""
+    found = wayland()
+    if not found:
         return None
-    rc, randr = run("wlr-randr")
+    out, wenv = found
+    rc, randr = run("wlr-randr", env=wenv)
     mode = output_mode(randr) if rc == 0 else None
-    return (out, mode) if mode else None
+    return (out, mode, wenv) if mode else None
 
 
-# The mode watch's own counts: sets that took, failed sets in a row, the monotonic time before which none is tried,
-# and the mode it is stuck at while it waits.
-mode_watch = {"resets": 0, "failed": 0, "next_try": 0.0, "stuck_at": None}
+@dataclass(frozen=True)
+class Holding:
+    """At MODE, or set back to it at every check."""
+
+
+@dataclass(frozen=True)
+class Refusing:
+    """The panel refused `failed` sets in a row, fewer than MODE_TRIES: it is still set at every check."""
+
+    failed: int
+
+
+@dataclass(frozen=True)
+class Stuck:
+    """The panel refused MODE_TRIES sets in a row and is at `at`: not set again before `until`, on the monotonic clock,
+    while it stays there (#558)."""
+
+    at: str
+    until: float
+
+
+class ModeWatch:
+    """The mode watch's state, one of the three above, and `resets`, the sets that took (#671). `step` does no I/O; the
+    caller holds `lock` from a reading through its set's outcome."""
+
+    def __init__(self):
+        self.state = Holding()
+        self.resets = 0
+
+    def step(self, event, mode, now):
+        """Move on `event` with the output at `mode`, at `now` on the monotonic clock: "set" when the output is to be set
+        to MODE, else None. The events are "read" (`mode` None for no reading), "set_ok" and "set_failed"."""
+        match event, self.state:
+            case "read", _ if mode is None or MODE is None or mode == MODE:
+                # Back at MODE; or no reading (unplugged, its input switched away), so whatever comes back is set at
+                # once (review of #560); or no mode held (MODE None), so the one read stands: reported, never set.
+                self.state = Holding()
+            case "read", Stuck(at=at, until=until):
+                if mode == at:
+                    return "set" if now >= until else None
+                # Now at another mode (a hotplug, an input switch): no wait.
+                self.state = Holding()
+                return "set"
+            case "read", Holding() | Refusing():
+                return "set"
+            case "set_ok", _:
+                self.state = Holding()
+                self.resets += 1
+            case "set_failed", Holding():
+                self.state = Refusing(1)
+            case "set_failed", Refusing(failed=failed) if failed + 1 < MODE_TRIES:
+                self.state = Refusing(failed + 1)
+            case "set_failed", Refusing() | Stuck():
+                self.state = Stuck(mode, now + MODE_RETRY_S)
+            case _:
+                raise ValueError(f"no mode watch event {event!r}")
+        return None
+
+
+mode_watch = ModeWatch()
 # Checks that failed in a row, and the monotonic time before which another failure is not logged (review of #560).
 mode_errors = {"count": 0, "next_log": 0.0}
 
 
 def check_mode(now):
-    """One check of the output's mode, at `now` on the monotonic clock: set back to MODE, unless it is stuck (#558)."""
+    """One check of the output's mode, at `now` on the monotonic clock: set back to MODE, unless it is stuck (#558) or
+    none is held."""
     with lock:
         if not state["on"]:
             return
         found = read_mode()
         if not found:
-            # Unplugged, or its input switched away: whatever comes back is set at once (review of #560).
-            mode_watch.update(failed=0, next_try=0.0, stuck_at=None)
+            mode_watch.step("read", None, now)
+            # No mode, not the last one: a panel nobody can see is at none (#692).
+            state.pop("output", None)
             return
-        out, mode = found
-        if mode == MODE or mode_watch["stuck_at"] not in (None, mode):
-            # Back at MODE, or stuck and now at another mode (a hotplug, an input switch): no wait.
-            mode_watch.update(failed=0, next_try=0.0, stuck_at=None)
-        if mode != MODE and now >= mode_watch["next_try"]:
-            rc, msg = run("wlr-randr", "--output", out, "--mode", MODE)
+        out, mode, wenv = found
+        if mode_watch.step("read", mode, now) == "set":
+            rc, msg = run("wlr-randr", "--output", out, "--mode", MODE, env=wenv)
             after = read_mode()
             was, mode = mode, after[1] if after else mode
             why = "" if rc == 0 else " (" + msg.strip()[:120] + ")"
+            mode_watch.step("set_ok" if mode == MODE else "set_failed", mode, now)
             if mode == MODE:
-                mode_watch.update(resets=mode_watch["resets"] + 1, failed=0, next_try=0.0)
                 print(f"output at {was}, not {MODE}: set back{why}", flush=True)
             else:
-                mode_watch["failed"] += 1
-                stuck = mode_watch["failed"] >= MODE_TRIES
-                if stuck:
-                    mode_watch.update(next_try=now + MODE_RETRY_S, stuck_at=mode)
-                then = f"; stuck at {mode}, next try in {MODE_RETRY_S // 60} min" if stuck else ""
+                then = f"; stuck at {mode}, next try in {MODE_RETRY_S // 60} min" if isinstance(mode_watch.state, Stuck) else ""
                 print(f"output at {was}, not {MODE}: set back, still {mode}{why}{then}", flush=True)
-        state["output"] = {"mode": mode, "resets": mode_watch["resets"]}
+        state["output"] = {"mode": mode, "resets": mode_watch.resets}
 
 
 def watch_mode():
@@ -294,36 +383,89 @@ def watch_mode():
             mode_errors.update(count=0, next_log=0.0)
 
 
-# time.monotonic() of the player's last beat; None until a beat after a start or a restart.
-last_beat = None
+@dataclass(frozen=True)
+class Waiting:
+    """A beat is due by `due`, on the monotonic clock; `quiet`: restarts that took with no beat since."""
+
+    due: float
+    quiet: int
 
 
-# Restarts that failed in a row, and the monotonic time the next is tried; None while none is due (review of #560).
-restarts = {"failed": 0, "retry_at": None}
+@dataclass(frozen=True)
+class Retrying:
+    """A restart failed `failed` times in a row; the next is tried at `at` (review of #560)."""
+
+    at: float
+    failed: int
+    quiet: int
+
+
+@dataclass(frozen=True)
+class Idle:
+    """Given up until the player beats or an update restarts the kiosk: QUIET_RESTARTS took with no beat, or RESTART_TRIES failed."""
+
+
+class Watchdog:
+    """The kiosk watchdog's state, one of the three above, so a beat deadline and a pending retry cannot both be set
+    (#668). `step` does no I/O; the caller holds `lock` from a tick through its restart's outcome, so a beat from the
+    HTTP thread lands before the tick or after the outcome, never between them."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.state = Idle()
+
+    def step(self, event, now):
+        """Move on `event` at `now`, on the monotonic clock: "restart" when the kiosk is to be restarted, else None."""
+        match event, self.state:
+            case "started", _:
+                self.state = Waiting(now + START_GRACE_S, 0)
+            case "beat", _:
+                self.state = Waiting(now + STALE_S, 0)
+            case "update_restart", Waiting(quiet=quiet) | Retrying(quiet=quiet):
+                # The update's new player has a start's grace, whatever was pending; its restarts still count as quiet.
+                self.state = Waiting(now + START_GRACE_S, quiet)
+            case "update_restart", Idle():
+                # A new player after the watchdog gave up on the old one: watched as at the supervisor's start.
+                self.state = Waiting(now + START_GRACE_S, 0)
+            case "tick", Waiting(due=due):
+                return "restart" if now > due else None
+            case "tick", Retrying(at=at):
+                return "restart" if now >= at else None
+            case "tick" | "restart_ok" | "restart_failed", Idle():
+                # Idle restarts nothing, so no restart's outcome reaches it.
+                pass
+            case "restart_ok", Waiting(quiet=quiet) | Retrying(quiet=quiet):
+                self.state = Waiting(now + START_GRACE_S, quiet + 1) if quiet + 1 < QUIET_RESTARTS else Idle()
+            case "restart_failed", Waiting(quiet=quiet):
+                self.state = Retrying(now + RESTART_RETRY_S, 1, quiet)
+            case "restart_failed", Retrying(failed=failed, quiet=quiet):
+                self.state = Retrying(now + RESTART_RETRY_S, failed + 1, quiet) if failed + 1 < RESTART_TRIES else Idle()
+            case _:
+                raise ValueError(f"no watchdog event {event!r}")
+        return None
+
+
+watchdog = Watchdog()
 
 
 def check_player(now):
     """One check of the player's beat, at `now` on the monotonic clock: restart the kiosk when it has gone quiet."""
-    global last_beat
-    stale = last_beat is not None and now - last_beat > STALE_S
-    retry = restarts["retry_at"] is not None and now >= restarts["retry_at"]
-    if not (stale or retry):
-        return
-    last_beat = None
-    restarts["retry_at"] = None
-    rc, out = run("systemctl", "restart", "--no-block", KIOSK_UNIT)
+    with watchdog.lock:
+        if watchdog.step("tick", now) != "restart":
+            return
+        rc, out = run("systemctl", "restart", "--no-block", KIOSK_UNIT)
+        watchdog.step("restart_ok" if rc == 0 else "restart_failed", now)
+        after = watchdog.state
     if rc == 0:
-        restarts["failed"] = 0
-        print(f"no beat from the player for {STALE_S} s: kiosk restart queued", flush=True)
+        if isinstance(after, Waiting):
+            then = f"a beat expected within {START_GRACE_S} s"
+        else:
+            then = f"{QUIET_RESTARTS} in a row with no beat: no more until the player beats"
+        print(f"no beat from the player: kiosk restart queued; {then}", flush=True)
         return
-    restarts["failed"] += 1
-    again = restarts["failed"] < RESTART_TRIES
-    then = f"next try in {RESTART_RETRY_S} s" if again else "no more tries until the player beats"
-    print(f"no beat from the player for {STALE_S} s: kiosk restart failed ({restarts['failed']} of {RESTART_TRIES}): {out.strip()[:120]}; {then}", flush=True)
-    if again:
-        restarts["retry_at"] = now + RESTART_RETRY_S
-    else:
-        restarts["failed"] = 0
+    # A failed restart leaves it retrying, or idle after the last of RESTART_TRIES.
+    failed, then = (after.failed, f"next try in {RESTART_RETRY_S} s") if isinstance(after, Retrying) else (RESTART_TRIES, "no more tries until the player beats")
+    print(f"no beat from the player: kiosk restart failed ({failed} of {RESTART_TRIES}): {out.strip()[:120]}; {then}", flush=True)
 
 
 def watch_player():
@@ -396,9 +538,10 @@ def api_download(path, dest, limit):
 
 
 def kiosk_restart():
-    global last_beat
-    # Disarmed until the restarted player beats: its start is not a hang. The update's gate watches it meanwhile.
-    last_beat = None
+    # Its start is not a hang: the restarted player has the grace a start has. The update's gate judges the release
+    # meanwhile on its own clock, and is checked on every watch, a watchdog restart or not.
+    with watchdog.lock:
+        watchdog.step("update_restart", time.monotonic())
     rc, out = run("systemctl", "restart", "--no-block", KIOSK_UNIT)
     if rc != 0:
         print(f"kiosk restart for a player update failed: {out.strip()[:120]}", flush=True)
@@ -444,6 +587,8 @@ def watch_updates():
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = REQUEST_TIMEOUT_S
+
     def origin_ok(self):
         return self.headers.get("Origin") in PLAYER_ORIGINS
 
@@ -451,7 +596,16 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Host") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
 
     def authorised(self):
-        return self.host_ok() and hmac.compare_digest(self.headers.get("x-sf-token", ""), TOKEN)
+        # As bytes: compare_digest refuses a str with a character past ASCII, which a header may carry.
+        return self.host_ok() and hmac.compare_digest(self.headers.get("x-sf-token", "").encode(), TOKEN.encode())
+
+    def body(self, limit):
+        """The request's JSON body, at most `limit` bytes; ValueError for a length that is not 0 to `limit`. A negative
+        one would read until the client closes."""
+        length = int(self.headers.get("content-length") or 0)
+        if not 0 <= length <= limit:
+            raise ValueError(f"content-length {length}")
+        return json.loads(self.rfile.read(length) or b"{}")
 
     def reply(self, code, body):
         data = json.dumps(body).encode()
@@ -493,17 +647,15 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, state) if self.path == "/display" else self.reply(404, {"error": "not found"})
 
     def do_POST(self):
-        global last_beat
         if not self.authorised():
             return self.reply(403, {"error": "forbidden"})
         if self.path == "/alive":
-            last_beat = time.monotonic()
-            restarts.update(failed=0, retry_at=None)
+            with watchdog.lock:
+                watchdog.step("beat", time.monotonic())
             # A player before #628, or a build not made by the release workflow, sends no release: its beat still counts
             # for the watchdog, and for no release's gate.
             try:
-                length = int(self.headers.get("content-length") or 0)
-                release = json.loads(self.rfile.read(min(length, 1024)) or b"{}").get("release")
+                release = self.body(1024).get("release")
             except (ValueError, AttributeError):
                 release = None
             if not updates:
@@ -520,8 +672,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, set_display(self.path.endswith("/on")))
         elif self.path == "/credential":
             try:
-                length = int(self.headers.get("content-length") or 0)
-                body = json.loads(self.rfile.read(min(length, 4096)) or b"{}")
+                body = self.body(4096)
                 cred, api = body.get("credential"), device_api(body.get("api"))
             except (ValueError, AttributeError):
                 cred = api = None
@@ -548,6 +699,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     updates = load_updater()
+    watchdog.step("started", time.monotonic())
     threading.Thread(target=watch_player, daemon=True).start()
     threading.Thread(target=watch_mode, daemon=True).start()
     if updates:

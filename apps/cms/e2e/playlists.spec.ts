@@ -59,7 +59,13 @@ test('make a playlist, add spots, and see the real player play the loop', async 
   const list = page.getByRole('list', { name: 'Spots in play order' });
   await expect(list.getByRole('listitem')).toHaveCount(4);
   // The photo promo has no photo: the stage plays the rest, and says why it left it out, in words (#359).
-  await expect(list.getByRole('listitem').nth(3)).toContainText('Not in the preview yet. No image for Background photo: choose one.');
+  const berries = list.getByRole('listitem').nth(3);
+  await expect(berries).toContainText('Not in the preview yet. No image for Background photo: choose one.');
+  // On a line of its own under the row's controls, not squeezed beside them, with the way to the spot (#674 C3).
+  const warning = await berries.getByText('Not in the preview yet.').boundingBox();
+  const up = await berries.getByRole('button', { name: 'Move Berries up' }).boundingBox();
+  expect(warning!.y).toBeGreaterThanOrEqual(up!.y + up!.height);
+  await expect(berries.getByRole('link', { name: 'Open the spot Berries' })).toHaveAttribute('href', `/spots/${spots.Berries}`);
   // Three 4 s clocks, and the promo's 8 s default: 20 s.
   await expect(page.getByText('4 spots · 20 s loop', { exact: false })).toBeVisible();
 

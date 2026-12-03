@@ -48,6 +48,53 @@ beforeEach(() => {
   });
 });
 
+/**
+ * Groups as dispatch keeps keys: a key's first call and output; the same call gets that output again, and another under
+ * the key is refused as reused. A rename at an old version is refused as stale. The calls numbered in `lose` are made,
+ * and their answers lost on the way back.
+ */
+function keepingGroupKeys(lose: number[]) {
+  const made = new Map<string, { name: unknown; version: number }>();
+  type Output = { group: { id: string; version: number } };
+  const keys = new Map<string, { call: string; output: Output }>();
+  const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+  vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {
+    const input: Record<string, unknown> = JSON.parse(init.body);
+    const n = calls.push({ name: url.split('/').at(-1) ?? '', input }) - 1;
+    const { idempotencyKey, groupId, ifVersion, ...rest } = input;
+    let output: Output;
+    if (typeof idempotencyKey === 'string') {
+      const prior = keys.get(idempotencyKey);
+      if (prior && prior.call !== JSON.stringify(rest)) return answer(409, { error: 'conflict', message: 'key reused', details: { idempotencyKey: true } });
+      if (!prior) {
+        made.set(`grp_${made.size + 1}`, { name: rest.name, version: 1 });
+        keys.set(idempotencyKey, { call: JSON.stringify(rest), output: { group: { id: `grp_${made.size}`, version: 1 } } });
+      }
+      output = keys.get(idempotencyKey)!.output;
+    } else {
+      const group = made.get(String(groupId))!;
+      if (group.version !== ifVersion) return answer(409, { error: 'conflict', message: 'stale', details: { id: groupId, version: group.version } });
+      made.set(String(groupId), { name: rest.name, version: group.version + 1 });
+      output = { group: { id: String(groupId), version: group.version + 1 } };
+    }
+    if (lose.includes(n)) throw new TypeError('Failed to fetch');
+    return answer(200, output);
+  });
+  return made;
+}
+
+/** A new group named Front, saved with its answer lost, then renamed Front desk and saved again. */
+async function renamedAfterLoss() {
+  const store = screensStore();
+  store.getState().openScreenSettings(ORG, screen, []);
+  store.getState().nameNewGroup('Front');
+  await store.getState().saveScreenSettings(screen, groups);
+  expect(editorDraft(store.getState().screens)).toMatchObject({ state: { kind: 'refused' } });
+  store.getState().nameNewGroup('Front desk');
+  await store.getState().saveScreenSettings(screen, groups);
+  return store;
+}
+
 describe('the settings editor (versioned draft)', () => {
   it('a retry after the rename went through and a later step got no answer sends the version the rename made, and the same group key', async () => {
     const store = screensStore();
@@ -57,10 +104,15 @@ describe('the settings editor (versioned draft)', () => {
     replies.push({ status: 200, body: { screen: { ...screen, name: 'Front lobby', version: 4 } } }, null);
     await store.getState().saveScreenSettings(screen, groups);
     expect(calls.map((c) => c.name)).toEqual(['update_screen', 'save_group']);
-    expect(editorDraft(store.getState().screens)).toMatchObject({ error: 'Could not reach SignForge. Check your connection and try again.', stale: false });
+    expect(editorDraft(store.getState().screens)).toMatchObject({
+      state: { kind: 'refused', error: 'Could not reach SignForge. Check your connection and try again.' },
+    });
 
     // The page has not read the screen again: the retry compares with what it showed.
-    replies.push({ status: 200, body: { screen: { ...screen, name: 'Front lobby', version: 5 } } }, { status: 200, body: { group: { id: 'grp_1' } } });
+    replies.push(
+      { status: 200, body: { screen: { ...screen, name: 'Front lobby', version: 5 } } },
+      { status: 200, body: { group: { id: 'grp_1', version: 1 } } },
+    );
     await store.getState().saveScreenSettings(screen, groups);
     expect(calls.slice(2)).toMatchObject([
       { name: 'update_screen', input: { ifVersion: 4 } },
@@ -70,6 +122,31 @@ describe('the settings editor (versioned draft)', () => {
     expect(editorDraft(store.getState().screens)).toBeUndefined();
   });
 
+  it('a new group whose answer was lost, then renamed, is made once with the new name (#689)', async () => {
+    const made = keepingGroupKeys([0]);
+    const store = await renamedAfterLoss();
+    // The replay of the lost create answers with the group it made, and the rename goes to it.
+    expect(calls.slice(1)).toMatchObject([
+      { name: 'save_group', input: { name: 'Front desk' } },
+      { name: 'save_group', input: { name: 'Front' } },
+      { name: 'save_group', input: { groupId: 'grp_1', name: 'Front desk', ifVersion: 1 } },
+    ]);
+    expect([...made]).toEqual([['grp_1', { name: 'Front desk', version: 2 }]]);
+    expect(store.getState().screens.page.editing).toBeNull();
+  });
+
+  it("a new group's create and then its rename both lost: the retry renames the group the replay found, and conflicts on it (#696)", async () => {
+    // Lost: the first create, and the rename sent after the replay (the fourth call).
+    const made = keepingGroupKeys([0, 3]);
+    const store = await renamedAfterLoss();
+    expect(editorDraft(store.getState().screens)).toMatchObject({ state: { kind: 'refused' } });
+
+    await store.getState().saveScreenSettings(screen, groups);
+    expect(calls.at(-1)).toMatchObject({ name: 'save_group', input: { groupId: 'grp_1', name: 'Front desk', ifVersion: 1 } });
+    expect(editorDraft(store.getState().screens)).toMatchObject({ state: { kind: 'stale' } });
+    expect([...made]).toEqual([['grp_1', { name: 'Front desk', version: 2 }]]);
+  });
+
   it('a conflict keeps the hours edited, marks them stale, and saves nothing more until Reload', async () => {
     const store = screensStore();
     store.getState().openDisplayHours(ORG, screen);
@@ -77,7 +154,7 @@ describe('the settings editor (versioned draft)', () => {
     store.getState().editDraftHours(hours);
     replies.push({ status: 409, body: { error: 'conflict', message: 'stale', details: { version: 4 } } });
     await store.getState().saveDisplayHours(screen);
-    expect(editorDraft(store.getState().screens)).toMatchObject({ stale: true, edit: { hours }, error: 'This changed since you opened it.' });
+    expect(editorDraft(store.getState().screens)).toMatchObject({ state: { kind: 'stale' }, edit: { hours } });
     await store.getState().saveDisplayHours(screen);
     expect(calls).toHaveLength(1);
 

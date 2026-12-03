@@ -7,9 +7,12 @@ import { type Connectors, registry } from '../src';
 /** The API's OAuth, stubbed: no provider is reached. */
 export const connectors: Connectors = {
   providers: ['google'],
+  formats: { google: 'ical' },
   begin: async (_provider, _authorization, state) => ({ authorizeUrl: `https://accounts.test/authorize?state=${state}`, verifierSealed: 'sealed-verifier' }),
-  finish: async () => ({ credentialsSealed: 'sealed-grant', account: 'someone@example.test', scopes: ['read'], expiresAt: null }),
+  finish: async () => ({ credentialsSealed: 'sealed-grant', account: 'someone@example.test', externalId: null, scopes: ['read'], expiresAt: null }),
   revoke: async () => undefined,
+  resources: async () => [{ id: 'room@resource.calendar.google.com', name: 'Room 4B', kind: 'Room' }],
+  read: async () => ({ format: 'ical', data: { events: [] }, counts: { read: 0, shown: 0, private: 0, skipped: 0 } }),
 };
 
 /** A pending authorization of `orgId`'s, started by `actorId`, for finish_connection's example state. */

@@ -6,6 +6,7 @@ import { seedOrg, type SeededOrg, testScope } from '@signforge/db/testing';
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { dispatch, registry, type Caller, type Connectors, ToolError } from '../src';
+import { unlimited } from './calls';
 import { fakeServices } from './services';
 
 let o: SeededOrg;
@@ -21,6 +22,7 @@ let refuseCode = false;
 /** A broker whose authorize URL carries the state, and whose sealed grant names what it was sealed for. */
 const connectors: Connectors = {
   providers: ['fake'],
+  formats: { fake: 'json' },
   begin: async (provider, authorization, state) => ({
     authorizeUrl: `https://${provider}.test/authorize?state=${state}`,
     verifierSealed: `verifier-for:${authorization.orgId}/${authorization.stateHash}`,
@@ -28,11 +30,23 @@ const connectors: Connectors = {
   finish: async (_provider, authorization, code, connection) => {
     if (refuseCode) throw new ToolError('invalid_input', 'the provider refused the code (invalid_grant)');
     expect(authorization.verifierSealed).toBe(`verifier-for:${authorization.orgId}/${authorization.stateHash}`);
-    return { credentialsSealed: `grant:${connection.orgId}/${connection.id}:${code}`, account: 'facilities@example.test', scopes: ['read'], expiresAt: 1_000 };
+    return {
+      credentialsSealed: `grant:${connection.orgId}/${connection.id}:${code}`,
+      account: 'facilities@example.test',
+      externalId: 'ACCOUNT-1',
+      scopes: ['read'],
+      expiresAt: 1_000,
+    };
   },
-  revoke: async (_provider, connection, credentialsSealed) => {
-    revoked.push(`${connection.id}:${credentialsSealed}`);
+  revoke: async (_provider, connection, credentialsSealed, reach) => {
+    revoked.push(`${connection.id}:${credentialsSealed}:${reach}`);
   },
+  resources: async (_org, connection) => [{ id: `calendar-of:${connection.id}`, name: 'Room 4B', kind: 'Room' }],
+  read: async (_org, connection, resource, horizonDays) => ({
+    format: 'ical',
+    data: { connection: connection.id, resource, horizonDays },
+    counts: { read: 1 },
+  }),
 };
 
 const callerOf = (org: SeededOrg, role: Caller['role'], userId: string): Caller => ({
@@ -95,7 +109,10 @@ describe('connecting an account', () => {
       createdBy: 'user-editor',
     });
     expect(JSON.stringify(connection)).not.toContain('grant:');
-    expect(await owner.org.connections.get(connection.id)).toMatchObject({ credentialsSealed: `grant:${o.orgId}/${connection.id}:the-code` });
+    expect(await owner.org.connections.get(connection.id)).toMatchObject({
+      credentialsSealed: `grant:${o.orgId}/${connection.id}:the-code`,
+      externalId: 'ACCOUNT-1',
+    });
 
     // A replay of the same state.
     expect(await result('finish_connection', { oauthState, code: 'the-code' }, editor)).toMatchObject({ ok: false, error: 'not_found' });
@@ -191,17 +208,17 @@ describe('connecting an account', () => {
 });
 
 describe('disconnecting', () => {
-  it('revokes the grant and deletes a connection no source reads through', async () => {
+  it("revokes the account's grant and deletes a connection no source reads through", async () => {
     const c = await connect();
     const sealed = (await owner.org.connections.get(c.id))?.credentialsSealed;
     expect(await call('disconnect', { connectionId: c.id }, editor)).toEqual({ deleted: true, dataSourceIds: [] });
-    expect(revoked).toContain(`${c.id}:${sealed}`);
+    expect(revoked).toContain(`${c.id}:${sealed}:account`);
     expect(await owner.org.connections.get(c.id)).toBeUndefined();
   });
 
   it('keeps a connection a source reads through, disconnected and without credentials', async () => {
     const c = await connect();
-    await call('save_data_source', { id: 'rooms', name: 'Rooms', format: 'provider', connectionId: c.id, resource: 'calendar-1' });
+    await call('save_data_source', { id: 'rooms', name: 'Rooms', format: 'json', connectionId: c.id, resource: 'calendar-1' });
     expect(await call('disconnect', { connectionId: c.id })).toEqual({ deleted: false, dataSourceIds: ['rooms'] });
     expect(await owner.org.connections.get(c.id)).toMatchObject({ status: 'disconnected', credentialsSealed: null });
     // Nothing left to revoke the second time; deleted once its source is.
@@ -217,11 +234,11 @@ describe('a provider data source', () => {
     const { dataSource } = await call('save_data_source', {
       id: 'sheet',
       name: 'Prices',
-      format: 'provider',
+      format: 'json',
       connectionId: o.connection,
       resource: 'sheet-abc!A1:C20',
     });
-    expect(dataSource).toMatchObject({ id: 'sheet', format: 'provider', connectionId: o.connection });
+    expect(dataSource).toMatchObject({ id: 'sheet', format: 'json', connectionId: o.connection });
     expect(JSON.stringify(dataSource)).not.toContain('sheet-abc');
     expect(await owner.org.dataSources.get('sheet')).toMatchObject({ urlEncrypted: `sealed:${o.orgId}/sheet:sheet-abc!A1:C20` });
     expect(JSON.stringify(await owner.org.auditLog.list({ limit: 100 }))).not.toContain('sheet-abc');
@@ -233,9 +250,9 @@ describe('a provider data source', () => {
 
   it('takes a connection and a resource, and no feed URL; a feed takes the opposite', async () => {
     const bad = [
-      { id: 'x1', name: 'x', format: 'provider', connectionId: o.connection },
-      { id: 'x2', name: 'x', format: 'provider', resource: 'r' },
-      { id: 'x3', name: 'x', format: 'provider', connectionId: o.connection, resource: 'r', feedUrl: 'https://example.com/a' },
+      { id: 'x1', name: 'x', format: 'json', connectionId: o.connection },
+      { id: 'x2', name: 'x', format: 'json', resource: 'r' },
+      { id: 'x3', name: 'x', format: 'json', connectionId: o.connection, resource: 'r', feedUrl: 'https://example.com/a' },
       { id: 'x4', name: 'x', format: 'json', feedUrl: 'https://example.com/a', connectionId: o.connection, resource: 'r' },
     ];
     for (const input of bad) expect(await result('save_data_source', input), input.id).toMatchObject({ ok: false, error: 'invalid_input' });
@@ -246,11 +263,85 @@ describe('a provider data source', () => {
     });
   });
 
+  it("is made only in its provider's format, where the deployment knows it", async () => {
+    expect(await result('save_data_source', { id: 'cal', name: 'x', format: 'ical', connectionId: o.connection, resource: 'r' })).toMatchObject({
+      ok: false,
+      error: 'invalid_input',
+      message: expect.stringContaining("a fake source's format is json"),
+    });
+    expect(await owner.org.dataSources.get('cal')).toBeUndefined();
+    // Without connectors the tool is still offered, and the poller fails the source as provider-unavailable.
+    const { connectors: _, ...rest } = owner.services;
+    const bare: Caller = { ...owner, services: rest };
+    expect(await call('save_data_source', { id: 'cal', name: 'x', format: 'ical', connectionId: o.connection, resource: 'r' }, bare)).toMatchObject({
+      dataSource: { format: 'ical' },
+    });
+    await call('delete', { type: 'data_source', id: 'cal' });
+  });
+
   it("cannot read through another org's connection", async () => {
-    expect(await result('save_data_source', { name: 'x', format: 'provider', connectionId: other.connection, resource: 'r' })).toMatchObject({
+    expect(await result('save_data_source', { name: 'x', format: 'json', connectionId: other.connection, resource: 'r' })).toMatchObject({
       ok: false,
       error: 'not_found',
       message: expect.stringContaining(other.connection),
     });
+  });
+});
+
+describe('reading through a connection now, to set a source up', () => {
+  it('lists what the account can read, only for those who may publish', async () => {
+    expect(await call('find_connection_resources', { connectionId: o.connection }, editor)).toEqual({
+      resources: [{ id: `calendar-of:${o.connection}`, name: 'Room 4B', kind: 'Room' }],
+    });
+    expect(await result('find_connection_resources', { connectionId: o.connection }, viewer)).toMatchObject({ ok: false, error: 'forbidden' });
+    expect(await result('find_connection_resources', { connectionId: other.connection })).toMatchObject({ ok: false, error: 'not_found' });
+    // A shared calendar's id is a person's email: read-only agents of an owner or an editor see none.
+    const readOnly = (member: Caller, userId: string): Caller => ({
+      ...member,
+      actor: { kind: 'agent', id: `agt_${userId}`, clientId: 'some-agent' },
+      scopes: ['content:read'],
+      member: userId,
+      agentLimiter: unlimited,
+    });
+    for (const caller of [readOnly(owner, 'user-owner'), readOnly(editor, 'user-editor')])
+      expect(await result('find_connection_resources', { connectionId: o.connection }, caller)).toMatchObject({
+        ok: false,
+        error: 'forbidden',
+        message: expect.stringContaining('right to publish'),
+      });
+  });
+
+  it('lists nothing for an editor in an org where editors do not publish', async () => {
+    expect(await result('update_org_settings', { editorsPublish: false })).toMatchObject({ ok: true });
+    onTestFinished(async () => void (await call('update_org_settings', { editorsPublish: true })));
+    for (const [name, input] of [
+      ['find_connection_resources', { connectionId: o.connection }],
+      ['read_connection_resource', { connectionId: o.connection, resource: 'room' }],
+    ] as const)
+      expect(await result(name, input, editor), name).toMatchObject({ ok: false, error: 'forbidden', message: expect.stringContaining('right to publish') });
+  });
+
+  it('reads a resource as a source of it would be read, only for those who may publish', async () => {
+    expect(await call('read_connection_resource', { connectionId: o.connection, resource: 'room', horizonDays: 1 })).toEqual({
+      format: 'ical',
+      data: { connection: o.connection, resource: 'room', horizonDays: 1 },
+      counts: { read: 1 },
+    });
+    expect(await call('read_connection_resource', { connectionId: o.connection, resource: 'room' })).toMatchObject({ data: { horizonDays: null } });
+    expect(await result('read_connection_resource', { connectionId: o.connection, resource: 'room' }, viewer)).toMatchObject({ ok: false, error: 'forbidden' });
+    // An agent of an owner, granted drafts alone: it may add no provider source, so it reads none either.
+    const drafting: Caller = {
+      ...owner,
+      actor: { kind: 'agent', id: 'agt_owner', clientId: 'some-agent' },
+      scopes: ['content:read', 'content:draft'],
+      member: 'user-owner',
+      agentLimiter: unlimited,
+    };
+    expect(await result('read_connection_resource', { connectionId: o.connection, resource: 'room' }, drafting)).toMatchObject({
+      ok: false,
+      error: 'forbidden',
+      message: expect.stringContaining('right to publish'),
+    });
+    expect(await result('read_connection_resource', { connectionId: other.connection, resource: 'room' })).toMatchObject({ ok: false, error: 'not_found' });
   });
 });

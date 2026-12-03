@@ -7,7 +7,17 @@
  * and plays what a publish would send.
  */
 import { spotProblems, type CompileInput } from '@signforge/compiler';
-import { compileProbe, DEFAULT_FIT, spotFromDraft, type DraftReads, type Probe, type SpotDraft as SavedDraft } from '@signforge/compiler/draft';
+import {
+  compileProbe,
+  DEFAULT_FIT,
+  draftCheck,
+  planMove,
+  spotFromDraft,
+  type DraftReads,
+  type Probe,
+  type SpotDraft as SavedDraft,
+} from '@signforge/compiler/draft';
+import { compareVersions, majorOf } from '@signforge/compiler/versions';
 import { validateSpotField, type FieldDef, type Orientation, type ScreenManifest, type Transition } from '@signforge/contract';
 import type { ToolOutput } from '@signforge/tools/outputs';
 import type { AssetView } from './assets';
@@ -30,6 +40,8 @@ export type SpotPreview = ToolOutput<'get_spot_preview'>;
 /** What the editor edits: the parts of a spot's draft a person changes. */
 export interface SpotDraft {
   name: string;
+  /** A template spot's version: another one is a Version move (#451), saved with the content it planned. */
+  templateVersionId: string | null;
   durationMs: number;
   data: Record<string, unknown>;
   assets: Record<string, string>;
@@ -42,6 +54,7 @@ export interface SpotDraft {
 
 export const draftOf = (s: SpotView): SpotDraft => ({
   name: s.name,
+  templateVersionId: s.templateVersionId,
   durationMs: s.durationMs,
   data: s.data ?? {},
   assets: s.assets ?? {},
@@ -54,12 +67,65 @@ export const draftOf = (s: SpotView): SpotDraft => ({
 /** Every version of every template, by id. */
 export const versionsById = (templates: TemplateView[]) => new Map(templates.flatMap((t) => t.versions.map((v) => [v.id, v] as const)));
 
+/** A template's approved versions, newest first by semver: the versions a spot may move to (#451). */
+export const approvedVersions = (t: TemplateView) => t.versions.filter((v) => v.status === 'approved').sort((a, b) => compareVersions(b.version, a.version));
+
 /** The newest approved version of each template: what a new spot may use. */
 export const usableVersions = (templates: TemplateView[]) =>
   templates.flatMap((t) => {
-    const v = t.versions.findLast((x) => x.status === 'approved');
+    const [v] = approvedVersions(t);
     return v ? [{ template: t, version: v }] : [];
   });
+
+/**
+ * A template spot's place among its template's versions (#451): its template, its version, and the newest approved
+ * one when that is newer, which the editor's banner and the Spots list's badge offer. Undefined for a version not read.
+ */
+export function versionPlace(templates: TemplateView[], templateVersionId: string | null) {
+  const template = templates.find((t) => t.versions.some((v) => v.id === templateVersionId));
+  const current = template?.versions.find((v) => v.id === templateVersionId);
+  if (!template || !current) return undefined;
+  const [newest] = approvedVersions(template);
+  return { template, current, newer: newest && compareVersions(newest.version, current.version) > 0 ? newest : undefined };
+}
+
+/** Whether a version is on a higher major than `from`: a move there may drop fields or ask for new ones. */
+export const newMajor = (v: Pick<TemplateVersionView, 'version'>, from: Pick<TemplateVersionView, 'version'>) => majorOf(v.version) > majorOf(from.version);
+
+/**
+ * A Version move of the editor's draft (#451), as the server's `save_spot` makes it (`planMove`): the draft on the
+ * version `to`, the fields whose values it discards, by label, and the fields `to` still asks for before a save
+ * takes it, by the check the server runs (`draftCheck`, then the contract's per field).
+ */
+export function movePreview(
+  draft: SpotDraft,
+  sample: SpotView['sampleFields'],
+  from: TemplateVersionView,
+  to: TemplateVersionView,
+): { edit: SpotDraft; dropped: string[]; asks: string[] } {
+  const plan = planMove({ data: draft.data, assets: draft.assets, bindings: draft.bindings, sample }, from.manifest, to.manifest);
+  const edit = { ...draft, templateVersionId: to.id, data: plan.data, assets: plan.assets, bindings: plan.bindings };
+  return { edit, dropped: plan.dropped.map((f) => fieldLabel(from.manifest.fields, f)), asks: movingAsks(edit, to) };
+}
+
+/** What `to` still asks of a moving draft, by label: each field the save would refuse, and the duration outside its range. */
+export function movingAsks(edit: SpotDraft, to: TemplateVersionView): string[] {
+  const checked = draftCheck(to.manifest.fields, edit);
+  const fields = [...fieldProblems(checked.fields, { data: checked.data, assets: edit.assets, bindings: edit.bindings }).keys()].map((f) =>
+    fieldLabel(to.manifest.fields, f),
+  );
+  const { minMs, maxMs } = to.manifest.duration;
+  return edit.durationMs < minMs || edit.durationMs > maxMs ? [...fields, 'Duration'] : fields;
+}
+
+/** A field's label, `list.item` as "List: Item". */
+export function fieldLabel(fields: Record<string, FieldDef>, name: string): string {
+  const [top = name, cell] = name.split('.');
+  const def = fields[top];
+  if (!cell) return def?.label ?? top;
+  const item = def?.type === 'list' ? def.item[cell] : undefined;
+  return `${def?.label ?? top}: ${item?.label ?? cell}`;
+}
 
 /**
  * The contract's messages for each field, from the check a publish runs on it (`validateSpotField`),
@@ -102,6 +168,7 @@ function viewReads(assets: AssetView[], versions: Map<string, TemplateVersionVie
 const editedDraft = (spot: SpotView, draft: SpotDraft, live: boolean): SavedDraft => ({
   ...spot,
   name: draft.name || spot.name,
+  templateVersionId: draft.templateVersionId,
   durationMs: draft.durationMs,
   data: draft.data,
   assets: draft.assets,

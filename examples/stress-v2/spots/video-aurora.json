@@ -1,0 +1,7 @@
+{
+  "name": "Aurora, 1080p30 video",
+  "kind": "video",
+  "file": "aurora-1080p30.mp4",
+  "fit": "cover",
+  "durationMs": 5000
+}

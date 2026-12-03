@@ -3,16 +3,16 @@ import { labelsByScreen, resolveGroups } from './memberships';
 import type { DisplayHours, DisplayOverride, ScreenManifest } from '@signforge/contract';
 import type { OrgScope, Screen, ScreenCredential } from '@signforge/db';
 import { nextDisplayChange } from '@signforge/player-core';
-import { z } from 'zod';
 import { matches, systemLabels } from '@signforge/compiler/selector';
-import { displayHours, id, ifVersion, locale, name, orientation, selector, timezone } from './fields';
 import { parseHeartbeat } from './heartbeat';
-import { keysetPage, page, pageInput } from './paging';
+import { keysetPage, page } from './paging';
 import { manifestKey } from './r2';
 import { screenState, shouldBeShowing, type StateInput } from './screen-state';
 import { unreachableAfterMs } from './settings';
 import { defineTool, notFound, ToolError } from './tool';
 import { outputs, type CredentialView, type ScreenView } from './outputs';
+import { inputs } from './inputs';
+import type { ScreenPlace } from '@signforge/compiler/weather';
 
 /** How long a display override lasts at most: on a screen without display hours, and over a closed weekend. */
 export const OVERRIDE_LIMIT_MS = 12 * 3_600_000;
@@ -23,7 +23,7 @@ export const IDENTIFY_SECONDS = 10;
 const MAX_CACHED_MANIFESTS = 64;
 const manifests = new Map<string, ScreenManifest>();
 
-async function loadManifest(blobs: R2Bucket, key: string): Promise<ScreenManifest | undefined> {
+export async function loadManifest(blobs: R2Bucket, key: string): Promise<ScreenManifest | undefined> {
   const hit = manifests.get(key);
   if (hit) return hit;
   const obj = await blobs.get(key);
@@ -33,6 +33,9 @@ async function loadManifest(blobs: R2Bucket, key: string): Promise<ScreenManifes
   manifests.set(key, m);
   return m;
 }
+
+/** A screen's place, as update_screen and claim_screen stored it from their checked input. */
+export const placeOf = (s: Pick<Screen, 'placeJson'>): ScreenPlace | null => (s.placeJson ? JSON.parse(s.placeJson) : null);
 
 const hoursOf = (s: Pick<Screen, 'displayHoursJson'>) => (s.displayHoursJson ? (JSON.parse(s.displayHoursJson) as DisplayHours) : null);
 
@@ -101,6 +104,7 @@ export async function screenView(
     orientation: s.orientation,
     kind: s.kind,
     displayHours: hours,
+    place: placeOf(s),
     labels: { ...own },
     systemLabels: systemLabels(s),
     status: revoked ? 'revoked' : 'active',
@@ -170,7 +174,7 @@ const listScreens = defineTool({
   scope: 'content:read',
   minRole: 'viewer',
   mutates: false,
-  input: z.object({ selector: selector.optional().describe('Only the screens it matches; omit for every screen'), ...pageInput }),
+  input: inputs.list_screens,
   output: outputs.list_screens,
   example: { selector: { all: [{ key: 'orientation', op: 'eq', values: ['portrait'] }] } },
   handler: async ({ org, input, blobs }) => {
@@ -198,7 +202,7 @@ const listScreenStatus = defineTool({
   scope: 'content:read',
   minRole: 'viewer',
   mutates: false,
-  input: z.object({ ...pageInput }),
+  input: inputs.list_screen_status,
   output: outputs.list_screen_status,
   example: {},
   handler: async ({ org, input }) => {
@@ -229,7 +233,7 @@ const getScreen = defineTool({
   scope: 'content:read',
   minRole: 'viewer',
   mutates: false,
-  input: z.object({ screenId: id('screen') }),
+  input: inputs.get_screen,
   output: outputs.get_screen,
   example: { screenId: 'scr_example' },
   handler: async ({ org, input, blobs, memo }) => {
@@ -256,25 +260,12 @@ const getScreen = defineTool({
 const updateScreen = defineTool({
   name: 'update_screen',
   description:
-    'Change a screen: its name, which people see in the CMS and screens do not show, or its time zone, locale, orientation or display hours, which reach it with the next publish. Give only what changes; null clears locale or display hours. Pass the version you read as ifVersion. Returns { screen }.',
+    'Change a screen: its name, which people see in the CMS and screens do not show, or its time zone, locale, orientation, display hours or place (describe(screen)), which reach it with the next publish. Give only what changes; null clears locale, display hours or place. Pass the version you read as ifVersion. Returns { screen }.',
   scope: 'screens:manage',
   minRole: 'editor',
   mutates: true,
   // Strict: a field it does not take (a stray state, a group's name) is refused by name, not dropped.
-  input: z
-    .strictObject({
-      screenId: id('screen'),
-      name: name('screen').optional(),
-      timezone: timezone.optional(),
-      locale: locale.nullable().optional(),
-      orientation: orientation.optional(),
-      displayHours: displayHours.nullable().optional(),
-      ifVersion,
-    })
-    .refine(
-      (v) => v.name !== undefined || v.timezone !== undefined || v.locale !== undefined || v.orientation !== undefined || v.displayHours !== undefined,
-      'give at least one of name, timezone, locale, orientation or displayHours to change',
-    ),
+  input: inputs.update_screen,
   output: outputs.update_screen,
   example: { screenId: 'scr_example', name: 'Lobby', displayHours: { weekly: [{ days: [1, 2, 3, 4, 5], from: '07:00', to: '22:00' }] } },
   target: (input) => ({ kind: 'screen', id: input.screenId }),
@@ -289,6 +280,7 @@ const updateScreen = defineTool({
           locale: input.locale,
           orientation: input.orientation,
           displayHoursJson: input.displayHours === undefined ? undefined : input.displayHours === null ? null : JSON.stringify(input.displayHours),
+          placeJson: input.place === undefined ? undefined : input.place === null ? null : JSON.stringify(input.place),
         },
         input.ifVersion,
       ),
@@ -296,9 +288,6 @@ const updateScreen = defineTool({
     return { screen: await screenView(org, row, blobs) };
   },
 });
-
-/** What `screen_command` sends: a display override (on, off, or back to the display hours), identify, or restart. */
-const SCREEN_COMMANDS = ['identify', 'restart', 'display_on', 'display_off', 'display_auto'] as const;
 
 const screenCommand = defineTool({
   name: 'screen_command',
@@ -308,7 +297,7 @@ const screenCommand = defineTool({
   mutates: true,
   // Identify and restart act on the screen, not the database: audited though they stage nothing.
   alwaysAudited: true,
-  input: z.strictObject({ screenId: id('screen'), command: z.enum(SCREEN_COMMANDS).describe('identify, restart, display_on, display_off or display_auto') }),
+  input: inputs.screen_command,
   output: outputs.screen_command,
   example: { screenId: 'scr_example', command: 'identify' },
   target: (input) => ({ kind: 'screen', id: input.screenId }),
@@ -344,7 +333,7 @@ const revokeScreenCredential = defineTool({
   mutates: true,
   // A repeat stages nothing but still closes the socket, in case the first notice never arrived.
   alwaysAudited: true,
-  input: z.object({ screenId: id('screen'), credentialId: id('credential') }),
+  input: inputs.revoke_screen_credential,
   output: outputs.revoke_screen_credential,
   example: { screenId: 'scr_example', credentialId: 'crd_example' },
   target: (input) => ({ kind: 'credential', id: input.credentialId }),

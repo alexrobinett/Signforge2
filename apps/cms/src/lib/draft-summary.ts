@@ -5,15 +5,22 @@
  * from the schedule's own targeting (`howItReaches`, `entryPreview`), never from the model.
  *
  * It shows all a draft writes or says why it cannot: a spot's data on a template version not read,
- * so its fields are unknown. A data key no field of the template names is shown too, to check.
+ * so its fields are unknown. A data key no field of the template names is shown too, to check. A Version move (#451)
+ * is read as `save_spot` makes it (`planMove`): what it drops, list-row fields too, and the content it changes, sample
+ * copy carried and new fields started, from the version before to the version moved to (#667).
  */
 import type { ProposedCall } from '@signforge/api/agent-chat';
-import type { FieldDef } from '@signforge/contract';
+import { planMove } from '@signforge/compiler/draft';
+import type { TemplateManifest } from '@signforge/contract';
 import { fillChanges } from './fill-changes';
+import { fieldLabel } from './spots';
 import { aimedAt, describeWhen, entryPreview, howItReaches, type ScheduleEntryView } from './schedule';
 
 type Row = Record<string, unknown>;
 const isRow = (v: unknown): v is Row => typeof v === 'object' && v !== null && !Array.isArray(v);
+const rowsOf = (v: unknown): Row[] => (Array.isArray(v) ? v.filter(isRow) : []);
+const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+const rowOf = (v: unknown): Row => (isRow(v) ? v : {});
 
 interface DraftLine {
   label: string;
@@ -36,8 +43,8 @@ export interface DraftContext {
   entries: readonly ScheduleEntryView[];
   playlists: readonly { id: string; name: string; spotIds: readonly string[]; isDefault: boolean }[];
   spots: readonly { id: string; name: string }[];
-  /** A template version's fields, by its id. */
-  fieldsOf: (templateVersionId: string) => Record<string, FieldDef> | undefined;
+  /** A template version's number and fields, by its id. */
+  versionOf: (templateVersionId: string) => { version: string; manifest: Pick<TemplateManifest, 'fields' | 'live'> } | undefined;
   at: Date;
 }
 
@@ -100,14 +107,55 @@ export function summarize(call: ProposedCall, d: DraftContext): DraftSummary | {
   switch (drafted) {
     case 'save_spot': {
       const data = isRow(input.data) ? input.data : undefined;
-      const fields = d.fieldsOf(str(before.templateVersionId));
-      if (data && !fields) return { problem: `The fields of spot ${str(before.name)}'s template could not be read, so its change cannot be shown.` };
+      const from = d.versionOf(str(before.templateVersionId));
+      const moved = typeof input.templateVersionId === 'string' && input.templateVersionId !== before.templateVersionId;
+      const to = moved ? d.versionOf(str(input.templateVersionId)) : from;
+      if ((data || moved) && (!from || !to))
+        return { problem: `The fields of spot ${str(before.name)}'s template could not be read, so its change cannot be shown.` };
+      const fields = to?.manifest.fields;
       const was = isRow(before.data) ? before.data : {};
-      const changes = data && fields ? fillChanges(fields, was, data) : [];
-      // The data replaces the draft's whole: a key no field names, added, changed or dropped, is shown as it is.
-      const unexplained = data ? [...new Set([...Object.keys(was), ...Object.keys(data)])].filter((k) => !Object.hasOwn(fields ?? {}, k)) : [];
+      const plan =
+        moved && from && to
+          ? planMove(
+              {
+                data: was,
+                assets: Object.fromEntries(Object.entries(rowOf(before.assets)).filter((e): e is [string, string] => typeof e[1] === 'string')),
+                bindings: rowOf(before.bindings),
+                sample: isRow(before.sampleFields)
+                  ? {
+                      texts: strings(before.sampleFields.texts),
+                      lists: Object.fromEntries(
+                        Object.entries(rowOf(before.sampleFields.lists)).map(([f, rows]) => [f, (Array.isArray(rows) ? rows : []).map(strings)]),
+                      ),
+                    }
+                  : null,
+              },
+              from.manifest,
+              to.manifest,
+            )
+          : null;
+      // The data replaces the draft's whole; a move alone writes the content it planned.
+      const after = data ?? plan?.data;
+      const changes = after && fields ? fillChanges(fields, was, after) : [];
+      // The fields the version moved to has not, `list.item` too: their values go.
+      const dropped = plan?.dropped ?? [];
+      const droppedValue = (f: string) => {
+        const [top = f, cell] = f.split('.');
+        if (!cell) return was[f] ?? (rowOf(before.assets)[f] ? 'an image' : rowOf(before.bindings)[f] ? 'live data' : undefined);
+        return rowsOf(was[top])
+          .map((r) => r[cell])
+          .filter((v) => v !== undefined && v !== null && v !== '')
+          .map(shown)
+          .join(', ');
+      };
+      // A key no field names, added, changed or dropped, is shown as it is.
+      const unexplained = data
+        ? [...new Set([...Object.keys(was), ...Object.keys(data)])].filter((k) => !Object.hasOwn(fields ?? {}, k) && !dropped.includes(k))
+        : [];
       const lines = [
         ...line('Name', before.name, input.name ?? before.name),
+        ...line('Template version', from?.version, to?.version),
+        ...dropped.flatMap((f) => line(`${fieldLabel(from?.manifest.fields ?? {}, f)}, which ${to?.version} does not have`, droppedValue(f), undefined)),
         ...line(
           'Seconds on screen',
           Number(before.durationMs) / 1000,
@@ -120,7 +168,12 @@ export function summarize(call: ProposedCall, d: DraftContext): DraftSummary | {
               : {
                   label: c.label,
                   before: [...c.changed.map((r) => r.name), ...c.removed].join(', ') || '(none)',
-                  after: [`${c.changed.length} changed`, `${c.added.length} added`, `${c.removed.length} removed`].join(', '),
+                  after: [
+                    `${c.changed.length} changed`,
+                    `${c.added.length} added`,
+                    `${c.removed.length} removed`,
+                    ...(c.reordered ? ['in a new order'] : []),
+                  ].join(', '),
                   check: false,
                 },
         ),

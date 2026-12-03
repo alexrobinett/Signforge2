@@ -4,7 +4,7 @@
  * server refuses it otherwise, and for a brand kit's logo).
  */
 import { createFileRoute } from '@tanstack/react-router';
-import { ImagesIcon, Trash2Icon } from 'lucide-react';
+import { Trash2Icon } from 'lucide-react';
 import { ASSET_GRID, AssetCard, AssetSearch } from '~/components/assets/asset-card';
 import { UploadButton, UploadProgress } from '~/components/assets/upload-images';
 import { EmptyState, PageHeader } from '~/components/page';
@@ -19,7 +19,7 @@ import {
 } from '~/components/ui/alert-dialog';
 import { Button } from '~/components/ui/button';
 import { type AssetView, librarySummary, matching } from '~/lib/assets';
-import { useCanManage } from '~/lib/live';
+import { useCanManage, useOrgId } from '~/lib/live';
 import { getAssets } from '~/server/assets.functions';
 import { useAppStore } from '~/state/provider';
 
@@ -50,7 +50,6 @@ function AssetsPage() {
 
       {!assets.length ? (
         <EmptyState
-          icon={ImagesIcon}
           title="No images yet"
           action={canManage ? <UploadButton id="asset-upload" /> : <p className="text-sm text-muted-foreground">Ask an editor or owner to upload images.</p>}
         >
@@ -93,6 +92,7 @@ function ConfirmDelete() {
   const error = useAppStore((s) => s.assets.deleteError);
   const ask = useAppStore((s) => s.askToDeleteAsset);
   const deleteAsset = useAppStore((s) => s.deleteAsset);
+  const orgId = useOrgId();
   return (
     <AlertDialog open={!!deleting} onOpenChange={(open) => !open && ask(null)}>
       <AlertDialogContent>
@@ -107,7 +107,7 @@ function ConfirmDelete() {
         )}
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <Button variant="destructive" disabled={pending} onClick={() => void deleteAsset()}>
+          <Button variant="destructive" disabled={pending} onClick={() => void deleteAsset(orgId)}>
             {pending ? 'Deleting…' : 'Delete image'}
           </Button>
         </AlertDialogFooter>

@@ -1,0 +1,15 @@
+{
+  "name": "Photo promo, 4K river",
+  "kind": "template",
+  "template": "photo-promo",
+  "durationMs": 5000,
+  "data": {
+    "eyebrow": "Weekend escape",
+    "headline": "Go further",
+    "body": "Trail snacks and cold drinks, ready to go",
+    "price": "2/$5"
+  },
+  "assets": {
+    "photo": "river-4k.jpg"
+  }
+}

@@ -56,6 +56,15 @@ export interface QueuedAlert {
   channels: readonly AlertDelivery['channel'][];
   giveUpAt: number;
 }
+/** A place source as a publish names it (#241): its forecast URL, its poll interval, and the sources it stands in for. */
+export interface PlaceSource {
+  id: string;
+  name: string;
+  url: string;
+  refreshS: number;
+  for: readonly string[];
+}
+
 /** The most labels a screen has, and the most label keys an org's screens use between them. */
 export const LABEL_LIMITS = { perScreen: 32, keys: 100 } as const;
 type PublishRequestRow = typeof s.publishRequests.$inferSelect;
@@ -529,6 +538,21 @@ export function scoped(d1: D1Database, orgId: string) {
   const pr = s.publishRequests;
   const publishRequests = entity(db, orgId, pr, 'prq');
   const dataSources = entity(db, orgId, s.dataSources, 'src', 'content');
+  /** The sources people and agents made: a place source (#241) is the publish's, never shown, bound or edited. */
+  const madeSources = {
+    get: async (id: string) => {
+      const row = await dataSources.get(id);
+      return row?.placeUrl === null ? row : undefined;
+    },
+    getMany: async (ids: readonly string[]) => (await dataSources.getMany(ids)).filter((d) => d.placeUrl === null),
+    list: async () =>
+      db
+        .select()
+        .from(s.dataSources)
+        .where(and(eq(s.dataSources.orgId, orgId), isNull(s.dataSources.placeUrl)))
+        .orderBy(asc(s.dataSources.id))
+        .all(),
+  };
   const connectionRows = entity(db, orgId, s.connections, 'con');
   const authorizations = entity(db, orgId, s.connectionAuthorizations, 'oas');
   const grants = entity(db, orgId, s.agentGrants, 'agt');
@@ -550,7 +574,7 @@ export function scoped(d1: D1Database, orgId: string) {
   const checkBindings = async (json: string | null | undefined) => {
     if (json == null) return;
     const ids = [...new Set(Object.values(JSON.parse(json) as Record<string, { source: string }>).map((b) => b.source))];
-    const found = new Set((await dataSources.getMany(ids)).map((d) => d.id));
+    const found = new Set((await madeSources.getMany(ids)).map((d) => d.id));
     for (const id of ids) if (!found.has(id)) throw new NotInOrgError('data source', id);
   };
   type SpotPatch = { templateVersionId?: string | null; assetMapJson?: string | null; assetId?: string | null; bindingsJson?: string | null };
@@ -842,19 +866,23 @@ export function scoped(d1: D1Database, orgId: string) {
         },
         /**
          * As `setDesiredManifest`, staged, with the sources the manifest shows photos for (`manifestPhotoSources`,
-         * #486), or null when they could not be worked out (the feed poller then reads the manifest). Stages nothing
+         * #486), or null when they could not be worked out (the feed poller then reads the manifest), and the place
+         * sources it reads (#241), which the previous manifest's take over as it becomes the previous. Stages nothing
          * for a screen the org does not have.
          */
-        setDesiredManifest: (screenId: string, manifestId: string, photoSources: readonly string[] | null): Staged => {
+        setDesiredManifest: (screenId: string, manifestId: string, photoSources: readonly string[] | null, placeSources: readonly string[]): Staged => {
           const sc = s.screens;
+          const same = sql`${sc.desiredManifestId} IS ${manifestId}`;
           return staged(
             undefined,
             db
               .update(sc)
               .set({
-                previousManifestId: sql`CASE WHEN ${sc.desiredManifestId} IS ${manifestId} THEN ${sc.previousManifestId} ELSE ${sc.desiredManifestId} END`,
+                previousManifestId: sql`CASE WHEN ${same} THEN ${sc.previousManifestId} ELSE ${sc.desiredManifestId} END`,
+                previousPlaceSourcesJson: sql`CASE WHEN ${same} THEN ${sc.previousPlaceSourcesJson} ELSE ${sc.desiredPlaceSourcesJson} END`,
                 desiredManifestId: manifestId,
                 desiredPhotoSourcesJson: photoSources && JSON.stringify({ manifest: manifestId, sources: photoSources }),
+                desiredPlaceSourcesJson: JSON.stringify(placeSources),
               })
               .where(and(eq(sc.orgId, orgId), eq(sc.id, screenId))),
           );
@@ -1589,13 +1617,15 @@ export function scoped(d1: D1Database, orgId: string) {
        * (by a check that queued the same event, which is queued once). Without `alert`, as `open`.
        */
       clear: async (incidentId: string, now: number, alert?: QueuedAlert): Promise<boolean> => {
+        // Read after the update in the batch: an id missing or another org's queues nothing.
+        const closed = sql`EXISTS (SELECT 1 FROM ${inc} WHERE ${inc.orgId} = ${orgId} AND ${inc.id} = ${incidentId} AND ${inc.clearedAt} = ${now})`;
         const [cleared] = await db.batch([
           db
             .update(inc)
             .set({ clearedAt: now })
             .where(and(eq(inc.orgId, orgId), eq(inc.id, incidentId), isNull(inc.clearedAt)))
             .returning({ id: inc.id }),
-          ...(alert ? queueAlert(alert, now, sql`1`) : []),
+          ...(alert ? queueAlert(alert, now, closed) : []),
         ]);
         return cleared.length === 1;
       },
@@ -1973,13 +2003,15 @@ export function scoped(d1: D1Database, orgId: string) {
        */
       finish: async (publishId: string, now: number, reached: number, alert?: QueuedAlert): Promise<boolean> => {
         const p = s.publishes;
+        // Read after the update in the batch: an id missing or another org's queues nothing.
+        const finished = sql`EXISTS (SELECT 1 FROM ${p} WHERE ${p.orgId} = ${orgId} AND ${p.id} = ${publishId} AND ${p.finishedAt} = ${now})`;
         const [marked] = await db.batch([
           db
             .update(p)
             .set({ finishedAt: now, reached })
             .where(and(eq(p.orgId, orgId), eq(p.id, publishId), isNull(p.finishedAt)))
             .returning({ id: p.id }),
-          ...(alert ? queueAlert(alert, now, sql`1`) : []),
+          ...(alert ? queueAlert(alert, now, finished) : []),
         ]);
         return marked.length === 1;
       },
@@ -2089,6 +2121,78 @@ export function scoped(d1: D1Database, orgId: string) {
 
     dataSources: {
       ...dataSources,
+      ...madeSources,
+      /**
+       * Place sources (#241): the forecasts a publish makes for the places where screens show "Each screen's place"
+       * weather, one per forecast and rounded point, shared by every screen and spot there. Only publishes write them;
+       * the poller polls them as any source.
+       */
+      places: {
+        list: async () =>
+          db
+            .select()
+            .from(s.dataSources)
+            .where(and(eq(s.dataSources.orgId, orgId), isNotNull(s.dataSources.placeUrl)))
+            .orderBy(asc(s.dataSources.id))
+            .all(),
+        stage: {
+          /**
+           * Each of these named by a publish: made if new (polled within a minute), else given the sources it stands in
+           * for now. One statement per four.
+           */
+          put: (rows: readonly PlaceSource[]): Staged => {
+            const ds = s.dataSources;
+            const full = rows.map((r) =>
+              fullRow(ds, {
+                orgId,
+                id: r.id,
+                name: r.name,
+                format: 'json',
+                urlEncrypted: '',
+                placeUrl: r.url,
+                placeForJson: JSON.stringify([...r.for].sort()),
+                refreshS: r.refreshS,
+                photos: false,
+              }),
+            );
+            // Four rows a statement: D1 binds at most 100 values to one.
+            return staged(
+              undefined,
+              ...chunk(full, 4).map((part) =>
+                db
+                  .insert(ds)
+                  .values(part as never)
+                  .onConflictDoUpdate({
+                    target: [ds.orgId, ds.id],
+                    set: { placeForJson: sql`excluded.${sql.identifier(ds.placeForJson.name)}` },
+                    setWhere: isNotNull(ds.placeUrl),
+                  }),
+              ),
+            );
+          },
+          /**
+           * Delete the place sources, with their snapshots, that no screen's desired or previous manifest reads, as
+           * `screens.stage.setDesiredManifest` recorded them: staged after the batch's switches, it sees them.
+           */
+          prune: (): Staged => {
+            const sc = s.screens;
+            const read = (column: typeof sc.desiredPlaceSourcesJson | typeof sc.previousPlaceSourcesJson) =>
+              sql`SELECT j.value FROM ${sc}, json_each(${column}) AS j WHERE ${sc.orgId} = ${orgId}`;
+            return staged(
+              undefined,
+              db
+                .delete(s.dataSources)
+                .where(
+                  and(
+                    eq(s.dataSources.orgId, orgId),
+                    isNotNull(s.dataSources.placeUrl),
+                    sql`${s.dataSources.id} NOT IN (${read(sc.desiredPlaceSourcesJson)} UNION ${read(sc.previousPlaceSourcesJson)})`,
+                  ),
+                ),
+            );
+          },
+        },
+      },
       stage: {
         ...dataSources.stage,
         insert: async (values: NewRow<typeof s.dataSources>) => {
@@ -2178,6 +2282,29 @@ export function scoped(d1: D1Database, orgId: string) {
           locales: screenLocales.length ? screenLocales.map((r) => r.locale) : [settings[0]?.locale ?? null],
         };
       },
+      /**
+       * Claim the sources reading through `connectionId` for a poll now (a webhook's, #89), as `claimDueDataSources`
+       * does: their next poll moved `leaseMs` on and leased, so a run that overlaps does not fetch them too. A source
+       * whose lease or gap (`leasedUntil`) has not ended is not claimed: it is made due now instead, so the cron polls it
+       * once that ends, and the poll in progress keeps it due when it saves (`savePoll`'s `claimedNextPollAt`). The
+       * claimed ids.
+       */
+      claimForConnection: async (connectionId: string, now: number, leaseMs: number) => {
+        const ds = s.dataSources;
+        const mine = and(eq(ds.orgId, orgId), eq(ds.connectionId, connectionId));
+        const [, claimed] = await db.batch([
+          db
+            .update(ds)
+            .set({ nextPollAt: sql`MIN(${ds.nextPollAt}, ${now})` })
+            .where(and(mine, gt(ds.leasedUntil, now))),
+          db
+            .update(ds)
+            .set({ nextPollAt: now + leaseMs, leasedUntil: now + leaseMs })
+            .where(and(mine, or(isNull(ds.leasedUntil), lte(ds.leasedUntil, now))))
+            .returning({ id: ds.id }),
+        ]);
+        return claimed.map((r) => r.id);
+      },
       /** The sources that read through `connectionId`. */
       usingConnection: (connectionId: string) =>
         db
@@ -2186,6 +2313,34 @@ export function scoped(d1: D1Database, orgId: string) {
           .where(and(eq(s.dataSources.orgId, orgId), eq(s.dataSources.connectionId, connectionId)))
           .orderBy(asc(s.dataSources.id))
           .all(),
+      /**
+       * Take a signed push's timestamp (#86) as push source `dataSourceId`'s latest: true if it is not older than the last
+       * one taken, false for an older one (or no such source), writing nothing. One statement, so two pushes cannot both take it.
+       */
+      claimPush: async (dataSourceId: string, signedAt: number) => {
+        const ds = s.dataSources;
+        const taken = await db
+          .update(ds)
+          .set({ pushSignedAt: signedAt })
+          .where(and(eq(ds.orgId, orgId), eq(ds.id, dataSourceId), or(isNull(ds.pushSignedAt), lte(ds.pushSignedAt, signedAt))))
+          .returning({ id: ds.id })
+          .get();
+        return taken !== undefined;
+      },
+      /**
+       * Record a push to `dataSourceId` refused after its token matched (#724), as `code`, at `at`: one more failure, for
+       * the Integrations page. With `unlessSince`, it is not recorded when any refusal was, later than that: so a sender
+       * over the limit costs one write a minute however its refusals and good pushes interleave.
+       */
+      refusePush: async (dataSourceId: string, code: string, at: number, unlessSince?: number) => {
+        const ds = s.dataSources;
+        const again = unlessSince === undefined ? undefined : or(isNull(ds.pushRefusedAt), lte(ds.pushRefusedAt, unlessSince));
+        await db
+          .update(ds)
+          .set({ failures: sql`${ds.failures} + 1`, lastError: code, pushRefusedAt: at })
+          .where(and(eq(ds.orgId, orgId), eq(ds.id, dataSourceId), again))
+          .run();
+      },
       snapshot: async (dataSourceId: string) =>
         db
           .select(snapshotColumns)
@@ -2195,23 +2350,31 @@ export function scoped(d1: D1Database, orgId: string) {
           .get(),
       /** Latest snapshots of several sources, each with its source's format and poll interval as they are now, for its stale age. */
       snapshots: async (dataSourceIds: readonly string[]) =>
-        dataSourceIds.length
-          ? db
-              .select(snapshotColumns)
-              .from(snap)
-              .innerJoin(s.dataSources, and(eq(s.dataSources.orgId, snap.orgId), eq(s.dataSources.id, snap.dataSourceId)))
-              .where(and(eq(snap.orgId, orgId), inArray(snap.dataSourceId, [...dataSourceIds])))
-              .all()
-          : [],
+        (
+          await Promise.all(
+            chunk([...dataSourceIds], 1).map((part) =>
+              db
+                .select(snapshotColumns)
+                .from(snap)
+                .innerJoin(s.dataSources, and(eq(s.dataSources.orgId, snap.orgId), eq(s.dataSources.id, snap.dataSourceId)))
+                .where(and(eq(snap.orgId, orgId), inArray(snap.dataSourceId, part)))
+                .all(),
+            ),
+          )
+        ).flat(),
       /** When each source's latest snapshot was last confirmed, without its data (up to 64 kB each). */
       checkedTimes: async (dataSourceIds: readonly string[]) =>
-        dataSourceIds.length
-          ? db
-              .select({ dataSourceId: snap.dataSourceId, checkedAt: snap.checkedAt })
-              .from(snap)
-              .where(and(eq(snap.orgId, orgId), inArray(snap.dataSourceId, [...dataSourceIds])))
-              .all()
-          : [],
+        (
+          await Promise.all(
+            chunk([...dataSourceIds], 1).map((part) =>
+              db
+                .select({ dataSourceId: snap.dataSourceId, checkedAt: snap.checkedAt })
+                .from(snap)
+                .where(and(eq(snap.orgId, orgId), inArray(snap.dataSourceId, part)))
+                .all(),
+            ),
+          )
+        ).flat(),
       putSnapshot: async (dataSourceId: string, v: Snapshot) => {
         if (!(await dataSources.get(dataSourceId))) throw new NotInOrgError('data source', dataSourceId);
         const fields = snapshotFields(v);
@@ -2226,27 +2389,46 @@ export function scoped(d1: D1Database, orgId: string) {
        * and either a changed `snapshot` or, when the feed still says the same, its new `checkedAt`.
        * A news source's poll also passes `photos` (./feed-photos.ts): its writes and optional photo
        * holds then stand only if the source is still the row the poll read, and a reread is left due
-       * if not. Returns the photo URLs held for queueing. Throws
-       * `NotInOrgError` if the source does not belong to this org without an extra read.
+       * if not. A poll passes `claimedNextPollAt`, the next poll its claim set: a source made due earlier since (a
+       * webhook's, #89) stays due. A push passes the timestamp it `claimed` (`claimPush`): its writes then stand only
+       * if no later push has claimed one since, so the older of two pushes in flight cannot save last (#724). Returns
+       * the photo URLs held for queueing, and whether the source's writes stood. Throws `NotInOrgError` if the source
+       * does not belong to this org without an extra read.
        */
       savePoll: async (
         dataSourceId: string,
-        poll: { source: RowPatch<typeof s.dataSources> & { nextPollAt: number }; snapshot?: Snapshot; checkedAt?: number; photos?: PollPhotos },
-      ): Promise<{ held: string[] }> => {
+        poll: {
+          source: RowPatch<typeof s.dataSources> & { nextPollAt: number };
+          claimedNextPollAt?: number;
+          snapshot?: Snapshot;
+          checkedAt?: number;
+          photos?: PollPhotos;
+          claimed?: number;
+        },
+      ): Promise<{ held: string[]; saved: boolean }> => {
         const ds = s.dataSources;
         const mine = and(eq(ds.orgId, orgId), eq(ds.id, dataSourceId));
         const mineSnap = and(eq(snap.orgId, orgId), eq(snap.dataSourceId, dataSourceId));
         const photos = poll.photos && pollSave(db, orgId, dataSourceId, poll.photos);
+        const stillClaimed =
+          poll.claimed === undefined
+            ? undefined
+            : sql`EXISTS (SELECT 1 FROM ${ds} WHERE ${ds.orgId} = ${orgId} AND ${ds.id} = ${dataSourceId} AND ${ds.pushSignedAt} = ${poll.claimed})`;
         const check = db
           .select({
             ok: sql`json(CASE WHEN EXISTS (SELECT 1 FROM ${ds} WHERE ${ds.orgId} = ${orgId} AND ${ds.id} = ${dataSourceId}) THEN '1' ELSE 'not in org' END)`,
           })
           .from(sql`(SELECT 1)`);
         // Not `stage.update`: a poll leaves the row's version alone, so it never makes a person's edit stale.
+        const nextPollAt =
+          poll.claimedNextPollAt === undefined
+            ? poll.source.nextPollAt
+            : sql`CASE WHEN ${ds.nextPollAt} < ${poll.claimedNextPollAt} THEN ${ds.nextPollAt} ELSE ${poll.source.nextPollAt} END`;
         const sourceWrite = db
           .update(ds)
-          .set(updateSet(ds, strip({ ...poll.source, ...photos?.patch })))
-          .where(and(mine, photos?.sameVersion));
+          .set(updateSet(ds, strip({ ...poll.source, nextPollAt, ...photos?.patch })))
+          .where(and(mine, photos?.sameVersion, stillClaimed))
+          .returning({ id: ds.id });
         type BatchQuery = Parameters<Db['batch']>[0][number];
         const queries: BatchQuery[] = [check, sourceWrite];
         if (poll.snapshot) {
@@ -2255,11 +2437,18 @@ export function scoped(d1: D1Database, orgId: string) {
           queries.push(
             db
               .insert(snap)
-              .select(sql`SELECT ${orgId}, ${dataSourceId}, ${version}, ${fetchedAt}, ${checkedAt}, ${dataJson} WHERE ${photos?.current ?? sql`1`}`)
+              .select(
+                sql`SELECT ${orgId}, ${dataSourceId}, ${version}, ${fetchedAt}, ${checkedAt}, ${dataJson} WHERE ${and(photos?.current, stillClaimed) ?? sql`1`}`,
+              )
               .onConflictDoUpdate({ target: [snap.orgId, snap.dataSourceId], set: fields }),
           );
         } else if (poll.checkedAt !== undefined) {
-          queries.push(db.update(snap).set({ checkedAt: poll.checkedAt }).where(and(mineSnap, photos?.current)));
+          queries.push(
+            db
+              .update(snap)
+              .set({ checkedAt: poll.checkedAt })
+              .where(and(mineSnap, photos?.current, stillClaimed)),
+          );
         }
         const holdAt = photos?.hold ? queries.push(photos.hold) - 1 : undefined;
         if (photos?.counted) queries.push(photos.counted);
@@ -2268,7 +2457,7 @@ export function scoped(d1: D1Database, orgId: string) {
           const [first, ...rest] = queries;
           const results = await db.batch([first!, ...rest]);
           const held = holdAt !== undefined ? (results[holdAt] as { url: string }[]).map((r) => r.url) : [];
-          return { held };
+          return { held, saved: (results[1] as unknown[]).length > 0 };
         } catch (err) {
           // biome-ignore lint/style/useErrorCause: the cause is passed in the options argument.
           if (!(await dataSources.get(dataSourceId))) throw new NotInOrgError('data source', dataSourceId, { cause: err });
@@ -2294,6 +2483,18 @@ export function scoped(d1: D1Database, orgId: string) {
         changeGrant(id, from, { ...grant, status: 'active', lastError: null }),
       /** The provider refused the grant the poller read: a person must connect it again. */
       markNeedsReconnect: (id: string, from: string, lastError: string) => changeGrant(id, from, { status: 'needs_reconnect', lastError }),
+      /**
+       * Take a webhook sent at `sentAt` (the provider's clock, ms) for active connection `id` (#89): true if it is newer
+       * than the newest taken, false for an older or the same one (a replay), or for a connection not active. One
+       * statement, so two deliveries of one event cannot both take it.
+       */
+      claimEvent: async (id: string, sentAt: number) =>
+        (await db
+          .update(cn)
+          .set({ lastEventAt: sentAt })
+          .where(and(eq(cn.orgId, orgId), eq(cn.id, id), eq(cn.status, 'active'), or(isNull(cn.lastEventAt), lt(cn.lastEventAt, sentAt))))
+          .returning({ id: cn.id })
+          .get()) !== undefined,
       authorizations: {
         ...authorizations,
         /** The live authorization whose state hashes to `stateHash`, in this org. */

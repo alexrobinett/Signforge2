@@ -779,6 +779,17 @@ describe('POST /api/agent/inline with a spot, and Keep (#264)', () => {
     expect(entry).toMatchObject({ actorKind: 'user', actorId: user.id, clientId: 'cms-agent', action: 'save_spot', targetId: m.spot.id });
   });
 
+  it('keeps a row saved before its template gained a switch, the switch written as its default, and refuses it flipped (#89)', async () => {
+    // As a Menu board row from before 1.6.0 has no sold-out flag.
+    const old = ROWS.map(({ hot: _, ...row }) => row);
+    const m = await menu({ data: { ...MENU_DATA, items: old } });
+    const v = (await m.stored()).version;
+    const flipped = await m.keep({ spotId: m.spot.id, ifVersion: v, data: { ...MENU_DATA, items: old.map((r) => ({ ...r, hot: true })) } });
+    expect(flipped.status).toBe(400);
+    const res = await m.keep({ spotId: m.spot.id, ifVersion: v, data: { ...MENU_DATA, items: old.map((r) => ({ ...r, hot: false })) } });
+    expect(res.status, await res.text()).toBe(200);
+  });
+
   it('refuses a Keep made on a version someone has saved over since, keeping their change', async () => {
     const m = await menu();
     m.answer({ items: [{ name: 'Latte', price: '$4.75' }] });

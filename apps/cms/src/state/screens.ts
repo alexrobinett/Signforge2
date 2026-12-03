@@ -5,9 +5,11 @@
  * one, one call each. The view and filters of the list are in the URL (`/screens?view=table`),
  * and screens themselves come from the route loaders.
  */
+import type { ScreenPlace } from '@signforge/compiler/weather';
 import type { ToolName } from '@signforge/tools/outputs';
 import { toast } from 'sonner';
 import { labelsOf, labelsReady } from '~/lib/labels';
+import type { PlaceView } from '~/lib/live-data';
 import { orgOnScreen } from '~/lib/live';
 import type { DisplayHours, GroupView, ScreenView } from '~/lib/screen-types';
 import { callTool, toolMessage } from '~/lib/tools';
@@ -34,6 +36,8 @@ interface PairingDraft {
   groupIds: string[];
   /** Undefined until chosen: the form shows the org's default (`get_org_settings`). */
   hours: DisplayHours | null | undefined;
+  /** Its screen place (#241), picked from `find_places`; null for none. */
+  place: ScreenPlace | null;
   pending: boolean;
   error: string | null;
   /** The claim's idempotency key, made on the first try and kept for retries, so a retry cannot pair twice. */
@@ -47,6 +51,20 @@ interface SettingsDraft {
   groupIds: string[];
   /** A group to make with the screen in it, with the draft's idempotency key; empty for none. */
   newGroup: string;
+  place: ScreenPlace | null;
+}
+
+/** Which form's place search this is: the pairing form's, or the settings editor's. */
+export type PlaceFor = 'pairing' | 'settings';
+
+/** The place search of the form that last typed in one: what it found, as the spot editor's place picker shows it. */
+interface PlaceSearch {
+  for: PlaceFor | null;
+  query: string;
+  /** What the last search found; null before one. */
+  places: PlaceView[] | null;
+  searching: boolean;
+  error: string | null;
 }
 
 interface ScreenPageState {
@@ -76,6 +94,12 @@ interface ScreensState {
    * the URL changes on their way. With none on the way, the URL's `q` is the box's, so a Back or a link shows its own.
    */
   search: { text: string; writes: number };
+  placeSearch: PlaceSearch;
+  /**
+   * The Filter menu's label keys (#702): the key whose values are open in place, as the phone's sheet shows them, and
+   * the search typed over one key's values. A search belongs to its key: another key's list opens unsearched.
+   */
+  filterMenu: { open: string | null; search: { key: string; text: string } };
 }
 
 /** A command or change sent from a screen's page, with what to say when it worked. */
@@ -94,6 +118,10 @@ export interface ScreensSlice {
   chooseNewScreenOrientation: (orientation: Orientation) => void;
   toggleNewScreenGroup: (groupId: string, member: boolean) => void;
   setNewScreenHours: (hours: DisplayHours | null) => void;
+  /** The place being typed in a form; looked up a moment after typing stops. */
+  typeScreenPlace: (form: PlaceFor, query: string) => void;
+  /** The place a form's screen is at, or none: picked from what the search found, or cleared. */
+  chooseScreenPlace: (form: PlaceFor, place: PlaceView | null) => void;
   /** Claims the code, puts the new screen in its groups, and opens its page. `defaults` fill what the form left unchosen. */
   pairScreen: (defaults: NewScreenDefaults) => Promise<void>;
   /** Sends one action for a screen and says how it went. */
@@ -107,7 +135,7 @@ export interface ScreensSlice {
   chooseDraftOrientation: (orientation: Orientation) => void;
   toggleDraftGroup: (groupId: string, member: boolean) => void;
   editDraftHours: (hours: DisplayHours | null) => void;
-  /** Saves the settings draft: the screen's name, time zone and orientation in one change, then its groups and a new group. */
+  /** Saves the settings draft: the screen's name, time zone, orientation and place in one change, then its groups and a new group. */
   saveScreenSettings: (screen: ScreenView, groups: GroupView[]) => Promise<void>;
   saveDisplayHours: (screen: ScreenView) => Promise<void>;
   /** After a refused save: reads the screen again and closes the editor, to be opened on what is there now. */
@@ -124,6 +152,10 @@ export interface ScreensSlice {
   removeScreensFromGroup: (orgId: string, group: GroupView, screenIds: string[]) => Promise<void>;
   /** The Screens page's search as typed: the box shows it at once, and the URL's `q` follows. */
   searchScreens: (text: string) => Promise<void>;
+  /** Opens a label key's values in place in the Filter menu, closing the one open; null closes it. Its search starts empty. */
+  openFilterKey: (key: string | null) => void;
+  /** Types over a label key's values, in the Filter menu or a chip's. */
+  searchLabelValues: (key: string, text: string) => void;
 }
 
 const newPairing = (): PairingDraft => ({
@@ -133,10 +165,22 @@ const newPairing = (): PairingDraft => ({
   orientation: 'landscape',
   groupIds: [],
   hours: undefined,
+  place: null,
   pending: false,
   error: null,
   key: null,
 });
+
+const noSearch: PlaceSearch = { for: null, query: '', places: null, searching: false, error: null };
+
+/** How long typing a place pauses before it is looked up, as in the spot editor. */
+const SEARCH_DELAY_MS = 300;
+
+/** A place `find_places` found, as a screen keeps it: its own name, not its region's, which a weather spot shows. */
+const placeOf = (p: PlaceView): ScreenPlace => ({ name: p.name, latitude: p.latitude, longitude: p.longitude, timezone: p.timezone });
+
+/** The place search's results for `form`: none while another form's are kept. */
+export const placeSearchOf = (s: ScreensState, form: PlaceFor) => (s.placeSearch.for === form ? s.placeSearch : noSearch);
 
 const newPage = (): ScreenPageState => ({
   screenId: null,
@@ -153,10 +197,15 @@ const initialScreens: ScreensState = {
   selection: { orgId: null, ids: [] },
   bulkPending: false,
   search: { text: '', writes: 0 },
+  placeSearch: noSearch,
+  filterMenu: { open: null, search: { key: '', text: '' } },
 };
 
 /** What the Screens page's search box shows: as typed while its URL writes are on their way, else the URL's `q`. */
 export const searchText = (s: ScreensState, q: string | undefined) => (s.search.writes > 0 ? s.search.text : (q ?? ''));
+
+/** What is typed over `key`'s values: nothing, when the search was over another key's. */
+export const valueSearchOf = (s: ScreensState, key: string) => (s.filterMenu.search.key === key ? s.filterMenu.search.text : '');
 
 const NONE: string[] = [];
 
@@ -183,6 +232,9 @@ export function hoursDraftOf(s: ScreensState, screenId: string): DisplayHours | 
   return edit?.kind === 'hours' ? edit.hours : null;
 }
 
+/** A group a tool answers with, as a draft takes it on. */
+const madeOf = ({ group }: { group: { id: string; version: number } }) => ({ record: group.id, version: group.version });
+
 const toggled = (ids: string[], id: string, member: boolean) => (member ? [...new Set([...ids, id])] : ids.filter((x) => x !== id));
 
 export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { router, queryClient }) => {
@@ -195,10 +247,10 @@ export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { route
     currentOrg: () => orgOnScreen(router),
     clock: realClock,
     state: { read: () => get().screens.drafts, write: (change) => screens((s) => ({ ...s, drafts: change(s.drafts) })) },
-    async save({ draft: { edit, version, idempotencyKey }, context: { screen, groups }, moved }) {
+    async save({ draft: { edit, version }, context: { screen, groups }, moved, create }) {
       const screenId = screen.id;
       if (edit.kind === 'hours') {
-        const saved = (await callTool('update_screen', { screenId, displayHours: edit.hours, ifVersion: version })).screen.version;
+        const saved = (await callTool('update_screen', { screenId, displayHours: edit.hours, ifVersion: version! })).screen.version;
         await router.invalidate();
         return { version: saved };
       }
@@ -208,17 +260,23 @@ export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { route
       const name = d.name.trim();
       const changed = {
         ...(name !== screen.name ? { name } : {}),
+        ...(JSON.stringify(d.place) !== JSON.stringify(screen.place) ? { place: d.place } : {}),
         ...(d.timezone !== screen.timezone ? { timezone: d.timezone } : {}),
         ...(d.orientation !== screen.orientation ? { orientation: d.orientation } : {}),
       };
-      if (Object.keys(changed).length) moved((await callTool('update_screen', { screenId, ...changed, ifVersion: version })).screen.version);
+      if (Object.keys(changed).length) moved((await callTool('update_screen', { screenId, ...changed, ifVersion: version! })).screen.version);
       // Membership is added or removed, never replaced, so a screen someone else put in a group stays.
       for (const g of groups) {
         const was = g.screenIds.includes(screenId);
         const is = d.groupIds.includes(g.id);
         if (was !== is) await callTool('save_group', { groupId: g.id, screenIds: [screenId], membership: is ? 'add' : 'remove' });
       }
-      if (d.newGroup.trim()) await callTool('save_group', { name: d.newGroup.trim(), screenIds: [screenId], idempotencyKey });
+      if (d.newGroup.trim())
+        await create(d.newGroup.trim(), {
+          create: async (name, idempotencyKey) => madeOf(await callTool('save_group', { name, screenIds: [screenId], idempotencyKey })),
+          // The group a lost create made, renamed to the name typed since.
+          change: async ({ record, version }, name) => madeOf(await callTool('save_group', { groupId: record, name, ifVersion: version })),
+        });
       await router.invalidate();
       return {};
     },
@@ -233,7 +291,21 @@ export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { route
   async function saveEditor(editor: 'settings' | 'hours', screen: ScreenView, groups: GroupView[]) {
     const key = editorKey(editor, screen.id);
     const saved = await drafts.save(key, { screen, groups });
-    if (saved?.status === 'saved' && get().screens.drafts[key]?.id === saved.id) get().closeScreenEditor();
+    if (saved?.state.kind === 'saved' && get().screens.drafts[key]?.id === saved.id) get().closeScreenEditor();
+  }
+
+  /** The pending place lookup, and a count of lookups, so a slow answer never replaces a newer one. */
+  const lookup: { timer?: ReturnType<typeof setTimeout>; seq: number } = { seq: 0 };
+  const placeSearch = (change: (p: PlaceSearch) => PlaceSearch) => screens((s) => ({ ...s, placeSearch: change(s.placeSearch) }));
+  async function findPlaces(form: PlaceFor, query: string) {
+    const seq = ++lookup.seq;
+    try {
+      const places = (await callTool('find_places', { query })).places;
+      if (seq === lookup.seq) placeSearch((p) => ({ ...p, places, searching: false }));
+    } catch (err) {
+      if (seq === lookup.seq)
+        placeSearch((p) => ({ ...p, for: form, places: null, searching: false, error: `Could not look the place up: ${toolMessage(err)}` }));
+    }
   }
 
   /** One call over many screens for one group, said in a toast. */
@@ -261,6 +333,28 @@ export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { route
     toggleNewScreenGroup: (groupId, member) => pairing((p) => ({ ...p, groupIds: toggled(p.groupIds, groupId, member) })),
     setNewScreenHours: (hours) => pairing((p) => ({ ...p, hours })),
 
+    typeScreenPlace(form, typed) {
+      clearTimeout(lookup.timer);
+      const query = typed.trim();
+      placeSearch((p) => ({
+        ...(p.for === form ? p : noSearch),
+        for: form,
+        query: typed,
+        searching: query.length >= 2,
+        error: null,
+        ...(query.length < 2 ? { places: null } : {}),
+      }));
+      if (query.length >= 2) lookup.timer = setTimeout(() => void findPlaces(form, query), SEARCH_DELAY_MS);
+    },
+    chooseScreenPlace(form, found) {
+      const place = found && placeOf(found);
+      if (form === 'pairing') pairing((p) => ({ ...p, place }));
+      else draft((d) => ({ ...d, place }));
+      clearTimeout(lookup.timer);
+      lookup.seq++;
+      screens((s) => ({ ...s, placeSearch: noSearch }));
+    },
+
     async pairScreen(defaults) {
       const key = get().screens.pairing.key ?? crypto.randomUUID();
       pairing((p) => ({ ...p, key, pending: true, error: null }));
@@ -280,6 +374,7 @@ export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { route
             ...(defaults.locale ? { locale: defaults.locale } : {}),
             ...(hours ? { displayHours: hours } : {}),
             ...(Object.keys(labels).length ? { labels } : {}),
+            ...(d.place ? { place: d.place } : {}),
             idempotencyKey: key,
           })
         ).screen.id;
@@ -310,7 +405,10 @@ export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { route
         orgId,
         record: screen.id,
         version: screen.version,
-        edit: { kind: 'settings', settings: { name: screen.name, timezone: screen.timezone, orientation: screen.orientation, groupIds, newGroup: '' } },
+        edit: {
+          kind: 'settings',
+          settings: { name: screen.name, timezone: screen.timezone, orientation: screen.orientation, groupIds, newGroup: '', place: screen.place },
+        },
       });
     },
     openDisplayHours(orgId, screen) {
@@ -365,6 +463,8 @@ export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { route
         screens((s) => ({ ...s, search: { ...s.search, writes: s.search.writes - 1 } }));
       }
     },
+    openFilterKey: (key) => screens((s) => ({ ...s, filterMenu: { open: key, search: { key: key ?? '', text: '' } } })),
+    searchLabelValues: (key, text) => screens((s) => ({ ...s, filterMenu: { ...s.filterMenu, search: { key, text } } })),
     addScreensToGroup: (orgId, group, screenIds) => changeMembers(orgId, group, screenIds, true),
     removeScreensFromGroup: (orgId, group, screenIds) => changeMembers(orgId, group, screenIds, false),
   };

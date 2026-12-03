@@ -120,7 +120,8 @@ export const createGroupsSlice: SliceCreator<GroupsSlice> = (set, get, { router,
     clock: realClock,
     state: { read: () => get().groups.renames, write: (change) => patch((s) => ({ ...s, renames: change(s.renames) })) },
     async save({ draft: { orgId, record, edit, version } }) {
-      const out = await callTool('save_group', { groupId: record, name: edit.name.trim(), ifVersion: version });
+      // A rename edits a group the page holds: never a create, so it has its id and version.
+      const out = await callTool('save_group', { groupId: record!, name: edit.name.trim(), ifVersion: version! });
       putGroup(queryClient, orgId, out.group);
       return { version: out.group.version };
     },
@@ -158,7 +159,7 @@ export const createGroupsSlice: SliceCreator<GroupsSlice> = (set, get, { router,
       const d = get().groups.renames[DIALOG];
       if (d?.orgId !== orgId) return;
       const saved = await renames.save(DIALOG);
-      if (saved?.status === 'saved' && get().groups.renames[DIALOG]?.id === saved.id) get().closeGroupDialog();
+      if (saved?.state.kind === 'saved' && get().groups.renames[DIALOG]?.id === saved.id) get().closeGroupDialog();
     },
     async reloadGroupRename(orgId) {
       const d = dialog();

@@ -11,10 +11,19 @@ _Avoid_: dependencies, context fields.
 **Draft to spot**: turning a spot's draft (as `get_spot` gives it) into the contract's `Spot` for one orientation, and compiling the probe screen a draft is checked on. One module (`@signforge/compiler/draft`) does it for the publish and the CMS's stage; each reads assets and template versions its own way (`DraftReads`). Only a verified asset gives a spot a file, on both sides.
 _Avoid_: preview conversion, toSpot.
 
+**Version move**: moving a spot's draft to another approved version of its template, newer or older. It keeps the spot's id, playlists and takeovers, maps fields by key, and goes live with the next publish. Values in fields the new version dropped are discarded. A version never moves a spot on its own. A move within one major fits between versions registered since #451, which refuses a breaking change without a new major (docs/adr/0001); two earlier base steps do not (alert 1.0.1 to 1.1.0, news 2.0.2 to 2.1.0), and the save refuses any move that does not fit. One rule decides a move (`planMove` in `@signforge/compiler/draft`) for `save_spot`, the editor's version picker and the Spots list's bulk move.
+_Avoid_: upgrade, migrate, rebase.
+
 **Rollout outcome**: where a screen a publish switched stands on the manifest it gave it (playing, replaced, revoked, or open: waiting, downloading, asleep, unreachable, fell back), and whether the rollout is over (no screen open). One module (`packages/tools/src/rollout.ts`) decides it for `get_publish`, `list_publishes` and the five-minute check that marks a publish finished and sends its alert; `packages/db` reads only the facts it is decided from.
 _Avoid_: rollout status, applied.
 
-**Label**: a `key=value` fact about a screen (`region=north`, `store=0142`, `type=drive-thru`) set with `update_screen_labels`, at most one value per key. The value is stored as typed and matched case-insensitively. A location is just a label key; there is no built-in location. Only `org.screens.labels` in `packages/db` touches the `screen_labels` table. Screens never see labels. In the CMS a screen's page shows and edits them, and the pairing form sets them (#185).
+**Publish holds**: what a person is shown of a publish before they press, and what the press holds it to through its commit: the screens it switches, the default playlist and the brand state its manifests were compiled with (`holds`, beside `switching`, from `publishOrg` in `packages/tools/src/publishing.ts`), and for a takeover the screens it reaches and what it plays (`screensReached`, `playsOf`). The agent's card, `check_publish_request` and the publish read the same ones, so what a card shows is what its press checks (#386, #408).
+_Avoid_: card guards, ifScreens (the input that carries them).
+
+**Label**: a `key=value` fact about a screen (`region=north`, `store=0142`, `type=drive-thru`) set with `update_screen_labels`, at most one value per key. The value is stored as typed and matched case-insensitively. A `city=…` label is only text: where a screen is, for weather, is its screen place. Only `org.screens.labels` in `packages/db` touches the `screen_labels` table. Screens never see labels. In the CMS a screen's page shows and edits them, and the pairing form sets them (#185).
+
+**Screen place**: where one screen is, as a place picked from `find_places` (a name with its coordinates), set by a person or an agent, never detected. A screen has at most one, of its own; groups have none (#241). A weather spot on "Each screen's place" shows it: the publish reads its forecast from a place source, one per forecast and tenth of a degree, which only publishes make and nothing lists (`org.dataSources.places`). A screen without one shows the spot's own place, the fallback.
+_Avoid_: location, screen location, detected location.
 
 **System label**: a label every screen has from its settings, read-only and never stored: `orientation`, `kind` (device or browser), `timezone`, and `locale` when it has one. A selector reads them as labels, so `orientation=portrait` needs no one to type it. Their keys cannot be set as labels.
 

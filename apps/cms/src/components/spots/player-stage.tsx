@@ -10,7 +10,7 @@ import { Choice } from '~/components/ui/choice';
 import { SCREEN_BOX } from '@signforge/contract';
 import { TriangleAlertIcon } from 'lucide-react';
 import { useCallback } from 'react';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import { useHydrated } from '~/lib/hydrated';
 import { PLAYER_URL } from '~/lib/preview';
 import type { BrandKitView } from '~/lib/brand-kits';
@@ -105,7 +105,9 @@ export function PlayerStage({
   const holding = useAppStore((s) => s.spotEditor.holding);
   const refusals = useAppStore((s) => s.spotEditor.refusals);
   const stageError = useAppStore((s) => s.spotEditor.stageError);
-  const playing = useAppStore((s) => s.spotEditor.playing);
+  const holdingVersion = useAppStore((s) => s.spotEditor.holdingVersion);
+  // A frame of another version than the form's (a Version move that cannot be drawn yet, #451) is not this draft's: the stage says so instead.
+  const playing = useAppStore((s) => s.spotEditor.playing) && holdingVersion === null;
   // The player says once that it is listening; a frame in the server's HTML could say it before the store hears.
   const hydrated = useHydrated();
   const { orgId, orientation, brandKitId } = target;
@@ -156,7 +158,9 @@ export function PlayerStage({
     <div aria-hidden className="absolute inset-0 grid place-items-center bg-stage p-6">
       {thumbnail && <img src={thumbnail} alt="" className="absolute inset-0 size-full object-cover opacity-40" />}
       <span className="relative max-w-prose rounded-xl bg-stage-control px-4 py-2 text-center text-base font-medium text-stage-foreground">
-        {holding ? (refusals.length ? refusals.map((r) => `${r}.`).join(' ') : 'Not shown yet: fix the marked field.') : 'Drawing…'}
+        {holding
+          ? `${holdingVersion ? `Version ${holdingVersion} is not shown yet. ` : ''}${refusals.length ? refusals.map((r) => `${r}.`).join(' ') : 'Not shown yet: fix the marked field.'}`
+          : 'Drawing…'}
       </span>
     </div>
   );
@@ -196,14 +200,13 @@ export function PlayerStage({
         {kits.length > 0 && (
           <span className="flex items-center gap-2 text-sm text-stage-muted-foreground">
             <label htmlFor="stage-kit">Brand kit</label>
-            <NativeSelect id="stage-kit" value={kitId ?? ''} onChange={(e) => onSearch({ kit: e.target.value })} className="min-w-40 text-foreground">
-              {kits.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.name}
-                  {k.isDefault ? ' (default)' : ''}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select
+              id="stage-kit"
+              value={kitId ?? ''}
+              onValueChange={(chosen) => onSearch({ kit: chosen })}
+              className="min-w-40 text-foreground"
+              options={kits.map((k) => ({ value: k.id, label: `${k.name}${k.isDefault ? ' (default)' : ''}` }))}
+            />
           </span>
         )}
         <span className="ml-auto text-sm text-stage-muted-foreground tabular-nums">

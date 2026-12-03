@@ -3,7 +3,10 @@
  * on another's tree: `/api` for CMS users (session cookie), `/v1/device` for screens (bearer
  * credential), `/mcp` for agents (OAuth access token, src/mcp). See docs/backend-plan.md. `/admin` takes
  * `sf push` uploads behind a deploy secret (src/admin) and publishes through the tool registry. `/v1/player-releases`
- * takes the player release workflows' register and promote behind a secret of its own (src/releases, #628).
+ * takes the player release workflows' register and promote behind a secret of its own (src/releases, #628), and
+ * `/v1/ingest/<id>` a system's signed push into a data source, behind that source's token (src/data/ingest.ts, #86).
+ * `/v1/webhooks/square` Square's signed webhooks, which poll the sources of the seller they name at once
+ * (src/connectors/square-webhook.ts, #89).
  * Two queue consumers: one tells the screens a publish switched (src/publish.ts), the other stores
  * the photos of news feeds' stories that the poller queues (src/data/feed-photos.ts).
  * Two Cron Triggers: the data-source poller (src/data) and the offline alert check (src/alerts.ts) with the
@@ -33,11 +36,13 @@ import { checkScreenAlerts, finishRollouts } from './alerts';
 import { deliverAlerts } from './deliveries';
 import { type FeedImageJob, photoDeps, r2PhotoBlobs, storeFeedImages, sweepFeedPhotos } from './data/feed-photos';
 import { sweepStorage } from './storage';
-import { pollDataSources } from './data/poller';
+import { pollDataSources, pollNow } from './data/poller';
 import { refuseSession } from './auth/guards';
 import { emailSenderFor } from './email';
 import type { PublishNotice } from './device/screens';
 import { deliverNotices } from './publish';
+import { ingest } from './data/ingest';
+import { squareWebhook } from './connectors/square-webhook';
 
 // `Env` is generated from wrangler.jsonc by `wrangler types` (worker-configuration.d.ts).
 export const app = new Hono<{ Bindings: Env }>();
@@ -54,6 +59,15 @@ app.route('/v1/device', device);
 app.route('/api', createApi());
 app.route('/admin', admin);
 app.route('/v1/player-releases', releases);
+// Pushes into a data source (#86): the token and signature are the whole credential; no session counts.
+app.post('/v1/ingest/:id', (c) => ingest(c.env, c.req.raw, c.req.param('id'), Date.now));
+app.post('/v1/webhooks/square', (c) =>
+  squareWebhook(c.env, c.req.raw, {
+    now: Date.now(),
+    later: (work) => c.executionCtx.waitUntil(work),
+    poll: (orgId, connectionId) => pollNow(c.env, orgId, connectionId),
+  }),
+);
 app.route('/', mcp);
 
 const FIVE_MIN_MS = 5 * 60_000;
@@ -131,4 +145,4 @@ export default {
 // Durable Object classes are exported from the Worker's entry point.
 export { ScreenObject } from './device/screen-object';
 export { AgentGrantObject } from './agents/grant-object';
-export { OrgObject } from './publish';
+export { OrgObject } from './org-object';

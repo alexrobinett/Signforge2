@@ -120,7 +120,7 @@ describe('a menu-board spot fed by a CSV link', () => {
     expect(held[0]?.data).toHaveProperty('rows.length', 2 * MAX);
     const items = played(held, NOW);
     expect(items).toHaveLength(MAX);
-    expect(items[0]).toEqual({ name: 'Dish 1', price: '4.00', description: '', tag: 'Vegan' });
+    expect(items[0]).toEqual({ name: 'Dish 1', price: '4.00', soldOut: false, description: '', tag: 'Vegan' });
   });
 
   it('plays the edited file after the next poll and sync', async () => {
@@ -129,7 +129,7 @@ describe('a menu-board spot fed by a CSV link', () => {
     const next = (await sync(Object.fromEntries(held.map((s) => [s.id, s.version])))).snapshots;
     expect(next).toHaveLength(1);
     held = next;
-    expect(played(held, NOW + 5 * MIN)[1]).toEqual({ name: 'Dish 2', price: '$11', description: '', tag: '' });
+    expect(played(held, NOW + 5 * MIN)[1]).toEqual({ name: 'Dish 2', price: '$11', soldOut: false, description: '', tag: '' });
   });
 
   it('fails as malformed, missing-column or too-large, with the last good snapshot kept and nothing new sent', async () => {
@@ -210,6 +210,94 @@ describe('read_table', () => {
       .read({ url: 'https://menu.test/menu.csv', format: 'csv' })
       .catch(() => undefined);
     expect(asked[0]).toMatch(/^https:\/\/cloudflare-dns\.com\//);
+  });
+});
+
+describe("a Google Sheet's link (#85)", () => {
+  // As save_data_source and read_table store and read a published tab's link (`sheetCsvUrl`).
+  const SHEET =
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vRKr_1kDne212LSVpRLgMAvQQtqItsktEXn-dgBDvCnjXCcoK_Uv4uHlIoZQ-5H_Wl9g-YBKO8cAhTO/pub?gid=1310204758&single=true&output=csv';
+  const SERVED = 'https://doc-00-48-sheets.googleusercontent.com/pub/x/y/1796219875000/1/*/e@2PACX-1vRKr?gid=1310204758&single=true&output=csv';
+
+  /** Google as it answered on 2026-12-02: a published tab, a 307 to googleusercontent.com and the CSV there; otherwise `refused`. */
+  const google = (refused?: number, body = '<!DOCTYPE html><html>Sign in</html>'): FetchGuards => ({
+    resolve: async () => ['142.250.80.46'],
+    fetch: async (input) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url === SHEET && refused) return new Response(body, { status: refused, headers: { 'content-type': 'text/html' } });
+      if (url === SHEET) return new Response(null, { status: 307, headers: { location: SERVED } });
+      if (url === SERVED) return new Response('First name,State,Join date\r\nAnn,WI,2/2/1990\r\n', { headers: { 'content-type': 'text/csv; charset=utf-8' } });
+      return new Response('nope', { status: 404 });
+    },
+  });
+
+  it('reads a published tab through the redirect Google answers with', async () => {
+    expect(await tableReader(google()).read({ url: SHEET, format: 'csv' })).toEqual({
+      columns: ['First name', 'State', 'Join date'],
+      rows: [['Ann', 'WI', '2/2/1990']],
+    });
+  });
+
+  it('says to publish a sheet Google refuses, and what that exposes, never as an HTTP error', async () => {
+    for (const status of [401, 404, 410]) {
+      const refusal = await tableReader(google(status))
+        .read({ url: SHEET, format: 'csv' })
+        .catch((e: unknown) => e);
+      expect(refusal, String(status)).toMatchObject({
+        code: 'invalid_input',
+        message: expect.stringMatching(/Publish to web.*Anyone with that link can then read the tab, and it follows the sheet's changes/),
+        details: { reason: 'sheet-not-published' },
+      });
+    }
+    // Another address refused is the address's error.
+    await expect(tableReader({ ...google(), fetch: async () => new Response('', { status: 401 }) }).read({ url: URL_, format: 'csv' })).rejects.toMatchObject({
+      details: { reason: 'http-status' },
+    });
+  });
+
+  it("says a 403, Cloudflare's refusal or a JSON read's refusal as the address's own error, not as an unpublished sheet", async () => {
+    const reason = (guards: FetchGuards, format: 'csv' | 'json-table') =>
+      tableReader(guards)
+        .read({ url: SHEET, format })
+        .catch((e: { details: { reason: string } }) => e.details.reason);
+    expect(await reason(google(403), 'csv')).toBe('http-status');
+    expect(await reason(google(403, 'error code: 1003'), 'csv')).toBe('blocked-address');
+    expect(await reason(google(401), 'json-table')).toBe('http-status');
+  });
+
+  it('fails a polled JSON source at a sheet link Google refuses as an HTTP error', async () => {
+    await o.scope.dataSources.update(src, { nextPollAt: Number.MAX_SAFE_INTEGER });
+    const id = 'tables-org-sheet-json';
+    await o.scope.dataSources.insert({
+      id,
+      name: 'Sheet as JSON',
+      format: 'json-table',
+      urlEncrypted: await feedUrlSealer(env).seal({ orgId: o.orgId, id }, SHEET),
+      refreshS: 300,
+      nextPollAt: NOW,
+    });
+    await poll(google(401), NOW);
+    expect(await o.scope.dataSources.get(id)).toMatchObject({ failures: 1, lastError: 'http-status' });
+    await o.scope.dataSources.update(id, { nextPollAt: Number.MAX_SAFE_INTEGER });
+  });
+
+  it('fails a polled sheet that stopped being published as sheet-not-published, keeping what it had', async () => {
+    await o.scope.dataSources.update(src, { nextPollAt: Number.MAX_SAFE_INTEGER });
+    const id = 'tables-org-sheet';
+    await o.scope.dataSources.insert({
+      id,
+      name: 'Sheet',
+      format: 'csv',
+      urlEncrypted: await feedUrlSealer(env).seal({ orgId: o.orgId, id }, SHEET),
+      refreshS: 300,
+      nextPollAt: NOW,
+    });
+    await poll(google(), NOW);
+    expect(await o.scope.dataSources.get(id)).toMatchObject({ failures: 0, lastError: null });
+    await o.scope.dataSources.update(id, { nextPollAt: NOW + 5 * MIN });
+    await poll(google(410), NOW + 5 * MIN);
+    expect(await o.scope.dataSources.get(id)).toMatchObject({ failures: 1, lastError: 'sheet-not-published' });
+    expect(await o.scope.dataSources.snapshots([id])).toMatchObject([{ dataJson: expect.stringContaining('Ann') }]);
   });
 });
 

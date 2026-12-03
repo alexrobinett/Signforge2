@@ -1,6 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
-import { axe, createOrg, createOrgFromAccountMenu, disabledOnServer, holdFirst, hydrated, orgSwitcher, shots, signInAs, tool, toolResponse } from './helpers';
+import {
+  accountMenu,
+  axe,
+  choose,
+  createOrg,
+  createOrgFromAccountMenu,
+  disabledOnServer,
+  holdFirst,
+  hydrated,
+  orgSwitcher,
+  shots,
+  signInAs,
+  tool,
+  toolResponse,
+} from './helpers';
 import { ANTHROPIC_STUB_KEY, ANTHROPIC_STUB_MODELS, API_LOG, ENDPOINT_STUB_KEY, ENDPOINT_STUB_MODELS } from './servers';
 
 /** This spec's own client addresses, so its sign-ins have their own rate limits. */
@@ -64,20 +78,20 @@ test('an owner sets defaults, alerts and members; an invited editor joins and ca
   await expect(settingsNav(page).getByText('Brand kits')).toHaveCount(0);
   await page.getByLabel('Name', { exact: true }).fill('Northside Library Co');
   await page.getByLabel('Time zone').selectOption('Europe/London');
-  await page.getByLabel('Locale').selectOption('en-GB');
+  await choose(page.getByRole('combobox', { name: 'Locale' }), 'British English, en-GB');
   await page.getByText('Set hours').click();
-  await expect(page.getByLabel('Keep entries for')).toHaveValue('365');
-  await page.getByLabel('Keep entries for').fill('90');
+  await expect(page.getByLabel('Keep audit log entries for')).toHaveValue('365');
+  await page.getByLabel('Keep audit log entries for').fill('90');
   // Each change saves itself (#366): the choices at once, a typed field once it is left.
-  await page.getByLabel('Keep entries for').blur();
+  await page.getByLabel('Keep audit log entries for').blur();
   await expect(page.getByText(/^Saved \d/)).toBeVisible();
   await axe(page);
   await shots(page, '40-settings-general');
   await page.reload();
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Northside Library Co');
   await expect(page.getByLabel('Time zone')).toHaveValue('Europe/London');
-  await expect(page.getByLabel('Locale')).toHaveValue('en-GB');
-  await expect(page.getByLabel('Keep entries for')).toHaveValue('90');
+  await expect(page.getByRole('combobox', { name: 'Locale' })).toHaveText('British English, en-GB');
+  await expect(page.getByLabel('Keep audit log entries for')).toHaveValue('90');
 
   // Screens & groups: the offline alert waits 30 minutes.
   // After a reload, a click before hydration is lost: the router never sees it (CI, 2026-11-19).
@@ -121,12 +135,12 @@ test('an owner sets defaults, alerts and members; an invited editor joins and ca
   await expect(page.getByText('After 30 minutes; one alert each way')).toBeVisible();
   // Slack and the webhook can be chosen once they are set.
   await expect(page.getByLabel('Slack for: A screen goes offline, and when it is back')).toBeDisabled();
-  await page.getByLabel('Who hears: A screen goes offline, and when it is back').selectOption('everyone');
+  await choose(page.getByRole('combobox', { name: 'Who hears: A screen goes offline, and when it is back' }), 'Everyone');
   await page.getByLabel('Email for: An agent is refused').uncheck();
   // Each choice saved itself (#366); the form says so once the last is written, so a reload reads them.
   await expect(page.getByText(/^Saved \d/)).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel('Who hears: A screen goes offline, and when it is back')).toHaveValue('everyone');
+  await expect(page.getByRole('combobox', { name: 'Who hears: A screen goes offline, and when it is back' })).toHaveText('Everyone');
   await expect(page.getByLabel('Email for: An agent is refused')).not.toBeChecked();
 
   // Slack, by an incoming-webhook URL, which is never shown again.
@@ -195,7 +209,7 @@ test('an owner sets defaults, alerts and members; an invited editor joins and ca
   await page.goto('/settings/members');
   await hydrated(page);
   await page.getByLabel('Emails, separated by commas').fill(editorEmail);
-  await page.getByLabel('Role', { exact: true }).selectOption('editor');
+  await choose(page.getByRole('combobox', { name: 'Role', exact: true }), 'Editor');
   await page.getByRole('button', { name: 'Send invites' }).click();
   await expect(page.getByText('Invite sent')).toBeVisible();
   const waiting = page.getByRole('region', { name: 'Waiting for a reply' });
@@ -217,8 +231,8 @@ test('an owner sets defaults, alerts and members; an invited editor joins and ca
   // An editor reads the settings but cannot change them, or anyone's role.
   await invitee.goto('/settings/general');
   await expect(invitee.getByLabel('Name', { exact: true })).toBeDisabled();
-  await expect(invitee.getByLabel('Keep entries for')).toBeDisabled();
-  await expect(invitee.getByLabel('Keep entries for')).toHaveValue('90');
+  await expect(invitee.getByLabel('Keep audit log entries for')).toBeDisabled();
+  await expect(invitee.getByLabel('Keep audit log entries for')).toHaveValue('90');
   await expect(invitee.getByText('Only owners can change these.')).toBeVisible();
   await expect(invitee.getByText(/^Saved|Changes save as you make them/)).toHaveCount(0);
   await invitee.goto('/settings/members');
@@ -289,7 +303,7 @@ test('an owner sets defaults, alerts and members; an invited editor joins and ca
   await page.reload();
   await hydrated(page);
   const people = page.getByRole('region', { name: 'People' });
-  await people.getByLabel(new RegExp(`Role for ${editorEmail.split('@')[0]}`)).selectOption('viewer');
+  await choose(people.getByRole('combobox', { name: new RegExp(`Role for ${editorEmail.split('@')[0]}`) }), 'Viewer');
   await expect(page.getByText('Role changed')).toBeVisible();
   await people.getByRole('button', { name: 'Remove' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
@@ -298,7 +312,17 @@ test('an owner sets defaults, alerts and members; an invited editor joins and ca
   await invitee.close();
 
   // Your account: name and theme.
-  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Your account' }).click();
+  // The account is the account menu's, not the settings' navigation's (UX audit C6).
+  await expect(settingsNav(page).getByRole('link')).toHaveText([
+    'General',
+    'Members & roles',
+    'Screens & groups',
+    'Notifications',
+    'AI model',
+    'Connected agents (MCP)',
+  ]);
+  await accountMenu(page).click();
+  await page.getByRole('menuitem', { name: 'Your account' }).click();
   await hydrated(page);
   await page.getByLabel('Name', { exact: true }).fill('Maria Okafor');
   // Saved once the field is left (#366).
@@ -355,54 +379,44 @@ test('a role select or an invitation button keeps keyboard focus while its chang
   await invitee.close();
 
   // The role, by keyboard: Editor to Viewer. The select shows where it is going until the page has
-  // read the members again; a change meanwhile (o, to Owner) is ignored, while the write runs and
+  // read the members again; a change meanwhile (to Owner) is ignored, while the write runs and
   // while the page reads (review of #143, 1).
   await page.reload();
   await hydrated(page);
-  const role = page.getByRole('region', { name: 'People' }).getByLabel(new RegExp(`Role for ${editorEmail.split('@')[0]}`));
+  const role = page.getByRole('region', { name: 'People' }).getByRole('combobox', { name: new RegExp(`Role for ${editorEmail.split('@')[0]}`) });
   // Enabled once its part of the page has hydrated (#136), after body[data-hydrated].
   await expect(role).toBeEnabled();
-  await expect(role).toHaveValue('editor');
-  // Every choice the select fires, so the test knows each second one was really made: Chromium's
-  // type-ahead joins letters pressed close together, and "vo" chooses nothing (re-check of #143, 5).
-  await role.evaluate((select: HTMLSelectElement) => {
-    select.dataset.chosen = '';
-    select.addEventListener('change', () => {
-      select.dataset.chosen += ` ${select.value}`;
-    });
-  });
-  const chosen = async () => (await role.getAttribute('data-chosen'))?.trim().split(' ');
-  /** Owner, by keyboard, after Tab away and back, which starts the type-ahead again. */
-  const chooseOwner = async () => {
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Shift+Tab');
+  await expect(role).toHaveText('Editor');
+  /** A role from the open menu, by keyboard, its option focused before Enter so the choice is surely made. */
+  const chooseByKeys = async (option: string, keys: string[]) => {
     await expect(role).toBeFocused();
-    await page.keyboard.press('o');
+    await page.keyboard.press('Enter');
+    for (const key of keys) await page.keyboard.press(key);
+    await expect(page.getByRole('option', { name: option })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
   };
   const roleChange = await holdFirst(page, '/api/auth/organization/update-member-role');
   await role.focus();
-  await expect(role).toBeFocused();
-  await page.keyboard.press('v');
+  await chooseByKeys('Viewer', ['ArrowDown']);
   const roleAnswer = await roleChange.arrived;
   await expect(role).toBeFocused();
   await expect(role).toHaveAttribute('aria-disabled', 'true');
-  await expect(role).toHaveValue('viewer');
-  await chooseOwner();
-  expect(await chosen()).toEqual(['viewer', 'owner']);
-  await expect(role).toHaveValue('viewer');
+  await expect(role).toHaveText('Viewer');
+  await chooseByKeys('Owner', ['Home']);
+  await expect(role).toHaveText('Viewer');
   const reads = await holdReads(page);
   await roleAnswer.continue();
   await reads.holding(1);
   await expect(page.getByText('Role changed')).toBeVisible();
   await expect(role).toHaveAttribute('aria-disabled', 'true');
-  await expect(role).toHaveValue('viewer');
-  await chooseOwner();
-  expect(await chosen()).toEqual(['viewer', 'owner', 'owner']);
-  await expect(role).toHaveValue('viewer');
+  await expect(role).toHaveText('Viewer');
+  await chooseByKeys('Owner', ['Home']);
+  await expect(role).toHaveText('Viewer');
   await reads.release();
   await expect(role).not.toHaveAttribute('aria-disabled');
   await expect(role).toBeFocused();
-  await expect(role).toHaveValue('viewer');
+  await expect(role).toHaveText('Viewer');
   expect(roleChange.calls()).toBe(1);
 
   // Resend, by keyboard: a second Enter while it runs sends nothing more.
@@ -424,7 +438,7 @@ test('a role select or an invitation button keeps keyboard focus while its chang
 
   await page.reload();
   await hydrated(page);
-  await expect(role).toHaveValue('viewer');
+  await expect(role).toHaveText('Viewer');
   await expect(waiting).toBeVisible();
 
   // Removing them, its answer held: the dialog says it is waiting, and Escape closes it, focus back
@@ -453,14 +467,14 @@ test('the last owner cannot step down: the members page says why, and they stay 
   await createOrg(page, 'Northside Library', '192.0.2.182');
   await page.goto('/settings/members');
   await hydrated(page);
-  const role = page.getByRole('region', { name: 'People' }).getByLabel(new RegExp(`Role for ${ownerEmail.split('@')[0]}`));
+  const role = page.getByRole('region', { name: 'People' }).getByRole('combobox', { name: new RegExp(`Role for ${ownerEmail.split('@')[0]}`) });
   await expect(role).toBeEnabled();
-  await role.selectOption('editor');
+  await choose(role, 'Editor');
   await expect(page.getByRole('alert').filter({ hasText: /without an owner/ })).toBeVisible();
-  await expect(role).toHaveValue('owner');
+  await expect(role).toHaveText('Owner');
   await page.reload();
   await hydrated(page);
-  await expect(role).toHaveValue('owner');
+  await expect(role).toHaveText('Owner');
 });
 
 test("an edit typed while its save runs is kept: the next addresses to invite, and General's retention (review of #143, 4)", async ({ page }) => {
@@ -492,7 +506,7 @@ test("an edit typed while its save runs is kept: the next addresses to invite, a
 
   await page.goto('/settings/general');
   await hydrated(page);
-  const retention = page.getByLabel('Keep entries for');
+  const retention = page.getByLabel('Keep audit log entries for');
   const timezone = page.getByLabel('Time zone');
   await expect(retention).toBeEnabled();
   await retention.fill('100');
@@ -545,7 +559,7 @@ test('edits belong to the org they were made in: after a switch, a late answer f
 
   await page.goto('/settings/general');
   await hydrated(page);
-  const retention = page.getByLabel('Keep entries for');
+  const retention = page.getByLabel('Keep audit log entries for');
   await expect(retention).toBeEnabled();
   await retention.fill('100');
   // Alpha's save is written; its answer is held on its way back.
@@ -584,7 +598,7 @@ test("each settings page saves on the version the last save made, and a conflict
   await createOrg(page, 'Northside Library', '192.0.2.48');
   await page.goto('/settings/general');
   await hydrated(page);
-  const retention = page.getByLabel('Keep entries for');
+  const retention = page.getByLabel('Keep audit log entries for');
   await expect(retention).toBeEnabled();
   await retention.fill('111');
   await expect(page.getByText('Unsaved changes')).toBeVisible();
@@ -647,7 +661,7 @@ test('Keep it waits for a webhook removal that has been sent, and says so (revie
 
   // It holds up only its own page: General still saves (re-check of #143, 3).
   await settingsNav(page).getByRole('link', { name: 'General' }).click();
-  const retention = page.getByLabel('Keep entries for');
+  const retention = page.getByLabel('Keep audit log entries for');
   await expect(retention).toBeEnabled();
   await retention.fill('95');
   const sent = page.waitForRequest('**/api/tools/update_org_settings');
@@ -706,7 +720,9 @@ test("settings fields that save or show at once, or hold a URL or an email, are 
     ['/account', ['Name', 'Light', 'Dark', 'System']],
   ];
   for (const [path, names] of pages) {
-    expect(await disabledOnServer(page, path, names), path).toEqual(Object.fromEntries(names.map((n) => [n, [true]])));
+    // A role's select is drawn twice, a menu and the native one, each with the `aria-label`.
+    const drawn = (n: string) => (n.startsWith('Role for') ? [true, true] : [true]);
+    expect(await disabledOnServer(page, path, names), path).toEqual(Object.fromEntries(names.map((n) => [n, drawn(n)])));
   }
   // Rendered by the server, they are enabled once the page has hydrated.
   await page.goto('/settings/general');
@@ -798,8 +814,8 @@ test('an owner saves an Anthropic key, tests it against the stub, chooses models
   await expect(replace).toHaveValue('');
   await page.getByRole('button', { name: 'Test connection' }).click();
   await expect(page.getByText(/^Connected, checked/)).toBeVisible();
-  await page.getByLabel('Fast model').selectOption(ANTHROPIC_STUB_MODELS[0]!);
-  await page.getByLabel('Capable model').selectOption(ANTHROPIC_STUB_MODELS[1]!);
+  await choose(page.getByRole('combobox', { name: 'Fast model' }), ANTHROPIC_STUB_MODELS[0]!);
+  await choose(page.getByRole('combobox', { name: 'Capable model' }), ANTHROPIC_STUB_MODELS[1]!);
   await page.getByLabel('Daily ceiling for the whole organization').fill('300');
   // Each choice saved as it was made; the ceiling once it is left (#366).
   const ceiling = page.waitForRequest((r) => r.url().endsWith('/api/tools/save_ai_provider') && r.postDataJSON().dailyTurnCeiling === 300);
@@ -808,20 +824,20 @@ test('an owner saves an Anthropic key, tests it against the stub, chooses models
   await expect(page.getByText(/^Saved \d/)).toBeVisible();
   // A choice that gets no answer is said with Try again, which saves it (#479).
   await page.route('**/api/tools/save_ai_provider', (route) => route.abort('internetdisconnected'));
-  await page.getByLabel('Capable model').selectOption(ANTHROPIC_STUB_MODELS[0]!);
+  await choose(page.getByRole('combobox', { name: 'Capable model' }), ANTHROPIC_STUB_MODELS[0]!);
   const failed = page.getByRole('alert').filter({ hasText: 'Could not reach SignForge' });
   await expect(failed.getByRole('button', { name: 'Try again' })).toBeVisible();
   await page.unroute('**/api/tools/save_ai_provider');
   await failed.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByText(/^Saved \d/)).toBeVisible();
   await expect(failed).toHaveCount(0);
-  await page.getByLabel('Capable model').selectOption(ANTHROPIC_STUB_MODELS[1]!);
+  await choose(page.getByRole('combobox', { name: 'Capable model' }), ANTHROPIC_STUB_MODELS[1]!);
   await expect(page.getByText(/^Saved \d/)).toBeVisible();
 
   // Kept, and the key is in no page, read or audit row.
   await page.reload();
   await hydrated(page);
-  await expect(page.getByLabel('Fast model')).toHaveValue(ANTHROPIC_STUB_MODELS[0]!);
+  await expect(page.getByRole('combobox', { name: 'Fast model' })).toHaveText(ANTHROPIC_STUB_MODELS[0]!);
   await expect(page.getByLabel('Daily ceiling for the whole organization')).toHaveValue('300');
   expect(await page.content()).not.toContain(ANTHROPIC_STUB_KEY);
   expect(JSON.stringify(await tool(page, 'get_ai_provider', {}))).not.toContain(ANTHROPIC_STUB_KEY);
@@ -863,7 +879,9 @@ test('an owner saves an OpenAI-compatible endpoint, its address checked, tests i
   // The stub's /v1/models takes the key, and its models become the choices.
   await page.getByRole('button', { name: 'Test connection' }).click();
   await expect(page.getByText(/^Connected, checked/)).toBeVisible();
-  await expect(page.getByLabel('Fast model').locator('option')).toHaveText(['Not chosen', ...ENDPOINT_STUB_MODELS]);
+  await page.getByRole('combobox', { name: 'Fast model' }).click();
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveText(['Not chosen', ...ENDPOINT_STUB_MODELS]);
+  await page.keyboard.press('Escape');
 
   // Both features: Fill's note goes. The saved key is kept, as the address did not change.
   await page.getByLabel('It returns output to a JSON schema (response_format json_schema)').check();
@@ -901,17 +919,17 @@ test("after someone else's change and Reload, the model choices show what is the
   await expect(page.getByText(`••••••••${ANTHROPIC_STUB_KEY.slice(-4)}`)).toBeVisible();
   await page.getByRole('button', { name: 'Test connection' }).click();
   await expect(page.getByText(/^Connected, checked/)).toBeVisible();
-  await page.getByLabel('Fast model').selectOption(M0);
+  await choose(page.getByRole('combobox', { name: 'Fast model' }), M0);
   // It says so quietly, where the choices are.
   await expect(page.getByText(/^Saved \d/)).toBeVisible();
 
   // Someone else chooses the other fast model; this tab, on the version it read, chooses a capable model: refused.
   await tool(page, 'save_ai_provider', { provider: 'anthropic', fastModel: M1 });
-  await page.getByLabel('Capable model').selectOption(M1);
+  await choose(page.getByRole('combobox', { name: 'Capable model' }), M1);
   const conflict = page.getByRole('alert').filter({ hasText: 'This changed since you opened it.' });
   await expect(conflict).toBeVisible();
   await conflict.getByRole('button', { name: 'Reload' }).click();
-  await expect(page.getByLabel('Fast model')).toHaveValue(M1);
+  await expect(page.getByRole('combobox', { name: 'Fast model' })).toHaveText(M1);
 
   // The next change builds on theirs.
   const next = page.waitForResponse((r) => r.url().endsWith('/api/tools/save_ai_provider'));

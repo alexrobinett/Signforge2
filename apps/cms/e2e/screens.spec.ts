@@ -1,5 +1,20 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { axe, createOrg, d1, disabledOnServer, hydrated, innerCorner, joinAsEditor, publishImage, shots, signInAs, tool, toolResponse } from './helpers';
+import {
+  axe,
+  choose,
+  createOrg,
+  d1,
+  disabledOnServer,
+  hydrated,
+  innerCorner,
+  joinAsEditor,
+  publishImage,
+  shots,
+  signInAs,
+  sync,
+  tool,
+  toolResponse,
+} from './helpers';
 import { API_PORT } from './servers';
 
 /** This spec's own client address, so its sign-in has its own rate limit and leaves the other specs theirs. */
@@ -23,24 +38,10 @@ async function startPairing(request: APIRequestContext) {
   };
 }
 
-/** One sync, as a player playing `active` (by default nothing) would send it. */
-async function sync(request: APIRequestContext, credential: string, display = { on: true }, active?: string) {
-  const res = await request.post(`${DEVICE}/sync`, {
-    headers: { authorization: `Bearer ${credential}` },
-    data: {
-      seq: 0,
-      epoch: 'e2e',
-      player: { version: '0.0.0-e2e', manifestSchemas: [2], protocols: [1, 2] },
-      manifest: { ...(active ? { active } : {}), filesMissing: 0 },
-      display,
-      deviceTime: new Date().toISOString(),
-      clock: { offsetMs: 0, trusted: true },
-      playCounts: [],
-      snapshots: {},
-    },
-  });
-  expect(res.status()).toBe(200);
-  return (await res.json()) as { commands: unknown[] };
+/** Chooses `name` from the screen page's Screen menu (UX audit B3). */
+async function screenAction(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
+  await page.getByRole('menuitem', { name }).click();
 }
 
 /**
@@ -119,18 +120,17 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await fix.click();
   await expect(page.getByRole('dialog', { name: 'Schedule a playlist' })).toBeVisible();
   await page.keyboard.press('Escape');
-  // What it plays apart from what is done to the screen now, Play not drawn there again while it is the fix; Take
-  // over said to cut in at once.
+  // What it plays apart from what is done to the screen now, in its menu (UX audit B3), Play not drawn there again
+  // while it is the fix; Take over said to cut in at once.
   await expect(page.getByRole('button', { name: 'Play on this screen…' })).toHaveCount(1);
-  await expect(page.getByRole('group', { name: 'What it plays' }).getByRole('button')).toHaveText(['Take over this screen…']);
-  await expect(page.getByRole('group', { name: 'The screen now' }).getByRole('button', { name: 'Identify (10 s)' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Take over this screen…' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Take over this screen…' })).toHaveAccessibleDescription('Cuts in at once over whatever the screen plays.');
   // The thumbnail's corner fits the stage around it: the stage's radius less its padding (#383).
   const stageCorner = await innerCorner(page.getByRole('img', { name: 'Nothing published yet' }));
   expect(stageCorner.radius).toBe(stageCorner.fits);
   // And a menu's item, its highlight, inside the menu (ui/dropdown-menu.tsx).
-  await page.getByRole('button', { name: 'More actions: settings, display hours, revoke' }).click();
-  const itemCorner = await innerCorner(page.getByRole('menuitem').first(), page.getByRole('menu'));
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
+  const itemCorner = await innerCorner(page.getByRole('menuitem', { name: 'Identify (10 s)' }), page.getByRole('menu'));
   expect(itemCorner.radius).toBe(itemCorner.fits);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menu')).toHaveCount(0);
@@ -147,7 +147,7 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await page.clock.setFixedTime(step);
   await page.setViewportSize({ width: 390, height: 844 });
   const heardLine = page.getByText(/^last heard \d+ s ago$/);
-  const boxes = () => Promise.all([heardLine.boundingBox(), page.getByRole('button', { name: 'Sleep now' }).boundingBox()]);
+  const boxes = () => Promise.all([heardLine.boundingBox(), page.getByRole('button', { name: 'Screen', exact: true }).boundingBox()]);
   const heardAgo = async (seconds: number) => {
     await d1(`UPDATE screens SET last_seen_at = ${step - seconds * 1000} WHERE id = '${lobbyId}'`);
     await page.reload();
@@ -169,14 +169,16 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await hydrated(page);
 
   // Sleep now: stored, and carried by the next sync to the screen.
-  await page.getByRole('button', { name: 'Sleep now' }).click();
+  await screenAction(page, 'Sleep now');
   await expect(page.getByRole('status').filter({ hasText: 'Sleeping it until' })).toBeVisible();
   await expect(page.getByText(/Put to sleep from the CMS until/)).toBeVisible();
   expect((await sync(request, credential)).commands).toEqual([{ type: 'display', override: { state: 'off', until: expect.any(String) } }]);
-  await page.getByRole('button', { name: 'Back to display hours' }).click();
-  await expect(page.getByRole('button', { name: 'Sleep now' })).toBeVisible();
+  await screenAction(page, 'Back to display hours');
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Sleep now' })).toBeVisible();
+  await page.keyboard.press('Escape');
 
-  await page.getByRole('button', { name: 'Identify (10 s)' }).click();
+  await screenAction(page, 'Identify (10 s)');
   await expect(page.getByRole('status').filter({ hasText: 'shows its name for 10 seconds' })).toBeVisible();
 
   // Display hours, checked as the player checks them.
@@ -185,7 +187,8 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await hours.getByText('Set hours', { exact: true }).click();
   // Each window is a named group, so its times say whose they are (#377).
   await expect(hours.getByRole('group', { name: 'Window 1' }).getByLabel('On at')).toBeVisible();
-  await expect(hours.getByRole('radio', { name: 'Set hours' })).toBeChecked();
+  // Always on or Set hours is the one segmented control (#672).
+  await expect(hours.getByRole('radiogroup', { name: 'When it is on' }).getByRole('radio', { name: 'Set hours' })).toBeChecked();
   await hours.getByRole('button', { name: 'Sunday' }).click();
   await hours.getByRole('button', { name: 'Saturday' }).click();
   await hours.getByLabel('On at').fill('07:00');
@@ -241,18 +244,46 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await expect(page.getByRole('status').filter({ hasText: '1 screen' })).toBeVisible();
   await axe(page);
   await shots(page, '14-screens-tiles');
+  // A toolbar's select names itself inside its closed control, within its edge, and its menu opens below it (#672, #675).
+  const nameInside = await page.getByRole('combobox', { name: 'Status' }).evaluate((trigger) => {
+    const box = trigger.getBoundingClientRect();
+    const name = document.getElementById(trigger.getAttribute('aria-labelledby') ?? '')?.getBoundingClientRect();
+    return Boolean(name && name.left >= box.left && name.right <= box.right && name.top >= box.top && name.bottom <= box.bottom);
+  });
+  expect(nameInside).toBe(true);
   // A landscape tile does not say 16:9: only a portrait one says its ratio (#374).
   await expect(page.getByRole('main').getByText('16:9', { exact: true })).toHaveCount(0);
-  // The view toggle's segments fit its frame, at a 20 px default text size too, where rem and px drift apart (#454).
+  // The view is the one segmented control (#672): a radio group saying which is chosen, 40 px tall as the buttons
+  // beside it, its segments' corners inside its frame and its 1 px edge, at a 20 px text size too (#454).
+  const views = page.getByRole('radiogroup', { name: 'View' });
+  const tiles = views.getByRole('radio', { name: 'Tiles' });
+  const table = views.getByRole('radio', { name: 'Table' });
+  await expect(tiles).toBeChecked();
+  await expect(table).not.toBeChecked();
+  expect((await views.boundingBox())?.height).toBe(40);
   for (const size of ['', '20px']) {
     await page.evaluate((s) => void (document.documentElement.style.fontSize = s), size);
-    const segment = await innerCorner(page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Tiles' }));
-    expect(segment.radius, size).toBeCloseTo(segment.fits, 5);
+    const segment = await innerCorner(tiles);
+    expect(segment.radius, size).toBeCloseTo(segment.fits - 1, 5);
   }
   await page.evaluate(() => void (document.documentElement.style.fontSize = ''));
-  await page.getByRole('button', { name: 'Table' }).click();
+  // An arrow key moves along it and chooses, as in any radio group (#674). Held as a person holds it: Radix chooses the
+  // segment focus moves to while the key is down.
+  await tiles.focus();
+  await page.keyboard.down('ArrowRight');
+  await expect(table).toBeFocused();
+  await page.keyboard.up('ArrowRight');
   await expect(page).toHaveURL(/view=table/);
+  await expect(table).toBeChecked();
+  await expect(tiles).not.toBeChecked();
   await expect(page.getByRole('rowheader', { name: /Lobby/ })).toBeVisible();
+  // At 1440 px, the commonest laptop's width, with the sidebar open, the table fits: its last column, whether the
+  // screen is alive, on screen, and nothing to scroll sideways (UX audit A4, #672).
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const frame = page.getByRole('table').locator('xpath=..');
+  await expect.poll(() => frame.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+  await expect(page.getByRole('columnheader', { name: 'Last heard' })).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1280, height: 720 });
   // By name unless a column says otherwise; a column's header sorts by it, and again the other way (#180).
   const heard = page.getByRole('columnheader', { name: 'Last heard' });
   await expect(page.getByRole('columnheader', { name: 'Screen', exact: true })).toHaveAttribute('aria-sort', 'ascending');
@@ -268,14 +299,17 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await page.getByRole('menuitem', { name: 'Play on this screen…' }).click();
   const entry = page.getByRole('dialog', { name: 'Schedule a playlist' });
   await expect(entry.getByRole('combobox', { name: 'Plays on' })).toHaveText('Lobby');
-  await entry.getByRole('button', { name: 'Cancel' }).click();
+  await entry.getByRole('button', { name: 'Done' }).click();
   await expect(entry).toBeHidden();
   await axe(page);
   await shots(page, '15-screens-table');
 
   await page.setViewportSize({ width: 412, height: 915 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.getByRole('button', { name: 'Tiles' }).click();
+  // On a phone the view is in the Filters sheet (#672).
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Filters' }).getByRole('radio', { name: 'Tiles' }).click();
+  await page.keyboard.press('Escape');
   await axe(page);
   await shots(page, '16-phone-screens');
   await page.getByRole('link', { name: 'Lobby' }).click();
@@ -286,7 +320,7 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await page.setViewportSize({ width: 1280, height: 720 });
 
   // Revoke, behind a confirmation: the screen is refused from then on.
-  await page.getByRole('button', { name: /More actions/ }).click();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Revoke…' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke' }).click();
   await expect(page.getByText(/credential was revoked/)).toBeVisible();
@@ -324,7 +358,7 @@ test('an edit keeps a change someone else made while the form was open, and refu
 
   await page.goto(`/screens/${lobby}`);
   await hydrated(page);
-  await page.getByRole('button', { name: /More actions/ }).click();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Settings and groups…' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await settings.getByLabel('Windows').check();
@@ -337,7 +371,7 @@ test('an edit keeps a change someone else made while the form was open, and refu
   expect(groups.find((g) => g.id === group.id)?.screenIds).toEqual([hall, lobby].sort());
 
   // An agent renames the screen while the form is open; the person's rename is refused, not written over it.
-  await page.getByRole('button', { name: /More actions/ }).click();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Settings and groups…' }).click();
   await tool('update_screen', { screenId: lobby, name: 'Front lobby' });
   await settings.getByLabel('Name').fill('Main lobby');
@@ -474,14 +508,15 @@ test("a screen's actions are disabled in the server's HTML, until the page has h
   const { code } = await startPairing(request);
   const { screen } = await tool(page, 'claim_screen', { code, name: 'Front window', timezone: 'UTC', orientation: 'landscape' });
   const path = `/screens/${screen.id}`;
-  const names = ['Identify (10 s)', 'Restart player', 'More actions: settings, display hours, revoke'];
+  const names = ['Play on this screen…', 'Screen'];
   expect(await disabledOnServer(page, path, names)).toEqual(Object.fromEntries(names.map((n) => [n, [true]])));
-  // Rendered by the server, they are enabled once the page has hydrated.
+  // Rendered by the server, they are enabled once the page has hydrated, and the menu's actions with them.
   await page.goto(path);
   await hydrated(page);
-  await expect(page.getByRole('button', { name: 'Identify (10 s)' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Identify (10 s)' })).toBeEnabled();
   // But for Restart: a screen not heard from yet cannot be reached, so it stays off, and says why (#253).
-  const restart = page.getByRole('button', { name: 'Restart player' });
+  const restart = page.getByRole('menuitem', { name: 'Restart player' });
   await expect(restart).toBeDisabled();
   await expect(restart).toHaveAccessibleDescription('Restart is off: the screen cannot be reached now, and a restart only reaches a screen in touch.');
   // Heard from, with nothing published to it, it needs you: its fix is off in the server's HTML too (review of #458).
@@ -515,11 +550,9 @@ test('an editor who may not publish, where Play is the fix, sees no empty What i
   await page.goto(`/screens/${screen.id}`);
   await hydrated(page);
   await expect(page.getByRole('main').locator('[data-slot="button"][data-variant="default"]')).toHaveAccessibleName('Play on this screen…');
-  await expect(page.getByRole('group', { name: 'What it plays' })).toHaveCount(0);
-  const now = page.getByRole('group', { name: 'The screen now' });
-  await expect(now.getByRole('button', { name: 'Identify (10 s)' })).toBeVisible();
-  // Nothing before it to divide it from.
-  expect(await now.evaluate((f) => getComputedStyle(f).borderLeftWidth)).toBe('0px');
+  // Nor a Take over: the screen's menu alone, after the fix (UX audit B3).
+  await expect(page.getByRole('button', { name: 'Take over this screen…' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Screen', exact: true })).toBeVisible();
   await axe(page);
   await shots(page, '28-screen-editor-play-fix');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -536,9 +569,10 @@ test("Take over's notice keeps a name with no break inside the dialog at a phone
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/screens/${screen.id}`);
   await hydrated(page);
-  await page.getByRole('button', { name: 'Take over this screen…' }).click();
+  // On a phone, Take over is in the screen's menu (UX audit B3).
+  await screenAction(page, 'Take over this screen…');
   const dialog = page.getByRole('dialog', { name: 'Take over screens' });
-  await dialog.getByLabel('Playlist', { exact: true }).selectOption({ label: unbroken });
+  await choose(dialog.getByRole('combobox', { name: 'Playlist', exact: true }), unbroken);
   const notice = dialog.getByText('also becomes the default playlist', { exact: false });
   await expect(notice).toBeVisible();
   const [box, frame] = await Promise.all([notice.boundingBox(), dialog.boundingBox()]);
@@ -566,12 +600,12 @@ test("the Screens page's pairing form, and its search and filters, are disabled 
   const { screen } = await tool(page, 'claim_screen', { code, name: 'Front window', timezone: 'UTC', orientation: 'landscape' });
   // In a group, so the Group filter has it.
   await tool(page, 'save_group', { name: 'Windows', screenIds: [screen.id] });
-  const filters = ['Search screens', 'Group', 'Status', 'Tiles', 'Table'];
+  const filters = ['Search screens', 'Status', 'Filter', 'Tiles', 'Table', 'Filters'];
   expect(await disabledOnServer(page, '/screens', filters)).toEqual(Object.fromEntries(filters.map((n) => [n, [true]])));
   await page.goto('/screens');
   await hydrated(page);
-  await expect(page.getByLabel('Status', { exact: true })).toBeEnabled();
-  await expect(page.getByLabel('Group', { exact: true })).toBeEnabled();
+  await expect(page.getByRole('combobox', { name: 'Status' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeEnabled();
 });
 
 test("at a phone's width, a new org's pairing code takes all six characters in view, none clipped (review of #491)", async ({ page }) => {

@@ -1576,7 +1576,7 @@ describe('budgets, resilience and cleanup', () => {
       );
       await org.scope.connections.update(org.connection, { credentialsSealed, expiresAt });
       await org.scope.dataSources.update(org.dataSource, {
-        format: 'provider',
+        format: 'json',
         connectionId: org.connection,
         urlEncrypted: await feedUrlSealer(env).seal({ orgId: org.orgId, id: org.dataSource }, 'rooms'),
         nextPollAt: NOW - 1,
@@ -1602,10 +1602,11 @@ describe('budgets, resilience and cleanup', () => {
       },
       { ...env, DB: counter.db },
     );
-    expect(counter.counts().apiCalls).toBeLessThan(50);
+    // All twelve fit one run (POLLS_PER_RUN): the claim and at most seven calls each, far under a Paid invocation's 1,000.
+    expect(counter.counts().apiCalls).toBeLessThanOrEqual(1 + 12 * 7);
     expect(refresh).toHaveBeenCalledTimes(2);
     for (const org of providers) expect(await org.scope.dataSources.get(org.dataSource)).toMatchObject({ failures: 1, lastError: 'needs-reconnect' });
-    expect(take()).toHaveLength(4);
+    expect(take()).toHaveLength(10);
   });
 
   // Twelve orgs and 18,000 old rows, then two crons: 9.1 s on CI (run 45070332774), against 0.5 s on a laptop.
@@ -2101,7 +2102,8 @@ describe('photos switched off', () => {
     const at = NOW + 5 * MIN;
     await whilePollFetches(at, rss.guards, async () => {
       expect(await setPhotos(id, true)).toMatchObject({ ok: true });
-      await poll({ now: at + MIN, guards: rss.guards });
+      // Past the in-flight poll's lease: a run cannot claim the source before (#89).
+      await poll({ now: at + 4 * MIN, guards: rss.guards });
       expect((await snapshot(id)).items[0]?.image).toEqual({ file: sha, thumb: sha });
       expect(await setPhotos(id, false)).toMatchObject({ ok: true });
     });
@@ -2110,7 +2112,7 @@ describe('photos switched off', () => {
     await poll({ now: at + 5 * MIN, guards: rss.guards });
 
     expect((await snapshot(id)).items[0]?.image).toBeUndefined();
-    expect(afterSnapshot?.checkedAt).toBe(at + MIN);
+    expect(afterSnapshot?.checkedAt).toBe(at + 4 * MIN);
     expect(afterRace).toMatchObject({ photos: false, etag: null, lastModified: null, photoUrlsJson: null });
     expect(afterRace?.nextPollAt).toBeLessThanOrEqual(at);
     expect(rss.requests).toHaveLength(3);

@@ -52,6 +52,95 @@ it('a freshly flashed screen shows a code, and plays once it is claimed, without
   expect(p.server.requestsTo(/^\/$/)).toHaveLength(1); // no reload
 });
 
+/**
+ * What moves the card now, then where it ends up: each running animation on it is finished
+ * in turn (the reduced-motion fade chains its fade-in on the fade-out's end).
+ */
+const settle = (p: Player) =>
+  p.page.evaluate(async () => {
+    const card = document.querySelector<HTMLElement>('#pair .card')!;
+    const moved: string[] = [];
+    for (let running = card.getAnimations(); running.length; running = card.getAnimations().filter((a) => a.playState === 'running')) {
+      for (const a of running) {
+        moved.push(
+          a instanceof CSSTransition
+            ? a.transitionProperty
+            : Object.keys((a.effect as KeyframeEffect).getKeyframes()[0]!)
+                .filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k))
+                .join(),
+        );
+        a.finish();
+        await a.finished;
+      }
+    }
+    const box = card.getBoundingClientRect();
+    return { moved, x: box.x, y: box.y, right: box.right, bottom: box.bottom, w: innerWidth, h: innerHeight, opacity: getComputedStyle(card).opacity };
+  });
+
+const onScreen = (b: Awaited<ReturnType<typeof settle>>) => b.x >= 0 && b.y >= 0 && b.right <= b.w + 0.5 && b.bottom <= b.h + 0.5;
+
+// The page runs on Playwright's clock, so each move comes when the test jumps it a minute on.
+const MOVE_MS = 60_000;
+const atRest = (server: FixtureServer) => ({ ...remote(server), pairmove: String(MOVE_MS / 1000) });
+
+it('the code is placed at once, then glides on transform to a new place on screen each minute, in either orientation', async () => {
+  const p = await h.openPlayer((server) => (server.supervisorCredential = undefined), atRest, { clockAt: new Date('2026-12-01T12:00:00Z') });
+  await p.until((s) => s.pairing !== '');
+  let last = await settle(p);
+  expect(last.moved).toEqual([]); // not animated in from a corner
+  expect(onScreen(last)).toBe(true);
+  for (const size of [
+    { width: 960, height: 540 },
+    { width: 540, height: 960 },
+  ]) {
+    await p.page.setViewportSize(size);
+    expect(onScreen(await settle(p))).toBe(true);
+    for (let i = 0; i < 4; i++) {
+      await p.page.clock.runFor(MOVE_MS);
+      const now = await settle(p);
+      expect(now.moved).toEqual(['transform']);
+      expect(onScreen(now)).toBe(true);
+      expect([now.x, now.y]).not.toEqual([last.x, last.y]);
+      last = now;
+    }
+  }
+});
+
+it('keeps the code on screen as it moves on a page turned by ?rotate= (#709)', async () => {
+  const p = await h.openPlayer(
+    (server) => (server.supervisorCredential = undefined),
+    (server) => ({ ...atRest(server), rotate: '90' }),
+    {
+      clockAt: new Date('2026-12-01T12:00:00Z'),
+    },
+  );
+  await p.until((s) => s.pairing !== '');
+  expect(onScreen(await settle(p))).toBe(true);
+  for (let i = 0; i < 6; i++) {
+    await p.page.clock.runFor(MOVE_MS);
+    expect(onScreen(await settle(p))).toBe(true);
+  }
+});
+
+it('under reduced motion the code fades out and in at its new place instead of travelling', async () => {
+  const p = await h.openPlayer((server) => (server.supervisorCredential = undefined), atRest, {
+    clockAt: new Date('2026-12-01T12:00:00Z'),
+    before: (page) => page.emulateMedia({ reducedMotion: 'reduce' }),
+  });
+  await p.until((s) => s.pairing !== '');
+  let last = await settle(p);
+  expect(last.moved).toEqual([]);
+  for (let i = 0; i < 3; i++) {
+    await p.page.clock.runFor(MOVE_MS);
+    const now = await settle(p);
+    expect(now.moved).toEqual(['opacity', 'opacity']);
+    expect(now.opacity).toBe('1');
+    expect(onScreen(now)).toBe(true);
+    expect([now.x, now.y]).not.toEqual([last.x, last.y]);
+    last = now;
+  }
+});
+
 it('asks for a new code when one expires unclaimed', async () => {
   const p = await h.openPlayer((server) => {
     server.supervisorCredential = undefined;

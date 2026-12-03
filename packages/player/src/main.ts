@@ -19,6 +19,9 @@
  *                 ?transition=cut|crossfade|fade|fade<ms>|<ms>  override the playlist transition (testing): a
  *                                 crossfade or fade is 500 ms unless given, a bare <ms> is a crossfade, anything else
  *                                 stops the player at load (src/transition-override.ts)
+ *                 ?rotate=90|270  a portrait screen: turn the page a quarter clockwise (90) or anticlockwise (270), with the
+ *                                 output left as the panel's own. Turning the output instead costs the Pi's compositor a draw
+ *                                 of every frame (#709). Anything else stops the player at load
  *                 ?supervisor=<url>  the device supervisor that powers the panel (default http://127.0.0.1:8091)
  *                 ?source=preview  the CMS editor's preview: play drafts the framing CMS page posts (src/preview.ts)
  *                 ?pairmove=<seconds> how often the pairing code moves (default 60; testing)
@@ -102,6 +105,11 @@ const POLL_OVERRIDE = query.has('poll');
 const STALL_OVERRIDE_MS = query.get('stall') ? Number(query.get('stall')) * 1000 : undefined;
 // Refused at load: a measurement that asked for a transition must not play another.
 const TRANSITION_OVERRIDE = parseTransitionOverride(query.get('transition'));
+const ROTATE = query.get('rotate');
+if (ROTATE !== null) {
+  if (ROTATE !== '90' && ROTATE !== '270') throw new Error(`?rotate=${ROTATE}: expected 90 or 270`);
+  document.documentElement.dataset.rotate = ROTATE;
+}
 /** The longest a spot waits for its data feeds' first load. */
 const DATA_WAIT_MS = 3000;
 const SUPERVISOR = query.get('supervisor') ?? 'http://127.0.0.1:8091';
@@ -271,7 +279,10 @@ Object.assign(window, { __sf: state });
 let lastFrame = 0;
 let interval = 0;
 const warmup: number[] = [];
+/** `performance.now()` at the last animation frame: the supervisor's beat waits on it (see boot). */
+let drewAt = performance.now();
 function monitor(t: number): void {
+  drewAt = performance.now();
   // Asleep, the panel may have no signal and the browser stops producing frames: nothing to measure.
   if (!state.displayOn) {
     lastFrame = 0;
@@ -891,7 +902,7 @@ function ofHeldSources(values: Record<string, number>): Record<string, number> {
 /** The heartbeat and play counts up; manifest, snapshots, server time, ticket and commands down. */
 async function apiSync(): Promise<void> {
   const { manifest } = playback;
-  const batch = playBatch(now());
+  const batch = await playBatch(now());
   const heldFeed = await heldBlobs(heldSnapshotHashes());
   const output = await displayOutput();
   const req: SyncRequest = {
@@ -1123,7 +1134,14 @@ async function boot(): Promise<void> {
   }, 10_000);
   // That watchdog runs in the renderer it watches. The supervisor restarts the kiosk when these
   // beats stop (device/pi/supervisor.py). Without a supervisor (the demo in a browser) nobody hears them.
-  if (KIND === 'device') setInterval(() => void beat().catch(() => undefined), ALIVE_MS);
+  // A page whose timers run but that draws no frames is a frozen panel: while it should be drawing
+  // (panel on, page visible) it beats only after a frame. Asleep or hidden, the browser may stop
+  // producing frames by design, so it beats on.
+  if (KIND === 'device')
+    setInterval(() => {
+      if (state.displayOn && document.visibilityState === 'visible' && performance.now() - drewAt > ALIVE_MS) return;
+      void beat().catch(() => undefined);
+    }, ALIVE_MS);
 
   void syncLoop();
   if (API) void contentLoop();

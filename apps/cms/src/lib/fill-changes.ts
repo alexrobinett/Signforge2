@@ -36,6 +36,8 @@ export type FieldChange =
       changed: { name: string; key: string; cells: { column: string; label: string; before: string; after: string }[] }[];
       added: string[];
       removed: string[];
+      /** The rows kept are in a new order ("put Latte first"). */
+      reordered: boolean;
     };
 
 export function fillChanges(fields: Record<string, FieldDef>, before: Record<string, unknown>, after: Record<string, unknown>): FieldChange[] {
@@ -46,14 +48,23 @@ export function fillChanges(fields: Record<string, FieldDef>, before: Record<str
     const now = rowsOf(after[field]);
     const { pairs, added, removed } = matchRows(def.item, was, now);
     const column = keyColumn(def.item);
+    // A cell a row lacks is its property's default, as a screen draws it: a row saved before the template gained a
+    // property (Menu board's sold-out flag, #89) does not change when an update writes the default.
+    const cell = (r: Row, k: string) => {
+      const d = def.item[k];
+      return r[k] ?? (d && 'default' in d ? d.default : undefined);
+    };
     const changed = pairs.flatMap(([i, j]) => {
       const a = was[i] ?? {};
       const b = now[j] ?? {};
       const cells = Object.entries(def.item)
-        .filter(([k]) => !same(a[k], b[k]))
-        .map(([k, d]) => ({ column: k, label: d.label, before: shown(a[k]), after: shown(b[k]) }));
+        .filter(([k]) => !same(cell(a, k), cell(b, k)))
+        .map(([k, d]) => ({ column: k, label: d.label, before: shown(cell(a, k)), after: shown(cell(b, k)) }));
       return cells.length ? [{ name: column ? shown(a[column]) : `Row ${i + 1}`, key: column ? rowKey(a, column) : '', cells }] : [];
     });
+    // Rows that differ only in cells the list does not have (a Version move dropping one, #667) change nothing it shows.
+    const own = (rows: Row[]) => rows.map((r) => Object.fromEntries(Object.keys(def.item).map((k) => [k, cell(r, k)])));
+    if (same(own(was), own(now))) return [];
     return [
       {
         field,
@@ -62,6 +73,7 @@ export function fillChanges(fields: Record<string, FieldDef>, before: Record<str
         changed,
         added: added.map((j) => rowText(def.item, now[j] ?? {})),
         removed: removed.map((i) => rowText(def.item, was[i] ?? {})),
+        reordered: pairs.some(([i], n) => n > 0 && i < (pairs[n - 1]?.[0] ?? 0)),
       },
     ];
   });

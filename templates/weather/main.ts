@@ -19,7 +19,7 @@ function describe(code: number): { condition: Condition; label: string } {
 }
 
 defineTemplate({
-  prepare({ data, viewport }) {
+  async prepare({ data, viewport }) {
     const n = (k: string) => Math.round(Number(data[k]));
     const set = (id: string, text: string) => (document.getElementById(id)!.textContent = text);
     const { condition, label } = describe(Number(data.code));
@@ -42,7 +42,20 @@ defineTemplate({
     // From nothing at sunset to full in the dark, and back by sunrise.
     if (cycle?.night && (condition === 'clear' || condition === 'partly')) stars(0.85 * (1 - day! / skyDay(0)));
     // Rain and snow are decoration: if drawing them fails, show the forecast without them.
-    return precipitation(condition, viewport).catch((err) => console.warn('[weather] no precipitation', err));
+    const drawn = precipitation(condition, viewport).catch((err) => console.warn('[weather] no precipitation', err));
+    // Three figures (104, -40) at the portrait card's size run the unit past its edge (#617): the figures step down to
+    // the card's width, measured in the display face once it has loaded.
+    const temp = document.querySelector<HTMLElement>('.temp')!;
+    temp.getBoundingClientRect();
+    const page = document.body;
+    await document.fonts.ready;
+    // New data while the faces loaded: the SDK put a fresh body in place and inits again.
+    if (document.body !== page) throw new Error('new data replaced this prepare');
+    if (temp.scrollWidth > temp.clientWidth) {
+      const size = Number.parseFloat(getComputedStyle(temp).fontSize);
+      temp.style.fontSize = `${Math.floor((size * temp.clientWidth) / temp.scrollWidth)}px`;
+    }
+    return drawn;
   },
 });
 

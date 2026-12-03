@@ -45,7 +45,9 @@ function base(name: string): { manifest: TemplateManifest; live: LiveSourceDef }
 function picking(template: string, boundTo?: string) {
   const { manifest, live } = base(template);
   const { queryClient } = watchedQueries();
-  let bindings: Record<string, { dataSourceId: string }> = {};
+  let bindings: Record<string, { dataSourceId: string; place?: 'screen' }> = boundTo
+    ? Object.fromEntries(Object.keys(live.fields).map((f) => [f, { dataSourceId: boundTo }]))
+    : {};
   const store = createStore<SpotSourceSlice & { readTables: Record<string, never> }>()((set, get) => ({
     ...createSpotSourceSlice(set as never, get as never, { queryClient } as never),
     readTables: {},
@@ -61,6 +63,7 @@ function picking(template: string, boundTo?: string) {
   return {
     connect: (units: { temperature: '°C' | '°F'; wind: 'mph' | 'km/h' }) => store.getState().connectWeather(target, ATLANTA, units),
     bound: () => [...new Set(Object.values(bindings).map((b) => b.dataSourceId))],
+    places: () => [...new Set(Object.values(bindings).map((b) => b.place ?? 'source'))],
     error: () => Object.values(store.getState().spotSource.pickers)[0]?.error ?? null,
   };
 }
@@ -95,6 +98,24 @@ describe('an Info frame spot picking a place (review of #546)', () => {
   });
 });
 
+describe('whose place a weather spot shows (#241)', () => {
+  it("starts a new spot on each screen's place", async () => {
+    listed.mockReturnValue([]);
+    const p = picking('weather');
+    await p.connect({ temperature: '°F', wind: 'mph' });
+    expect(p.places()).toEqual(['screen']);
+  });
+
+  it('keeps a spot on this place there when its place changes', async () => {
+    const atlanta = (await weatherSource(base('weather').live, ATLANTA, { temperature: '°F', wind: 'mph' })).id;
+    listed.mockReturnValue([atlanta]);
+    const p = picking('weather', 'weather-5419384-f-mph-aaaaaa');
+    await p.connect({ temperature: '°F', wind: 'mph' });
+    expect(p.bound()).toEqual([atlanta]);
+    expect(p.places()).toEqual(['source']);
+  });
+});
+
 describe('a spot whose shared source cannot be made', () => {
   const older = 'weather-4180439-c-kmh-bbbbbb';
 
@@ -112,7 +133,35 @@ describe('a spot whose shared source cannot be made', () => {
     callTool.mockRejectedValue(new Refusal('network', 'Could not reach SignForge'));
     const p = picking('weather', older);
     await p.connect({ temperature: '°C', wind: 'km/h' });
-    expect(p.bound()).toEqual([]);
+    expect(p.bound()).toEqual([older]);
     expect(p.error()).toMatch(/Could not reach SignForge/);
+  });
+});
+
+describe("a table source's default name (#85)", () => {
+  /** The name save_data_source is asked for when a Menu Board spot adds `url`, read as `format`, unnamed. */
+  async function named(url: string, format: 'csv' | 'json-table') {
+    const { manifest } = base('menu-board');
+    const live = Object.values(liveSources(manifest.live!))[0]!;
+    const { queryClient } = watchedQueries();
+    const store = createStore<SpotSourceSlice & { readTables: Record<string, never> }>()((set, get) => ({
+      ...createSpotSourceSlice(set as never, get as never, { queryClient } as never),
+      readTables: {},
+      editSpot: () => {},
+    }));
+    const target = { orgId: ORG, spot: { id: 'spot_1', bindings: {} }, manifest, live, source: 'default' } as never;
+    callTool.mockImplementation(async (name: string, input: { id: string }) =>
+      name === 'read_table' ? { table: { columns: ['Name'], rows: [['Tea']] } } : { dataSource: { id: input.id } },
+    );
+    store.getState().editTable(target, { tableUrl: url, tableFormat: format });
+    await store.getState().readTable(target);
+    await store.getState().addTable(target);
+    return callTool.mock.calls.find(([name]) => name === 'save_data_source')?.[1].name;
+  }
+
+  it('is Google Sheet for a sheet link, and the host for any other Google Docs link', async () => {
+    expect(await named('https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit#gid=0', 'csv')).toBe('Google Sheet');
+    callTool.mockReset();
+    expect(await named('https://docs.google.com/document/d/abc/export?format=json', 'json-table')).toBe('docs.google.com');
   });
 });

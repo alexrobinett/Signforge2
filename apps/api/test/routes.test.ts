@@ -6,6 +6,7 @@ import { registry } from '@signforge/tools';
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { app } from '../src/index';
+import { signDraft } from '../src/agent/drafts';
 import { orgBlobKey } from '../src/r2';
 import { Client, email, testApp } from './client';
 import { type Block, anthropicStream } from './model-streams';
@@ -47,6 +48,10 @@ const WRITERS: Record<string, string> = {
     "the player release workflow (#628): a player_releases row, platform-wide and no org's, behind its own secret (releases.test.ts); not audited: CI is the actor, and the row is the record",
   'POST /v1/player-releases/promote':
     'the player promote workflow (#628): moves a player_releases row to stable, or with dryRun reads only (releases.test.ts); not audited, as register',
+  'POST /v1/ingest/:id':
+    "a system's push into one push data source (#86): its snapshot and its failures, as a poll writes them, behind that source's token and signature (ingest.test.ts); not audited, as a poll is not: the source's owner made the token, and the snapshot is the record",
+  'POST /v1/webhooks/square':
+    "Square's signed webhook (#89): the newest event taken on each connection to the seller it names, then a poll of their sources, as the cron's writes it (square.test.ts); not audited, as a poll is not",
 };
 /** Middleware each tree mounts on its whole prefix. A wildcard on any other path is a route and fails. */
 const MIDDLEWARE = new Set(['ALL /api/*', 'ALL /v1/device/*', 'ALL /admin/*', 'ALL /v1/player-releases/*']);
@@ -116,12 +121,14 @@ describe('requests', () => {
   let baseVersion: string;
   let grantId: string;
   let publishRequestId: string;
+  let orgId: string;
 
   beforeAll(async () => {
     ({ template: baseTemplate, templateVersion: baseVersion } = await seedBaseTemplate(env.DB));
     const setup = new Client(t);
     await setup.signIn(email('guard'));
     const org = await setup.createOrg('Guard');
+    orgId = org.id;
     screenId = (await testScope(env.DB, org.id).screens.insert({ name: 'Guarded', timezone: 'UTC', orientation: 'landscape' })).id;
     assetId = (
       await testScope(env.DB, org.id).assets.insert({ kind: 'image', name: 'a.png', sha256: 'a'.repeat(64), type: 'image/png', size: 1, width: 1, height: 1 })
@@ -204,8 +211,9 @@ describe('requests', () => {
       };
       const input = Object.fromEntries(Object.entries(example).map(([k, v]) => [k, orgIds[k] ?? v]));
       const res = await owner.tool(tool.name, input);
-      // find_places and read_table ask a third party, here a closed port (vitest.config.ts): only that they write nothing counts.
-      if (tool.name !== 'find_places' && tool.name !== 'read_table') expect(res.status, tool.name).toBe(200);
+      // find_places and read_table ask a third party, here a closed port (vitest.config.ts), and the connection reads one through a
+      // connection the example does not name: only that they write nothing counts.
+      if (!['find_places', 'read_table', 'find_connection_resources', 'read_connection_resource'].includes(tool.name)) expect(res.status, tool.name).toBe(200);
       expect(ours(), tool.name).toEqual([]);
     }
 
@@ -276,10 +284,10 @@ describe('requests', () => {
       idempotencyKey: 'guard-draft-1',
     });
     const { spot } = (await made.json()) as { spot: { id: string; version: number } };
+    const call = { tool: 'save_spot', input: { spotId: spot.id, name: 'Clock, renamed', ifVersion: spot.version } };
+    const userId: string = (await member.session()).body.user.id;
     writes.length = 0;
-    const saved = await member.post('/api/agent/apply', {
-      calls: [{ tool: 'save_spot', input: { spotId: spot.id, name: 'Clock, renamed', ifVersion: spot.version } }],
-    });
+    const saved = await member.post('/api/agent/apply', { calls: [{ ...call, token: await signDraft(env, { orgId, userId }, call, Date.now()) }] });
     expect(saved.status, await saved.clone().text()).toBe(200);
     // A draft saved from the drawer is the agent's proposal (#116): the draft it replaced is kept beside it.
     expect(ours()).toEqual(['draft_snapshots', 'spots', 'audit_log']);

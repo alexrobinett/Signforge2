@@ -1,0 +1,35 @@
+# bootc-image-builder's installer config. build-iso.sh fills in the SSH key, the time zone and, when asked, a Wi-Fi
+# profile.
+# The builder adds the ostreecontainer line itself, and a custom kickstart cannot be combined with [[customizations.user]].
+[customizations.installer.kickstart]
+contents = """
+text --non-interactive
+lang en_US.UTF-8
+keyboard us
+timezone @TIMEZONE@ --utc
+zerombr
+clearpart --all --initlabel --disklabel=gpt
+# No /home: autopart adds one on a large disk (seen on 128 GB), and on bootc /home is a link to /var/home, so the
+# mount systemd makes for that partition fails at each boot and drops it into emergency mode.
+autopart --noswap --nohome --type=plain --fstype=xfs
+rootpw --lock
+sshkey --username=root "@SSH_PUBKEY@"
+reboot --eject
+# The installer does not apply `timezone` to a container install (seen: no /etc/localtime after one), and the update
+# window is local time.
+%post --erroronfail
+ln -sf ../usr/share/zoneinfo/@TIMEZONE@ /etc/localtime
+%end
+# The hostname is signforge- and the end of a wired port's MAC (any port's when none is wired): the same after a
+# reinstall, and the one a router's lease list shows beside that MAC.
+%post --erroronfail
+for nic in /sys/class/net/*; do
+  [ -e "$nic/device" ] || continue
+  if [ ! -e "$nic/wireless" ]; then mac=$(<"$nic/address"); break; fi
+  mac=${mac:-$(<"$nic/address")}
+done
+mac=${mac//:/}
+echo "signforge-${mac: -6}" > /etc/hostname
+%end
+@WIFI_PROFILE@
+"""

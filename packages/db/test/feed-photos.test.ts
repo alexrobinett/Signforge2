@@ -133,7 +133,7 @@ describe('a poll and a delivery at once', () => {
       checkedAt: NOW,
       photos: { read },
     });
-    expect(saved).toEqual({ held: [] });
+    expect(saved).toMatchObject({ held: [] });
     expect(await source(id)).toMatchObject({ etag: null, lastModified: null, nextPollAt: NOW, photoGeneration: read.generation + 1 });
   });
 
@@ -185,7 +185,7 @@ describe('a poll and a delivery at once', () => {
       checkedAt: NOW,
       photos: { read: await pollReads(id, NOW), hold: { again: [url], fresh: [], budget: DEFAULT_PHOTO_BUDGET } },
     });
-    expect(held).toEqual({ held: [url] });
+    expect(held).toMatchObject({ held: [url] });
 
     await o.scope.feedPhotos.delivered(url, { result: 'failed', now: NOW + 1, checked: checked!, error: 'timeout', passing: true });
     await o.scope.feedPhotos.delivered(url, { result: 'unchanged', now: NOW + 1, sourceId: id, checked: checked! });
@@ -219,7 +219,7 @@ describe('the photos switch during a poll', () => {
 
     const read = await pollReads(id, NOW + 5 * MIN);
     await o.scope.dataSources.update(id, { photos: false });
-    expect(await pollSaves(id, read, [{ url, image: copy('d') }], { again: [], fresh: [fresh] })).toEqual({ held: [] });
+    expect(await pollSaves(id, read, [{ url, image: copy('d') }], { again: [], fresh: [fresh] })).toEqual({ held: [], saved: false });
 
     expect(await o.scope.feedPhotos.get([fresh])).toEqual([]);
     expect(await o.scope.dataSources.snapshot(id)).toEqual(before);
@@ -268,7 +268,7 @@ describe('the sweep and a delivery at once', () => {
         source: { nextPollAt: NOW + 5 * MIN, failures: 0, lastError: null },
         photos: { read: await pollReads(id, NOW), hold: { again: [replaced], fresh: [], budget: DEFAULT_PHOTO_BUDGET } },
       }),
-    ).toEqual({ held: [replaced] });
+    ).toMatchObject({ held: [replaced] });
     await stored(replaced, id, 'g', NOW);
     await o.scope.dataSources.putSnapshot(id, {
       version: 'shown',
@@ -402,6 +402,30 @@ describe('the sweep and a delivery at once', () => {
     await stored(again, id, 'k', at + DELETE_LEASE_MS);
     expect(blobs.has(sha('k'))).toBe(true);
     expect((await o.scope.feedPhotos.deletes()).map((d) => d.sha256)).not.toContain(sha('k'));
+  });
+
+  it('keeps a hash queued again after its lease ran out during a slow delete, so the copy written since is not orphaned', async () => {
+    const id = await news();
+    const gone = 'https://slow-delete.test/gone.jpg';
+    const again = 'https://slow-delete.test/again.jpg';
+    blobs.add(sha('z'));
+    await o.scope.feedPhotos.put({ url: gone, sourceId: id, fileSha256: sha('z'), thumbSha256: sha('z'), nextCheckAt: NOW - FEED_IMAGE_TTL_MS - 1 });
+    await o.scope.feedPhotos.put({ url: again, sourceId: id, nextCheckAt: NOW });
+    await o.scope.feedPhotos.expire([gone], NOW);
+    const at = NOW + FEED_IMAGE_DELETE_GRACE_MS;
+    const later = at + DELETE_LEASE_MS;
+
+    expect(
+      await o.scope.feedPhotos.deleteBlobs([sha('z')], at, async (leased) => {
+        for (const h of leased) blobs.delete(h);
+        // The lease runs out before the sweep comes back: a delivery stores the copy again, then displaces it.
+        await stored(again, id, 'z', later);
+        await stored(again, id, 'x', later + 1);
+      }),
+    ).toBe(1);
+
+    expect(blobs.has(sha('z'))).toBe(true);
+    expect(await o.scope.feedPhotos.deletes()).toContainEqual(expect.objectContaining({ sha256: sha('z'), queuedAt: later + 1 }));
   });
 });
 

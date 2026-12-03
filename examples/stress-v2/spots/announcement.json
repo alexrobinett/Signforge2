@@ -1,0 +1,32 @@
+{
+  "name": "Announcement, 4K photo and QR code",
+  "kind": "template",
+  "template": "announcement",
+  "durationMs": 5000,
+  "data": {
+    "look": "night",
+    "eyebrow": "Now open",
+    "headline": "The night market is back on Pier 9",
+    "body": "Forty stalls, live music and late-night ramen, every Friday and Saturday from 6 pm.",
+    "meta": "Fridays and Saturdays, 6 pm to midnight",
+    "facts": [
+      {
+        "label": "Stalls",
+        "value": "40"
+      },
+      {
+        "label": "Entry",
+        "value": "Free"
+      },
+      {
+        "label": "Parking",
+        "value": "Lot C"
+      }
+    ],
+    "qrUrl": "https://example.com/night-market",
+    "qrLabel": "Map and stall list"
+  },
+  "assets": {
+    "photo": "snow-4k.jpg"
+  }
+}

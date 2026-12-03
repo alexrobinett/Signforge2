@@ -7,7 +7,9 @@ import {
   failingWords,
   type ListedSource,
   hasAddress,
+  isPush,
   KIND_WORD,
+  pushExample,
   shows,
   sourcesOf,
   sourceState,
@@ -26,9 +28,11 @@ const source = (over: Partial<ListedSource> = {}): ListedSource => ({
   horizonDays: null,
   rowsPath: null,
   photos: true,
+  places: 0,
   nextPollAt: NOW + 60_000,
   failures: 0,
   lastError: null,
+  pushRefusedAt: null,
   version: 1,
   createdAt: 0,
   updatedAt: 0,
@@ -97,7 +101,7 @@ describe('a source in words', () => {
   });
 
   it("words a provider source's failure as what to do about its account", () => {
-    const rooms = source({ format: 'provider', name: 'Rooms', connectionId: 'con_1', failures: 3, lastError: 'needs-reconnect' });
+    const rooms = source({ format: 'json', name: 'Rooms', connectionId: 'con_1', failures: 3, lastError: 'needs-reconnect' });
     expect(failingWords(rooms, clock)).toBe('The Rooms source needs its account connected again: its last 3 checks failed. Its screens show the 7:05 AM copy.');
   });
 
@@ -136,8 +140,8 @@ describe('the catalogue', () => {
   const all = CATALOGUE.flatMap((g) => g.items);
   const count = (show: Parameters<typeof shows>[1], sources: ListedSource[] = []) => all.filter((c) => shows(c, show, '', sources)).length;
 
-  it("has the board's connectors: 5 built, 17 planned and 4 for later", () => {
-    expect([count('all'), count('built'), count('planned'), count('later')]).toEqual([26, 5, 17, 4]);
+  it("has the board's connectors: 9 built (Google Sheets since #85, Webhook push since #86, Google Calendar since #87, Square since #89), 13 planned and 4 for later", () => {
+    expect([count('all'), count('built'), count('planned'), count('later')]).toEqual([26, 9, 13, 4]);
   });
 
   it('counts a built connector as connected once the org has a source of its kind', () => {
@@ -147,7 +151,8 @@ describe('the catalogue', () => {
 
   it('finds a connector by its name or what it does', () => {
     expect(all.filter((c) => shows(c, 'all', 'calendar', [])).map((c) => c.name)).toEqual(['iCal URL', 'Google Calendar', 'Microsoft 365 / Outlook']);
-    expect(all.filter((c) => shows(c, 'built', 'SQUARE', [])).length).toBe(0);
+    expect(all.filter((c) => shows(c, 'built', 'SQUARE', [])).map((c) => c.name)).toEqual(['Square']);
+    expect(all.filter((c) => shows(c, 'built', 'DROPBOX', [])).length).toBe(0);
   });
 
   it("counts a connector's sources, and says when one fails", () => {
@@ -176,5 +181,48 @@ describe('CSV and JSON tables (issue #84)', () => {
     expect(failingWords(source({ name: 'Stock', format: 'json-table', failures: 2, lastError: 'not-a-table' }), clock)).toMatch(
       /^The Stock file is not a list of objects at its path: its last 2 checks failed\./,
     );
+    // A Google Sheet whose owner stopped publishing it (#85).
+    expect(failingWords(source({ name: 'Lunch menu', format: 'csv', failures: 1, lastError: 'sheet-not-published' }), clock)).toMatch(
+      /^The Lunch menu file is a Google Sheet that is no longer published to the web: its last check failed\./,
+    );
+  });
+});
+
+describe('push sources (issue #86)', () => {
+  const row = CATALOGUE.flatMap((g) => g.items).find((c) => c.name === 'Webhook push');
+  const till = source({ id: 'till', name: 'Till', format: 'push-table', nextPollAt: null, lastCheckedAt: null });
+
+  it('are built, one catalogue row for both formats, with no address to type', () => {
+    expect(row).toMatchObject({ state: 'built', kind: 'push' });
+    const free = source({ id: 'queue', format: 'push', nextPollAt: null });
+    expect(row && sourcesOf(row, [till, free, source()]).map((s) => s.id)).toEqual(['till', 'queue']);
+    expect(isPush(till) && isPush(free) && !isPush(source())).toBe(true);
+    expect(hasAddress(till)).toBe(false);
+  });
+
+  it('say the last push, or that none came yet, and a refused one in words', () => {
+    expect(sourceState(till, clock)).toEqual({ word: 'no push yet', tone: 'waiting' });
+    expect(sourceState({ ...till, lastCheckedAt: NOW - 60_000 }, clock)).toEqual({ word: 'last push 9:39 AM', tone: 'ok' });
+    const refused = { ...till, failures: 2, lastError: 'missing-column', lastCheckedAt: Date.parse('2026-11-18T15:05:00Z') };
+    expect(sourceState(refused, clock)).toEqual({ word: 'refused 2×', tone: 'failing' });
+    // A refusal once the token matched, before the data was read, says when (#724).
+    const unsigned = { ...refused, failures: 1, lastError: 'signature', pushRefusedAt: NOW - 120_000 };
+    expect(sourceState(unsigned, clock)).toEqual({ word: 'refused 1×, last 9:38 AM', tone: 'failing' });
+    expect(failingWords(unsigned, clock)).toBe(
+      'The Till source sent a push whose signature does not match its signing secret: its last push was refused. Its screens show the 7:05 AM copy.',
+    );
+    expect(failingWords(refused, clock)).toBe(
+      'The Till source sent rows without a column a spot uses: its last 2 pushes were refused. Its screens show the 7:05 AM copy.',
+    );
+    // Screens hold a push until the next one, however old (#86).
+    expect(failingWords({ ...refused, lastCheckedAt: NOW - 25 * 3_600_000 }, clock)).toContain('Its screens show the Tue 8:40 AM copy.');
+  });
+
+  it('give a curl example on this address, signed by the recipe, with the keys from the environment', () => {
+    const example = pushExample('https://cms.example', till);
+    expect(example).toContain("curl -X POST 'https://cms.example/v1/ingest/till'");
+    expect(example).toContain('-H "Authorization: Bearer $INGEST_TOKEN"');
+    expect(example).toContain(`printf '%s.%s' "$TS" "$BODY" | openssl dgst -sha256 -hmac "$SIGNING_SECRET"`);
+    expect(example).toContain(`BODY='[{"Item":"Soup","Price":"4.50"}]'`);
   });
 });

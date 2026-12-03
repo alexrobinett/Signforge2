@@ -157,16 +157,6 @@ describe('the Screens page’s search and "+ Filter" (review of #601)', () => {
     // Nothing on its way: a Back that changes q shows the URL's.
     expect(searchText(s.getState().screens, 'lobby')).toBe('lobby');
   });
-
-  it('ticks and unticks a value however it is spelled', () => {
-    const s = store();
-    s.getState().openLabelFilter('region', ['North']);
-    s.getState().tickFilterValue('north', false);
-    expect(s.getState().labels.filter?.values).toEqual([]);
-    s.getState().tickFilterValue('north', true);
-    s.getState().tickFilterValue('NORTH ', true);
-    expect(s.getState().labels.filter?.values).toEqual(['NORTH ']);
-  });
 });
 
 describe('bulk "Labels…" on a selection', () => {

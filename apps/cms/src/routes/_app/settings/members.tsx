@@ -23,7 +23,7 @@ import {
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import { useOrgId, useRole } from '~/lib/live';
 import { isRole, roleTable, ROLES, type Invitation, type Member, type OrgSettings } from '~/lib/settings';
 import { backToPage } from '~/server/form-post.server';
@@ -92,6 +92,8 @@ function InviteForm() {
   const orgId = useOrgId();
   const busy = useRunning(pageOf(orgId)) !== undefined;
   const inviteMembers = useAppStore((s) => s.inviteMembers);
+  const inviteRole = useAppStore((s) => s.settings.inviteRole);
+  const chooseInviteRole = useAppStore((s) => s.chooseInviteRole);
 
   function submit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -120,13 +122,7 @@ function InviteForm() {
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor={`${id}-role`}>Role</Label>
-            <NativeSelect id={`${id}-role`} name="role" defaultValue="editor">
-              {ROLES.map((r) => (
-                <option key={r.value} value={r.value}>
-                  {r.label}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select id={`${id}-role`} name="role" value={inviteRole} onValueChange={(chosen) => isRole(chosen) && chooseInviteRole(chosen)} options={ROLES} />
           </div>
           <Button type="submit" aria-disabled={busy || undefined}>
             Send invites
@@ -165,22 +161,17 @@ function MemberRow({ member, canEdit }: { member: Member; canEdit: boolean }) {
         {canEdit ? (
           <div className="flex items-center gap-2">
             <EditorFields>
-              <NativeSelect
+              <Select
                 aria-label={`Role for ${display}`}
                 value={role}
                 // Not disabled while an action runs: a disabled select loses keyboard focus. A change then is ignored.
                 aria-disabled={busy || undefined}
-                onChange={(e) => {
-                  if (isRole(e.target.value)) void changeMemberRole(orgId, member.id, e.target.value);
+                onValueChange={(chosen) => {
+                  if (isRole(chosen)) void changeMemberRole(orgId, member.id, chosen);
                 }}
                 className="w-36"
-              >
-                {ROLES.map((r) => (
-                  <option key={r.value} value={r.value}>
-                    {r.label}
-                  </option>
-                ))}
-              </NativeSelect>
+                options={ROLES}
+              />
               {!self && (
                 <Button variant="ghost" className="text-destructive" aria-disabled={busy || undefined} onClick={() => askToRemoveMember(orgId, member)}>
                   {removing && <LoaderCircleIcon className="animate-spin" aria-hidden />} {removing ? 'Removing…' : 'Remove'}
@@ -296,7 +287,7 @@ function RoleTable({ editorsPublish }: { editorsPublish: boolean }) {
         aria-label="What each role can do"
         // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls at phone width and holds nothing focusable, so it takes focus itself, else a keyboard cannot scroll it (WCAG 2.1.1).
         tabIndex={0}
-        className="overflow-x-auto rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="overflow-x-auto rounded-md focus-visible:outline-hidden focus-visible:ring-3 focus-visible:ring-ring"
       >
         <table className="w-full min-w-[28rem] text-sm">
           <thead className="text-muted-foreground">

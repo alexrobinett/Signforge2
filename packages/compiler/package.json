@@ -8,7 +8,9 @@
     "./fonts": "./src/fonts.ts",
     "./draft": "./src/draft.ts",
     "./selector": "./src/selector.ts",
-    "./schedule": "./src/schedule.ts"
+    "./schedule": "./src/schedule.ts",
+    "./weather": "./src/weather.ts",
+    "./versions": "./src/versions.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",

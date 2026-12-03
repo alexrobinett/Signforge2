@@ -230,7 +230,7 @@ describe('rollout history in the publish batch (review 5)', () => {
           ...org.publishes.stage.advance(revision).writes,
           ...publish.writes,
           ...rollout.writes,
-          ...org.screens.stage.setDesiredManifest(p.screen, manifestId, null).writes,
+          ...org.screens.stage.setDesiredManifest(p.screen, manifestId, null, []).writes,
         ],
       };
     };
@@ -280,7 +280,7 @@ describe('publish history', () => {
     await org.commit([
       ...publish.writes,
       ...rollout.writes,
-      ...rows.flatMap((r) => org.screens.stage.setDesiredManifest(r.screenId, r.manifestId, null).writes),
+      ...rows.flatMap((r) => org.screens.stage.setDesiredManifest(r.screenId, r.manifestId, null, []).writes),
     ]);
     return publish.row;
   };

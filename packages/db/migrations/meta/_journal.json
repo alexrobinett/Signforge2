@@ -386,6 +386,41 @@
       "when": 1795731786235,
       "tag": "0054_player_releases",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "6",
+      "when": 1795813840360,
+      "tag": "0055_feed_image_deletes_claim_owner",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "6",
+      "when": 1795930942129,
+      "tag": "0056_screen_place",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "6",
+      "when": 1796219630844,
+      "tag": "0057_data_source_push",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "6",
+      "when": 1796231216460,
+      "tag": "0058_data_source_push_refused",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "6",
+      "when": 1796235815082,
+      "tag": "0059_connection_external_id",
+      "breakpoints": true
     }
   ]
 }

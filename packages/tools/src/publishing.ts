@@ -18,8 +18,10 @@
 import type { SampleFields } from '@signforge/contract';
 import { brandFont, compileScreen, targetIdOf, type CompileInput, type CompileOptions, type TargetedEntry } from '@signforge/compiler';
 import { resolveGroups } from './memberships';
-import { assetFile, compileProbe, spotFromDraft, type DraftReads, type Probe, type SpotDraft } from '@signforge/compiler/draft';
+import { reaches } from '@signforge/compiler/schedule';
+import { assetFile, bindingOf, compileProbe, spotFromDraft, type DraftBinding, type DraftReads, type Probe, type SpotDraft } from '@signforge/compiler/draft';
 import {
+  liveSources,
   templateKey,
   type Binding,
   type BrandKit,
@@ -39,6 +41,7 @@ import {
   type BrandAssignment,
   type BrandKitRow,
   type OrgScope,
+  type PlaceSource,
   type PlaylistRow,
   type PublishedPlaylist,
   type ScheduleEntryRow,
@@ -52,6 +55,8 @@ import { kitColors } from './brand';
 import { ended } from './schedule';
 import { z } from 'zod';
 import { ToolError } from './tool';
+import { placeOf } from './screens';
+import { placeSource, type ScreenPlace } from '@signforge/compiler/weather';
 
 type Orientation = Screen['orientation'];
 
@@ -151,12 +156,23 @@ function graphReads(graph: OrgGraph): DraftReads {
   };
 }
 
-/** Bindings as tools take them, from the contract's `Binding`s stored on the row. */
+/** A binding as a spot row stores it (`bindings_json`): the contract's, and whether it shows each screen's place (#241). */
+export type StoredBinding = Binding & Pick<DraftBinding, 'place'>;
+
+/** A draft binding as the row stores it. */
+export const storedBinding = (b: DraftBinding): StoredBinding => ({ ...bindingOf(b), ...(b.place ? { place: b.place } : {}) });
+
+/** Bindings as tools take them, from the row's. */
 function bindingsView(text: string | null): SpotDraft['bindings'] {
-  const stored = json<Record<string, Binding> | null>(text, null);
+  const stored = json<Record<string, StoredBinding> | null>(text, null);
   return (
     stored &&
-    Object.fromEntries(Object.entries(stored).map(([field, b]) => [field, { dataSourceId: b.source, path: b.path, ...(b.table ? { table: b.table } : {}) }]))
+    Object.fromEntries(
+      Object.entries(stored).map(([field, b]) => [
+        field,
+        { dataSourceId: b.source, path: b.path, ...(b.table ? { table: b.table } : {}), ...(b.place ? { place: b.place } : {}) },
+      ]),
+    )
   );
 }
 
@@ -262,17 +278,59 @@ function toEntry(e: ScheduleEntryRow): TargetedEntry {
   };
 }
 
-/** A screen's published graph as `compileScreen` takes it, plus why any published spot could not be included. */
-function screenInput(graph: OrgGraph, screen: Screen): { input: CompileInput; unavailable: Map<string, string[]>; unavailableKits: Map<string, string[]> } {
+/** The place sources a publish names (#241), by id, each with the sources it stands in for. */
+export type PlaceSources = Map<string, PlaceSource>;
+
+/**
+ * A spot draft as it plays at `place` (#241): each weather field bound with place `screen` reads the place source for
+ * that place instead of its own source, which screens without a place keep as the fallback, and its source's place
+ * field shows the place's name. The place sources it names are added to `named`.
+ */
+async function atPlace(draft: SpotDraft, graph: OrgGraph, place: ScreenPlace, named: PlaceSources): Promise<SpotDraft> {
+  const m = draft.templateVersionId ? graph.templateVersions.get(draft.templateVersionId)?.manifest : undefined;
+  if (!m?.live || !draft.bindings) return draft;
+  const bindings = { ...draft.bindings };
+  const data = { ...draft.data };
+  for (const live of Object.values(liveSources(m.live))) {
+    if (live.source !== 'open-meteo') continue;
+    let shown = false;
+    for (const field of Object.keys(live.fields)) {
+      const b = bindings[field];
+      const base = b?.place === 'screen' ? graph.dataSources.find((d) => d.id === b.dataSourceId) : undefined;
+      // A source deleted since is the compile's to report, under its own id.
+      const made = b && base && (await placeSource(live, base, place));
+      if (!made) continue;
+      named.set(made.id, { ...made, for: [...new Set([...(named.get(made.id)?.for ?? []), base.id])] });
+      bindings[field] = { ...b, dataSourceId: made.id };
+      shown = true;
+    }
+    const def = live.place ? m.fields[live.place] : undefined;
+    // A place's name is up to 100 characters; a template's place field may hold fewer.
+    if (shown && live.place && def?.type === 'text') data[live.place] = place.name.slice(0, def.maxLength);
+  }
+  return { ...draft, bindings, data };
+}
+
+/**
+ * A screen's published graph as `compileScreen` takes it, plus why any published spot could not be included, and the
+ * place sources its spots read at the screen's place, whether or not its schedule reaches them.
+ */
+async function screenInput(
+  graph: OrgGraph,
+  screen: Screen,
+): Promise<{ input: CompileInput; unavailable: Map<string, string[]>; unavailableKits: Map<string, string[]>; places: PlaceSources }> {
   const templates: CompileInput['templates'] = {};
   const files: CompileInput['files'] = {};
   const spots: Spot[] = [];
   const unavailable = new Map<string, string[]>();
   const reads = graphReads(graph);
+  const place = placeOf(screen);
+  const own: PlaceSources = new Map();
   for (const row of graph.spots) {
     const pub = published(row);
     if (!pub) continue;
-    const { spot, problems } = spotFromDraft(spotDraft(pub), screen.orientation, reads, { templates, files });
+    const draft = place ? await atPlace(spotDraft(pub), graph, place, own) : spotDraft(pub);
+    const { spot, problems } = spotFromDraft(draft, screen.orientation, reads, { templates, files });
     if (spot) spots.push(spot);
     else unavailable.set(row.id, problems);
   }
@@ -303,19 +361,20 @@ function screenInput(graph: OrgGraph, screen: Screen): { input: CompileInput; un
       spots,
       playlists,
       schedule,
-      dataSources: graph.dataSources,
+      dataSources: [...graph.dataSources, ...[...own.values()].map((p) => ({ id: p.id, refreshS: p.refreshS }))],
       defaultPlaylist: graph.defaultPlaylist ?? '',
       brand,
     },
     unavailable,
     unavailableKits,
+    places: own,
   };
 }
 
 /** A screen's published graph as `compileScreen` takes it; undefined for a screen the org does not have. */
-export function compileInputFor(graph: OrgGraph, screenId: string): CompileInput | undefined {
+export async function compileInputFor(graph: OrgGraph, screenId: string): Promise<CompileInput | undefined> {
   const screen = graph.screens.find((s) => s.id === screenId);
-  return screen && screenInput(graph, screen).input;
+  return screen && (await screenInput(graph, screen)).input;
 }
 
 /** The loader: an org's published graph, read through its scope, for one screen. */
@@ -514,6 +573,18 @@ export interface ScreenPublish {
   problems: string[];
 }
 
+export type SwitchingScreen = ScreenPublish & { manifest: NonNullable<ScreenPublish['manifest']> };
+
+/**
+ * What a publish read and compiled: the screens it switches, by id, sorted; the default playlist as read, null for none
+ * (still null when this publish makes the first one, #243); and the brand state.
+ */
+export interface PublishHolds {
+  screens: string[];
+  defaultPlaylist: string | null;
+  brand: string;
+}
+
 /** A draft chosen for a publish, at the version it was chosen at. */
 export interface DraftPin {
   kind: DraftKind;
@@ -533,6 +604,25 @@ export interface SampleAck {
   fields: string[];
 }
 
+/** What a publish is asked to do: every changed draft, without `pins`. */
+export interface PublishAsk {
+  /**
+   * Only these drafts are promoted, and only at the version pinned: one that changed or was deleted since is refused
+   * (`conflict`, details `{ id, version }`, the version now, 0 if gone).
+   */
+  pins?: readonly DraftPin[];
+  /** Schedule entries this publish deletes, whatever the pins (`takeover`'s end). */
+  end?: readonly string[];
+  /** An approved request's: nothing removed that it does not pin, and its pins' guards go with its decision. */
+  exact?: boolean;
+  /** The sample text a person was shown and published anyway (#360). */
+  allowSample?: readonly SampleAck[];
+  /** Schedule entries the caller staged before these writes in its batch, read as if they were there (`takeover`'s publish). */
+  added?: readonly ScheduleEntryRow[];
+  /** The org as the caller read it (`loadOrg`), for a caller that needs it twice; else read here. */
+  loaded?: OrgGraph;
+}
+
 /** What a publish refused for sample text names (#360): each spot, at its version, and its fields still holding the sample. */
 const sampleRefusal = z.object({ spots: z.array(z.object({ id: z.string(), name: z.string(), version: z.number(), fields: z.array(z.string()) })) });
 
@@ -542,10 +632,10 @@ const sampleRefusal = z.object({ spots: z.array(z.object({ id: z.string(), name:
  * for their template's sample text are named, and it is worked out again acknowledging exactly those,
  * as the person's press does. Any other refusal is thrown.
  */
-export async function dryPublish(org: OrgScope, opts: CompileOptions, pins?: readonly DraftPin[], exact = false, loaded?: OrgGraph) {
+export async function dryPublish(org: OrgScope, opts: CompileOptions, ask: Pick<PublishAsk, 'pins' | 'exact' | 'loaded'> = {}) {
   // The org read once, for the first run and the one acknowledging sample text alike: nothing is written between them.
-  const graph = loaded ?? (await loadOrg(org));
-  const run = (allow: SampleAck[]) => publishOrg(org, opts, pins, [], exact, allow, [], graph);
+  const graph = ask.loaded ?? (await loadOrg(org));
+  const run = (allowSample: SampleAck[]) => publishOrg(org, opts, { ...ask, allowSample, loaded: graph });
   try {
     return { result: await run([]), samples: [] };
   } catch (err) {
@@ -562,26 +652,15 @@ export async function dryPublish(org: OrgScope, opts: CompileOptions, pins?: rea
  * (`publishes.stage.advance`) and each promotion is guarded by its draft's version, so a batch
  * that lost to another publish or to an edit fails with `StaleVersionError` and writes nothing.
  *
- * With `pins`, only those drafts are promoted, and only at the version pinned: one that changed or
- * was deleted since is refused (`conflict`, details `{ id, version }`, the version now, 0 if gone).
- * `end` names schedule entries this publish deletes, whatever the pins (`takeover`'s end). A takeover
- * that has ended is in no screen's manifest, and goes with the publish; with `exact` (an approved
- * request) only if it is pinned, as nothing else is touched. `revision` is the org's publish revision as read; the
- * publish moves it to the next. `read` is the org as read, and `graph` as it will be once the
- * writes commit, its drafts promoted. `removals` delete schedule entries: commit them with the
- * rest, and also when no draft was promoted and no screen changed, which makes no publish. `added`:
- * schedule entries the caller staged before these writes in its batch, read as if they were there.
- * `loaded`: the org as the caller read it (`loadOrg`), for a dry run that needs it twice; else read here.
+ * A takeover that has ended is in no screen's manifest, and goes with the publish; with `exact` only if it is pinned.
+ * `revision` is the org's publish revision as read; the publish moves it to the next. `read` is the org as read, and
+ * `graph` as it will be once the writes commit, its drafts promoted. `removals` delete schedule entries: commit them
+ * with the rest, and also when no draft was promoted and no screen changed, which makes no publish.
  */
 export async function publishOrg(
   org: OrgScope,
   opts: CompileOptions,
-  pins?: readonly DraftPin[],
-  end: readonly string[] = [],
-  exact = false,
-  allowSample: readonly SampleAck[] = [],
-  added: readonly ScheduleEntryRow[] = [],
-  loaded?: OrgGraph,
+  { pins, end = [], exact = false, allowSample = [], added = [], loaded }: PublishAsk = {},
 ): Promise<{
   writes: Write[];
   removals: Write[];
@@ -592,10 +671,12 @@ export async function publishOrg(
    * with no pins every one, changed or not, but those it held back. Commit them whatever else is, as `removals`.
    */
   keptCleared: Write[];
-  /** The org's brand state as this publish read it (`brandStateOf`): what its manifests were compiled with. */
-  brand: string;
   drafts: DraftReport;
   screens: ScreenPublish[];
+  switching: SwitchingScreen[];
+  holds: PublishHolds;
+  /** The place sources the manifests it compiled name (#241): what its batch makes if new. */
+  places: PlaceSources;
   revision: number;
   read: OrgGraph;
   graph: OrgGraph;
@@ -663,14 +744,19 @@ export async function publishOrg(
   const now = opts.now.getTime();
   const compiled = { ...graph, entries: graph.entries.filter((r) => (published(r)?.endsAt ?? Number.POSITIVE_INFINITY) > now) };
   const screens: ScreenPublish[] = [];
+  const places: PlaceSources = new Map();
   for (const screen of [...graph.screens].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const current = screen.desiredManifestId;
     if (!graph.defaultPlaylist) {
       screens.push({ screenId: screen.id, current, problems: ['the organization has no default playlist'] });
       continue;
     }
-    const { input, unavailable, unavailableKits } = screenInput(compiled, screen);
+    const { input, unavailable, unavailableKits, places: own } = await screenInput(compiled, screen);
     const result = await compileScreen(input, opts);
+    for (const id of Object.keys(result.manifest?.dataSources ?? {})) {
+      const p = own.get(id);
+      if (p) places.set(id, { ...p, for: [...new Set([...(places.get(id)?.for ?? []), ...p.for])] });
+    }
     // A published spot that could not be loaded shows up as unknown; say why.
     const reasons = [...unavailable]
       .filter(([id]) => result.problems.some((p) => p.includes(`spot "${id}"`)))
@@ -698,7 +784,35 @@ export async function publishOrg(
     const guard = guarded.has(key) ? [] : spot ? org.spots.stage.unchanged(spot).writes : playlist ? org.playlists.stage.unchanged(playlist).writes : [];
     return [...guard, ...org.draftSnapshots.stage.clear(k.kind, k.id).writes];
   });
-  return { writes, removals, pinGuards, keptCleared, brand, drafts, screens, revision: read.publishRevision, read, graph, madeDefault };
+  const switching = screens.flatMap((s) => (s.manifest && s.manifest.id !== s.current ? [{ ...s, manifest: s.manifest }] : []));
+  const holds = { screens: switching.map((s) => s.screenId), defaultPlaylist: read.defaultPlaylist, brand };
+  return { writes, removals, pinGuards, keptCleared, drafts, screens, switching, holds, places, revision: read.publishRevision, read, graph, madeDefault };
+}
+
+/**
+ * The screens an entry aimed at `aim` reaches now, by id, sorted: a smart group's as its rule matches them.
+ */
+export function screensReached(read: Pick<OrgGraph, 'screens' | 'groupsOf'>, aim: Parameters<typeof targetIdOf>[0]): string[] {
+  const at = { target: aim.target, targetId: targetIdOf(aim) };
+  return read.screens
+    .filter((s) => reaches(at, { id: s.id, groups: read.groupsOf.get(s.id) ?? [] }))
+    .map((s) => s.id)
+    .toSorted();
+}
+
+/** What a takeover of `playlist` plays, each at the version screens have of it (null: never published). */
+export interface TakeoverPlays {
+  playlist: number | null;
+  /** Its published items' spots, or its draft's if it was never published. */
+  spots: Record<string, number | null>;
+}
+
+export function playsOf(read: Pick<OrgGraph, 'spots' | 'items'>, playlist: PlaylistRow): TakeoverPlays {
+  const items = published(playlist)?.items ?? read.items.get(playlist.id) ?? [];
+  return {
+    playlist: playlist.publishedVersion,
+    spots: Object.fromEntries(read.spots.filter((s) => items.includes(s.id)).map((s) => [s.id, s.publishedVersion])),
+  };
 }
 
 /** Whether an entry plays on every screen at all hours, always: what a default playlist does. */
@@ -732,19 +846,26 @@ export interface GroupReach {
   screenIds: string[];
 }
 
-/** `publishes.targets_json` as stored: each screen id once, each group's members as indexes into them. */
+/**
+ * `publishes.targets_json` as stored: each screen id once, each group's members as indexes into them, and each screen's
+ * place as compiled (`places`, #241, beside `screens`: the stored place or null; absent before #241, when none had one).
+ */
 interface TargetsRecord {
   screens: string[];
   groups: { id: string; name: string; rule: boolean; members: number[] }[];
+  places?: (string | null)[];
 }
 
-/** Every group's members in `graph`, as a publish records them (`publishes.targets_json`), groups and screens by id. */
-export function recordTargets(graph: Pick<OrgGraph, 'groups' | 'groupsOf' | 'rules'>): string {
-  const screens = [...graph.groupsOf.keys()].toSorted();
+/** Every group's members in `graph`, and each screen's place, as a publish records them (`publishes.targets_json`), by id. */
+export function recordTargets(graph: Pick<OrgGraph, 'groups' | 'groupsOf' | 'rules' | 'screens'>): string {
+  // Every screen, with groups or not: each has a place to record.
+  const screens = [...new Set([...graph.groupsOf.keys(), ...graph.screens.map((s) => s.id)])].toSorted();
   const at = new Map(screens.map((id, i) => [id, i]));
   const ruled = new Set(graph.rules.map((r) => r.id));
+  const placeJson = new Map(graph.screens.map((s) => [s.id, s.placeJson]));
   const record: TargetsRecord = {
     screens,
+    places: screens.map((id) => placeJson.get(id) ?? null),
     groups: graph.groups
       .toSorted((a, b) => (a.id < b.id ? -1 : 1))
       .map((g) => ({
@@ -755,6 +876,12 @@ export function recordTargets(graph: Pick<OrgGraph, 'groups' | 'groupsOf' | 'rul
       })),
   };
   return JSON.stringify(record);
+}
+
+/** Each screen's place as a stored record (`recordTargets`) has it: its `place_json`, null for none. */
+export function readPlaces(json: string): Map<string, string | null> {
+  const record: TargetsRecord = JSON.parse(json);
+  return new Map(record.screens.map((id, i) => [id, record.places?.[i] ?? null]));
 }
 
 /** A stored record (`recordTargets`) read back, each group with its screens' ids, by name. */

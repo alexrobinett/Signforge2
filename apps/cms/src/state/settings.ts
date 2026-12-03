@@ -30,7 +30,7 @@ import { callTool, isStale, toolMessage } from '~/lib/tools';
 import type { Role } from '~/server/shell.functions';
 import { changingOrg } from './orgs';
 import type { SliceCreator } from './store';
-import { createVersionedDrafts, noteSaved, noteUnsaved, realClock, shown, type Drafts } from './versioned-draft';
+import { createVersionedDrafts, draftError, noteSaved, noteUnsaved, realClock, shown, type Drafts } from './versioned-draft';
 
 /** A page whose actions run one at a time. Account and the invitation page belong to no org. */
 type SettingsPage = 'general' | 'screens' | 'notifications' | 'members' | 'ai' | 'agents' | 'account' | 'invitation';
@@ -73,6 +73,8 @@ interface SettingsState {
   errors: Record<string, { orgId: string | null; text: string; stale: boolean }>;
   /** Each form's edits, by form: drafts of one record, the org's settings. */
   drafts: Drafts<SettingsEdits>;
+  /** The role the invite form gives the people it invites. */
+  inviteRole: Role;
   /** The role a member's running change gives them, so their select shows where it is going. */
   roleChange: { memberId: string; role: Role } | null;
   /** The member the remove dialog asks about. */
@@ -172,6 +174,7 @@ export interface SettingsSlice {
   reloadSettings: (orgId: string | null, at: string) => Promise<void>;
   /** After a switch: the old org's edits and confirmations go. Its running actions finish, and change nothing here. */
   forgetOrgSettings: () => void;
+  chooseInviteRole: (role: Role) => void;
   /** True once every invite is sent, so the form can clear. */
   inviteMembers: (orgId: string, emails: string[], role: Role) => Promise<boolean>;
   resendInvitation: (orgId: string, email: string, role: Role) => Promise<void>;
@@ -191,7 +194,7 @@ export interface SettingsSlice {
 /** The action running in `scope`, if one is: one of its own, or the save of a form on its page. */
 export const runningIn = (settings: SettingsState, scope: SettingsScope): string | undefined =>
   settings.pending[scopeKey(scope)] ??
-  FORMS.find((f) => FORM_PAGE[f] === scope.page && settings.drafts[f]?.orgId === scope.orgId && settings.drafts[f].pending);
+  FORMS.find((f) => FORM_PAGE[f] === scope.page && settings.drafts[f]?.orgId === scope.orgId && settings.drafts[f].state.kind === 'saving');
 
 const NO_EDITS: SettingsEdits = {};
 /**
@@ -206,7 +209,7 @@ export function editsIn(settings: SettingsState, form: string, orgId: string, ve
 /** Whether the form saved as `at` has edits not yet saved in `orgId`. */
 export const hasEdits = (settings: SettingsState, at: string, orgId: string | null) => {
   const draft = settings.drafts[at];
-  return draft?.orgId === orgId && draft.status !== 'saved' && Object.keys(draft.edit).length > 0;
+  return draft?.orgId === orgId && draft.state.kind !== 'saved' && Object.keys(draft.edit).length > 0;
 };
 
 /** A typed field of a form, as `settingsProblems` names it. */
@@ -240,7 +243,8 @@ export function settingsProblems(edits: SettingsEdits, settings: OrgSettings): P
 /** The error of the action `at`, if it failed in the org on screen (or belongs to none): a form's save's, else the action's. */
 export function errorOf(settings: SettingsState, at: string, orgId: string | undefined) {
   const draft = settings.drafts[at];
-  if (draft?.error && draft.orgId === orgId) return { orgId: draft.orgId, text: draft.error, stale: draft.stale };
+  const text = draft && draftError(draft.state);
+  if (text && draft.orgId === orgId) return { orgId: draft.orgId, text, stale: draft.state.kind === 'stale' };
   const error = settings.errors[at];
   return error && (error.orgId === null || error.orgId === orgId) ? error : undefined;
 }
@@ -303,7 +307,7 @@ export const createSettingsSlice: SliceCreator<SettingsSlice> = (set, get, { rou
       const { name, ...fields } = draft.edit;
       const change = changeOf(fields, settings);
       // The versioned write first: a stale save changes nothing, the name included.
-      if (Object.keys(change).length) moved((await callTool('update_org_settings', { ...change, ifVersion: draft.version }, draft.orgId)).settings.version);
+      if (Object.keys(change).length) moved((await callTool('update_org_settings', { ...change, ifVersion: draft.version! }, draft.orgId)).settings.version);
       // Against the name this tab last gave it, until the page reads another than the one it renamed over: a name put back
       // while its rename is on its way is a rename (#466), and so is one put back after someone else's (#479).
       const sent = renamed && renamedTo.get(renamed.id);
@@ -408,6 +412,7 @@ export const createSettingsSlice: SliceCreator<SettingsSlice> = (set, get, { rou
       pending: {},
       errors: {},
       drafts: {},
+      inviteRole: 'editor',
       roleChange: null,
       removing: null,
       removingChannel: null,
@@ -676,6 +681,7 @@ export const createSettingsSlice: SliceCreator<SettingsSlice> = (set, get, { rou
       focusNext = null;
       patch((s) => ({
         ...s,
+        inviteRole: 'editor',
         removing: null,
         removingChannel: null,
         signingSecret: null,
@@ -688,6 +694,7 @@ export const createSettingsSlice: SliceCreator<SettingsSlice> = (set, get, { rou
       }));
     },
 
+    chooseInviteRole: (role) => patch((s) => ({ ...s, inviteRole: role })),
     inviteMembers(orgId, emails, role) {
       return run(
         members(orgId),

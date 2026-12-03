@@ -6,6 +6,12 @@
 <title>SignForge Player</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  /* ?rotate= (src/main.ts): a portrait screen whose output stays as the panel's own. Turning the output
+     (wlr-randr --transform) stops the compositor scanning Chromium's frames out, so it draws each frame again,
+     which dropped a fifth of a crossfade's frames on a Pi 4 (#709). A transformed body holds the fixed elements below, so they turn with it. */
+  html[data-rotate] body { position: fixed; top: 0; left: 0; width: 100vh; height: 100vw; transform-origin: 0 0; }
+  html[data-rotate='90'] body { transform: translateX(100vw) rotate(90deg); }
+  html[data-rotate='270'] body { transform: translateY(100vh) rotate(-90deg); }
   .slot { position: fixed; inset: 0; opacity: 0; z-index: 1; overflow: hidden; display: grid; place-items: center; will-change: opacity; }
   /* The black behind a spot is two layers with a 1px gap at the centre, which the spot itself
      covers. A slot on top then never hides the one underneath completely, so Chromium keeps
@@ -15,13 +21,16 @@
   .slot::after { left: 50%; right: 0; }
   .slot > * { border: 0; display: block; position: relative; z-index: 1; }
   #status { position: fixed; inset: 0; display: grid; place-items: center; color: #9aa4b2; font: 500 2.4vmin system-ui, sans-serif; text-align: center; white-space: pre-line; }
-  /* Pairing (src/pairing.ts): the code, large, on black. The card moves every minute (OLED). */
-  #pair { position: fixed; inset: 0; z-index: 50; background: #000; display: none; }
-  #pair .card { position: absolute; text-align: center; color: #9aa4b2; font: 500 3vmin system-ui, sans-serif; white-space: nowrap; }
+  /* Pairing (src/pairing.ts): the code, large, on black. The card moves every minute (OLED), gliding
+     there on transform alone: --x and --y (0 to 1) place it in the room the screen leaves around it,
+     so it stays on screen at any size. Under reduced motion it fades instead (pairing.ts). */
+  #pair { position: fixed; inset: 0; z-index: 50; background: #000; display: none; container-type: size; }
+  #pair .card { position: absolute; left: 0; top: 0; text-align: center; color: #9aa4b2; font: 500 3vmin system-ui, sans-serif; white-space: nowrap; transform: translate(calc(var(--x) * (100cqw - 100%)), calc(var(--y) * (100cqh - 100%))); transition: transform 3s cubic-bezier(0.65, 0, 0.35, 1); will-change: transform; }
+  @media (prefers-reduced-motion: reduce) { #pair .card { transition: none; } }
   #pair .code { margin: 2vmin 0; color: #d0d7de; font: 600 16vmin ui-monospace, monospace; letter-spacing: .08em; }
   /* Identify (src/identify.ts): the screen's name in a bright frame, for a few seconds on request. */
   #identify { position: fixed; inset: 0; z-index: 60; display: none; place-items: center; box-sizing: border-box; border: 2vmin solid #ffd60a; pointer-events: none; }
-  #identify .card { padding: 4vmin 6vmin; background: rgba(0,0,0,.85); border-radius: 2vmin; text-align: center; max-width: 80vw; }
+  #identify .card { padding: 4vmin 6vmin; background: rgba(0,0,0,.85); border-radius: 2vmin; text-align: center; max-width: 80%; }
   #identify .label { color: #d0d7de; font: 500 3.5vmin system-ui, sans-serif; }
   #identify .name { margin-top: 1.5vmin; color: #fff; font: 700 11vmin system-ui, sans-serif; overflow-wrap: anywhere; }
   /* Debug only: a speck that always moves, so the compositor draws every frame and gaps are measurable. */

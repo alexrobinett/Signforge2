@@ -21,6 +21,13 @@ interface Meeting {
 }
 
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+/**
+ * How long past its duration a spot can stay on screen without a new prepare: the player holds it while its successor
+ * prepares, and while a failing successor is tried again, or another spot is, up to five tries before the player pauses
+ * (packages/player/src/playback.ts). Each try waits at most 3 s for its data and 2 s for the spot to be ready.
+ */
+const LATE_MS = 30_000;
 
 const WORDS: Record<Look, [free: string, busy: string]> = {
   pop: ['Free!', 'Busy'],
@@ -56,8 +63,7 @@ const span = (minutes: number) => {
 };
 
 /** Text that follows the time: the clock and how long is left. It changes once a minute; a tick only writes what changed. */
-function render(ctx: TemplateContext): void {
-  const now = clockNow();
+function render(ctx: TemplateContext, now = clockNow()): void {
   const set = (sel: string, text: string) => {
     const el = document.querySelector(sel);
     if (el && el.textContent !== text) el.textContent = text;
@@ -174,6 +180,37 @@ defineTemplate({
     if (after) put('.next', `Next at ${at(after.start)}: ${after.title}`);
     else drop('.next');
 
+    // The clock's time sets the width the name has beside it, and the stacked name the height the schedule has. Pop's
+    // clock holds the width of the widest time this play can show, to its end and a late successor's start, so no tick
+    // ("9:59" to "10:00") narrows the name fitted beside it (#665). Its digits are tabular, so the time's shape changes
+    // only with the hour: one layout per hour the play reaches, and one in most plays.
+    const clock = el('.clock');
+    if (look === 'pop' && clock) {
+      const end = now.getTime() + ctx.durationMs + LATE_MS;
+      const shapes = new Map<string, Date>();
+      for (let t = now.getTime(); ; t = Math.min(t + HOUR, end)) {
+        const d = new Date(t);
+        shapes.set(at(d).replace(/\p{Nd}/gu, '0'), d);
+        if (t === end) break;
+      }
+      let widest = 0;
+      for (const d of shapes.values()) {
+        render(ctx, d);
+        widest = Math.max(widest, clock.scrollWidth);
+      }
+      clock.style.minWidth = `${widest}px`;
+    }
+    render(ctx);
+    // Pop's portrait line is too narrow for a long name beside its seats and floor, and cut it to its first letters
+    // (#618): such a name takes the line to itself, two if it needs them, and the seats and floor go under it. One that
+    // needs three steps down, to 70% at least, before the clamp cuts it (#665).
+    const name = el('.room')!;
+    if (look === 'pop' && ctx.root.dataset.orientation === 'portrait' && name.scrollWidth > name.clientWidth) {
+      el('.ident')!.classList.add('stacked');
+      const em = Number.parseFloat(getComputedStyle(name).fontSize);
+      for (let fit = 95; fit >= 70 && name.scrollHeight > name.clientHeight + em / 2; fit -= 5) name.style.setProperty('--fit', String(fit / 100));
+    }
+
     const schedule = el('.schedule');
     if (allDay.length) put('.allday', `All day: ${allDay.map((b) => b.title).join(' · ')}`);
     else drop('.allday');
@@ -187,7 +224,6 @@ defineTemplate({
       if (TIMELINE[look]) timeline(ctx, day, now, at);
       else list(look, day, now, current, at, Boolean(data.showNowLine));
     }
-    render(ctx);
     inkCards();
     fitWord(el('.word')!);
     fitRows();

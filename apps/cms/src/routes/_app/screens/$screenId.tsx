@@ -8,12 +8,13 @@
 import { Badge } from '~/components/ui/badge';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, getRouteApi, Link, notFound } from '@tanstack/react-router';
-import { LoaderCircleIcon, MoonIcon, MoreHorizontalIcon, RotateCwIcon, ScanEyeIcon, SunIcon, UndoIcon, ZapIcon } from 'lucide-react';
+import { ChevronDownIcon, LoaderCircleIcon, MoonIcon, RotateCwIcon, ScanEyeIcon, SunIcon, UndoIcon, ZapIcon } from 'lucide-react';
 import { useId, type SubmitEvent, type ReactNode } from 'react';
 import { EditorFields } from '~/components/editor';
 import { describeHours, DisplayHoursEditor, WeekBars } from '~/components/screens/display-hours-editor';
 import { hoursProblems } from '~/lib/screen-types';
 import { LabelChips, LabelEditor } from '~/components/screens/labels';
+import { PlaceField } from '~/components/screens/place-field';
 import { ScreenThumb } from '~/components/screens/screen-thumb';
 import { ScreenStatus } from '~/components/screens/status';
 import {
@@ -31,7 +32,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import { useHydrated } from '~/lib/hydrated';
 import { useCanManage, useCanPublish, useNow, useOrgId, useRole } from '~/lib/live';
 import { versionName } from '~/lib/publishes';
@@ -41,13 +42,13 @@ import type { PlaylistView } from '~/lib/playlists';
 import { describeWhen, howItReaches, runsAfter, stateWord, timeWord, type ScheduleEntryView } from '~/lib/schedule';
 import { isOrientation, listedGroups, type GroupView, type ScreenView } from '~/lib/screen-types';
 import { byName } from '~/lib/targets';
-import { cn } from '~/lib/utils';
 import { playlistsQuery } from '~/queries/playlists';
 import { scheduleQuery } from '~/queries/schedule';
 import { getScreen } from '~/server/screens.functions';
 import { useAppStore } from '~/state/provider';
 import { NEXT_PUBLISH } from '~/state/labels';
 import { editorDraft, hoursDraftOf, settingsDraftOf, type ScreenAction } from '~/state/screens';
+import { draftError } from '~/state/versioned-draft';
 
 /**
  * Why the screen needs you, and the one thing that fixes it, beside its state (#367): the page's one filled button,
@@ -97,7 +98,7 @@ function NeedsYouFix({
             )
           : null;
   return (
-    <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-2 text-sm text-status-needs-you-foreground">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-status-needs-you-foreground">
       <span className="min-w-0 wrap-anywhere">{line}.</span>
       {fix && <EditorFields>{fix}</EditorFields>}
     </div>
@@ -169,165 +170,168 @@ function ScreenPage() {
   const run = (label: string, tool: ScreenAction['tool'], input: Record<string, unknown>, done: string) =>
     void actOnScreen(screen.id, { label, tool, input, done });
 
-  const spinner = (label: string, icon: ReactNode) => (busy === label ? <LoaderCircleIcon className="animate-spin" aria-hidden /> : icon);
   const override = screen.displayOverride;
   const playIsTheFix = screen.state.kind === 'needs_you' && screen.state.reason === 'nothing_published' && playlists.length > 0;
-  // Drawn only with a button in it: an editor who cannot publish, where Play is the fix, has none (#474).
-  const playsGroup = !playIsTheFix || canPublish;
 
   return (
     <div className="space-y-5">
-      <div className="space-y-1.5">
-        <nav aria-label="Breadcrumb" className="flex gap-1.5 text-sm">
-          <Link to="/screens" className="text-primary underline-offset-4 hover:underline">
-            Screens
-          </Link>
-          <span aria-hidden className="text-muted-foreground">
-            /
-          </span>
-          <span aria-current="page" className="min-w-0 text-muted-foreground wrap-anywhere">
-            {screen.name}
-          </span>
-        </nav>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
-          <h1 className="min-w-0 text-3xl leading-tight font-semibold tracking-tight wrap-anywhere">{screen.name}</h1>
-          {/* Its own row on a phone, so the seconds since it was heard cannot push it onto another line (#375). */}
-          <span className="flex items-center gap-2 tabular-nums max-sm:basis-full">
-            <ScreenStatus screen={screen} now={now} />
-            {screen.kind === 'browser' && <Badge title="The player in a browser tab">Test screen</Badge>}
-            {screen.lastSeenAt && <span className="text-meta text-muted-foreground">last heard {ago(now - screen.lastSeenAt)} ago</span>}
-          </span>
-          {screen.state.kind === 'needs_you' && (
-            <NeedsYouFix
-              reason={screen.state.reason}
-              line={d.line}
-              canFix={canManage}
-              fellBackFrom={fallbackPublish}
-              hasPlaylists={playlists.length > 0}
-              onPlay={() => openNewEntry(orgId, { target: 'screen', screenId: screen.id })}
-              onMakePlaylist={() => void startNewPlaylist(orgId)}
-            />
-          )}
-          {canManage && !revoked && (
-            <div className="flex flex-wrap gap-2 sm:ml-auto">
-              <EditorFields>
-                {/* What it plays, apart from what is done to the screen now (#367). */}
-                {playsGroup && (
-                  <fieldset className="flex flex-wrap gap-2">
-                    <legend className="sr-only">What it plays</legend>
-                    {/* When it is the fix, beside why, it is not drawn twice. */}
-                    {!playIsTheFix && (
-                      <Button variant="outline" onClick={() => openNewEntry(orgId, { target: 'screen', screenId: screen.id })}>
-                        Play on this screen…
-                      </Button>
-                    )}
-                    {canPublish && (
-                      <>
-                        {/* Disruptive, and marked so: it cuts in at once over whatever the screen plays. */}
-                        <Button
-                          variant="outline"
-                          className="border-status-updating text-status-updating-foreground hover:bg-status-updating-muted"
-                          aria-describedby="takeover-hint"
-                          onClick={() => openTakeover(orgId, { target: 'screen', screenId: screen.id })}
-                        >
-                          <ZapIcon aria-hidden /> Take over this screen…
-                        </Button>
-                        <span id="takeover-hint" className="sr-only">
-                          Cuts in at once over whatever the screen plays.
-                        </span>
-                      </>
-                    )}
-                  </fieldset>
-                )}
-                <fieldset className={cn('flex flex-wrap gap-2', playsGroup && 'sm:border-l sm:pl-2')}>
-                  <legend className="sr-only">The screen now</legend>
+      {/* The title with its state and facts, then why it needs you, then one row of actions: what it plays first, and
+          what is done to the screen now in one menu, as those are rare (UX audit B3). */}
+      <div className="space-y-3">
+        <div className="space-y-1.5">
+          <nav aria-label="Breadcrumb" className="flex gap-1.5 text-sm">
+            <Link to="/screens" className="text-primary underline-offset-4 hover:underline">
+              Screens
+            </Link>
+            <span aria-hidden className="text-muted-foreground">
+              /
+            </span>
+            <span aria-current="page" className="min-w-0 text-muted-foreground wrap-anywhere">
+              {screen.name}
+            </span>
+          </nav>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
+            <h1 className="min-w-0 text-3xl leading-tight font-semibold tracking-tight wrap-anywhere">{screen.name}</h1>
+            {/* Its own row on a phone, so the seconds since it was heard cannot push it onto another line (#375). */}
+            <span className="flex items-center gap-2 tabular-nums max-sm:basis-full">
+              <ScreenStatus screen={screen} now={now} />
+              {screen.kind === 'browser' && <Badge title="The player in a browser tab">Test screen</Badge>}
+              {screen.lastSeenAt && <span className="text-meta text-muted-foreground">last heard {ago(now - screen.lastSeenAt)} ago</span>}
+            </span>
+          </div>
+          <p className="text-md text-muted-foreground">
+            {/* No pixel size: templates fit any resolution (#463). */}
+            {screen.orientation === 'portrait' ? 'Portrait' : 'Landscape'} · {inGroups.length ? `group ${inGroups.map((g) => g.name).join(', ')}` : 'No group'}{' '}
+            · {screen.timezone.replaceAll('_', ' ')}
+            {screen.place && ` · in ${screen.place.name}`}
+            {plays?.playlist && (
+              <>
+                {' · '}
+                <Link to="/schedule" onClick={() => chooseWeekScreen(screen.id)} className="underline underline-offset-4">
+                  {plays.takeover ? 'takeover: ' : 'plays '}
+                  {plays.playlist.name} now
+                </Link>
+              </>
+            )}
+          </p>
+        </div>
+        {screen.state.kind === 'needs_you' && (
+          <NeedsYouFix
+            reason={screen.state.reason}
+            line={d.line}
+            canFix={canManage}
+            fellBackFrom={fallbackPublish}
+            hasPlaylists={playlists.length > 0}
+            onPlay={() => openNewEntry(orgId, { target: 'screen', screenId: screen.id })}
+            onMakePlaylist={() => void startNewPlaylist(orgId)}
+          />
+        )}
+        {canManage && !revoked && (
+          <div className="flex flex-wrap items-center gap-2">
+            <EditorFields>
+              {/* When it is the fix, beside why, it is not drawn twice; the one filled button, unless a fix beside why is. */}
+              {!playIsTheFix && (
+                <Button
+                  variant={screen.state.kind === 'needs_you' ? 'outline' : 'default'}
+                  onClick={() => openNewEntry(orgId, { target: 'screen', screenId: screen.id })}
+                >
+                  Play on this screen…
+                </Button>
+              )}
+              {canPublish && (
+                <>
+                  {/* Disruptive, and marked so: it cuts in at once over whatever the screen plays. In the menu on a phone. */}
                   <Button
                     variant="outline"
+                    className="border-status-updating text-status-updating-foreground hover:bg-status-updating-muted max-sm:hidden"
+                    aria-describedby="takeover-hint"
+                    onClick={() => openTakeover(orgId, { target: 'screen', screenId: screen.id })}
+                  >
+                    <ZapIcon aria-hidden /> Take over this screen…
+                  </Button>
+                  <span id="takeover-hint" className="sr-only">
+                    Cuts in at once over whatever the screen plays.
+                  </span>
+                </>
+              )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline">
+                    {busy ? <LoaderCircleIcon className="animate-spin" aria-hidden /> : null}
+                    Screen
+                    <ChevronDownIcon aria-hidden />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  {canPublish && (
+                    <DropdownMenuItem
+                      className="sm:hidden"
+                      aria-describedby="takeover-hint"
+                      onSelect={() => openTakeover(orgId, { target: 'screen', screenId: screen.id })}
+                    >
+                      <ZapIcon aria-hidden className="text-status-updating-foreground" /> Take over this screen…
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem
                     disabled={!!busy}
-                    onClick={() =>
+                    onSelect={() =>
                       run('identify', 'screen_command', { command: 'identify' }, 'Sent. The screen shows its name for 10 seconds, if it is connected.')
                     }
                   >
-                    {spinner('identify', <ScanEyeIcon aria-hidden />)} Identify (10 s)
-                  </Button>
-                  {/* A restart goes only to a screen in touch (#253): off, with the reason by the actions. */}
-                  <Button
-                    variant="outline"
+                    <ScanEyeIcon aria-hidden /> Identify (10 s)
+                  </DropdownMenuItem>
+                  {/* A restart goes only to a screen in touch (#253): off, with the reason under the actions. */}
+                  <DropdownMenuItem
                     disabled={!!busy || !inTouch}
                     aria-describedby={inTouch ? undefined : 'restart-off'}
-                    onClick={() => run('restart', 'screen_command', { command: 'restart' }, 'Sent. The player restarts and plays from its cache at once.')}
+                    onSelect={() => run('restart', 'screen_command', { command: 'restart' }, 'Sent. The player restarts and plays from its cache at once.')}
                   >
-                    {spinner('restart', <RotateCwIcon aria-hidden />)} Restart player
-                  </Button>
+                    <RotateCwIcon aria-hidden /> Restart player
+                  </DropdownMenuItem>
                   {/* A browser tab has no panel to power: it ignores wake and sleep. */}
                   {screen.kind === 'browser' ? null : override ? (
-                    <Button
-                      variant="outline"
+                    <DropdownMenuItem
                       disabled={!!busy}
-                      onClick={() => run('display', 'screen_command', { command: 'display_auto' }, 'Back to its display hours.')}
+                      onSelect={() => run('display', 'screen_command', { command: 'display_auto' }, 'Back to its display hours.')}
                     >
-                      {spinner('display', <UndoIcon aria-hidden />)} Back to display hours
-                    </Button>
+                      <UndoIcon aria-hidden /> Back to display hours
+                    </DropdownMenuItem>
                   ) : screen.heartbeat?.displayOn === false || screen.state.kind === 'asleep' ? (
-                    <Button
-                      variant="outline"
+                    <DropdownMenuItem
                       disabled={!!busy}
-                      onClick={() => run('display', 'screen_command', { command: 'display_on' }, 'Waking it until its next scheduled change.')}
+                      onSelect={() => run('display', 'screen_command', { command: 'display_on' }, 'Waking it until its next scheduled change.')}
                     >
-                      {spinner('display', <SunIcon aria-hidden />)} Wake now
-                    </Button>
+                      <SunIcon aria-hidden /> Wake now
+                    </DropdownMenuItem>
                   ) : (
-                    <Button
-                      variant="outline"
+                    <DropdownMenuItem
                       disabled={!!busy}
-                      onClick={() => run('display', 'screen_command', { command: 'display_off' }, 'Sleeping it until its next scheduled change.')}
+                      onSelect={() => run('display', 'screen_command', { command: 'display_off' }, 'Sleeping it until its next scheduled change.')}
                     >
-                      {spinner('display', <MoonIcon aria-hidden />)} Sleep now
-                    </Button>
+                      <MoonIcon aria-hidden /> Sleep now
+                    </DropdownMenuItem>
                   )}
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="outline" size="icon" aria-label="More actions: settings, display hours, revoke">
-                        <MoreHorizontalIcon aria-hidden />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onSelect={() => openScreenSettings(orgId, screen, groupIds)}>Settings and groups…</DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => openDisplayHours(orgId, screen)}>Display hours…</DropdownMenuItem>
-                      {owner && (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => askToRevoke(true)}>
-                            Revoke…
-                          </DropdownMenuItem>
-                        </>
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </fieldset>
-              </EditorFields>
-              {!inTouch && (
-                <p id="restart-off" className="basis-full text-meta text-muted-foreground sm:text-right">
-                  Restart is off: the screen cannot be reached now, and a restart only reaches a screen in touch.
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-        <p className="text-md text-muted-foreground">
-          {/* No pixel size: templates fit any resolution (#463). */}
-          {screen.orientation === 'portrait' ? 'Portrait' : 'Landscape'} · {inGroups.length ? `group ${inGroups.map((g) => g.name).join(', ')}` : 'No group'} ·{' '}
-          {screen.timezone.replaceAll('_', ' ')}
-          {plays?.playlist && (
-            <>
-              {' · '}
-              <Link to="/schedule" onClick={() => chooseWeekScreen(screen.id)} className="underline underline-offset-4">
-                {plays.takeover ? 'takeover: ' : 'plays '}
-                {plays.playlist.name} now
-              </Link>
-            </>
-          )}
-        </p>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => openScreenSettings(orgId, screen, groupIds)}>Settings and groups…</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => openDisplayHours(orgId, screen)}>Display hours…</DropdownMenuItem>
+                  {owner && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => askToRevoke(true)}>
+                        Revoke…
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </EditorFields>
+            {!inTouch && (
+              <p id="restart-off" className="basis-full text-meta text-muted-foreground">
+                Restart is off: the screen cannot be reached now, and a restart only reaches a screen in touch.
+              </p>
+            )}
+          </div>
+        )}
         <p role="status" className={notice?.ok === false ? 'text-sm font-medium text-destructive' : 'text-sm text-muted-foreground'}>
           {notice?.text}
         </p>
@@ -336,9 +340,10 @@ function ScreenPage() {
       <div className="flex flex-wrap items-start gap-4">
         <div className="flex min-w-0 flex-[2_1_34rem] flex-col gap-4">
           <figure className="m-0 flex flex-col gap-3 rounded-xl border bg-card p-3.5">
-            <div className="overflow-hidden rounded-lg bg-stage p-2">
+            {/* The edge is the stage's, around the thumbnail, in the dark theme (UX audit B9). */}
+            <div className="overflow-hidden rounded-lg bg-stage p-2 dark:ring-1 dark:ring-border-strong dark:ring-inset">
               {/* Its corner inside the stage's (#383): the stage's radius less its padding. */}
-              <ScreenThumb screen={screen} className="rounded-[calc(var(--radius-lg)-(--spacing(2)))]" />
+              <ScreenThumb screen={screen} className="rounded-[calc(var(--radius-lg)-(--spacing(2)))] dark:after:ring-0" />
             </div>
             {/* Only with something to say: nothing published is said by the thumbnail (#374). A screen showing something always has a playlist or is asleep. */}
             {screen.showing && (
@@ -405,8 +410,18 @@ function ScreenPage() {
               ) : undefined
             }
           >
-            {Object.keys(screen.labels).length === 0 && <p className="text-sm text-muted-foreground">No labels yet.</p>}
-            <LabelChips labels={screen.labels} system={screen.systemLabels} />
+            {/* The person's labels, then those the screen's settings set, apart: "none yet" is about the first alone (UX audit B2). */}
+            {Object.keys(screen.labels).length === 0 ? (
+              <p className="text-sm text-muted-foreground">No labels of your own yet.</p>
+            ) : (
+              <LabelChips labels={screen.labels} />
+            )}
+            {Object.keys(screen.systemLabels).length > 0 && (
+              <div className="space-y-1.5 border-t pt-2.5">
+                <h3 className="text-sm font-medium text-muted-foreground">Automatic</h3>
+                <LabelChips labels={{}} system={screen.systemLabels} name="Automatic labels" />
+              </div>
+            )}
           </Section>
 
           <Section title="Offline cache">
@@ -445,15 +460,16 @@ function ScreenPage() {
           </Section>
 
           <Section title="Versions">
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-md">
+            {/* One size and baseline for every value; mono only for an id or a version, words in sans (UX audit C4, #375). */}
+            <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1.5 text-md">
               <dt className="text-muted-foreground">Published</dt>
-              <dd className="text-meta">{short(screen.desiredManifestId)}</dd>
+              <dd>{short(screen.desiredManifestId)}</dd>
               <dt className="text-muted-foreground">Playing</dt>
-              <dd className="text-meta">{short(screen.reportedManifestId ?? screen.heartbeat?.activeManifestId ?? null)}</dd>
+              <dd>{short(screen.reportedManifestId ?? screen.heartbeat?.activeManifestId ?? null)}</dd>
               <dt className="text-muted-foreground">Kept</dt>
-              <dd className="text-meta">{short(screen.previousManifestId)}</dd>
+              <dd>{short(screen.previousManifestId)}</dd>
               <dt className="text-muted-foreground">Player</dt>
-              <dd className="text-meta">
+              <dd>
                 {(screen.heartbeat?.playerVersion ?? screen.playerVersion) ? (
                   <>
                     <span className="font-mono">{screen.heartbeat?.playerVersion ?? screen.playerVersion}</span>
@@ -631,7 +647,7 @@ function SettingsDialog({ screen, groups: all }: { screen: ScreenView; groups: G
   const id = useId();
   const groups = listedGroups(all);
   const draft = useAppStore((s) => settingsDraftOf(s.screens, screen.id));
-  const saving = useAppStore((s) => editorDraft(s.screens)?.pending ?? false);
+  const saving = useAppStore((s) => editorDraft(s.screens)?.state.kind === 'saving');
   const renameDraft = useAppStore((s) => s.renameDraft);
   const chooseDraftZone = useAppStore((s) => s.chooseDraftZone);
   const chooseDraftOrientation = useAppStore((s) => s.chooseDraftOrientation);
@@ -652,7 +668,7 @@ function SettingsDialog({ screen, groups: all }: { screen: ScreenView; groups: G
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
-          <DialogDescription>Time zone and orientation reach the screen with the next publish.</DialogDescription>
+          <DialogDescription>Time zone, orientation and place reach the screen with the next publish.</DialogDescription>
         </DialogHeader>
         <form onSubmit={save} className="grid gap-4">
           <div className="grid gap-1.5">
@@ -661,27 +677,29 @@ function SettingsDialog({ screen, groups: all }: { screen: ScreenView; groups: G
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor={`${id}-tz`}>Time zone</Label>
-            <NativeSelect id={`${id}-tz`} value={draft.timezone} onChange={(e) => chooseDraftZone(e.target.value)}>
-              {zones.map((z) => (
-                <option key={z} value={z}>
-                  {z.replaceAll('_', ' ')}
-                </option>
-              ))}
-            </NativeSelect>
+            <Select
+              id={`${id}-tz`}
+              value={draft.timezone}
+              onValueChange={chooseDraftZone}
+              native
+              options={zones.map((z) => ({ value: z, label: z.replaceAll('_', ' ') }))}
+            />
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor={`${id}-o`}>Orientation</Label>
-            <NativeSelect
+            <Select
               id={`${id}-o`}
               value={draft.orientation}
-              onChange={(e) => {
-                if (isOrientation(e.target.value)) chooseDraftOrientation(e.target.value);
+              onValueChange={(chosen) => {
+                if (isOrientation(chosen)) chooseDraftOrientation(chosen);
               }}
-            >
-              <option value="landscape">Landscape (16:9)</option>
-              <option value="portrait">Portrait (9:16)</option>
-            </NativeSelect>
+              options={[
+                { value: 'landscape', label: 'Landscape (16:9)' },
+                { value: 'portrait', label: 'Portrait (9:16)' },
+              ]}
+            />
           </div>
+          <PlaceField form="settings" id={id} place={draft.place} timezone={draft.timezone} onUseZone={chooseDraftZone} />
           <fieldset className="grid gap-2">
             <legend className="mb-1.5 text-sm font-medium">Groups</legend>
             {groups.length > 0 && (
@@ -770,8 +788,11 @@ function LabelsDialog({ orgId, screen }: { orgId: string; screen: ScreenView }) 
 
 /** Why a save was refused; when the screen changed since the editor opened, a reload to start again from what is there now. */
 function SaveError() {
-  const error = useAppStore((s) => editorDraft(s.screens)?.error ?? null);
-  const stale = useAppStore((s) => editorDraft(s.screens)?.stale ?? false);
+  const error = useAppStore((s) => {
+    const d = editorDraft(s.screens);
+    return d ? draftError(d.state) : null;
+  });
+  const stale = useAppStore((s) => editorDraft(s.screens)?.state.kind === 'stale');
   const reload = useAppStore((s) => s.reloadScreenEditor);
   return (
     <div role="alert" className="flex flex-wrap items-center gap-2 text-sm font-medium text-destructive empty:hidden">
@@ -787,7 +808,7 @@ function SaveError() {
 
 function HoursDialog({ screen }: { screen: ScreenView }) {
   const hours = useAppStore((s) => hoursDraftOf(s.screens, screen.id));
-  const saving = useAppStore((s) => editorDraft(s.screens)?.pending ?? false);
+  const saving = useAppStore((s) => editorDraft(s.screens)?.state.kind === 'saving');
   const editDraftHours = useAppStore((s) => s.editDraftHours);
   const saveDisplayHours = useAppStore((s) => s.saveDisplayHours);
   const close = useAppStore((s) => s.closeScreenEditor);

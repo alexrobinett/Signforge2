@@ -1,6 +1,6 @@
 /**
- * Pieces every settings page uses (canvas row 6): the settings navigation (the Audit log page has it too), a titled section, and
- * the save row with its error.
+ * Pieces every settings page uses (canvas row 6): the settings navigation, a titled section, and the save row with its
+ * error.
  */
 import { Link } from '@tanstack/react-router';
 import { RotateCwIcon } from 'lucide-react';
@@ -12,7 +12,7 @@ import { useAppStore } from '~/state/provider';
 import { errorOf, runningIn, type SettingsScope } from '~/state/settings';
 
 const LINK =
-  'flex min-h-10 shrink-0 items-center rounded-md px-3 whitespace-nowrap text-sm font-medium text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[status=active]:bg-accent data-[status=active]:text-accent-foreground';
+  'flex min-h-10 shrink-0 items-center rounded-md px-3 whitespace-nowrap text-sm font-medium text-muted-foreground focus-visible:outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-3 focus-visible:ring-ring data-[status=active]:bg-accent data-[status=active]:text-accent-foreground';
 
 const ORG_PAGES = [
   { to: '/settings/general', label: 'General' },
@@ -25,27 +25,14 @@ const ORG_PAGES = [
 
 export function SettingsNav() {
   return (
-    // Wrapping rows of links on phones, a column beside the page on wide screens.
-    <nav aria-label="Settings" className="flex flex-wrap gap-1 lg:w-52 lg:shrink-0 lg:flex-col lg:flex-nowrap lg:gap-4">
-      <div className="flex flex-wrap gap-1 lg:flex-col lg:gap-0.5">
-        <span className="hidden px-3 pb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase lg:block">Organization</span>
-        {ORG_PAGES.map(({ to, label }) => (
-          <Link key={label} to={to} className={LINK}>
-            {label}
-          </Link>
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-1 lg:flex-col lg:gap-0.5">
-        <span className="hidden px-3 pb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase lg:block">Admin</span>
-        <Link to="/audit" className={LINK}>
-          Audit log
+    // Wrapping rows of links on phones, a column beside the page on wide screens. The organization's pages alone: the
+    // audit log and the account are the sidebar's and the account menu's, not a third column of navigation (UX audit C6).
+    <nav aria-label="Settings" className="flex flex-wrap gap-1 lg:w-52 lg:shrink-0 lg:flex-col lg:flex-nowrap lg:gap-0.5">
+      {ORG_PAGES.map(({ to, label }) => (
+        <Link key={label} to={to} className={LINK}>
+          {label}
         </Link>
-      </div>
-      <div className="flex gap-1 lg:flex-col lg:gap-0.5 lg:border-t lg:pt-3">
-        <Link to="/account" className={LINK}>
-          Your account
-        </Link>
-      </div>
+      ))}
     </nav>
   );
 }
@@ -109,7 +96,7 @@ export function SaveState({ form, canEdit }: { form: string; canEdit: boolean })
     <div className="space-y-2">
       <ActionError at={form} />
       <p className="text-sm text-muted-foreground" aria-live="polite">
-        {draft ? saveWord(draft.status, draft.savedAt) : 'Changes save as you make them.'}
+        {draft ? saveWord(draft.state) : 'Changes save as you make them.'}
       </p>
     </div>
   );

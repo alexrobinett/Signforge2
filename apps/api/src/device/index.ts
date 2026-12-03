@@ -4,7 +4,7 @@
  */
 import { isCatalogueFontFile } from '@signforge/compiler';
 import { isId, MANIFEST_SCHEMA, type DataSnapshot, type PlayerReleaseOffer } from '@signforge/contract';
-import { platform, scoped } from '@signforge/db';
+import { platform, PUSH_FORMATS, scoped } from '@signforge/db';
 import { boundImageHashes, hasBoundListImage, snapshotFit, staleAge } from '@signforge/player-core';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
@@ -138,7 +138,8 @@ device.get('/data/:file', async (c) => {
     id,
     version: snap.fetchedAt,
     fetchedAt: new Date(snap.fetchedAt).toISOString(),
-    checkedAt: new Date(snap.checkedAt).toISOString(),
+    // Current until the next push, as sync sends it (#86).
+    checkedAt: new Date(PUSH_FORMATS.some((f) => f === snap.format) ? Date.now() : snap.checkedAt).toISOString(),
     ...staleAge(snap),
     data: JSON.parse(snap.dataJson),
   };

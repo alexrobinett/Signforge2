@@ -10,10 +10,10 @@
 import type { OrgScope, Staged } from '@signforge/db';
 import { z } from 'zod';
 import { sha256Hex } from './dispatch';
-import { id } from './fields';
-import { page, pageInput } from './paging';
+import { page } from './paging';
 import { type Connectors, defineTool, notFound, ToolError } from './tool';
 import { type connectionOutput, outputs } from './outputs';
+import { inputs } from './inputs';
 
 /** How long an authorization waits for its callback. */
 const AUTHORIZATION_MS = 10 * 60_000;
@@ -58,7 +58,7 @@ const listConnections = defineTool({
   minRole: 'viewer',
   mutates: false,
   needs: ['connectors'],
-  input: z.object({ ...pageInput }),
+  input: inputs.list_connections,
   output: outputs.list_connections,
   example: {},
   handler: async ({ org, input, services: { connectors } }) => {
@@ -77,17 +77,11 @@ const startConnection = defineTool({
   // An account at a provider is a person's choice, and the provider sends a browser back to finish it.
   people: true,
   needs: ['connectors'],
-  input: z.object({
-    provider: z
-      .string()
-      .regex(/^[a-z][a-z0-9-]{0,31}$/, 'not a provider name')
-      .describe('The provider, such as google'),
-    connectionId: id('connection').optional().describe('A connection to authorize again in place, keeping its id and its data sources'),
-  }),
+  input: inputs.start_connection,
   output: outputs.start_connection,
   example: { provider: 'google' },
   target: (input, output) =>
-    input.connectionId ? { kind: 'connection', id: input.connectionId } : { kind: 'connection_authorization', id: output.authorizationId },
+    input.connectionId ? { kind: 'connection', id: input.connectionId } : output && { kind: 'connection_authorization', id: output.authorizationId },
   handler: async ({ org, actor, input, write, services: { connectors } }) => {
     if (!connectors.providers.includes(input.provider))
       throw new ToolError(
@@ -128,14 +122,11 @@ const finishConnection = defineTool({
   // An account at a provider is a person's choice, and the provider sends a browser back to finish it.
   people: true,
   needs: ['connectors'],
-  input: z.object({
-    oauthState: z.string().min(16).max(256).describe('The state the provider sent back'),
-    code: z.string().min(1).max(2048).describe("The provider's authorization code"),
-  }),
+  input: inputs.finish_connection,
   output: outputs.finish_connection,
   example: { oauthState: 'example-state-from-the-callback', code: 'example-code' },
   // No output when the provider refused the code: the authorization was used up, with nothing to name.
-  target: (_input, output: { connection: { id: string } } | undefined) => (output ? { kind: 'connection', id: output.connection.id } : undefined),
+  target: (_input, output) => (output ? { kind: 'connection', id: output.connection.id } : undefined),
   handler: async ({ org, actor, input, write, onDiscard, services: { connectors } }) => {
     const pending = await org.connections.authorizations.byState(await sha256Hex(input.oauthState), Date.now());
     if (!pending || pending.actorKind !== actor.kind || pending.actorId !== actor.id) throw new ToolError('not_found', NOT_PENDING);
@@ -157,14 +148,16 @@ const finishConnection = defineTool({
       // biome-ignore lint/style/useErrorCause: the cause is passed, in the options argument.
       throw new ToolError(e.code, e.message, e.details, true, { cause: e });
     }
-    // Not stored if this call loses (a twin callback for the same state committed first): revoke it then.
-    onDiscard(() => connectors.revoke(pending.provider, { orgId: org.orgId, id: target.id }, grant.credentialsSealed));
+    // Not stored if this call loses (a twin callback for the same state committed first): revoke it then, its token
+    // only, as the account may have granted other connections that same authorization.
+    onDiscard(() => connectors.revoke(pending.provider, { orgId: org.orgId, id: target.id, externalId: grant.externalId }, grant.credentialsSealed, 'token'));
     if (fresh) write(fresh);
     // Its sources failed while it needed reconnecting, backing off for hours: poll them now.
     else write(org.dataSources.stage.pollAgain(target.id));
     const connection = write(
       org.connections.stage.update(target, {
         account: grant.account,
+        externalId: grant.externalId,
         scopesJson: JSON.stringify(grant.scopes),
         credentialsSealed: grant.credentialsSealed,
         expiresAt: grant.expiresAt,
@@ -181,20 +174,20 @@ const finishConnection = defineTool({
 
 const disconnect = defineTool({
   name: 'disconnect',
-  description:
-    'Disconnect an account: revoke its grant at the provider where the provider allows it, and delete its credentials. A connection no data source reads through is deleted; one that sources still read through is kept as disconnected, so they say why they fail, until they are deleted or it is reconnected. Returns { deleted, dataSourceIds }.',
+  description: 'Disconnect an account: revoke its grant and delete its credentials (describe(connection)). Returns { deleted, dataSourceIds }.',
   scope: 'content:draft',
   minRole: 'editor',
   mutates: true,
   needs: ['connectors'],
-  input: z.object({ connectionId: id('connection') }),
+  input: inputs.disconnect,
   output: outputs.disconnect,
   example: { connectionId: 'con_example' },
   target: (input) => ({ kind: 'connection', id: input.connectionId }),
   handler: async ({ org, input, write, services: { connectors } }) => {
     const row = await requireConnection(org, input.connectionId);
     // Before the batch: a failed batch leaves the grant revoked, and the next poll marks it needs_reconnect.
-    if (row.credentialsSealed) await connectors.revoke(row.provider, { orgId: org.orgId, id: row.id }, row.credentialsSealed);
+    if (row.credentialsSealed)
+      await connectors.revoke(row.provider, { orgId: org.orgId, id: row.id, externalId: row.externalId }, row.credentialsSealed, 'account');
     const dataSourceIds = (await org.dataSources.usingConnection(row.id)).map((d) => d.id);
     if (dataSourceIds.length) write(org.connections.stage.update(row, { status: 'disconnected', credentialsSealed: null, expiresAt: null, lastError: null }));
     else write(org.connections.stage.delete(row.id));
@@ -202,4 +195,42 @@ const disconnect = defineTool({
   },
 });
 
-export const connectionTools = [listConnections, startConnection, finishConnection, disconnect];
+const listConnectionResources = defineTool({
+  name: 'find_connection_resources',
+  description: "What a connection's account can read now, for a provider source's resource (describe(connection)). Returns { resources }.",
+  scope: 'content:read',
+  minRole: 'editor',
+  mutates: false,
+  needs: ['connectors', 'rateLimit'],
+  input: inputs.find_connection_resources,
+  output: outputs.find_connection_resources,
+  example: { connectionId: 'con_example' },
+  handler: async ({ org, input, scopes, services: { connectors, rateLimit } }) => {
+    // What an account can read is as private as what it reads (#122): a shared calendar's id is its owner's email.
+    if (!scopes.includes('content:publish'))
+      throw new ToolError('forbidden', "Reading through a person's connection needs the right to publish: ask someone who may publish to set the source up");
+    if (!(await rateLimit('table_read'))) throw new ToolError('rate_limited', 'too many reads; wait a minute and try again');
+    return { resources: await connectors.resources(org, await requireConnection(org, input.connectionId)) };
+  },
+});
+
+const readConnectionResource = defineTool({
+  name: 'read_connection_resource',
+  description: 'Test-read a resource through a connection, storing nothing (describe(connection)). Returns { format, data, counts }.',
+  scope: 'content:read',
+  minRole: 'editor',
+  mutates: false,
+  needs: ['connectors', 'rateLimit'],
+  input: inputs.read_connection_resource,
+  output: outputs.read_connection_resource,
+  example: { connectionId: 'con_example', resource: 'room-4b@resource.calendar.google.com' },
+  handler: async ({ org, input, scopes, services: { connectors, rateLimit } }) => {
+    // What it reads through a person's connection, it shows: as adding a provider source, only with the right to publish (#122).
+    if (!scopes.includes('content:publish'))
+      throw new ToolError('forbidden', "Reading through a person's connection needs the right to publish: ask someone who may publish to set the source up");
+    if (!(await rateLimit('table_read'))) throw new ToolError('rate_limited', 'too many reads; wait a minute and try again');
+    return connectors.read(org, await requireConnection(org, input.connectionId), input.resource, input.horizonDays);
+  },
+});
+
+export const connectionTools = [listConnections, startConnection, finishConnection, disconnect, listConnectionResources, readConnectionResource];

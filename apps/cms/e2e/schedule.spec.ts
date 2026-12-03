@@ -4,7 +4,7 @@
 // so nothing depends on the hour the test runs at. What the screen's page says it plays is what
 // was published, not the draft; a takeover's publish offers no Undo, and a removal waits for Publish.
 import { expect, test, type Page } from '@playwright/test';
-import { axe, createOrg, disabledOnServer, hydrated, shots, signInAs, testScreenToPair, tool } from './helpers';
+import { axe, choose, createOrg, disabledOnServer, hydrated, shots, signInAs, testScreenToPair, tool } from './helpers';
 
 /** This spec's own client address, so its sign-in has its own rate limit and leaves the other specs theirs. */
 const ADDRESS = '192.0.2.137';
@@ -57,7 +57,7 @@ test.beforeAll(async ({ browser }) => {
   screenId = paired.id;
   await page.goto(`/screens/${paired.id}`);
   await hydrated(page);
-  await page.getByRole('button', { name: /More actions/ }).click();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Settings and groups…' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await settings.getByLabel('New group').fill('Front');
@@ -82,12 +82,31 @@ test('schedule a playlist for a group, see its week, and publish it to the scree
   await hydrated(page);
   await expect(page.getByRole('heading', { name: 'Nothing scheduled' })).toBeVisible();
   await expect(page.getByText('Where no entry applies, every screen plays All day')).toBeVisible();
+  // A page header's buttons sit on its title's line, not on its description's last (#674 C2).
+  const title = await page.getByRole('heading', { level: 1 }).boundingBox();
+  const action = await page.getByRole('button', { name: 'Schedule a playlist' }).boundingBox();
+  expect(Math.abs(action!.y + action!.height / 2 - (title!.y + title!.height / 2))).toBeLessThanOrEqual(4);
   await axe(page);
   await shots(page, '50-schedule-empty');
 
   await page.getByRole('button', { name: 'Schedule a playlist' }).click();
   const dialog = page.getByRole('dialog', { name: 'Schedule a playlist' });
-  await dialog.getByLabel('Playlist').selectOption({ label: 'Breakfast' });
+  await choose(dialog.getByRole('combobox', { name: 'Playlist' }), 'Breakfast');
+  // One set of controls (#674 B6): the days are the segmented control, at the size of its other uses; both pickers
+  // have the one chevron; the date and time fields' picker button sits at the right, as that chevron does.
+  const days = dialog.getByRole('group', { name: 'Days' });
+  await expect(days.locator('[data-slot=toggle-group]')).toBeVisible();
+  const saturday = days.getByRole('button', { name: 'Saturday' });
+  await expect(saturday).toHaveAttribute('aria-pressed', 'true');
+  expect(await saturday.evaluate((b) => getComputedStyle(b).fontSize)).toBe('14px');
+  await saturday.click();
+  await expect(saturday).toHaveAttribute('aria-pressed', 'false');
+  await saturday.click();
+  await expect(saturday).toHaveAttribute('aria-pressed', 'true');
+  for (const name of ['Playlist', 'Plays on'])
+    await expect(dialog.getByRole('combobox', { name, exact: true }).locator('svg.lucide-chevron-down')).toHaveCount(1);
+  // Chrome keeps the picker button's own style from the page; it draws it at the right of a block input, not a flex one.
+  for (const label of ['From', 'First date']) expect(await dialog.getByLabel(label).evaluate((i) => getComputedStyle(i).display)).toBe('block');
   // Whom it plays on: found by typing part of a group's name, picked with Enter; it says whom the group reaches.
   await dialog.getByRole('combobox', { name: 'Plays on' }).click();
   const picker = page.getByRole('dialog', { name: 'Plays on' });
@@ -106,12 +125,15 @@ test('schedule a playlist for a group, see its week, and publish it to the scree
   await dialog.getByLabel('First date').fill('2030-02-01');
   await dialog.getByLabel('Last date').fill('2030-01-01');
   await expect(dialog.getByRole('alert')).toHaveText('The last date is before the first.');
-  await expect(dialog.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+  // Not sent, so Done would lose it: only Discard changes closes the dialog now (#366).
+  await expect(dialog.getByRole('button', { name: 'Discard changes' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Done' })).toHaveCount(0);
   await dialog.getByLabel('First date').fill('');
   await dialog.getByLabel('Last date').fill('');
   await axe(page);
   await shots(page, '51-schedule-entry-dialog');
-  await dialog.getByRole('button', { name: 'Save draft' }).click();
+  // It saves itself (#366); Done sends what is still waiting and closes once it is saved.
+  await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(toastSays('Scheduled, as a draft')).toBeVisible();
 
   const entries = page.getByRole('region', { name: 'Entries' }).getByRole('listitem');
@@ -141,7 +163,7 @@ test('schedule a playlist for a group, see its week, and publish it to the scree
 test('take the screens over: the screen cuts in at once, and goes back when it ends', async () => {
   await page.getByRole('button', { name: 'Take over screens' }).click();
   const dialog = page.getByRole('dialog', { name: 'Take over screens' });
-  await dialog.getByLabel('Playlist').selectOption({ label: 'Flash sale' });
+  await choose(dialog.getByRole('combobox', { name: 'Playlist' }), 'Flash sale');
   await axe(page);
   await shots(page, '53-schedule-takeover-dialog');
   await dialog.getByRole('button', { name: 'Take over now' }).click();
@@ -205,10 +227,12 @@ test('a create whose answer was lost, saved again, makes one entry, and a takeov
   await loseFirstAnswer('save_schedule_entry');
   await page.getByRole('button', { name: 'Schedule a playlist' }).click();
   const dialog = page.getByRole('dialog', { name: 'Schedule a playlist' });
-  await dialog.getByLabel('Playlist').selectOption({ label: 'Breakfast' });
-  await dialog.getByRole('button', { name: 'Save draft' }).click();
+  await choose(dialog.getByRole('combobox', { name: 'Playlist' }), 'Breakfast');
+  // Its autosave's answer is lost: the dialog says so, keeps the edit, and Try again sends it with the same key.
   await expect(dialog.getByRole('alert')).toContainText('Could not reach SignForge');
-  await dialog.getByRole('button', { name: 'Save draft' }).click();
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(dialog.getByRole('status')).toContainText('Saved');
+  await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(toastSays('Scheduled, as a draft')).toBeVisible();
   await expect(dialog).toBeHidden();
   expect(await count('entries')).toBe(entriesBefore + 1);
@@ -216,7 +240,7 @@ test('a create whose answer was lost, saved again, makes one entry, and a takeov
   await loseFirstAnswer('start_takeover');
   await page.getByRole('button', { name: 'Take over screens' }).click();
   const takeover = page.getByRole('dialog', { name: 'Take over screens' });
-  await takeover.getByLabel('Playlist').selectOption({ label: 'Flash sale' });
+  await choose(takeover.getByRole('combobox', { name: 'Playlist' }), 'Flash sale');
   await takeover.getByRole('button', { name: 'Take over now' }).click();
   await expect(takeover.getByRole('alert')).toContainText('Could not reach SignForge');
   await takeover.getByRole('button', { name: 'Take over now' }).click();
@@ -233,7 +257,7 @@ test('pick one screen by typing part of its name, keyboard only; the picker fill
   await hydrated(page);
   await page.getByRole('button', { name: 'Schedule a playlist' }).click();
   const dialog = page.getByRole('dialog', { name: 'Schedule a playlist' });
-  await dialog.getByLabel('Playlist').selectOption({ label: 'Breakfast' });
+  await choose(dialog.getByRole('combobox', { name: 'Playlist' }), 'Breakfast');
   await dialog.getByRole('combobox', { name: 'Plays on' }).focus();
   await page.keyboard.press('Enter');
   const picker = page.getByRole('dialog', { name: 'Plays on' });
@@ -274,19 +298,19 @@ test('pick one screen by typing part of its name, keyboard only; the picker fill
   await expect(picker).toBeHidden();
   await expect(plays).toHaveText('Front window');
   // The dialog is taller than a phone: its actions stay in view as its fields scroll (#253).
-  for (const name of ['Cancel', 'Save draft']) await expect(dialog.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole('button', { name: 'Done' })).toBeInViewport({ ratio: 1 });
   // And a field focused under them scrolls clear of them, not behind (WCAG 2.4.11).
   const priority = dialog.getByLabel('Priority');
   await priority.focus();
   await expect(priority).toBeFocused();
-  const footerTop = async () => await dialog.getByRole('button', { name: 'Cancel' }).evaluate((b) => b.parentElement!.getBoundingClientRect().top);
+  const footerTop = async () => await dialog.getByRole('button', { name: 'Done' }).evaluate((b) => b.parentElement!.getBoundingClientRect().top);
   await expect
     .poll(async () => ((await priority.boundingBox())?.y ?? Infinity) + ((await priority.boundingBox())?.height ?? 0) <= (await footerTop()))
     .toBe(true);
   await shots(page, '57-schedule-dialog-phone');
   await page.setViewportSize({ width: 1280, height: 720 });
 
-  await dialog.getByRole('button', { name: 'Save draft' }).click();
+  await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(toastSays('Scheduled, as a draft')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Entries' }).getByRole('listitem').filter({ hasText: 'Front window · Always' })).toHaveCount(1);
 });
@@ -345,7 +369,7 @@ test('play a new playlist on this screen from its page, see what it will play, r
   await page.getByRole('button', { name: 'Play on this screen…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Schedule a playlist' });
   await expect(dialog.getByRole('combobox', { name: 'Plays on' })).toHaveText('Front window');
-  await dialog.getByLabel('Playlist').selectOption({ label: 'Holiday promo' });
+  await choose(dialog.getByRole('combobox', { name: 'Playlist' }), 'Holiday promo');
   // As drafted, Flash sale's noon wins too; after Save and publish, with screens' schedule, only Breakfast's morning does.
   const will = dialog.getByRole('region', { name: 'What this screen will play' });
   await expect(will.getByRole('status')).toHaveText([
@@ -391,8 +415,14 @@ test('play a new playlist on this screen from its page, see what it will play, r
   await expect(page.getByText('On 1 screen now')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Entries that play it' }).getByRole('listitem')).toHaveText([/^Front window · Always\s*Published$/]);
   await page.getByRole('button', { name: 'Schedule on screens…' }).click();
-  await expect(page.getByRole('dialog', { name: 'Schedule a playlist' }).getByLabel('Playlist')).toHaveValue(holiday);
+  await expect(page.getByRole('dialog', { name: 'Schedule a playlist' }).getByRole('combobox', { name: 'Playlist' })).toHaveText('Holiday promo');
   await axe(page);
   await shots(page, '59-where-it-plays');
-  await page.getByRole('dialog', { name: 'Schedule a playlist' }).getByRole('button', { name: 'Cancel' }).click();
+  // Done makes the entry it opened with, filled in whole: no edit is needed to save it (#366).
+  await page.getByRole('dialog', { name: 'Schedule a playlist' }).getByRole('button', { name: 'Done' }).click();
+  await expect(toastSays('Scheduled, as a draft')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Entries that play it' }).getByRole('listitem').filter({ hasText: 'Every screen' })).toHaveText(
+    /^Every screen · Always\s*Draft, not published$/,
+  );
 });

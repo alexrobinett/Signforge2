@@ -71,7 +71,6 @@ function PlaylistsPage() {
         </ul>
       ) : (
         <EmptyState
-          icon={section.icon}
           title={spots.length ? section.empty.title : 'Make a spot first, then a playlist'}
           action={
             !canManage ? (

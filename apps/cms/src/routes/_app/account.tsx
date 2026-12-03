@@ -90,7 +90,7 @@ function AccountPage() {
             </div>
             <ActionError at="profile" />
             <p className="text-sm text-muted-foreground" aria-live="polite">
-              {running === 'profile' ? 'Saving…' : savedAt ? saveWord('saved', savedAt) : 'Changes save as you make them.'}
+              {running === 'profile' ? 'Saving…' : savedAt ? saveWord({ kind: 'saved', at: savedAt }) : 'Changes save as you make them.'}
             </p>
           </EditorFields>
         </form>

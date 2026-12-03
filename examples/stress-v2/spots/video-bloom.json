@@ -1,0 +1,7 @@
+{
+  "name": "Bloom, 1080p30 video",
+  "kind": "video",
+  "file": "bloom-1080p30.mp4",
+  "fit": "cover",
+  "durationMs": 5000
+}

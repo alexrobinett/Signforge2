@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { png } from '@signforge/media/testing';
-import { axe, createOrg, deleteQuestionGivesFocusBack, hydrated, innerCorner, shots, signInAs, stageShows, tool } from './helpers';
+import { axe, choose, createOrg, deleteQuestionGivesFocusBack, hydrated, innerCorner, shots, signInAs, stageShows, tool } from './helpers';
 
 /** This spec's own client address, so its sign-in has its own rate limit and leaves the other specs theirs. */
 const ADDRESS = '192.0.2.130';
@@ -66,6 +66,9 @@ test('choose a template by its thumbnail, by keyboard alone, in two columns on a
   // Every base template in templates/ shows the thumbnail the player drew, from the CMS's own assets.
   await opener.click();
   await expect(radios.first()).toBeChecked();
+  // Name and Create are in view as it opens, stuck to its foot, not past the template grid (#674 C5).
+  await expect(dialog.getByLabel('Name')).toBeInViewport();
+  await expect(dialog.getByRole('button', { name: 'Create spot' })).toBeInViewport();
   // Selected without colour (#373): under forced colors the checked template card's edge is thicker than the others'.
   await page.emulateMedia({ forcedColors: 'active' });
   const cardEdge = (i: number) =>
@@ -413,7 +416,7 @@ test('make an Announcement in a look, with a QR code, and see both on the real p
   const stage = page.getByRole('region', { name: 'Live preview' });
   await expect(stage.getByRole('status')).toHaveText('Preview ready', { timeout: 30_000 });
 
-  await page.getByLabel('Look').selectOption('night');
+  await choose(page.getByRole('combobox', { name: 'Look' }), 'Night');
   await page.getByLabel('Headline').fill('Pier 9 opens Monday');
   await expect(page.getByLabel('Headline')).not.toHaveAccessibleDescription(/Sample text/);
   await expect.poll(() => stageShows(page, 'Pier 9 opens Monday'), { timeout: 10_000 }).toBe(true);
@@ -513,7 +516,7 @@ test('an Announcement with its photo off draws once the stage is in view, and th
   await page.setViewportSize({ width: 1280, height: 720 });
 
   // #359: the photo turned on says nothing under its field until Publish, then says it in words; the choice by its label.
-  await expect(page.getByLabel('Look').locator('option:checked')).toHaveText('Pop');
+  await expect(page.getByRole('combobox', { name: 'Look' })).toHaveText('Pop');
   await page.getByLabel('Show the photo').check();
   // The stage draws once back in view: it keeps the frame it drew, and says why in the same words.
   await stage.scrollIntoViewIfNeeded();

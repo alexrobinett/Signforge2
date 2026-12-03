@@ -7,12 +7,12 @@
  *
  * What a press may run is fixed when the card is made (`input`): the versions and pins it showed, never
  * what is there at the press. The card's record is kept in the org's Durable Object under a one-use
- * token (`Confirmation`, src/publish.ts); a press takes it, once, for the member it was made for,
+ * token (`Confirmation`, src/org-object.ts); a press takes it, once, for the member it was made for,
  * before it runs out, and only with the input exactly as shown. It then runs through the dispatcher as
  * the member, so their role and scopes are checked as they press, and the audit row carries the card's
  * summary (`Caller.confirmed`).
  */
-import { type OrgScope, type PlaylistRow, published } from '@signforge/db';
+import { type OrgScope, PUSH_FORMATS } from '@signforge/db';
 import {
   type Caller,
   dispatch,
@@ -25,6 +25,8 @@ import {
   orgGroups,
   permits,
   dryPublish,
+  playsOf,
+  screensReached,
   reachesScreens,
   registry,
   saveDataSourceInput,
@@ -97,46 +99,19 @@ async function screenNamed(org: OrgScope, id: unknown) {
 const screensWord = (n: number) => (n === 1 ? '1 screen' : `${n} screens`);
 const screensPlay = (n: number) => (n === 1 ? '1 screen plays' : `${n} screens play`);
 
-/** Where an entry plays, in words, and the screens it reaches now, by id, sorted: what a takeover's card binds. */
 async function reachOf(org: OrgScope, v: Row): Promise<{ words: string; screens: string[] }> {
   if (v.target === 'group') {
-    const group = await org.screenGroups.get(str(v.groupId));
+    const [group, read] = await Promise.all([org.screenGroups.get(str(v.groupId)), orgGroups(org)]);
     if (!group) throw new CardProblem(`no group ${str(v.groupId)}`);
-    // A smart group's are the screens its rule matches now (#186), as the takeover will reach them.
-    const screens = (await orgGroups(org)).screensIn(group.id);
+    const screens = screensReached(read, { target: 'group', groupId: group.id });
     return { words: `on the ${group.name} group (${screensWord(screens.length)})`, screens };
   }
   if (v.target === 'screen') {
-    const screen = await screenNamed(org, v.screenId);
-    return { words: `on ${screen.name}`, screens: [screen.id] };
+    const [screen, read] = await Promise.all([screenNamed(org, v.screenId), orgGroups(org)]);
+    return { words: `on ${screen.name}`, screens: screensReached(read, { target: 'screen', screenId: screen.id }) };
   }
-  const screens = (await org.screens.list()).map((s) => s.id).sort();
+  const screens = screensReached(await orgGroups(org), { target: 'org' });
   return { words: `on every screen (${screensWord(screens.length)})`, screens };
-}
-
-/** A playlist's spots, each at the version screens have of it (null: never published): published items, or its draft's if never published. */
-async function spotsLive(org: OrgScope, playlist: PlaylistRow): Promise<Record<string, number | null>> {
-  const items = published(playlist)?.items ?? (await org.playlists.items(playlist.id));
-  const rows = await Promise.all(items.map((id) => org.spots.get(id)));
-  return Object.fromEntries(rows.flatMap((s) => (s ? [[s.id, s.publishedVersion]] : [])));
-}
-
-/**
- * What a publish would do, worked out as it would, writing nothing: what a publish card shows and a press is held to. A spot
- * still holding its template's sample text (#360, #392) is named, exactly as the publish would refuse it (`dryPublish`).
- */
-async function publishSees(org: OrgScope, pins: DraftPin[], now: number) {
-  const { result: dry, samples } = await dryPublish(org, { hash: sha256Hex, now: new Date(now) }, pins, false);
-  return {
-    dry,
-    samples,
-    // The screens it would switch, the default and the brand kits their manifests are compiled with: the publish's guards.
-    held: {
-      ifScreens: dry.screens.flatMap((x) => (x.manifest && x.manifest.id !== x.current ? [x.screenId] : [])).sort(),
-      ifDefault: dry.read.defaultPlaylist,
-      ifBrand: dry.brand,
-    },
-  };
 }
 
 /** Each draft pinned, at the version read now, by its name: what the card shows is what a press publishes. */
@@ -183,15 +158,16 @@ export const CONFIRMABLE: Readonly<Record<string, Confirmable>> = {
       // What it would change, worked out as the publish would, writing nothing: the screens it reaches, and what it holds
       // back. A spot still holding its template's sample text (#360, #392) is listed on the card, exactly as the publish
       // would refuse it, and acknowledged by the press: the model's own allowSample, which an agent may not give, is never taken.
-      let seen: Awaited<ReturnType<typeof publishSees>>;
+      let seen: Awaited<ReturnType<typeof dryPublish>>;
       try {
-        seen = await publishSees(org, pins, at.now);
+        seen = await dryPublish(org, { hash: sha256Hex, now: new Date(at.now) }, { pins });
       } catch (err) {
         if (err instanceof ToolError) throw new CardProblem(err.message, { cause: err });
         throw err;
       }
-      const { dry, held, samples } = seen;
-      const reach = held.ifScreens.length;
+      const { result: dry, samples } = seen;
+      const { holds } = dry;
+      const reach = holds.screens.length;
       const { allowSample: _theirs, ...asked } = called;
       return {
         // Every constraint the model gave, as it gave them (its ifDefault, #393, else the default now), with the pins at the
@@ -199,7 +175,9 @@ export const CONFIRMABLE: Readonly<Record<string, Confirmable>> = {
         // commit: the screens it switches, the default and the brand kits (#386's guards). Any changed since refuses the press.
         input: {
           ...asked,
-          ...held,
+          ifScreens: holds.screens,
+          ifDefault: holds.defaultPlaylist,
+          ifBrand: holds.brand,
           ...(called.ifDefault !== undefined ? { ifDefault: called.ifDefault } : {}),
           drafts: pins,
           ...(samples.length ? { allowSample: samples.map((x) => ({ spotId: x.id, version: x.version, fields: x.fields })) } : {}),
@@ -252,20 +230,18 @@ export const CONFIRMABLE: Readonly<Record<string, Confirmable>> = {
       const starts = called.startsAt ? Date.parse(str(called.startsAt)) : at.now;
       // Its playlist, and that playlist's spots, published with it if never published: it cannot play without them.
       const fresh = playlist.publishedJson === null;
-      const spots = await spotsLive(org, playlist);
-      const unpublished = fresh ? (await Promise.all(Object.keys(spots).map((id) => org.spots.get(id)))).filter((s) => s && s.publishedJson === null) : [];
+      const [items, spotRows] = await Promise.all([org.playlists.items(playlist.id), org.spots.list()]);
+      const plays = playsOf({ spots: spotRows, items: new Map([[playlist.id, items]]) }, playlist);
+      const unpublished = fresh ? spotRows.filter((s) => Object.hasOwn(plays.spots, s.id) && s.publishedJson === null) : [];
       const also = fresh
-        ? [
-            { kind: 'playlist', id: playlist.id, version: playlist.rowVersion },
-            ...unpublished.map((s) => ({ kind: 'spot', id: s?.id, version: s?.rowVersion })),
-          ]
+        ? [{ kind: 'playlist', id: playlist.id, version: playlist.rowVersion }, ...unpublished.map((s) => ({ kind: 'spot', id: s.id, version: s.rowVersion }))]
         : [];
       // What the card pins is its own: the model's with is not taken.
       const { action: _action, with: _with, ...start } = called;
       const reach = await reachOf(org, called);
       return {
         // What it plays, on which screens: the press holds the tool to them through its commit (#408).
-        input: { start, with: also, reach: reach.screens, plays: { playlist: playlist.publishedVersion, spots } },
+        input: { start, with: also, reach: reach.screens, plays },
         card: {
           title: 'Take over screens',
           lines: [
@@ -460,13 +436,16 @@ export const CONFIRMABLE: Readonly<Record<string, Confirmable>> = {
     tools: ['save_data_source'],
     input: ofRegistry('save_data_source'),
     description: describedAs('save_data_source'),
-    needsPublish: (called) => (called.dataSourceId === undefined ? called.format === 'provider' : reachesScreens(called)),
+    needsPublish: (called) => (called.dataSourceId === undefined ? called.connectionId !== undefined : reachesScreens(called)),
     async make(org, called) {
       // Refused now, not at the press, when the press could only be refused (#507).
       const refuse = (refused: ToolError | undefined) => {
         if (refused) throw new CardProblem(refused.message, { cause: refused });
       };
       const asked = saveDataSourceInput.parse(called);
+      // A push source's keys would be a model's idea of random, kept in the chat; a person's browser makes them.
+      if (PUSH_FORMATS.some((f) => f === asked.format) || asked.ingestToken !== undefined || asked.signingSecret !== undefined)
+        throw new CardProblem("a push source's keys are made in the browser: add it, or rotate its keys, on the Integrations page");
       refuse(sourceRefusal(asked));
       if (called.dataSourceId === undefined) {
         const minutes = Math.max(1, Math.round(Number(called.refreshS ?? 60) / 60));
@@ -488,7 +467,7 @@ export const CONFIRMABLE: Readonly<Record<string, Confirmable>> = {
       }
       const source = await org.dataSources.get(str(called.dataSourceId));
       if (!source) throw new CardProblem(`no data source ${str(called.dataSourceId)}`);
-      refuse(sourceRefusal(asked, source.format));
+      refuse(sourceRefusal(asked, source));
       return {
         input: { ...called, ifVersion: source.rowVersion },
         withheld: resourceLines(called),

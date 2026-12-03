@@ -16,29 +16,38 @@
  */
 import { SYSTEM_KEYS } from '@signforge/compiler/selector';
 import { ruleOf } from './memberships';
-import { reaches, targetIdOf } from '@signforge/compiler/schedule';
 import type { ScreenManifest } from '@signforge/contract';
-import { published, rollbackOpen, STORAGE_GRACE_MS, type OrgScope, type ScheduleEntryRow, type StoredManifest } from '@signforge/db';
+import { published, rollbackOpen, STORAGE_GRACE_MS, type OrgScope, type StoredManifest } from '@signforge/db';
 import { manifestPhotoSources } from '@signforge/player-core';
 import { z } from 'zod';
 import { clearOfSweep } from './assets';
-import { madeBySpotEditor } from './data-sources';
+import { madeBySpotEditor, placeSourcesOf } from '@signforge/compiler/weather';
 import { sha256Hex } from './dispatch';
-import { id } from './fields';
 import { parseHeartbeat } from './heartbeat';
 import { defaultConflict } from './playlists';
-import { keysetPage, pageInput } from './paging';
-import { groupMoves, loadOrg, publishOrg, readTargets, recordTargets, type DraftKind, type DraftPin, type OrgGraph, type SampleAck } from './publishing';
-import { AIMED, aimed, entryView, missingAim, takeoverFields, takeoverOf } from './schedule';
+import { keysetPage } from './paging';
+import {
+  groupMoves,
+  loadOrg,
+  playsOf,
+  publishOrg,
+  readTargets,
+  recordTargets,
+  screensReached,
+  type DraftKind,
+  type PublishAsk,
+  type PublishHolds,
+  type SampleAck,
+} from './publishing';
+import { entryView, missingAim, takeoverOf } from './schedule';
 import { manifestKey } from './r2';
 import { outcomeOf, tally } from './rollout';
 import { screenState } from './screen-state';
 import { stateInput } from './screens';
 import { unreachableAfterMs } from './settings';
 import { defineTool, isAgent, notFound, ToolError, type Actor, type ToolContext } from './tool';
-import { draftRef, outputs, publishChanges, type publishOutput, type ToolOutput } from './outputs';
-
-const SHA256 = /^[0-9a-f]{64}$/;
+import { outputs, publishChanges, type publishOutput, type ToolOutput } from './outputs';
+import { inputs, takeoverInput, takeoverRules } from './inputs';
 
 const publishManifestToScreen = defineTool({
   name: 'publish_manifest_to_screen',
@@ -49,10 +58,7 @@ const publishManifestToScreen = defineTool({
   mutates: true,
   // A developer's path (`sf push`, /admin), which act as the system: no agent pushes a raw manifest (#345).
   people: true,
-  input: z.object({
-    screenId: id('screen'),
-    manifestId: z.string().regex(SHA256, 'not a manifest id (64 lowercase hex characters)').describe("The manifest's id, the SHA-256 in its `id` field"),
-  }),
+  input: inputs.publish_manifest_to_screen,
   output: outputs.publish_manifest_to_screen,
   example: { screenId: 'scr_example', manifestId: '0'.repeat(64) },
   target: (input) => ({ kind: 'screen', id: input.screenId }),
@@ -83,8 +89,8 @@ const publishManifestToScreen = defineTool({
       write({ row: undefined, writes: org.storage.stage.notDeleted(files, now) });
       write(org.storage.stage.index([{ screenId: screen.id, id: input.manifestId, files }], Date.now()));
       write({ row: undefined, writes: org.storage.stage.manifestsStored([at], since, since) });
-      // The sources it shows photos for, beside it, so the feed poller reads no manifest (#486).
-      write(org.screens.stage.setDesiredManifest(screen.id, input.manifestId, manifestPhotoSources(manifest)));
+      // The sources it shows photos for, beside it, so the feed poller reads no manifest (#486), and the place sources it reads (#241).
+      write(org.screens.stage.setDesiredManifest(screen.id, input.manifestId, manifestPhotoSources(manifest), placeSourcesOf(manifest)));
       // The screen's socket carries it at once; its next sync would anyway.
       notify((screens) => screens.manifest(screen.id, input.manifestId));
     }
@@ -116,11 +122,12 @@ function sourcesIn(json: string | null | undefined): string[] {
  * Stage a publish's record and its screens' switches, and queue telling the screens: the part of
  * a publish and a roll back that is the same. The caller has staged the move of the revision.
  * `photoSources`: what each manifest shows photos for (`manifestPhotoSources`, #486), null if not known.
+ * `placeSources`: the place sources it reads (`placeSourcesOf`, #241), kept while it is a screen's desired or previous manifest.
  */
 async function switchScreens(
   ctx: Pick<ToolContext<unknown>, 'org' | 'actor' | 'write' | 'notify'>,
   revision: number,
-  rows: { screenId: string; manifestId: string; photoSources: string[] | null }[],
+  rows: { screenId: string; manifestId: string; photoSources: string[] | null; placeSources: string[] }[],
   restoresId?: string,
   changes?: PublishView['changes'],
   targetsJson: string | null = null,
@@ -135,66 +142,37 @@ async function switchScreens(
   );
   const switched = rows.map(({ screenId, manifestId }) => ({ screenId, manifestId }));
   write(org.publishes.stage.addScreens(made.id, switched));
-  for (const r of rows) write(org.screens.stage.setDesiredManifest(r.screenId, r.manifestId, r.photoSources));
+  for (const r of rows) write(org.screens.stage.setDesiredManifest(r.screenId, r.manifestId, r.photoSources, r.placeSources));
   if (rows.length) notify((screens) => screens.manifests(switched));
   return { id: made.id, revision, screens: rows.length, previousId: previous?.id ?? null };
 }
 
-/** What a publish is held to, each checked against what it compiled and guarded in its batch. */
-interface HeldTo {
-  /** An approved request's: nothing removed that it does not pin. */
-  exact?: boolean;
-  /** The brand state (`brandKits.state`) the manifests must be compiled with. */
-  brand?: string;
-  /** The default playlist the manifests must be compiled with; null: none. */
-  ifDefault?: string | null;
-  /** The screens it must switch, exactly, by id. */
-  screens?: readonly string[];
-}
-
-/**
- * A publish: promote the chosen drafts (all with `drafts` undefined), delete the `end` entries,
- * compile every screen, store and switch the changed ones. `publish`, `takeover`, and an
- * approved request. `held`: what it may publish only while it is still so (`HeldTo`), each held to
- * the commit. `added`: entries staged before this in the call's batch (`takeover`'s publish).
- * `loaded`: the org as the caller read it to check what it holds the publish to (`takeover`'s card guards).
- */
-export async function runPublish(
-  ctx: ToolContext<unknown>,
-  drafts: readonly DraftPin[] | undefined,
-  end: readonly string[] = [],
-  held: HeldTo = {},
-  allowSample: readonly SampleAck[] = [],
-  added: readonly ScheduleEntryRow[] = [],
-  loaded?: OrgGraph,
-): Promise<ToolOutput<'publish'>> {
+export async function runPublish(ctx: ToolContext<unknown>, ask: PublishAsk, shown: Partial<PublishHolds> = {}): Promise<ToolOutput<'publish'>> {
   const { org, blobs, write } = ctx;
-  const { brand, ifDefault, screens: switching } = held;
-  const result = await publishOrg(org, { hash: sha256Hex, now: new Date() }, drafts, end, held.exact ?? false, allowSample, added, loaded);
-  // The brand kits as compiled, not as read again: a kit changed and changed back while it compiled
-  // would pass a second read, and its batch then guards the very rows the manifests were made from.
-  if (brand !== undefined && result.brand !== brand)
+  const result = await publishOrg(org, { hash: sha256Hex, now: new Date() }, ask);
+  const { holds } = result;
+  // Against what it compiled, never a second read: a kit or the default changed and changed back while it compiled
+  // would pass a read, and its manifests were made from the other.
+  if (shown.brand !== undefined && holds.brand !== shown.brand)
     throw new ToolError('conflict', 'the brand kits have changed since this was asked for, and would go live with it: ask again', { brand: true });
-  // `ifDefault` against the default as compiled, not as read before: one switched and switched back
-  // while it compiled would pass a check made first, and its manifests fall back to the other.
-  const moved = ifDefault === undefined ? undefined : defaultConflict(result.read.defaultPlaylist, ifDefault);
+  const moved = shown.defaultPlaylist === undefined ? undefined : defaultConflict(holds.defaultPlaylist, shown.defaultPlaylist);
   if (moved) throw moved;
-  const switches = result.screens.flatMap((s) => (s.manifest && s.manifest.id !== s.current ? [s.screenId] : [])).sort();
-  if (switching !== undefined && switches.join(',') !== [...switching].sort().join(','))
-    throw new ToolError('conflict', 'the screens this publish would switch have changed since they were shown: ask again', { screens: switches });
+  if (shown.screens !== undefined && holds.screens.join(',') !== [...shown.screens].sort().join(','))
+    throw new ToolError('conflict', 'the screens this publish would switch have changed since they were shown: ask again', { screens: holds.screens });
   // The brand state's, the default's and the screens' guards go with the batch whether or not anything else is written.
   write({ row: undefined, writes: result.keptCleared });
-  if (brand !== undefined) write(org.brandKits.stage.unchanged(result.brand));
-  if (ifDefault !== undefined) write(org.settings.stage.defaultIs(ifDefault));
+  if (shown.brand !== undefined) write(org.brandKits.stage.unchanged(holds.brand));
+  if (shown.defaultPlaylist !== undefined) write(org.settings.stage.defaultIs(shown.defaultPlaylist));
   // The screens as compiled: one added or deleted before the batch fails it, and the publish runs again from a fresh read.
-  if (switching !== undefined) write(org.screens.stage.are(result.read.screens.map((s) => s.id)));
+  if (shown.screens !== undefined) write(org.screens.stage.are(result.read.screens.map((s) => s.id)));
+  const switched = new Set(holds.screens);
   const screens = result.screens.map((s) => ({
     screenId: s.screenId,
-    outcome: !s.manifest ? ('failed' as const) : s.manifest.id === s.current ? ('unchanged' as const) : ('updated' as const),
+    outcome: !s.manifest ? ('failed' as const) : switched.has(s.screenId) ? ('updated' as const) : ('unchanged' as const),
     problems: s.problems,
   }));
   const report = { promoted: result.drafts.promoted, held: result.drafts.held, removed: result.drafts.removed, madeDefault: result.madeDefault, screens };
-  const changed = result.screens.flatMap((s) => (s.manifest && s.manifest.id !== s.current ? [s.manifest] : []));
+  const changed = result.switching.map((s) => s.manifest);
   // Stored again below: refused while the storage sweep deletes one of them, or if it deleted one after now (#235).
   const since = Date.now();
   const stored = changed.map((m) => ({ screenId: m.screen.id, manifestId: m.id }));
@@ -206,7 +184,7 @@ export async function runPublish(
   const pinGuards = { row: undefined, writes: result.pinGuards };
   if (!result.drafts.promoted.length && !changed.length) {
     write(removals);
-    if (held.exact || result.removals.length || result.keptCleared.length) write(pinGuards);
+    if (ask.exact || result.removals.length || result.keptCleared.length) write(pinGuards);
     return { publish: null, ...report, removedDataSources: [] };
   }
   write({ row: undefined, writes: result.writes });
@@ -214,6 +192,8 @@ export async function runPublish(
   // read of its guards, not after every removal's or pin's (#396, #523).
   write(removals);
   write(pinGuards);
+  // The place sources its manifests name (#241), made if new.
+  write(org.dataSources.places.stage.put([...result.places.values()]));
   // What the manifests it stores name, for the storage sweep to keep (#235), and held to the commit: a file of an asset
   // deleted while this compiled refuses the batch, and the publish runs again from a fresh read (review of #429).
   const files = [...new Set(changed.flatMap((m) => Object.keys(m.files)))];
@@ -268,13 +248,16 @@ export async function runPublish(
   const made = await switchScreens(
     ctx,
     result.revision + 1,
-    changed.map((m) => ({ screenId: m.screen.id, manifestId: m.id, photoSources: manifestPhotoSources(m) })),
+    changed.map((m) => ({ screenId: m.screen.id, manifestId: m.id, photoSources: manifestPhotoSources(m), placeSources: placeSourcesOf(m) })),
     undefined,
     changes,
     // Whom each group reached, as this publish resolved them (#187), with its row in the same batch.
     recordTargets(result.graph),
     latest ?? null,
   );
+  // After the switches: the place sources no screen's manifest or the one before it reads go, snapshots and all. Undo
+  // sends a screen back to the one before, and a screen that cannot compile keeps its own, so both find theirs polled.
+  write(org.dataSources.places.stage.prune());
   // Stored before the switch commits, so a screen told of a manifest can fetch it. Keyed by
   // content: one stored by a publish that then lost its commit is the same object again.
   await Promise.all(
@@ -294,17 +277,6 @@ export function peopleAllowSample(ctx: { actor: Actor; confirmed: boolean; input
   return acks;
 }
 
-/** `allowSample`'s input: the spots a `sample_text` refusal named, as it named them. */
-export const sampleAcks = z
-  .array(
-    z.object({
-      spotId: id('spot'),
-      version: z.number().int().positive().describe('The version the refusal named'),
-      fields: z.array(z.string().max(100)).max(200).describe('The fields the refusal named'),
-    }),
-  )
-  .max(500);
-
 const publish = defineTool({
   name: 'publish',
   description:
@@ -314,86 +286,21 @@ const publish = defineTool({
   mutates: true,
   partialAgents: 'only a person publishes sample text anyway (allowSample)',
   publishes: true,
-  input: z.object({
-    ifDefault: id('playlist')
-      .nullable()
-      .optional()
-      .describe('Publish only while this playlist is the default (null: while there is none); else a conflict { defaultPlaylistId }'),
-    ifBrand: z
-      .string()
-      .max(200_000)
-      .optional()
-      .describe('Publish only while the brand kits are as the publish card read them; else a conflict { brand: true }'),
-    ifScreens: z.array(id('screen')).max(5000).optional().describe('Publish only if it switches exactly these screens; else a conflict { screens }'),
-    drafts: z
-      .array(draftRef.extend({ version: z.number().int().positive().describe('The version you chose it at') }))
-      .max(500)
-      .optional()
-      .describe('Each at the version you chose it at; omit for every changed draft, [] for none'),
-    allowSample: sampleAcks
-      .optional()
-      .describe('People only: the spots a sample_text refusal named, as it named them, once a person chose to publish them anyway'),
-  }),
+  input: inputs.publish,
   output: outputs.publish,
   example: {},
-  // Behind the drawer's card, a refused press has no output (`refusedPress`): no target then.
-  target: (_input, output: { publish: { id: string } | null } | undefined) => (output?.publish ? { kind: 'publish', id: output.publish.id } : undefined),
+  target: (_input, output) => (output?.publish ? { kind: 'publish', id: output.publish.id } : undefined),
   // The default it set is a change of the org's settings: its row says so.
   auditDetail: (output) => (output.madeDefault ? { madeDefault: output.madeDefault } : undefined),
   handler: async (ctx) => {
     const { input } = ctx;
-    return runPublish(ctx, input.drafts, [], { ifDefault: input.ifDefault, brand: input.ifBrand, screens: input.ifScreens }, peopleAllowSample(ctx));
+    return runPublish(
+      ctx,
+      { pins: input.drafts, allowSample: peopleAllowSample(ctx) },
+      { defaultPlaylist: input.ifDefault, brand: input.ifBrand, screens: input.ifScreens },
+    );
   },
 });
-
-/** What `takeover` takes to publish a new one, refused with `end`. */
-const PUBLISH_ONLY = ['playlistId', 'target', 'groupId', 'screenId', 'startsAt', 'endsAt', 'with', 'ifReach', 'ifPlays'] as const;
-
-/** A takeover's input as agents are listed it. */
-const takeoverInput = {
-  action: z.enum(['publish', 'end']).describe('publish: make one and publish it; end: end one'),
-  scheduleEntryId: id('schedule entry').optional().describe('end: the takeover'),
-  playlistId: takeoverFields.playlistId.optional(),
-  target: takeoverFields.target.optional(),
-  groupId: takeoverFields.groupId,
-  screenId: takeoverFields.screenId,
-  startsAt: takeoverFields.startsAt,
-  endsAt: takeoverFields.endsAt.optional(),
-  with: z
-    .array(draftRef.extend({ version: z.number().int().positive() }))
-    .max(500)
-    .optional()
-    .describe('publish: drafts published with it, each at the version chosen: its playlist and spots, if never published'),
-};
-
-/**
- * What the agent drawer's card holds a takeover to, each checked against the org as the publish reads it and held to its
- * commit (#408). Only the card sends them, so they are not listed: `input` takes them from any caller.
- */
-const cardGuards = {
-  ifVersion: z.number().int().positive().optional().describe('end: the version read; refused with a conflict if it changed since'),
-  ifReach: z.array(id('screen')).max(5000).optional().describe('publish: the screens it plays on, by id; refused with a conflict unless still exactly these'),
-  ifPlays: z
-    .strictObject({ playlist: z.number().int().nullable(), spots: z.record(z.string(), z.number().int().nullable()) })
-    .optional()
-    .describe("publish: its playlist's and each of its spots' published version (null: never); refused with a conflict if one moved since"),
-};
-
-const takeoverShape = z.strictObject({ ...takeoverInput, ...cardGuards });
-
-/** What each action needs and refuses, on the tool's input and on the one it is listed. */
-function takeoverRules(v: Partial<z.output<typeof takeoverShape>>, ctx: z.RefinementCtx) {
-  const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
-  if (v.action === 'end') {
-    if (v.scheduleEntryId === undefined) issue('scheduleEntryId', 'end needs the takeover: scheduleEntryId');
-    for (const k of PUBLISH_ONLY) if (v[k] !== undefined) issue(k, `${k} is for publish: end takes scheduleEntryId alone`);
-    return;
-  }
-  if (v.scheduleEntryId !== undefined) issue('scheduleEntryId', 'publish makes a new takeover: scheduleEntryId is for end');
-  if (v.ifVersion !== undefined) issue('ifVersion', 'publish makes a new takeover: ifVersion is for end');
-  for (const k of ['playlistId', 'target', 'endsAt'] as const) if (v[k] === undefined) issue(k, `publish needs ${k}`);
-  if (!aimed(v)) issue('target', AIMED);
-}
 
 /** The same versions by id, whatever their order. */
 const sameVersions = (a: Readonly<Record<string, number | null>>, b: Readonly<Record<string, number | null>>) =>
@@ -407,13 +314,12 @@ const takeover = defineTool({
   minRole: 'editor',
   mutates: true,
   publishes: true,
-  input: takeoverShape.superRefine(takeoverRules),
+  input: inputs.takeover,
   // The same rules: the drawer checks the model's call against this, and a call they refuse is no card (review of #553).
   listedInput: () => z.strictObject(takeoverInput).superRefine(takeoverRules),
   output: outputs.takeover,
   example: { action: 'publish', playlistId: 'pls_example', target: 'org', endsAt: '2026-11-17T20:00:00Z' },
-  // A refused press has no output (`refusedPress`): no target then, for a new one.
-  target: (input, output: { entry?: { id: string } } | undefined) => {
+  target: (input, output) => {
     const entryId = input.scheduleEntryId ?? output?.entry?.id;
     return entryId === undefined ? undefined : { kind: 'schedule_entry', id: entryId };
   },
@@ -435,7 +341,7 @@ const takeover = defineTool({
         }
         write(org.scheduleEntries.stage.unchanged(row));
       }
-      return runPublish(ctx, [], [row.id]);
+      return runPublish(ctx, { pins: [], end: [row.id] });
     }
     // Given with publish: the input refuses it otherwise.
     const fields = { ...input, playlistId: input.playlistId!, target: input.target!, endsAt: input.endsAt! };
@@ -445,16 +351,12 @@ const takeover = defineTool({
     if (read && input.ifPlays) {
       const playlist = read.playlists.find((p) => p.id === fields.playlistId);
       if (!playlist) throw new ToolError('conflict', 'its playlist was deleted since it was shown');
-      const items = published(playlist)?.items ?? read.items.get(fields.playlistId) ?? [];
-      const spots = Object.fromEntries(read.spots.filter((s) => items.includes(s.id)).map((s) => [s.id, s.publishedVersion]));
-      if (playlist.publishedVersion !== input.ifPlays.playlist || !sameVersions(spots, input.ifPlays.spots))
+      const plays = playsOf(read, playlist);
+      if (plays.playlist !== input.ifPlays.playlist || !sameVersions(plays.spots, input.ifPlays.spots))
         throw new ToolError('conflict', `${playlist.name}, or a spot of it, was published again since it was shown`);
     }
     if (read && input.ifReach) {
-      const reach = read.screens
-        .filter((s) => reaches({ target: fields.target, targetId: targetIdOf(fields) }, { id: s.id, groups: read.groupsOf.get(s.id) ?? [] }))
-        .map((s) => s.id)
-        .sort();
+      const reach = screensReached(read, fields);
       if (reach.join(',') !== [...input.ifReach].sort().join(','))
         throw new ToolError('conflict', 'the screens it would play on have changed since they were shown', { screens: reach });
       // A screen deleted from the org, or a member added or removed, before the batch refuses it; one screen is the entry's own key.
@@ -477,7 +379,11 @@ const takeover = defineTool({
     }
     // The takeover staged first in the batch, then published with what it needs: the publish reads it as there.
     const made = write(await org.scheduleEntries.stage.insert(await takeoverOf(org, fields, Date.now())));
-    const out = await runPublish(ctx, [{ kind: 'schedule_entry', id: made.id, version: made.rowVersion }, ...(input.with ?? [])], [], {}, [], [made], read);
+    const out = await runPublish(ctx, {
+      pins: [{ kind: 'schedule_entry', id: made.id, version: made.rowVersion }, ...(input.with ?? [])],
+      added: [made],
+      loaded: read,
+    });
     // Held (its playlist not published, a check it fails): nothing is written, not even the draft.
     const held = out.held.find((h) => h.kind === 'schedule_entry' && h.id === made.id);
     if (held || !out.promoted.some((p) => p.kind === 'schedule_entry' && p.id === made.id))
@@ -496,10 +402,7 @@ const rollBackPublish = defineTool({
   minRole: 'editor',
   mutates: true,
   publishes: true,
-  input: z.object({
-    publishId: id('publish').describe('The publish to go back to'),
-    ifLatest: id('publish').optional().describe('For an undo: the publish being undone. Refused with a conflict unless it is still the latest'),
-  }),
+  input: inputs.roll_back_publish,
   output: outputs.roll_back_publish,
   example: { publishId: 'pub_example' },
   target: (input) => ({ kind: 'publish', id: input.publishId }),
@@ -535,12 +438,14 @@ const rollBackPublish = defineTool({
       throw new ToolError('conflict', `publish v${target.revision}'s manifests are no longer stored, so it can no longer be rolled back to`, { tooOld: true });
     write({ row: undefined, writes: org.storage.stage.manifestsStored(stored, now, 0) });
     write(org.publishes.stage.advance(revision));
-    // What each shows photos for (#486), read once here so the feed poller need not. One that cannot be read is not
-    // known: the poller reads it then, and finds what a screen would.
+    // What each shows photos for (#486), read once here so the feed poller need not, and the place sources it reads
+    // (#241), kept for it. One that cannot be read is not known: the poller reads it then, and finds what a screen
+    // would; a screen cannot fetch it either, so it needs no place source kept.
     const withSources = await Promise.all(
       rows.map(async (r) => {
         const obj = await blobs.get(manifestKey(org.orgId, r.screenId, r.manifestId));
-        return { ...r, photoSources: obj ? manifestPhotoSources(await obj.json<ScreenManifest>()) : null };
+        const m = obj && (await obj.json<ScreenManifest>());
+        return { ...r, photoSources: m ? manifestPhotoSources(m) : null, placeSources: m ? placeSourcesOf(m) : [] };
       }),
     );
     // Screens go back to what that publish sent, so whom its groups reached is theirs again: the next preview compares with it (review of #620).
@@ -617,7 +522,7 @@ const listPublishes = defineTool({
   scope: 'content:read',
   minRole: 'viewer',
   mutates: false,
-  input: z.object({ ...pageInput }),
+  input: inputs.list_publishes,
   output: outputs.list_publishes,
   example: {},
   handler: async ({ org, input }) => {
@@ -637,11 +542,7 @@ const getPublish = defineTool({
   scope: 'content:read',
   minRole: 'viewer',
   mutates: false,
-  input: z.object({
-    publishId: id('publish').optional().describe('Omit for the latest publish'),
-    // Every group's screen ids can be large: a page that polls the rollout leaves them out (review of #620).
-    targets: z.boolean().default(false).describe('Also return whom each group reached'),
-  }),
+  input: inputs.get_publish,
   output: outputs.get_publish,
   example: {},
   handler: async ({ org, input }) => {
@@ -681,7 +582,7 @@ const countDrafts = defineTool({
   scope: 'content:read',
   minRole: 'viewer',
   mutates: false,
-  input: z.object({}),
+  input: inputs.count_drafts,
   output: outputs.count_drafts,
   example: {},
   handler: async ({ org }) => {

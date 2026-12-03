@@ -1,10 +1,13 @@
 /**
- * The Integrations page (issue #80): the sources dialog of one kind (add a feed, change a
- * source's URL, switch a news feed's photos off or on, delete one) and connecting accounts at a provider. The sources and connections
+ * The Integrations page (issue #80): the sources dialog of one kind (add a feed or a push source, change a
+ * source's URL, make a push source's keys again, switch a news feed's photos off or on, delete one) and connecting
+ * accounts at a provider, and adding a source from one of a connection's resources (a Square location, #89). A push source's token and secret (#86) are made here, sent once, and kept in `issued`
+ * only until the person says they saved them. The sources and connections
  * themselves are Query data (src/queries/integrations.ts); each action invalidates what it changed.
  * The page's filter and search are in its URL.
  */
 import type { ConnectionView, ListedSource, SourceFormat, SourceKind } from '~/lib/integrations';
+import type { ToolOutput } from '@signforge/tools/outputs';
 import { callTool, isStale, Refusal, toolMessage } from '~/lib/tools';
 import { connectionKeys } from '~/queries/integrations';
 import { dataSourceKeys } from '~/queries/spots';
@@ -13,14 +16,23 @@ import type { SliceCreator } from './store';
 /** A new calendar's look-ahead, as `save_data_source` defaults it. */
 const DEFAULT_HORIZON_DAYS = 30;
 
-/** What the add form makes: feeds by address. Weather is made from a place, in the spot editor (#79). */
-type AddableFormat = Extract<SourceFormat, 'rss' | 'ical'>;
+/** What the add form makes: feeds by address, and push sources. Weather is made from a place, in the spot editor (#79). */
+type AddableFormat = Extract<SourceFormat, 'rss' | 'ical' | 'push' | 'push-table'>;
 
 interface NewSource {
   name: string;
   feedUrl: string;
   /** Null while the field is empty. */
   horizonDays: number | null;
+  /** A push source's: any JSON, or rows for a Menu Board. */
+  pushFormat: Extract<SourceFormat, 'push' | 'push-table'>;
+}
+
+/** A push source's keys, as just made: shown once. */
+interface IssuedKeys {
+  sourceId: string;
+  token: string;
+  secret: string;
 }
 
 interface IntegrationsState {
@@ -38,12 +50,20 @@ interface IntegrationsState {
   settingPhotos: { id: string; photos: boolean } | null;
   /** The source whose deletion is being confirmed: its address is sealed, so it cannot be had back. */
   deleting: ListedSource | null;
+  /** The keys of the push source just added or given new keys, until the person has saved them. */
+  issued: IssuedKeys | null;
+  /** The push source whose new keys are being confirmed: its old ones stop working at once. */
+  rotating: string | null;
   /** The connection whose disconnection is being confirmed: getting it back needs the provider's consent again. */
   disconnecting: ConnectionView | null;
   /** What is happening to which connection (a provider's name for a new one). */
   connecting: { id: string; doing: 'connect' | 'disconnect' } | null;
   connectError: string | null;
+  /** The connection a source is being added from, and what it can read (null while that is read); null while closed. */
+  picking: { connection: ConnectionView; resources: ConnectionResource[] | null } | null;
 }
+
+type ConnectionResource = ToolOutput<'find_connection_resources'>['resources'][number];
 
 export interface IntegrationsSlice {
   integrations: IntegrationsState;
@@ -59,6 +79,12 @@ export interface IntegrationsSlice {
   changeSourceUrl: (orgId: string, source: ListedSource) => Promise<void>;
   /** Whether screens get a news feed's story photos, sent with the version the page read. */
   setSourcePhotos: (orgId: string, source: ListedSource, photos: boolean) => Promise<void>;
+  /** Asks before a push source gets new keys; null takes the question back. */
+  askToRotateKeys: (sourceId: string | null) => void;
+  /** Gives the push source a new token and secret, sent with the version the page read; the old ones stop working. */
+  rotateKeys: (orgId: string, source: ListedSource) => Promise<void>;
+  /** The person saved the keys: they are not shown again. */
+  dismissKeys: () => void;
   /** Opens the confirmation for one source; null closes it. */
   askToDeleteSource: (source: ListedSource | null) => void;
   /** Deletes the source being confirmed. Refused while a spot binds it: the refusal says which. */
@@ -69,6 +95,10 @@ export interface IntegrationsSlice {
   askToDisconnect: (connection: ConnectionView | null) => void;
   /** Disconnects the connection being confirmed. */
   disconnect: (orgId: string) => Promise<void>;
+  /** Opens the dialog that adds a source from one of what the connection can read, read from the provider now; null closes it. */
+  pickResource: (connection: ConnectionView | null) => Promise<void>;
+  /** Adds a source reading `resource` through the connection being picked from. */
+  addResourceSource: (orgId: string, resource: ConnectionResource) => Promise<void>;
   /**
    * A dialog closed (its `onCloseAutoFocus`): focus goes back to what opened it while that can take it;
    * else, from a confirm over the Sources dialog, to that dialog (its deleted row's button is gone, or
@@ -78,12 +108,22 @@ export interface IntegrationsSlice {
   focusBack: (dialog: OpenedDialog, e: Event) => void;
 }
 
-type OpenedDialog = 'sources' | 'delete' | 'disconnect';
+type OpenedDialog = 'sources' | 'delete' | 'disconnect' | 'pick';
 
 /** The Sources dialog's element id: where focus goes from a confirm over it once its opener is gone. */
 export const SOURCES_DIALOG = 'sources-dialog';
 
-const initialNewSource: NewSource = { name: '', feedUrl: '', horizonDays: DEFAULT_HORIZON_DAYS };
+const initialNewSource: NewSource = { name: '', feedUrl: '', horizonDays: DEFAULT_HORIZON_DAYS, pushFormat: 'push' };
+
+/** 32 random bytes in base64url after `prefix`: what `save_data_source` asks of a push source's token and secret. */
+function randomKey(prefix: string): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return `${prefix}${btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')}`;
+}
+const newKeys = () => ({ token: randomKey('sfpush_'), secret: randomKey('whsec_') });
 
 const initial: IntegrationsState = {
   dialog: null,
@@ -94,10 +134,13 @@ const initial: IntegrationsState = {
   pending: false,
   error: null,
   settingPhotos: null,
+  issued: null,
+  rotating: null,
   deleting: null,
   disconnecting: null,
   connecting: null,
   connectError: null,
+  picking: null,
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -151,6 +194,19 @@ export const createIntegrationsSlice: SliceCreator<IntegrationsSlice> = (set, ge
     addSource: (orgId, format) =>
       attempt(async () => {
         const { name, feedUrl, horizonDays } = get().integrations.newSource;
+        if (format === 'push' || format === 'push-table') {
+          const { token, secret } = newKeys();
+          const { dataSource } = await callTool('save_data_source', {
+            name: name.trim() || 'Push source',
+            format,
+            ingestToken: token,
+            signingSecret: secret,
+            idempotencyKey: crypto.randomUUID(),
+          });
+          await refresh(orgId);
+          integrations((s) => ({ ...s, adding: false, newSource: initialNewSource, pending: false, issued: { sourceId: dataSource.id, token, secret } }));
+          return;
+        }
         const url = feedUrl.trim();
         await callTool('save_data_source', {
           // Never the address itself: a private calendar's is a secret, and the name is shown.
@@ -190,6 +246,21 @@ export const createIntegrationsSlice: SliceCreator<IntegrationsSlice> = (set, ge
       );
       integrations((s) => ({ ...s, settingPhotos: null }));
     },
+
+    askToRotateKeys: (rotating) => integrations((s) => ({ ...s, rotating, error: null })),
+
+    rotateKeys: (orgId, source) =>
+      attempt(
+        async () => {
+          const { token, secret } = newKeys();
+          await callTool('save_data_source', { dataSourceId: source.id, ingestToken: token, signingSecret: secret, ifVersion: source.version });
+          await refresh(orgId);
+          integrations((s) => ({ ...s, rotating: null, pending: false, issued: { sourceId: source.id, token, secret } }));
+        },
+        (err) => (isStale(err) ? 'This changed since you opened it. Close this and open it again to see it.' : toolMessage(err)),
+      ),
+
+    dismissKeys: () => integrations((s) => ({ ...s, issued: null })),
 
     askToDeleteSource: (deleting) => {
       opened('delete', deleting !== null);
@@ -238,6 +309,34 @@ export const createIntegrationsSlice: SliceCreator<IntegrationsSlice> = (set, ge
       } catch (err) {
         integrations((s) => ({ ...s, connecting: null, connectError: toolMessage(err) }));
       }
+    },
+
+    async pickResource(connection) {
+      opened('pick', connection !== null);
+      integrations((s) => ({ ...s, picking: connection && { connection, resources: null }, pending: false, error: null }));
+      if (!connection) return;
+      await attempt(async () => {
+        const { resources } = await callTool('find_connection_resources', { connectionId: connection.id });
+        // Closed, or opened on another connection, while it was read.
+        integrations((s) => (s.picking?.connection.id === connection.id ? { ...s, picking: { connection, resources }, pending: false } : s));
+      });
+    },
+
+    async addResourceSource(orgId, resource) {
+      const picking = get().integrations.picking;
+      if (!picking) return;
+      await attempt(async () => {
+        await callTool('save_data_source', {
+          name: resource.name,
+          // A Square location, the only resource added here, is a table (its adapter's format).
+          format: 'json-table',
+          connectionId: picking.connection.id,
+          resource: resource.id,
+          idempotencyKey: crypto.randomUUID(),
+        });
+        await refresh(orgId);
+        integrations((s) => ({ ...s, picking: null, pending: false }));
+      });
     },
   };
 };

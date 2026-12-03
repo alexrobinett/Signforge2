@@ -154,6 +154,15 @@ describe('a data point per call', () => {
 });
 
 describe('get_agent_grant_usage', () => {
+  it('records a kit write as needing content:publish, the right an agent lacks for it (#388)', async () => {
+    const a = await team();
+    const agent = await agentToken(a.t, a.owner, a.org.id, ['content:read', 'content:draft']);
+    const grantId = (await check(agent.access_token))!.grantId;
+    await call(agent.access_token, 'assign_brand_kit', { brandKitId: null, screenId: 'scr_any' });
+    const one = await a.owner.ok<Usage>('/api/tools/get_agent_grant_usage', { grantId });
+    expect(one.lastRefusal).toMatchObject({ tool: 'assign_brand_kit', result: 'forbidden', needs: 'content:publish' });
+  });
+
   it("returns the week's calls per grant and per org, isolated; a member sees their own agents, an owner all", async () => {
     const a = await team();
     const ownerAgent = await agentToken(a.t, a.owner, a.org.id, ['content:read', 'content:draft']);

@@ -87,11 +87,12 @@ test("a member updates a menu from today's, sees each row it changes before anyt
   await keep.click();
   const banner = page.getByRole('region', { name: 'Updated by the agent' });
   await expect(banner).toContainText('1 field changed');
-  // Exactly what the review showed: the latte dearer, its tag kept, the mocha gone, the flat white after the rest.
+  // Exactly what the review showed: the latte dearer, its tag kept, the mocha gone, the flat white after the rest. Each row
+  // gets every property the board's items have, its sold-out flag (#89) at its default.
   const kept = [
-    { name: 'Latte', description: '', price: '$4.75', tag: 'Popular' },
-    { name: 'Scone', description: '', price: '$3.00', tag: '' },
-    { name: 'Flat white', description: '', price: '$4.00', tag: '' },
+    { name: 'Latte', description: '', price: '$4.75', tag: 'Popular', soldOut: false },
+    { name: 'Scone', description: '', price: '$3.00', tag: '', soldOut: false },
+    { name: 'Flat white', description: '', price: '$4.00', tag: '', soldOut: false },
   ];
   await expect.poll(async () => (await tool(page, 'get_spot', { spotId: breakfast })).spot.data.items).toEqual(kept);
   await expect(page.locator('[data-mark="filled"]')).toHaveCount(1);

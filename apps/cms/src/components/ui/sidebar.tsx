@@ -26,7 +26,7 @@ export function SidebarMenuButton({
     <Slot.Root
       data-slot="sidebar-menu-button"
       className={cn(
-        'flex h-10 items-center gap-3 overflow-hidden rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[status=active]:bg-accent data-[status=active]:text-accent-foreground [&>svg]:size-4.5 [&>svg]:shrink-0',
+        'flex h-10 items-center gap-3 overflow-hidden rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors focus-visible:outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-3 focus-visible:ring-ring data-[status=active]:bg-accent data-[status=active]:text-accent-foreground [&>svg]:size-4.5 [&>svg]:shrink-0',
         folded && 'w-10 justify-center px-0 [&>span]:sr-only',
         className,
       )}

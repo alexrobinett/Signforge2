@@ -13,15 +13,28 @@ export type ListedSource = ToolOutput<'list_data_sources'>['dataSources'][number
 
 export type SourceFormat = ListedSource['format'];
 
-/** What the page groups sources by: their format, with a CSV and a JSON table one kind (issue #84). */
-export type SourceKind = Exclude<SourceFormat, 'csv' | 'json-table'> | 'table';
-export const kindOf = (format: SourceFormat): SourceKind => (format === 'csv' || format === 'json-table' ? 'table' : format);
+/**
+ * What the page groups sources by: their format, with a CSV and a JSON table one kind (issue #84), the two a system
+ * pushes another (#86), and those read through an account apart.
+ */
+export type SourceKind = Exclude<SourceFormat, 'csv' | 'json-table' | 'push' | 'push-table'> | 'table' | 'push' | 'provider';
+export function kindOf({ format, connectionId }: Pick<ListedSource, 'format' | 'connectionId'>): SourceKind {
+  if (connectionId !== null) return 'provider';
+  if (format === 'csv' || format === 'json-table') return 'table';
+  if (format === 'push' || format === 'push-table') return 'push';
+  return format;
+}
+
+/** A source a system pushes to (#86), never polled. */
+export const isPush = (s: Pick<ListedSource, 'format' | 'connectionId'>) => kindOf(s) === 'push';
 
 /** An account the org connected at a provider, as `list_connections` lists it; never its credentials. */
 export type ConnectionView = ToolOutput<'list_connections'>['connections'][number];
 
-/** A provider's name as people write it: `google` is Google. */
-export const providerName = (provider: string) => provider.charAt(0).toUpperCase() + provider.slice(1);
+const PROVIDER_NAMES: Record<string, string> = { 'google-calendar': 'Google Calendar' };
+
+/** A provider's name as people write it: `google-calendar` is Google Calendar, `square` Square. */
+export const providerName = (provider: string) => PROVIDER_NAMES[provider] ?? provider.charAt(0).toUpperCase() + provider.slice(1);
 
 type ConnectorState = 'built' | 'planned' | 'later';
 
@@ -33,6 +46,8 @@ export interface Connector {
   state: ConnectorState;
   /** A built connector that makes data sources: the kind of the sources it makes. */
   kind?: SourceKind;
+  /** A connector set up on a page of its own once its provider is offered here: the provider, and the page. */
+  setup?: { provider: string; to: '/integrations/google-calendar' };
 }
 
 interface ConnectorGroup {
@@ -59,19 +74,37 @@ export const CATALOGUE: ConnectorGroup[] = [
         state: 'built',
         kind: 'ical',
       },
-      planned('GC', 'Google Calendar', 'Pick calendars and rooms after signing in with Google; no public links.'),
+      {
+        mono: 'GC',
+        name: 'Google Calendar',
+        does: 'Pick calendars and rooms after signing in with Google; no public links. Into the Agenda and Room status templates.',
+        state: 'built',
+        kind: 'provider',
+        setup: { provider: 'google-calendar', to: '/integrations/google-calendar' },
+      },
       planned('365', 'Microsoft 365 / Outlook', 'Calendars and room resources from Exchange Online.'),
-      planned('GS', 'Google Sheets', 'A sheet as a menu or price list; one row per item.'),
+      {
+        mono: 'GS',
+        name: 'Google Sheets',
+        does: 'A sheet published to the web as a menu or price list, one row per item: paste its link in a Menu Board spot. Private sheets after signing in come later.',
+        state: 'built',
+      },
       { mono: '{ }', name: 'CSV or JSON URL', does: 'Any file on the web, its rows mapped onto a Menu Board’s items.', state: 'built', kind: 'table' },
       planned('AT', 'Airtable', 'A base and view as rows for menus, rotas or listings.'),
-      planned('POST', 'Webhook push', 'Your system POSTs JSON into a data source when something changes.'),
+      { mono: 'POST', name: 'Webhook push', does: 'Your system POSTs JSON into a data source when something changes.', state: 'built', kind: 'push' },
     ],
   },
   {
     name: 'Point of sale and menus',
     why: 'Prices, stock and sold-out items straight from the till.',
     items: [
-      planned('SQ', 'Square', 'Item prices and sold-out flags for menu boards.'),
+      {
+        mono: 'SQ',
+        name: 'Square',
+        does: "A location's items, prices and sold-out flags for menu boards, fresh within seconds. Connect a Square account, then add a location.",
+        state: 'built',
+        kind: 'provider',
+      },
       planned('TO', 'Toast', 'Menus, prices and 86’d items for restaurants.'),
       planned('SH', 'Shopify', 'Product prices and stock for promos.'),
       planned('CL', 'Clover', 'Inventory prices and stock levels.'),
@@ -119,7 +152,7 @@ export type Show = (typeof SHOW)[number];
 export const isShow = (v: unknown): v is Show => SHOW.some((s) => s === v);
 
 /** The sources a connector made. */
-export const sourcesOf = (c: Connector, sources: readonly ListedSource[]) => (c.kind ? sources.filter((s) => kindOf(s.format) === c.kind) : []);
+export const sourcesOf = (c: Connector, sources: readonly ListedSource[]) => (c.kind ? sources.filter((s) => kindOf(s) === c.kind) : []);
 
 /** Whether the connector passes the filter and the search. */
 export function shows(c: Connector, show: Show, q: string, sources: readonly ListedSource[]): boolean {
@@ -134,7 +167,19 @@ export function shows(c: Connector, show: Show, q: string, sources: readonly Lis
  * The format of a source, as the page names it. A plain JSON source is weather: Open-Meteo is the
  * only one the CMS makes, and agents that add another see it named so too. A JSON table is JSON.
  */
-export const KIND_WORD: Record<SourceFormat, string> = { rss: 'RSS', json: 'Weather', ical: 'iCal', csv: 'CSV', 'json-table': 'JSON', provider: 'Account' };
+export const KIND_WORD: Record<SourceFormat | 'provider', string> = {
+  rss: 'RSS',
+  json: 'Weather',
+  ical: 'iCal',
+  csv: 'CSV',
+  'json-table': 'JSON',
+  provider: 'Account',
+  push: 'Push',
+  'push-table': 'Push',
+};
+
+/** A source's format as the page names it, one read through an account as that. */
+export const kindWord = (s: Pick<ListedSource, 'format' | 'connectionId'>) => KIND_WORD[s.connectionId !== null ? 'provider' : s.format];
 
 const NOUN: Record<SourceKind, [one: string, many: string]> = {
   rss: ['feed', 'feeds'],
@@ -142,6 +187,7 @@ const NOUN: Record<SourceKind, [one: string, many: string]> = {
   ical: ['calendar', 'calendars'],
   table: ['file', 'files'],
   provider: ['source', 'sources'],
+  push: ['source', 'sources'],
 };
 
 /** "2 feeds", "1 calendar · failing": a built connector's sources, counted. */
@@ -149,6 +195,35 @@ export function connectedWords(kind: SourceKind, sources: readonly ListedSource[
   const [one, many] = NOUN[kind];
   const failing = sources.some((s) => s.failures > 0);
   return `${sources.length} ${sources.length === 1 ? one : many}${failing ? ' · failing' : ''}`;
+}
+
+/** Why a signed push was refused (apps/api src/data/ingest.ts), as what the system sent. */
+function pushFailureWords(code: string | null): string {
+  switch (code) {
+    case 'malformed':
+      return 'sent a body that is not JSON';
+    case 'not-a-table':
+      return 'sent no list of objects at its path';
+    case 'too-large':
+      return 'sent more than a screen may hold';
+    case 'unfit':
+      return 'sent data that does not fit the spots using it';
+    case 'missing-column':
+      return 'sent rows without a column a spot uses';
+    // Refused before its data was read (#724).
+    case 'signature':
+      return 'sent a push whose signature does not match its signing secret';
+    case 'clock':
+      return 'sent a push without a SignForge-Timestamp, or one more than 5 minutes behind the time or 30 s ahead of it';
+    case 'content-type':
+      return 'sent a body not marked application/json';
+    case 'rate-limited':
+      return 'pushed more than 60 times a minute';
+    case null:
+      return 'sent data SignForge refused';
+    default:
+      return `sent data SignForge refused (${code})`;
+  }
 }
 
 /** Why a poll failed, from the poller's category (`PollError` in apps/api), as what the feed does. */
@@ -179,12 +254,16 @@ function failureWords(code: string | null): string {
       return 'no longer has a column a spot uses';
     case 'not-a-table':
       return 'is not a list of objects at its path';
+    case 'sheet-not-published':
+      return 'is a Google Sheet that is no longer published to the web';
     case 'sealed-url':
       return 'has an address SignForge can no longer read';
     case 'needs-reconnect':
       return 'needs its account connected again';
     case 'disconnected':
       return 'reads through an account that was disconnected';
+    case 'wrong-format':
+      return 'was made in another format than its account gives';
     case null:
       return 'fails its check';
     default:
@@ -210,6 +289,13 @@ export function clockTime(at: number, { timezone, locale, now }: Clock): string 
 
 /** The source's state in a few words, for its row: its last good time, or that it is waiting or failing. */
 export function sourceState(s: ListedSource, clock: Clock): { word: string; tone: 'ok' | 'waiting' | 'failing' } {
+  if (isPush(s)) {
+    if (s.failures > 0) {
+      const last = s.pushRefusedAt === null ? '' : `, last ${clockTime(s.pushRefusedAt, clock)}`;
+      return { word: `refused ${s.failures}×${last}`, tone: 'failing' };
+    }
+    return s.lastCheckedAt === null ? { word: 'no push yet', tone: 'waiting' } : { word: `last push ${clockTime(s.lastCheckedAt, clock)}`, tone: 'ok' };
+  }
   if (s.failures > 0) return { word: `failed ${s.failures}×`, tone: 'failing' };
   if (s.lastCheckedAt === null || s.nextPollAt === null) return { word: 'checking', tone: 'waiting' };
   return { word: clockTime(s.lastCheckedAt, clock), tone: 'ok' };
@@ -222,8 +308,15 @@ export function sourceState(s: ListedSource, clock: Clock): { word: string; tone
  * calendar's minutes, or a day: `keepsFor`) and plays the spots' fallback values, and so does the sentence.
  */
 export function failingWords(s: ListedSource, clock: Clock): string {
-  const what = `The ${s.name} ${s.format === 'json' ? 'forecast' : NOUN[kindOf(s.format)][0]} ${failureWords(s.lastError)}`;
-  const checks = s.failures === 1 ? 'its last check failed' : `its last ${s.failures} checks failed`;
+  const push = isPush(s);
+  const what = `The ${s.name} ${s.format === 'json' && s.connectionId === null ? 'forecast' : NOUN[kindOf(s)][0]} ${push ? pushFailureWords(s.lastError) : failureWords(s.lastError)}`;
+  const checks = push
+    ? s.failures === 1
+      ? 'its last push was refused'
+      : `its last ${s.failures} pushes were refused`
+    : s.failures === 1
+      ? 'its last check failed'
+      : `its last ${s.failures} checks failed`;
   const meanwhile =
     s.lastCheckedAt === null
       ? 'Its spots show their fallback values until a check succeeds.'
@@ -241,7 +334,8 @@ export const FIX_WORD = { rss: 'Fix the feed URL', ical: 'Fix the iCal URL', csv
  * in the spot editor, which names and reuses it by them, so a typed address would make it serve
  * another place.
  */
-export const hasAddress = (s: Pick<ListedSource, 'format'>): s is { format: keyof typeof FIX_WORD } => s.format in FIX_WORD;
+export const hasAddress = <S extends Pick<ListedSource, 'format' | 'connectionId'>>(s: S): s is S & { format: keyof typeof FIX_WORD } =>
+  s.connectionId === null && s.format in FIX_WORD;
 
 /** Where the page came back from a provider's consent (the API's callback), in words; null for none. */
 export function connectionNotice(search: { connected?: string; connectionError?: string }, connections: readonly ConnectionView[]): string | null {
@@ -276,3 +370,25 @@ export const weatherFixWords = (s: Pick<ListedSource, 'id'>) =>
   s.id.startsWith('weather-')
     ? 'The forecast service is not answering. SignForge keeps checking it; there is nothing to change here.'
     : 'To fix it, choose the place again in a weather spot that uses it.';
+
+/** Where a system pushes to a source (#86): the API's route on this site's address. */
+export const ingestUrl = (origin: string, sourceId: string) => `${origin}/v1/ingest/${encodeURIComponent(sourceId)}`;
+
+/**
+ * A push to the source as a shell script, the signature recipe included (packages/tools README, Push sources): its
+ * token and secret from the environment, never written into the page.
+ */
+export function pushExample(origin: string, s: Pick<ListedSource, 'id' | 'format'>): string {
+  const body = s.format === 'push-table' ? '[{"Item":"Soup","Price":"4.50"}]' : '{"message":"Hello"}';
+  return [
+    `BODY='${body}'`,
+    'TS=$(date +%s)',
+    `SIG=$(printf '%s.%s' "$TS" "$BODY" | openssl dgst -sha256 -hmac "$SIGNING_SECRET" | sed 's/^.* //')`,
+    `curl -X POST '${ingestUrl(origin, s.id)}' \\`,
+    `  -H "Authorization: Bearer $INGEST_TOKEN" \\`,
+    `  -H 'Content-Type: application/json' \\`,
+    `  -H "SignForge-Timestamp: $TS" \\`,
+    `  -H "SignForge-Signature: v1=$SIG" \\`,
+    `  --data "$BODY"`,
+  ].join('\n');
+}

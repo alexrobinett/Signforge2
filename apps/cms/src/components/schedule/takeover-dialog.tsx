@@ -3,7 +3,7 @@
  * time at most a day away, above every schedule entry. Sent at once: screens end the spot on
  * screen and play it, and drop it on time, offline too.
  */
-import { LoaderCircleIcon } from 'lucide-react';
+import { LoaderCircleIcon, RotateCwIcon } from 'lucide-react';
 import { useId, type SubmitEvent } from 'react';
 import { Button } from '~/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog';
@@ -11,7 +11,8 @@ import { Input } from '~/components/ui/input';
 import type { PlaylistView } from '~/lib/playlists';
 import type { GroupView, ScreenView } from '~/lib/screen-types';
 import { useAppStore } from '~/state/provider';
-import { DIALOG, firstDefaultOf } from '~/state/schedule';
+import { DIALOG, firstDefaultOf, takeoverConflict } from '~/state/schedule';
+import { draftError } from '~/state/versioned-draft';
 import { FirstDefaultChoice, UnpublishedDefault } from './first-default-note';
 import { PlaylistField } from './playlist-field';
 import { TargetPicker } from './target-picker';
@@ -50,10 +51,15 @@ export function TakeoverDialog({
   const edit = useAppStore((s) => s.editTakeover);
   const start = useAppStore((s) => s.startTakeover);
   const close = useAppStore((s) => s.closeScheduleDialog);
+  const reload = useAppStore((s) => s.reloadTakeover);
+  const conflict = useAppStore((s) => takeoverConflict(s.schedule));
   const id = useId();
   // A dialog opened in another org is not this page's.
   if (draft?.orgId !== orgId) return null;
-  const { edit: d, pending: saving, error } = draft;
+  const { edit: d, state } = draft;
+  const saving = state.kind === 'saving';
+  const stale = state.kind === 'stale';
+  const error = stale ? conflict : draftError(state);
   const problem = takeoverProblem(d, now);
 
   function submit(e: SubmitEvent) {
@@ -89,15 +95,20 @@ export function TakeoverDialog({
           />
           <UnpublishedDefault playlists={playlists} checked={d.publishDefault === true} onChange={(publishDefault) => edit({ publishDefault })} />
           {(error || problem) && (
-            <div role="alert" className="text-sm text-destructive">
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
               {problem ?? error}
+              {stale && (
+                <Button type="button" variant="outline" size="sm" onClick={() => void reload(orgId)}>
+                  <RotateCwIcon aria-hidden /> Reload
+                </Button>
+              )}
             </div>
           )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={close}>
               Cancel
             </Button>
-            <Button type="submit" disabled={saving || !!problem}>
+            <Button type="submit" disabled={saving || stale || !!problem}>
               {saving && <LoaderCircleIcon className="animate-spin" aria-hidden />} Take over now
             </Button>
           </DialogFooter>

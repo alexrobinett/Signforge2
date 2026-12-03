@@ -6,6 +6,10 @@
  * A spot the agent just filled (#263) opens with its marks and a banner (src/components/spots/fill-marks.tsx).
  * Fill from a flyer updates a template spot (#264): its review takes the form's place, with the stage
  * first on a phone, until it is kept or let go (src/components/spots/fill-review.tsx).
+ * A newer approved version of its template shows a banner whose picker moves the draft to another version (#451,
+ * src/components/spots/version-move.tsx); Change version… in the ⋯ menu opens it for any other approved version, an
+ * older one too (#667). The form and stage show the move until Use version saves it or Cancel, which asks first when
+ * the move was edited (#667).
  * Delete (#242) asks first; a spot a playlist plays is refused, and the dialog links those playlists.
  * The stage's orientation, scale, brand kit and data are in the URL:
  * `?o=portrait&scale=actual&kit=<id>&data=fallback`.
@@ -24,18 +28,20 @@ import { FillBanner, UpdateBanner } from '~/components/spots/fill-marks';
 import { FillReview, FillSpotDialog } from '~/components/spots/fill-review';
 import { EDITOR, EDITOR_FORM, EDITOR_ROW, PlayerStage, STAGE_COLUMN, stageSearch, type StageSearch } from '~/components/spots/player-stage';
 import { SourceSection } from '~/components/spots/source-section';
+import { VersionBanner } from '~/components/spots/version-move';
 import { AlertDialogCancel, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '~/components/ui/alert-dialog';
 import { Button } from '~/components/ui/button';
 import { templateThumbnail } from '~/lib/template-thumbnail';
 import { cn } from '~/lib/utils';
 import { Input } from '~/components/ui/input';
-import { NativeSelect } from '~/components/ui/select';
+import { Select } from '~/components/ui/select';
 import { useCanManage, useCanPublish, useOrgId } from '~/lib/live';
 import { boundSource, typedFields } from '~/lib/live-data';
-import { draftOf, publishWord, seconds, versionsById, type SpotDraft, type SpotView } from '~/lib/spots';
+import { approvedVersions, draftOf, movingAsks, publishWord, seconds, versionPlace, versionsById, type SpotDraft, type SpotView } from '~/lib/spots';
 import { assetsQuery, brandKitsQuery, dataSourceQuery, dataSourcesQuery, spotPreviewQuery, spotQuery, templatesQuery } from '~/queries/spots';
 import { useAppStore } from '~/state/provider';
 import { spotShown } from '~/state/spot-editor';
+import { draftError } from '~/state/versioned-draft';
 
 export const Route = createFileRoute('/_app/spots/$spotId')({
   validateSearch: stageSearch,
@@ -79,19 +85,21 @@ function SpotEditor() {
   const { templates } = useSuspenseQuery(templatesQuery(orgId)).data;
   const { assets } = useSuspenseQuery(assetsQuery(orgId)).data;
   const { brandKits } = useSuspenseQuery(brandKitsQuery(orgId)).data;
-  // The stage draws the deferred orientation and kit, with the preview read for them: never one without the other.
-  const orientation = previewSearch.o ?? 'landscape';
-  const templateVersionId = spot?.templateVersionId ?? undefined;
-  const preview = useSuspenseQuery(spotPreviewQuery(orgId, { orientation, templateVersionId, brandKitId: previewSearch.kit })).data;
-
   const saved = useAppStore((s) => s.spotEditor.drafts[spotId]);
   const mine = saved?.orgId === orgId ? saved : undefined;
   // A saved draft is shown while the spot is still at the version it saved: what was typed stays, a trailing space included.
   const editing = useAppStore((s) => (spot ? spotShown(s.spotEditor, orgId, spot) : null));
-  const status = mine?.status ?? 'saved';
-  const savedAt = mine?.savedAt ?? null;
-  const saveError = mine?.error ?? null;
-  const stale = mine?.stale ?? false;
+  // A Version move being chosen (#451) is shown in its place, on the version picked.
+  const moving = useAppStore((s) => (s.versionMove.moving[spotId]?.orgId === orgId ? s.versionMove.moving[spotId] : undefined));
+  const shownDraft = moving?.edit ?? editing ?? (spot && draftOf(spot));
+  // The stage draws the deferred orientation, kit and version, with the preview read for them: never one without the other.
+  const orientation = previewSearch.o ?? 'landscape';
+  const templateVersionId = useDeferredValue(shownDraft?.templateVersionId ?? undefined);
+  const preview = useSuspenseQuery(spotPreviewQuery(orgId, { orientation, templateVersionId, brandKitId: previewSearch.kit })).data;
+  const editMove = useAppStore((s) => s.editSpotMove);
+  const state = mine?.state;
+  const saveError = state ? draftError(state) : null;
+  const stale = state?.kind === 'stale';
   const picking = useAppStore((s) => s.spotEditor.picking === 'assetId');
   const edit = useAppStore((s) => s.editSpot);
   const reload = useAppStore((s) => s.reloadSpot);
@@ -113,11 +121,14 @@ function SpotEditor() {
   const deleting = useAppStore((s) => s.spotEditor.deleting);
   const askDelete = useAppStore((s) => s.askDeleteSpot);
   const deleteSpot = useAppStore((s) => s.deleteSpot);
+  const choosing = useAppStore((s) => s.versionMove.choosing === spotId);
+  const chooseVersion = useAppStore((s) => s.chooseSpotVersion);
 
-  if (!spot) return null;
-  const draft = editing ?? draftOf(spot);
-  const version = versionsById(templates).get(templateVersionId ?? '');
-  const change = (c: (d: SpotDraft) => SpotDraft) => edit(orgId, spot.id, c);
+  if (!spot || !shownDraft) return null;
+  const draft = shownDraft;
+  const version = versionsById(templates).get(draft.templateVersionId ?? '');
+  const place = spot.kind === 'template' ? versionPlace(templates, spot.templateVersionId) : undefined;
+  const change = (c: (d: SpotDraft) => SpotDraft) => (moving ? editMove(spot.id, c) : edit(orgId, spot.id, c));
   const set = (patch: Partial<SpotDraft>) => change((d) => ({ ...d, ...patch }));
   const range = version?.manifest.duration;
   const durationBad = range ? draft.durationMs < range.minMs || draft.durationMs > range.maxMs : draft.durationMs < 1000;
@@ -128,11 +139,7 @@ function SpotEditor() {
   return (
     // Clipped, not hidden: an overflow-hidden box is a scroll container, so the review's action bar would stick to it, not the page.
     <div className={EDITOR}>
-      <EditorHeader
-        back={{ to: '/spots', label: 'Spots' }}
-        title={draft.name || spot.name}
-        about={`${what} · ${saveWord(status, savedAt)} · ${publishWord(spot)}`}
-      >
+      <EditorHeader back={{ to: '/spots', label: 'Spots' }} title={draft.name || spot.name} about={`${what} · ${saveWord(state)} · ${publishWord(spot)}`}>
         {canManage && spot.kind === 'template' && version && !reviewing && (
           <Button type="button" variant="outline" onClick={() => openFill(spotId)}>
             <SparklesIcon aria-hidden />
@@ -149,8 +156,33 @@ function SpotEditor() {
             }}
           />
         )}
-        {canManage && <EditorMoreMenu onDelete={() => askDelete(true)} />}
+        {canManage && (
+          <EditorMoreMenu
+            onDelete={() => askDelete(true)}
+            changeVersion={
+              place && approvedVersions(place.template).some((v) => v.id !== place.current.id)
+                ? { onSelect: () => chooseVersion(spotId), focus: 'spot-version' }
+                : undefined
+            }
+          />
+        )}
       </EditorHeader>
+      {place && (
+        <VersionBanner
+          orgId={orgId}
+          spotId={spotId}
+          template={place.template}
+          current={place.current}
+          newer={place.newer}
+          moving={
+            moving && version
+              ? { to: version, dropped: moving.dropped, asks: movingAsks(moving.edit, version), saving: state?.kind === 'saving', asking: moving.asking }
+              : null
+          }
+          choosing={choosing}
+          canManage={canManage}
+        />
+      )}
       <SaveAlert error={saveError} stale={stale} onReload={() => void reload(orgId, spotId)} onRetry={() => void save(spotId)} />
       {/* An agent's edit is its proposal (#116): who, what it changes, Keep or Reject. */}
       <ProposalPanel
@@ -159,7 +191,7 @@ function SpotEditor() {
         id={spotId}
         version={spot.version}
         fieldLabels={Object.fromEntries(Object.entries(version?.manifest.fields ?? {}).map(([k, f]) => [k, f.label]))}
-        unsaved={status !== 'saved'}
+        unsaved={state !== undefined && state.kind !== 'saved'}
         canDecide={canManage}
       />
       {version && <FillSpotDialog orgId={orgId} spotId={spotId} fields={version.manifest.fields} />}
@@ -199,7 +231,7 @@ function SpotEditor() {
         >
           <EditorFields disabled={!canManage}>
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="spot-name" className="font-medium">
+              <label htmlFor="spot-name" className="text-sm font-medium">
                 Name
               </label>
               <Input
@@ -262,20 +294,25 @@ function SpotEditor() {
                 </div>
                 <AssetPicker assets={assets} open={picking} onOpenChange={(o) => pick(o ? 'assetId' : null)} onPick={(a) => set({ assetId: a.id })} />
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="spot-fit" className="font-medium">
+                  <label htmlFor="spot-fit" className="text-sm font-medium">
                     Fit
                   </label>
-                  <NativeSelect id="spot-fit" value={draft.fit} onChange={(e) => set({ fit: e.target.value === 'contain' ? 'contain' : 'cover' })}>
-                    <option value="cover">Fill the screen (crops the edges)</option>
-                    <option value="contain">Show it whole (bars at the sides)</option>
-                  </NativeSelect>
+                  <Select
+                    id="spot-fit"
+                    value={draft.fit}
+                    onValueChange={(chosen) => set({ fit: chosen === 'contain' ? 'contain' : 'cover' })}
+                    options={[
+                      { value: 'cover', label: 'Fill the screen (crops the edges)' },
+                      { value: 'contain', label: 'Show it whole (bars at the sides)' },
+                    ]}
+                  />
                 </div>
               </EditorSection>
             )}
             {spot.kind === 'url' && (
               <EditorSection title="Web page">
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="spot-url" className="font-medium">
+                  <label htmlFor="spot-url" className="text-sm font-medium">
                     Address
                   </label>
                   <Input
@@ -295,7 +332,7 @@ function SpotEditor() {
             )}
             <EditorSection title="Timing">
               <div className="flex items-center justify-between gap-3">
-                <label htmlFor="spot-duration" className="font-medium">
+                <label htmlFor="spot-duration" className="text-sm font-medium">
                   Duration
                 </label>
                 <span className="flex items-center gap-2">

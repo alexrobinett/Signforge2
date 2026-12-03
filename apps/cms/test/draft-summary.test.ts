@@ -13,6 +13,30 @@ const FIELDS: Record<string, FieldDef> = {
   qrUrl: { type: 'url', label: 'QR code link', default: '' },
 };
 
+/** Card 1.1.0 (#451): no QR link, and a new badge with a default. */
+const FIELDS2: Record<string, FieldDef> = {
+  headline: FIELDS.headline!,
+  look: FIELDS.look!,
+  badge: { type: 'text', label: 'Badge', default: 'New' },
+};
+
+/** Menu 1.0.0 and 2.0.0 (#667): 2.0.0 drops each item's note, takes new sample copy and adds a footer. */
+const MENU: Record<string, FieldDef> = {
+  headline: { type: 'text', label: 'Headline', default: "Today's specials" },
+  items: { type: 'list', label: 'Items', item: { name: { type: 'text', label: 'Name' }, note: { type: 'text', label: 'Note' } } },
+};
+const MENU2: Record<string, FieldDef> = {
+  headline: { type: 'text', label: 'Headline', default: 'Fresh today' },
+  items: { type: 'list', label: 'Items', item: { name: { type: 'text', label: 'Name' } } },
+  footer: { type: 'text', label: 'Footer', default: 'Open 7 to 11' },
+};
+const VERSIONS: Record<string, { version: string; manifest: { fields: Record<string, FieldDef> } }> = {
+  tpv_card: { version: '1.0.0', manifest: { fields: FIELDS } },
+  tpv_card2: { version: '1.1.0', manifest: { fields: FIELDS2 } },
+  tpv_menu: { version: '1.0.0', manifest: { fields: MENU } },
+  tpv_menu2: { version: '2.0.0', manifest: { fields: MENU2 } },
+};
+
 const screen = (id: string, name: string) => ({ id, name, timezone: 'UTC' });
 const CONTEXT: DraftContext = {
   screens: [screen('scr_lobby', 'Lobby'), screen('scr_dt1', 'Drive-thru 1'), screen('scr_dt2', 'Drive-thru 2')],
@@ -25,7 +49,7 @@ const CONTEXT: DraftContext = {
     { id: 'pls_breakfast', name: 'Breakfast', spotIds: [], isDefault: false },
   ],
   spots: [{ id: 'spt_promo', name: 'Promo' }],
-  fieldsOf: (id) => (id === 'tpv_card' ? FIELDS : undefined),
+  versionOf: (id) => VERSIONS[id],
   // A Monday at noon.
   at: new Date('2026-11-23T12:00:00Z'),
 };
@@ -41,6 +65,7 @@ describe('summarize', () => {
   it("says a spot's changes, before → after, its QR link in full and marked to check, and the screens its playlists reach", () => {
     const s = summarize(
       {
+        token: 'tok',
         tool: 'save_spot',
         input: { spotId: 'spt_promo', data: { headline: 'Hot breakfast, fast', look: 'night', qrUrl: 'https://order.example/menu?from=screen' }, ifVersion: 3 },
         target: { kind: 'spot', id: 'spt_promo' },
@@ -66,9 +91,123 @@ describe('summarize', () => {
     });
   });
 
+  it('says a Version move: the versions, the new fields as the version moved to names them, and what it drops (#451)', () => {
+    const s = summarize(
+      {
+        token: 'tok',
+        tool: 'save_spot',
+        input: { spotId: 'spt_promo', templateVersionId: 'tpv_card2', data: { headline: 'Breakfast served', look: 'day', badge: 'Hot' }, ifVersion: 3 },
+        target: { kind: 'spot', id: 'spt_promo' },
+        before: {
+          id: 'spt_promo',
+          name: 'Promo',
+          durationMs: 8000,
+          templateVersionId: 'tpv_card',
+          data: { headline: 'Breakfast served', look: 'day', qrUrl: 'https://order.example' },
+          version: 3,
+        },
+      },
+      CONTEXT,
+    );
+    expect(s.lines).toEqual([
+      { label: 'Template version', before: '1.0.0', after: '1.1.0', check: false },
+      { label: 'QR code link, which 1.1.0 does not have', before: 'https://order.example', after: '(empty)', check: false },
+      { label: 'Badge', before: '(empty)', after: 'Hot', check: false },
+    ]);
+  });
+
+  it('says what a move alone changes: the list-row fields it drops, sample copy carried and new fields started (#667)', () => {
+    const s = summarize(
+      {
+        token: 'tok',
+        tool: 'save_spot',
+        input: { spotId: 'spt_promo', templateVersionId: 'tpv_menu2', ifVersion: 3 },
+        target: { kind: 'spot', id: 'spt_promo' },
+        before: {
+          id: 'spt_promo',
+          name: 'Promo',
+          durationMs: 8000,
+          templateVersionId: 'tpv_menu',
+          data: {
+            headline: "Today's specials",
+            items: [
+              { name: 'Latte', note: 'Oat milk' },
+              { name: 'Scone', note: '' },
+            ],
+          },
+          sampleFields: { texts: ['headline'], lists: {} },
+          version: 3,
+        },
+      },
+      CONTEXT,
+    );
+    expect(s.lines).toEqual([
+      { label: 'Template version', before: '1.0.0', after: '2.0.0', check: false },
+      { label: 'Items: Note, which 2.0.0 does not have', before: 'Oat milk', after: '(empty)', check: false },
+      { label: 'Headline', before: "Today's specials", after: 'Fresh today', check: false },
+      { label: 'Footer', before: '(empty)', after: 'Open 7 to 11', check: false },
+    ]);
+  });
+
+  it('says a move that also sends data: the list-row field it drops, and no line for a list whose rows only lost it (#667)', () => {
+    const s = summarize(
+      {
+        token: 'tok',
+        tool: 'save_spot',
+        input: {
+          spotId: 'spt_promo',
+          templateVersionId: 'tpv_menu2',
+          data: { headline: 'Fresh today', items: [{ name: 'Latte' }, { name: 'Scone' }], footer: 'Open late' },
+          ifVersion: 3,
+        },
+        target: { kind: 'spot', id: 'spt_promo' },
+        before: {
+          id: 'spt_promo',
+          name: 'Promo',
+          durationMs: 8000,
+          templateVersionId: 'tpv_menu',
+          data: {
+            headline: "Today's specials",
+            items: [
+              { name: 'Latte', note: 'Oat milk' },
+              { name: 'Scone', note: '' },
+            ],
+          },
+          version: 3,
+        },
+      },
+      CONTEXT,
+    );
+    expect(s.lines).toEqual([
+      { label: 'Template version', before: '1.0.0', after: '2.0.0', check: false },
+      { label: 'Items: Note, which 2.0.0 does not have', before: 'Oat milk', after: '(empty)', check: false },
+      { label: 'Headline', before: "Today's specials", after: 'Fresh today', check: false },
+      { label: 'Footer', before: '(empty)', after: 'Open late', check: false },
+    ]);
+  });
+
+  it('says a list whose rows were only reordered, as "put Scone first" does (#667)', () => {
+    const items = [
+      { name: 'Latte', note: 'Oat milk' },
+      { name: 'Scone', note: '' },
+    ];
+    const s = summarize(
+      {
+        token: 'tok',
+        tool: 'save_spot',
+        input: { spotId: 'spt_promo', data: { headline: 'Fresh today', items: [items[1], items[0]] }, ifVersion: 3 },
+        target: { kind: 'spot', id: 'spt_promo' },
+        before: { id: 'spt_promo', name: 'Promo', durationMs: 8000, templateVersionId: 'tpv_menu', data: { headline: 'Fresh today', items }, version: 3 },
+      },
+      CONTEXT,
+    );
+    expect(s.lines).toEqual([{ label: 'Items', before: '(none)', after: '0 changed, 0 added, 0 removed, in a new order', check: false }]);
+  });
+
   it('says where a new entry wins: breakfast weekdays 6-11 on the drive-thrus, above their entry', () => {
     const s = summarize(
       {
+        token: 'tok',
         tool: 'save_schedule_entry',
         input: {
           playlistId: 'pls_breakfast',
@@ -90,7 +229,13 @@ describe('summarize', () => {
     expect(s.reach).toBe('Wins on 2 of 2 screens at the next publish');
     // Below the drive-thru entry's priority, it would not play there.
     const lower = summarize(
-      { tool: 'save_schedule_entry', input: { playlistId: 'pls_breakfast', target: 'group', groupId: 'grp_dt', priority: 1 }, target: null, before: null },
+      {
+        token: 'tok',
+        tool: 'save_schedule_entry',
+        input: { playlistId: 'pls_breakfast', target: 'group', groupId: 'grp_dt', priority: 1 },
+        target: null,
+        before: null,
+      },
       CONTEXT,
     );
     expect(lower.reach).toBe('Wins on 0 of 2 screens at the next publish');
@@ -100,6 +245,7 @@ describe('summarize', () => {
     expect(
       summarize(
         {
+          token: 'tok',
           tool: 'update_screen',
           input: { screenId: 'scr_dt1', name: 'DT 1' },
           target: { kind: 'screen', id: 'scr_dt1' },
@@ -115,6 +261,7 @@ describe('summarize', () => {
     expect(
       summarize(
         {
+          token: 'tok',
           tool: 'save_playlist',
           input: { playlistId: 'pls_main', name: 'Everyday' },
           target: { kind: 'playlist', id: 'pls_main' },
@@ -125,6 +272,7 @@ describe('summarize', () => {
     ).toBe('Reaches 3 screens at the next publish');
   });
   const promo = (templateVersionId: string, data: Record<string, unknown>): ProposedCall => ({
+    token: 'tok',
     tool: 'save_spot',
     input: { spotId: 'spt_promo', data, ifVersion: 3 },
     target: { kind: 'spot', id: 'spt_promo' },

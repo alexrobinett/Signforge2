@@ -3,11 +3,12 @@
  * replace a day's windows (closed, or other hours). Checked as the player checks them, with the
  * contract's `displayHoursProblems`, so the CMS refuses what a screen would.
  */
-import { Choice, choiceVariants } from '~/components/ui/choice';
+import { Choice } from '~/components/ui/choice';
 import { PlusIcon, Trash2Icon } from 'lucide-react';
 import { useId } from 'react';
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
+import { Segment, SegmentedControl } from '~/components/ui/toggle-group';
 import { DAYS, dayRange } from '~/lib/days';
 import { hoursProblems, type DisplayHours } from '~/lib/screen-types';
 
@@ -39,22 +40,14 @@ export function DisplayHoursEditor({
   return (
     <fieldset className="space-y-4">
       <legend className={headed ? 'sr-only' : 'text-sm font-medium'}>Display hours</legend>
-      <div className="flex flex-wrap gap-2">
-        {(
-          [
-            ['always', 'Always on', null],
-            ['hours', 'Set hours', value ?? DEFAULT_HOURS],
-          ] as const
-        ).map(([key, label, next]) => {
-          const checked = key === 'always' ? !value : !!value;
-          return (
-            <label key={key} className={choiceVariants({ className: 'flex h-9 cursor-pointer items-center rounded-full px-3.5 text-sm' })}>
-              <input type="radio" name={`${id}-mode`} className="sr-only" checked={checked} onChange={() => onChange(next)} />
-              {label}
-            </label>
-          );
-        })}
-      </div>
+      <SegmentedControl
+        aria-label="When it is on"
+        value={value ? 'hours' : 'always'}
+        onValueChange={(v) => onChange(v === 'hours' ? (value ?? DEFAULT_HOURS) : null)}
+      >
+        <Segment value="always">Always on</Segment>
+        <Segment value="hours">Set hours</Segment>
+      </SegmentedControl>
 
       {value && (
         <>

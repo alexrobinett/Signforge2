@@ -1,0 +1,9 @@
+# During each rerun's measured 30 s: CPU from vmstat (mean over 4 cores), GPU clock from gt_act_freq_mhz (60 samples). The GPU's ceiling is 800 MHz.
+3840x2160 landscape weather      cpu user 14% sys 5% idle 74%  gpu MHz min 650 median 800 max 800
+3840x2160 landscape weather      cpu user 14% sys 5% idle 74%  gpu MHz min 200 median 800 max 800
+3840x2160 portrait  weather      cpu user 13% sys 6% idle 75%  gpu MHz min 700 median 800 max 800
+3840x2160 portrait  weather      cpu user 13% sys 6% idle 75%  gpu MHz min 650 median 800 max 800
+3840x2160 portrait  photo-promo  cpu user 10% sys 6% idle 78%  gpu MHz min 200 median 700 max 800
+3840x2160 portrait  photo-promo  cpu user 10% sys 5% idle 77%  gpu MHz min 200 median 700 max 800
+3840x2160 landscape menu-dark    cpu user 4% sys 2% idle 87%   gpu MHz min 200 median 200 max 300   (contrast: a light spot, 0.11% dropped)
+1920x1080 landscape weather      cpu user 12% sys 5% idle 76%  gpu MHz min 200 median 350 max 750   (contrast: 0.00% dropped, repeat prepares 143 ms)

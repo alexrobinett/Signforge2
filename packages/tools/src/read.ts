@@ -7,11 +7,10 @@
  */
 import { VIDEO_SPEC } from '@signforge/contract';
 import { z } from 'zod';
-import { effectiveScopes, type Grant, permits } from './dispatch';
+import { effectiveScopes, type Grant, grantOf, permits } from './dispatch';
 import { agentTimeProperties, applyTimes, type TimePlan, timePlan } from './agent-times';
 import { outputs } from './outputs';
-import { id } from './fields';
-import { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT } from './paging';
+import { describeInput, inputs, MIN_REFRESH_S, READ_TYPE_NAMES, type ReadType, RSS_REFRESH_S, readInput } from './inputs';
 import { type AnyTool, defineTool, ToolError, type ToolContext, type ToolServices } from './tool';
 
 type Row = Record<string, unknown>;
@@ -79,7 +78,9 @@ function templateSummary(row: Row): Row {
 
 export const READ_TYPES = {
   screen: {
-    about: 'screens: name, state, settings, labels, what they play',
+    about: 'screens: name, state, settings, labels, place, what they play',
+    rules:
+      "A screen's place is where it is: a place from find_places (name, latitude, longitude, timezone), set by a person or an agent with update_screen or at pairing, never detected, at most one per screen and none for groups. It is not a label. Weather spots on \"Each screen's place\" show its forecast and its name there; a screen without one shows the spot's own place, the fallback. Like any setting it reaches the screen at the next publish, and preview_publish names it as that screen's reason; it changes only screens playing such a spot. Its time zone does not change the screen's: set timezone as well if it should.",
     list: { tool: 'list_screens', items: 'screens' },
     get: { tool: 'get_screen', id: 'screenId', item: 'screen', maxIds: 4 },
     summary: ['id', 'name', 'state', 'lastSeenAt', 'timezone', 'orientation', 'labels', 'version'],
@@ -131,13 +132,14 @@ export const READ_TYPES = {
   brand_kit: {
     about: 'brand kits: colors, fonts, logo, where they apply',
     rules:
-      "Leave out onPrimary and onAccent to have them derived for 4.5:1 contrast; pairs below 4.5:1 come back as warnings. The organization's first kit becomes its default. The default kit is the kit of every screen with no choice of its own and none from its groups (assign_brand_kit chooses one). Screens get a kit's change at the next publish; a save's result says which screens it will reach.",
+      "Leave out onPrimary and onAccent to have them derived for 4.5:1 contrast; pairs below 4.5:1 come back as warnings. In a change, null derives onPrimary or onAccent again, takes the template's font, or removes the logo; a logo is an SVG or PNG image asset. The organization's first kit becomes its default. The default kit is the kit of every screen with no choice of its own and none from its groups (assign_brand_kit chooses one). Screens get a kit's change at the next publish, by anyone, as kits have no drafts; a save's result says which screens it will reach. So an agent changes or assigns kits only with content:publish; a person needs content:draft.",
     list: { tool: 'list_brand_kits', items: 'brandKits' },
     get: { tool: 'get_brand_kit', id: 'brandKitId', item: 'brandKit', maxIds: 9 },
     summary: ['id', 'name', 'colors', 'displayFont', 'bodyFont', 'isDefault', 'version'],
   },
   data_source: {
     about: 'live data sources (feeds, tables, weather); full with ids adds the latest snapshot',
+    rules: `A weather source made from a place (id weather-<place>-<units>-<hash>) can follow each screen's place: a spot binding its fields with place: 'screen' shows, on each screen with a place, that place's forecast, and on a screen without one this source's, as the fallback. The publish polls one forecast per place (rounded to a tenth of a degree), shared by every screen and spot there, and lists none of them: the source's places counts those screens show now, not one kept only for Undo. A source made from a feed URL shows only its own place. A new source is polled within a minute, then every refreshS seconds (default ${RSS_REFRESH_S} for rss, ${MIN_REFRESH_S} for the rest); a new URL, resource or rows path is polled afresh within a minute, and null clears horizonDays or rowsPath. A csv source's feedUrl may be a Google Sheets link, read as its tab's CSV. A provider source reads a resource through one of the org's connections (describe(connection)) instead of a URL, in its provider's format. A source's format and connection are fixed once made. A push or push-table source is not polled: a system POSTs its JSON (push kept as it is, push-table read as a json-table) to /v1/ingest/<id> on the CMS's address, with Authorization: Bearer <ingestToken>, SignForge-Timestamp (Unix seconds, at most 5 minutes behind the server's clock and 30 s ahead, and not older than the last push's) and SignForge-Signature: v1=<hex HMAC-SHA256 of "<timestamp>.<body>" under the signingSecret>; screens that show it sync within seconds, and its data stays current until the next push. Make the ingestToken and signingSecret each 32 random bytes in base64url (32 to 128 of A-Z, a-z, 0-9, _ and -, two different values); a new push source needs both, both again rotate them, and neither is ever shown again.`,
     list: { tool: 'list_data_sources', items: 'dataSources' },
     get: { tool: 'get_data_source', id: 'dataSourceId', item: 'dataSource', maxIds: 18 },
     summary: ['id', 'name', 'format', 'refreshS', 'lastError', 'version'],
@@ -145,7 +147,7 @@ export const READ_TYPES = {
   spot: {
     about: 'spots: what plays, as drafted; full has their data',
     rules:
-      "A template spot's field can be bound to one of the organization's data sources (bindings): it then shows the source's value at its path, and the field's value in data stays as the fallback a screen shows without fresh data. A template's manifest says which fields are live and their usual paths: live.fields for one source, or each named source's fields under live.sources, each source's fields bound to a data source of its kind. A list field can be filled from a csv or json-table source's rows (path rows, with a table mapping of item properties to columns). Nothing reaches a screen until the spot is published. A new spot's durationMs defaults to its template's default, or 10 s. A template spot's data must pass its template's checks; a field left out takes its default. A spot's kind and template are fixed once made, and a change replaces each of data, assets and bindings whole. sample: true starts a new template spot's texts and lists with its template's sample copy (its defaults; live fields stay empty), in place of data, recorded as sampleFields until each is edited: publish refuses the spot while any is left, unless a person allows it. An idempotencyKey keeps a retry from creating it twice; ifVersion keeps a change made since from being overwritten.",
+      "A template spot's field can be bound to one of the organization's data sources (bindings): it then shows the source's value at its path, and the field's value in data stays as the fallback a screen shows without fresh data. A template's manifest says which fields are live and their usual paths: live.fields for one source, or each named source's fields under live.sources, each source's fields bound to a data source of its kind. A list field can be filled from a csv or json-table source's rows (path rows, with a table mapping of item properties to columns). A weather source's fields bound with place: 'screen' show each screen's own place instead, and its place field shows that place's name (describe(data_source)); every field of one source says the same. Nothing reaches a screen until the spot is published. A new spot's durationMs defaults to its template's default, or 10 s. A template spot's data must pass its template's checks; a field left out takes its default. A spot's kind and template are fixed once made, and a change replaces each of data, assets and bindings whole. A Version move changes a template spot's templateVersionId to another approved version of its template, newer or older, keeping its id, playlists and takeovers; screens keep the old version until the next publish, and no version moves a spot on its own. Fields map by key: values for fields the version dropped are discarded and named in dropped, a field new in it starts with its default (or its sample copy, marked, while the spot still holds sample copy), and sample copy still unedited becomes the new version's. The moved draft must pass the new version's checks: the same save's data, assets and bindings can supply what it asks for. Within one major a move fits for versions registered since semver was enforced; the save refuses any that does not. sample: true starts a new template spot's texts and lists with its template's sample copy (its defaults; live fields stay empty), in place of data, recorded as sampleFields until each is edited: publish refuses the spot while any is left, unless a person allows it. An idempotencyKey keeps a retry from creating it twice; ifVersion keeps a change made since from being overwritten.",
     list: { tool: 'list_spots', items: 'spots' },
     get: { tool: 'get_spot', id: 'spotId', item: 'spot', maxIds: 30 },
     summary: ['id', 'name', 'kind', 'durationMs', 'templateVersionId', 'url', 'version', 'published', 'draftChanged'],
@@ -164,7 +166,7 @@ export const READ_TYPES = {
   schedule_entry: {
     about: 'schedule entries and takeovers: which playlist plays where and when',
     rules:
-      "What a screen plays, from the next publish: of the entries that apply to it now (in its own time zone, within their dates, days and window), the highest priority wins, and a takeover's is above every entry's. On a tie the more specific target wins (screen, then group, then org), then the later startsAt, so of two takeovers aimed alike the newer wins. Where none applies, the organization's default playlist. A published takeover cuts in at once, ending the spot on screen, and ends on time with the network down; once over it is left out of every publish and deleted at the next. A takeover's playlist changed later reaches a screen at the end of the spot on screen.",
+      "What a screen plays, from the next publish: of the entries that apply to it now (in its own time zone, within their dates, days and window), the highest priority wins, and a takeover's is above every entry's. On a tie the more specific target wins (screen, then group, then org), then the later startsAt, so of two takeovers aimed alike the newer wins. Where none applies, the organization's default playlist. A published takeover cuts in at once, ending the spot on screen, and ends on time with the network down; once over it is left out of every publish and deleted at the next. A takeover's playlist changed later reaches a screen at the end of the spot on screen. A change may set the playlist and whom it is aimed at, and for a schedule entry its priority, dates, weekdays and window, or for a takeover its startsAt and endsAt (end it early, or extend it to at most 24 hours from its start).",
     list: { tool: 'list_schedule_entries', items: 'entries' },
     summary: [
       'id',
@@ -201,6 +203,8 @@ export const READ_TYPES = {
   },
   connection: {
     about: "connections to a provider's data",
+    rules:
+      "Only a person connects an account, in the CMS. A provider source reads a resource (a Google calendar's id, a Square location's id) through a connection, in its provider's format (google-calendar: ical; square: json-table): find_connection_resources lists what the account can read, read_connection_resource reads one now as the poller would and stores nothing (a calendar's private events as Booked, with no title, place or organiser, and counts of the events read, shown, private and skipped as declined or cancelled), and save_data_source adds it with connectionId and resource. Both reads, like adding the source, need the right to publish, and each counts against the caller's rate limit. disconnect revokes the grant at the provider where it allows it and deletes the credentials: a connection no source reads through is deleted, and one that sources still read through is kept as disconnected, so they say why they fail, until they are deleted or it is reconnected.",
     list: { tool: 'list_connections', items: 'connections' },
     summary: ['id', 'provider', 'account', 'status', 'lastError'],
   },
@@ -215,9 +219,7 @@ export const READ_TYPES = {
     list: { tool: 'list_invitations', items: 'invitations' },
     summary: ['id', 'email', 'role', 'status', 'expiresAt'],
   },
-} as const satisfies Record<string, TypeDef>;
-
-export type ReadType = keyof typeof READ_TYPES;
+} as const satisfies Record<ReadType, TypeDef>;
 
 /** The tools that change each type, as describe names them: explicit, so a tool named alike is never one of them. */
 const CHANGED_BY = {
@@ -245,7 +247,7 @@ const CHANGED_BY = {
   alert_channels: [],
   invitation: ['cancel_invitation'],
 } as const satisfies Record<ReadType, readonly string[]>;
-const TYPE_NAMES = Object.keys(READ_TYPES).filter((t): t is ReadType => t in READ_TYPES);
+const TYPE_NAMES = READ_TYPE_NAMES;
 const defOf = (type: ReadType): TypeDef => READ_TYPES[type];
 
 export const isReadType = (v: unknown): v is ReadType => typeof v === 'string' && v in READ_TYPES;
@@ -291,8 +293,6 @@ export const readTypes = (tools: Tools, grant: Grant, services?: ToolServices): 
 export const servedByRead = (tools: Tools, grant: Grant, name: string, services?: ToolServices) =>
   readTypes(tools, grant, services).some((type) => toolsOf(type).includes(name));
 
-const typeField = (types: readonly ReadType[]) => z.enum(types).describe('What to read; describe(type) says its filters and fields');
-
 /** `read`'s description for `types`: one line each, so a model picks a type without describing it first. */
 export const readDescription = (types: readonly ReadType[]) =>
   [
@@ -300,26 +300,6 @@ export const readDescription = (types: readonly ReadType[]) =>
     ...types.map((t) => `${t}: ${defOf(t).about}.`),
     'Returns { type, items, next }.',
   ].join(' ');
-
-/** `read`'s input, its type one of `types`: a key it does not take is refused, saying where it goes. */
-export const readInput = (types: readonly ReadType[]) =>
-  z.strictObject(
-    {
-      type: typeField(types),
-      ids: z.array(id('record')).min(1).optional().describe("Read these by id, at most as many as describe's maxIds (publish takes 'latest'); omit to list"),
-      filter: z.record(z.string(), z.unknown()).optional().describe("The type's filters, as describe lists them; with ids, only its idOptions"),
-      query: z.string().min(1).max(100).optional().describe('Words in the name, where the type can search (asset, audit_entry)'),
-      detail: z.enum(['summary', 'full']).optional().describe('summary (the default): the fields most tasks need; full: every field'),
-      fields: z.array(z.string()).min(1).max(40).optional().describe('Only these top-level fields of each row'),
-      // A list's page: the list's own default when omitted, and none with ids.
-      limit: z.number().int().min(1).max(MAX_PAGE_LIMIT).optional().describe(`How many to list, 1 to ${MAX_PAGE_LIMIT}; default ${DEFAULT_PAGE_LIMIT}`),
-      cursor: z.string().max(2000).optional().describe("The previous page's next, to list the page after it"),
-    },
-    { error: (issue) => (issue.code === 'unrecognized_keys' ? `read takes no ${issue.keys.join(', ')}: put a type's filters under filter` : undefined) },
-  );
-
-/** `describe`'s input, its type one of `types`. */
-export const describeInput = (types: readonly ReadType[]) => z.object({ type: typeField(types) });
 
 /** The JSON Schema properties of one of a tool's outputs: the rows under `key`, or the output itself. */
 function propertiesOf(tools: Tools, tool: string, key?: string): Record<string, unknown> {
@@ -434,7 +414,7 @@ export function readTools(tools: Tools) {
     scope: 'content:read',
     minRole: 'viewer',
     mutates: false,
-    input: readInput(TYPE_NAMES),
+    input: inputs.read,
     listedInput: (grant, services) => readInput(readTypes(tools, grant, services)),
     output: outputs.read,
     example: { type: 'screen', filter: { selector: { all: [{ key: 'orientation', op: 'eq', values: ['portrait'] }] } } },
@@ -512,14 +492,14 @@ export function readTools(tools: Tools) {
     scope: 'content:read',
     minRole: 'viewer',
     mutates: false,
-    input: describeInput(TYPE_NAMES),
+    input: inputs.describe,
     listedInput: (grant, services) => describeInput(readTypes(tools, grant, services)),
     output: outputs.describe,
     example: { type: 'spot' },
-    handler: async ({ input: { type }, role, scopes }) => {
-      const grant: Grant = { role, scopes, editorsPublish: true };
-      if (!toolsOf(type).every((name) => permits(grant, toolNamed(tools, name))))
-        throw new ToolError('forbidden', `reading ${type} is not open to this caller`);
+    handler: async ({ input: { type }, org, role, scopes, services, actor }) => {
+      // As read is listed to the caller: a type it may not read with these services is not described either.
+      const grant = await grantOf({ org, role, scopes, actor });
+      if (!readTypes(tools, grant, services).includes(type)) throw new ToolError('forbidden', `reading ${type} is not open to this caller`);
       const def = defOf(type);
       const { summary } = def;
       return {

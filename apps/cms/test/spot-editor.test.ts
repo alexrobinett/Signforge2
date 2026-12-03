@@ -12,6 +12,7 @@ import { createStore } from 'zustand/vanilla';
 import type { AssetView } from '../src/lib/assets';
 import type { SpotView } from '../src/lib/spots';
 import { assetsQuery, dataSourceKeys, spotKeys, spotPreviewQuery, templatesQuery } from '../src/queries/spots';
+import { saveWord } from '../src/components/editor';
 import { SourceSection } from '../src/components/spots/source-section';
 import { StoreProvider } from '../src/state/provider';
 import { getDataSource } from '../src/server/spots.functions';
@@ -21,6 +22,7 @@ import { draftOf, fieldProblems } from '../src/lib/spots';
 import { type AgentSlice, createAgentSlice } from '../src/state/agent';
 import { createSpotEditorSlice, spotShown, type SpotEditorSlice } from '../src/state/spot-editor';
 import { initialOrgs } from '../src/state/orgs';
+import { createVersionMoveSlice, type VersionMoveSlice } from '../src/state/version-move';
 
 // The tab's org comes from the page's router, which a store test has none of.
 vi.mock('~/lib/tab-org', () => ({ tabOrgHeaders: async () => ({}) }));
@@ -36,6 +38,7 @@ vi.mock('~/server/spots.functions', () => ({
 vi.mock('~/server/assets.functions', () => ({ getAssets: vi.fn() }));
 vi.mock('~/server/playlists.functions', () => ({ getPlaylists: vi.fn(), getPlaylist: vi.fn() }));
 vi.mock('~/server/schedule.functions', () => ({ getSchedule: vi.fn() }));
+vi.mock('~/server/screens.functions', () => ({ getScreens: vi.fn(), getScreenStatus: vi.fn(), getLabelKeys: vi.fn() }));
 const toasts = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), toasts) }));
 
@@ -114,8 +117,8 @@ describe('spot saves belong to the spot they were made for (review of #97, 2)', 
     store.getState().editSpot(ORG, b.id, (d) => ({ ...d, name: 'B, renamed' }));
     answers[0]!({ spot: { ...a, name: 'A, renamed', version: 5 } });
     await vi.advanceTimersByTimeAsync(0);
-    expect(store.getState().spotEditor.drafts.spt_b).toMatchObject({ version: 1, status: 'unsaved', error: null, stale: false });
-    expect(store.getState().spotEditor.drafts.spt_a).toMatchObject({ version: 5, status: 'saved' });
+    expect(store.getState().spotEditor.drafts.spt_b).toMatchObject({ version: 1, state: { kind: 'editing' } });
+    expect(store.getState().spotEditor.drafts.spt_a).toMatchObject({ version: 5, state: { kind: 'saved' } });
   });
 });
 
@@ -164,6 +167,33 @@ describe('a save on its way (#150)', () => {
   });
 });
 
+describe('an edit after a conflict (#669)', () => {
+  it('is kept and never sent: no autosave waits for it, and the header says the spot changed, not "Unsaved changes"', async () => {
+    const queryClient = new QueryClient();
+    const store = createStore<SpotEditorSlice>()((set, get) => createSpotEditorSlice(set as never, get as never, { router, queryClient } as never));
+    const a = spot('spt_a', 4);
+    queryClient.setQueryData(spotKeys.one(ORG, a.id), a);
+    vi.stubGlobal('fetch', (url: string, init: { body: string }) => {
+      calls.push({ name: url.split('/').at(-1) ?? '', input: JSON.parse(init.body) });
+      const conflict = { error: 'conflict', message: 'spot spt_a changed since; it is at version 5', details: { id: 'spt_a', version: 5 } };
+      return Promise.resolve(new Response(JSON.stringify(conflict), { status: 409 }));
+    });
+    store.getState().editSpot(ORG, a.id, (d) => ({ ...d, name: 'Mine' }));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls.map((c) => c.name)).toEqual(['save_spot']);
+
+    store.getState().editSpot(ORG, a.id, (d) => ({ ...d, name: 'Mine, still' }));
+    // The stage's redraw goes; a save of a draft that can never be sent would still be waiting.
+    await vi.advanceTimersByTimeAsync(100);
+    expect(vi.getTimerCount()).toBe(0);
+    const d = store.getState().spotEditor.drafts.spt_a!;
+    expect(d.edit.name).toBe('Mine, still');
+    expect(saveWord(d.state)).toBe('Not saved: changed since you opened it');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(calls.map((c) => c.name)).toEqual(['save_spot']);
+  });
+});
+
 describe('the stage (review of #97)', () => {
   it("says so when what a playlist's preview needs cannot be loaded, instead of waiting for the player", async () => {
     const queryClient = new QueryClient();
@@ -184,10 +214,11 @@ describe('the stage (review of #97)', () => {
     const queryClient = new QueryClient();
     let hear: (e: unknown) => void = () => {};
     vi.stubGlobal('window', { addEventListener: (_: string, f: (e: unknown) => void) => (hear = f) });
-    // The stage plays an open review of the agent's (#264): the agent's slice is there, with none open.
-    const store = createStore<SpotEditorSlice & AgentSlice>()((set, get) => ({
+    // The stage plays an open review of the agent's (#264), or a Version move being chosen (#451): their slices are there, with none open.
+    const store = createStore<SpotEditorSlice & AgentSlice & VersionMoveSlice>()((set, get) => ({
       ...createSpotEditorSlice(set as never, get as never, { router: {}, queryClient } as never),
       ...createAgentSlice(set as never, get as never, { router: {}, queryClient } as never),
+      ...createVersionMoveSlice(set as never, get as never, { router: {}, queryClient } as never),
     }));
     const sha = 'b'.repeat(64);
     const image: SpotView = { ...spot('spt_img', 1), kind: 'image', url: null, assetId: 'ast_new' };

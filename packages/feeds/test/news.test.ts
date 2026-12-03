@@ -135,12 +135,61 @@ describe('summaries (#202)', () => {
     expect(summaries([description])).toEqual([summary]);
   });
 
-  it(`cuts a long description with no space at ${NEWS_SUMMARY_MAX}, never between a surrogate pair's halves`, () => {
+  it.each([
+    ['an emoji, a surrogate pair', '😀'],
+    ['a flag, two regional indicators', '🇫🇷'],
+    ['a letter and a combining accent', 'e\u0301'],
+    ['a family, emoji joined by ZWJ', '👩\u200d👩\u200d👧'],
+  ])(`cuts a long description with no space at ${NEWS_SUMMARY_MAX}, never inside a grapheme: %s`, (_case, grapheme) => {
     for (const lead of ['', 'x']) {
-      const [cut] = summaries([`${lead}${'😀'.repeat(NEWS_SUMMARY_MAX)}`]);
+      const [cut] = summaries([`${lead}${grapheme.repeat(NEWS_SUMMARY_MAX)}`]);
       expect(cut!.length).toBeLessThanOrEqual(NEWS_SUMMARY_MAX);
-      expect(cut).toMatch(/^x?(\u{1F600})+…$/u);
+      expect(cut!.length).toBeGreaterThan(NEWS_SUMMARY_MAX - 1 - grapheme.length);
+      expect(cut!.slice(lead.length, -1).split(grapheme).join('')).toBe('');
+      expect(cut!.endsWith('…')).toBe(true);
     }
+  });
+
+  // English stories cut on their last word as before #718.
+  it.each([
+    [
+      '<p>City council voted 7&ndash;2 on Tuesday night to extend the downtown bike lane network by another twelve miles, after a three-hour public hearing in which more than sixty residents spoke. Supporters pointed to a drop in collisions on Main Street since the first lanes opened; opponents said the loss of parking would hurt small businesses along the corridor.</p>',
+      'City council voted 7–2 on Tuesday night to extend the downtown bike lane network by another twelve miles, after a three-hour public hearing in which more than sixty residents spoke. Supporters pointed to a drop in collisions on Main Street…',
+    ],
+    [
+      'The National Weather Service has issued a winter storm warning for the region from 6 p.m. Thursday through noon Saturday, with 8 to 14 inches of snow expected and gusts up to 45 mph. Officials urged drivers to stay off the roads, and schools in three districts have already announced closures for Friday.',
+      'The National Weather Service has issued a winter storm warning for the region from 6 p.m. Thursday through noon Saturday, with 8 to 14 inches of snow expected and gusts up to 45 mph. Officials urged drivers to stay off the roads, and…',
+    ],
+    [
+      "Researchers at the university say a new battery chemistry could cut the cost of grid storage by nearly half. The team's findings, published Wednesday, describe a sodium-sulfur cell that runs at room temperature. Read the full paper at https://example.org/research/2026/11/sodium-sulfur-room-temperature-grid-storage-cost-analysis-supplementary-materials",
+      "Researchers at the university say a new battery chemistry could cut the cost of grid storage by nearly half. The team's findings, published Wednesday, describe a sodium-sulfur cell that runs at room temperature. Read the full paper at…",
+    ],
+    [
+      'Quarterback Jordan Ellis threw for 312 yards and three touchdowns as the Hawks beat the Rivermen 31&ndash;17 on Sunday, clinching a playoff spot for the first time since 2019. "We just kept believing," Ellis said after the game, which drew a sellout crowd of 68,000 despite freezing rain throughout.',
+      'Quarterback Jordan Ellis threw for 312 yards and three touchdowns as the Hawks beat the Rivermen 31–17 on Sunday, clinching a playoff spot for the first time since 2019. "We just kept believing," Ellis said after the game, which drew a…',
+    ],
+  ])('cuts an English story on its last word: %#', (description, summary) => {
+    expect(summaries([description])).toEqual([summary]);
+  });
+
+  it('cuts unspaced text with one early space between letters, not at that space (#718)', () => {
+    const lead = '新华社 北京';
+    expect(summaries([`${lead}${'电'.repeat(300)}`])).toEqual([`${lead}${'电'.repeat(NEWS_SUMMARY_MAX - 1 - lead.length)}…`]);
+  });
+
+  it('cuts on a space only when it keeps most of the limit (#718)', () => {
+    const half = NEWS_SUMMARY_MAX / 2;
+    expect(summaries([`${'电'.repeat(half + 1)} ${'电'.repeat(300)}`])).toEqual([`${'电'.repeat(half + 1)}…`]);
+    expect(summaries([`${'电'.repeat(half)} ${'电'.repeat(300)}`])).toEqual([`${'电'.repeat(half)} ${'电'.repeat(NEWS_SUMMARY_MAX - 2 - half)}…`]);
+  });
+
+  it.each([
+    ['a letter under combining accents', 'e', '́'],
+    ['a supplementary letter under supplementary marks', '𝒜', '\u{1D167}'],
+  ])('cuts a first grapheme longer than the limit between code points, keeping the letter (#718): %s', (_case, letter, mark) => {
+    const [cut] = summaries([`${letter}${mark.repeat(400)} next`]);
+    const marks = Math.floor((NEWS_SUMMARY_MAX - 1 - letter.length) / mark.length);
+    expect(cut).toBe(`${letter}${mark.repeat(marks)}…`);
   });
 
   it('reads a description of unclosed scripts and tags in linear time', () => {

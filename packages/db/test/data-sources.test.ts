@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { claimDueDataSources } from '../src/index';
+import { claimDueDataSources, findPushSources } from '../src/index';
 import { seedOrg, type SeededOrg } from '../src/testing';
 
 let a: SeededOrg;
@@ -35,7 +35,7 @@ describe('claimDueDataSources', () => {
 
   it('holds a failing source for its next backoff, at most the cap, and at least the lease', async () => {
     const claim = async (failures: number, refreshS: number, leaseMs = 60_000) => {
-      await a.scope.dataSources.update(a.dataSource, { nextPollAt: NOW - 1, failures, refreshS });
+      await a.scope.dataSources.update(a.dataSource, { nextPollAt: NOW - 1, leasedUntil: null, failures, refreshS });
       await b.scope.dataSources.update(b.dataSource, { nextPollAt: NOW + 1 });
       await claimDueDataSources(env.DB, NOW, { limit: 10, leaseMs, backoffMaxMs: 6 * 3_600_000 });
       return ((await a.scope.dataSources.get(a.dataSource))?.nextPollAt ?? 0) - NOW;
@@ -47,11 +47,55 @@ describe('claimDueDataSources', () => {
   });
 
   it('claims at most the limit, the longest due first', async () => {
-    await a.scope.dataSources.update(a.dataSource, { nextPollAt: 2 });
-    await b.scope.dataSources.update(b.dataSource, { nextPollAt: 1 });
+    await a.scope.dataSources.update(a.dataSource, { nextPollAt: 2, leasedUntil: null });
+    await b.scope.dataSources.update(b.dataSource, { nextPollAt: 1, leasedUntil: null });
     expect(await claimDueDataSources(env.DB, NOW, { limit: 1, leaseMs: 60_000, backoffMaxMs: 6 * 3_600_000 })).toEqual([
       { orgId: 'org-poll-b', id: b.dataSource },
     ]);
+  });
+});
+
+describe('push sources (#86)', () => {
+  it('are never claimed for a poll, and an ingest finds them by id in any org, and no other format', async () => {
+    await a.scope.dataSources.update(a.dataSource, { nextPollAt: NOW + 1 });
+    await b.scope.dataSources.update(b.dataSource, { nextPollAt: NOW + 1 });
+    await a.scope.dataSources.insert({ id: 'till', name: 'Till', format: 'push', urlEncrypted: 'sealed:a', refreshS: 300, nextPollAt: 0 });
+    await b.scope.dataSources.insert({ id: 'till', name: 'Till', format: 'push-table', urlEncrypted: 'sealed:b', refreshS: 300, nextPollAt: 0 });
+    await b.scope.dataSources.insert({ id: 'menu', name: 'Menu', format: 'json-table', urlEncrypted: 'enc:m', refreshS: 300, nextPollAt: NOW + 1 });
+
+    const claimed = await claimDueDataSources(env.DB, NOW, { limit: 100, leaseMs: 60_000, backoffMaxMs: 6 * 3_600_000 });
+    expect(claimed.filter((c) => c.orgId.startsWith('org-poll-'))).toEqual([]);
+    const found = (await findPushSources(env.DB, 'till')).filter((r) => r.orgId.startsWith('org-poll-'));
+    expect(found.sort((x, y) => x.orgId.localeCompare(y.orgId))).toEqual([
+      { orgId: 'org-poll-a', id: 'till', credentialsSealed: 'sealed:a' },
+      { orgId: 'org-poll-b', id: 'till', credentialsSealed: 'sealed:b' },
+    ]);
+    expect(await findPushSources(env.DB, 'menu')).toEqual([]);
+    await a.scope.dataSources.delete('till');
+    await b.scope.dataSources.delete('till');
+    await b.scope.dataSources.delete('menu');
+  });
+
+  it("are found through the partial index data_sources_push_id, not a scan of every org's sources", async () => {
+    // Any caller with a bearer token runs this lookup before a check: the query as sent must match the index's WHERE.
+    const sent: { sql: string; params: unknown[] }[] = [];
+    const recording = new Proxy(env.DB, {
+      get: (db, key) =>
+        key === 'prepare'
+          ? (sql: string) => {
+              const statement = db.prepare(sql);
+              return new Proxy(statement, {
+                get: (st, k) => (k === 'bind' ? (...params: unknown[]) => (sent.push({ sql, params }), st.bind(...params)) : Reflect.get(st, k, st)),
+              });
+            }
+          : Reflect.get(db, key, db),
+    });
+    await findPushSources(recording, 'till');
+    expect(sent).toHaveLength(1);
+    const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${sent[0]!.sql}`)
+      .bind(...sent[0]!.params)
+      .all<{ detail: string }>();
+    expect(plan.results.map((r) => r.detail)).toEqual([expect.stringContaining('USING INDEX data_sources_push_id')]);
   });
 });
 
@@ -89,6 +133,18 @@ describe('a poll saved', () => {
     const before = (await o.dataSources.get(a.dataSource))!;
     await o.dataSources.savePoll(a.dataSource, { source: { nextPollAt: NOW + 900_000, failures: 1, lastError: 'timeout' } });
     expect(await o.dataSources.get(a.dataSource)).toMatchObject({ nextPollAt: NOW + 900_000, failures: 1, rowVersion: before.rowVersion });
+  });
+});
+
+describe('reading many sources', () => {
+  it('reads snapshots and checked times for more sources than D1 binds in one statement', async () => {
+    const o = a.scope;
+    const { id } = await o.dataSources.insert({ id: 'many-sources', name: 'Many', format: 'json', urlEncrypted: 'enc:m', refreshS: 300, nextPollAt: NOW });
+    await o.dataSources.putSnapshot(id, { version: 'm1', fetchedAt: NOW, checkedAt: NOW, dataJson: '{}' });
+    const ids = [...Array.from({ length: 150 }, (_, i) => `missing-${i}`), id];
+
+    expect((await o.dataSources.snapshots(ids)).map((r) => [r.dataSourceId, r.version])).toEqual([[id, 'm1']]);
+    expect(await o.dataSources.checkedTimes(ids)).toEqual([{ dataSourceId: id, checkedAt: NOW }]);
   });
 });
 
@@ -153,5 +209,57 @@ describe('dataSources.stage.deleteUnbound', () => {
     expect(await org.dataSources.snapshot('ub-free')).toBeUndefined();
     // Another org's id deletes nothing of theirs.
     expect(await b.scope.dataSources.get(b.dataSource)).toBeDefined();
+  });
+});
+
+describe('dataSources.places', () => {
+  const austin = { id: 'wxp-austin', name: 'Weather, Austin', url: 'https://api.open-meteo.com/v1/forecast?latitude=30.3', refreshS: 300 };
+
+  it('makes a place source once, gives it the sources it stands in for now, and is never listed, got or bound as a source', async () => {
+    const o = await seedOrg(env.DB, 'org-places');
+    const org = o.scope;
+    await org.commit(org.dataSources.places.stage.put([{ ...austin, for: ['weather-b', 'weather-a'] }]).writes);
+    await org.commit(org.dataSources.places.stage.put([{ ...austin, for: ['weather-a'] }]).writes);
+
+    expect(await org.dataSources.places.list()).toMatchObject([
+      { id: 'wxp-austin', format: 'json', placeUrl: austin.url, placeForJson: '["weather-a"]', nextPollAt: 0, urlEncrypted: '' },
+    ]);
+    expect((await org.dataSources.list()).map((d) => d.id)).toEqual([o.dataSource]);
+    expect(await org.dataSources.get('wxp-austin')).toBeUndefined();
+    await expect(org.spots.update(o.templateSpot, { bindingsJson: JSON.stringify({ title: { source: 'wxp-austin', path: 'current.x' } }) })).rejects.toThrow(
+      /data source wxp-austin/,
+    );
+    // The poller saves its polls as any source's.
+    await org.dataSources.savePoll('wxp-austin', { source: { nextPollAt: NOW }, snapshot: { version: 'v1', fetchedAt: NOW, checkedAt: NOW, dataJson: '{}' } });
+    expect(await org.dataSources.snapshots(['wxp-austin'])).toHaveLength(1);
+  });
+
+  it('never turns a source someone made into a place source', async () => {
+    const o = await seedOrg(env.DB, 'org-places-made');
+    const org = o.scope;
+    await org.commit(org.dataSources.places.stage.put([{ ...austin, id: o.dataSource, for: [] }]).writes);
+    expect(await org.dataSources.get(o.dataSource)).toMatchObject({ placeUrl: null, placeForJson: null });
+  });
+
+  it("prunes the place sources no screen's desired or previous manifest reads, with their snapshots, in its own org only", async () => {
+    const o = await seedOrg(env.DB, 'org-places-prune');
+    const other = await seedOrg(env.DB, 'org-places-prune-b');
+    const org = o.scope;
+    const put = (id: string) => org.dataSources.places.stage.put([{ ...austin, id, for: [] }]).writes;
+    const desire = (manifest: string, places: string[]) => org.screens.stage.setDesiredManifest(o.screen, manifest.repeat(64), null, places).writes;
+    await org.commit([...put('wxp-old'), ...put('wxp-before'), ...put('wxp-now'), ...desire('a', ['wxp-old']), ...desire('b', ['wxp-before'])]);
+    await org.commit(desire('c', ['wxp-now']));
+    await other.scope.commit(other.scope.dataSources.places.stage.put([{ ...austin, id: 'wxp-old', for: [] }]).writes);
+    await org.dataSources.savePoll('wxp-old', { source: { nextPollAt: NOW }, snapshot: { version: 'v1', fetchedAt: NOW, checkedAt: NOW, dataJson: '{}' } });
+
+    await org.commit(org.dataSources.places.stage.prune().writes);
+    expect((await org.dataSources.places.list()).map((d) => d.id)).toEqual(['wxp-before', 'wxp-now']);
+    expect(await org.dataSources.snapshots(['wxp-old'])).toEqual([]);
+    // The same manifest made desired again leaves the one before as it was.
+    await org.commit([...desire('c', ['wxp-now']), ...org.dataSources.places.stage.prune().writes]);
+    expect((await org.dataSources.places.list()).map((d) => d.id)).toEqual(['wxp-before', 'wxp-now']);
+    expect((await other.scope.dataSources.places.list()).map((d) => d.id)).toEqual(['wxp-old']);
+    // A source someone made is never pruned.
+    expect(await org.dataSources.get(o.dataSource)).toBeDefined();
   });
 });

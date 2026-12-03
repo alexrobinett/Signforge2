@@ -1,0 +1,2 @@
+{"spot": "weather", "first": 383, "p": {"play": {"count": 1725, "dropped": 19}, "prepare": {"count": 51, "dropped": 6}}, "st": [[133, "play"], [117, "play"], [117, "play"]], "pr": [280, 372, 297], "worst": 133, "skipped": 0, "err": "", "played": 4}
+{"spot": "weather", "first": 294, "p": {"play": {"count": 1719, "dropped": 20}, "prepare": {"count": 56, "dropped": 5}}, "st": [[133, "play"], [67, "prepare"], [133, "play"], [117, "play"]], "pr": [351, 298, 367], "worst": 133, "skipped": 0, "err": "", "played": 4}

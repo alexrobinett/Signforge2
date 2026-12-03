@@ -96,8 +96,11 @@ export type DispatchResult = { ok: true; output: unknown } | { ok: false; error:
 const rank = (r: Role) => ROLES.indexOf(r);
 const isRole = (r: unknown): r is Role => ROLES.some((x) => x === r);
 
-/** A caller's role and grant, and whether its org lets editors publish (`editorsPublish` in its settings). */
-export type Grant = Pick<Caller, 'role' | 'scopes'> & { editorsPublish: boolean };
+/**
+ * A caller's role and grant, whether its org lets editors publish (`editorsPublish` in its settings), and whether the
+ * caller is an agent (`isAgent`), which a tool that `agentsPublish` asks the right to publish of.
+ */
+export type Grant = Pick<Caller, 'role' | 'scopes'> & { editorsPublish: boolean; agent?: boolean };
 
 /** The scopes a caller actually holds: its grant's, capped by its role's as its org has it. */
 export function effectiveScopes(grant: Grant): Scope[] {
@@ -108,14 +111,15 @@ export function effectiveScopes(grant: Grant): Scope[] {
 
 /** Whether the caller may use the tool at all. */
 export function permits(grant: Grant, tool: AnyTool<any>): boolean {
-  return rank(grant.role) >= rank(tool.minRole) && effectiveScopes(grant).includes(tool.scope);
+  const scopes = effectiveScopes(grant);
+  return rank(grant.role) >= rank(tool.minRole) && scopes.includes(tool.scope) && !(tool.agentsPublish && grant.agent && !scopes.includes('content:publish'));
 }
 
 /** The caller's grant, with the org's setting read now, so an owner's change applies from the next call. */
-export async function grantOf(caller: Pick<Caller<DataScope>, 'org' | 'role' | 'scopes'>): Promise<Grant> {
+export async function grantOf(caller: Pick<Caller<DataScope>, 'org' | 'role' | 'scopes'> & { actor?: Actor }): Promise<Grant> {
   // Only an editor's scopes depend on it. The platform's data has no org settings, and its callers are owners.
   const editorsPublish = caller.role !== 'editor' || !('settings' in caller.org) || (await orgSettings(caller.org)).editorsPublish;
-  return { role: caller.role, scopes: caller.scopes, editorsPublish };
+  return { role: caller.role, scopes: caller.scopes, editorsPublish, agent: caller.actor !== undefined && isAgent(caller.actor) };
 }
 
 /** Keys redacted from an audit row; a list's cursor too, which names rows by their ids once opened (#345). */
@@ -200,7 +204,7 @@ export async function refusedPress<D extends DataScope>(
 ): Promise<DispatchResult> {
   const tool = registry.get(name);
   const parsed = tool?.input.safeParse(rawInput ?? {});
-  const target = tool?.target && parsed?.success ? tool.target(parsed.data, undefined as never) : undefined;
+  const target = tool?.target && parsed?.success ? tool.target(parsed.data, undefined) : undefined;
   const audit = caller.org.auditLog.stage({
     actorKind: caller.actor.kind,
     actorId: caller.actor.id,
@@ -238,6 +242,14 @@ async function dispatchCall<D extends DataScope>(
   const refusedBy = (g: Grant): DispatchResult | undefined => {
     if (permits(g, tool)) return undefined;
     if (permits({ ...g, editorsPublish: true }, tool)) return fail('forbidden', 'Only owners publish in this organization');
+    if (permits({ ...g, agent: false }, tool))
+      // An editor's grant holds no content:publish while only owners publish, so the setting is what refuses it.
+      return fail(
+        'forbidden',
+        g.role === 'editor' && !g.editorsPublish
+          ? 'Only owners publish in this organization'
+          : `${tool.name} needs the content:publish scope for an agent: ${tool.agentsPublish}`,
+      );
     return fail('forbidden', `${tool.name} needs the ${tool.scope} scope and at least the ${tool.minRole} role`);
   };
   const refused = refusedBy(grant);
@@ -420,7 +432,7 @@ async function dispatchCall<D extends DataScope>(
 
   const run = async (): Promise<DispatchResult> => {
     let output: unknown;
-    holdsPublish = false;
+    holdsPublish = tool.agentsPublish !== undefined && isAgent(caller.actor);
     shared = new Map();
     try {
       output = await tool.handler({
@@ -446,7 +458,7 @@ async function dispatchCall<D extends DataScope>(
         // staged: a person's press of a card (#269) refused so gets its row alone (`refusedPress`).
         if (err.changed) {
           try {
-            await commit(tool.target?.(parsed.data, undefined as never), {
+            await commit(tool.target?.(parsed.data, undefined), {
               refused: { error: err.code, message: err.message },
               ...(err.auditDetail ? { detail: redact(err.auditDetail) } : {}),
             });
@@ -589,7 +601,9 @@ function idempotencyOf(org: DataScope, action: string, input: unknown) {
       const prior = await org.idempotency.get(key);
       if (!prior) return undefined;
       if (prior.action !== action || prior.inputSha256 !== (await inputSha256)) {
-        return fail('conflict', `idempotency key ${JSON.stringify(key)} was used for a different call; use a new key for a new creation`);
+        return fail('conflict', `idempotency key ${JSON.stringify(key)} was used for a different call; use a new key for a new creation`, {
+          idempotencyKey: true,
+        });
       }
       return { ok: true, output: JSON.parse(prior.outputJson) };
     },

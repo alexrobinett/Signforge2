@@ -8,7 +8,8 @@ import { env, exports } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { mintCredential } from '../src/device/credential';
 import { queueNotices, screenNotifier, type PublishNotice } from '../src/device/screens';
-import { deliverNotices, publishLock, type OrgObject } from '../src/publish';
+import type { OrgObject } from '../src/org-object';
+import { deliverNotices, publishLock } from '../src/publish';
 import { syncAs, syncBody } from './sync-client';
 
 const BASE = 'https://api.test/v1/device';
@@ -88,7 +89,7 @@ describe('the queue', () => {
       retry: () => void outcome.push(`${id} retry`),
     });
     const batch = { messages: [message('one', ['scr_a', 'scr_b']), message('two', ['scr_c', 'scr_down'])] } as unknown as MessageBatch<PublishNotice>;
-    await deliverNotices(batch, { SCREENS });
+    await deliverNotices(batch, { SCREENS, BLOBS: env.BLOBS });
     expect(told.sort()).toEqual(['scr_a:m', 'scr_b:m', 'scr_c:m']);
     expect(outcome.sort()).toEqual(['one ack', 'two retry']);
   });

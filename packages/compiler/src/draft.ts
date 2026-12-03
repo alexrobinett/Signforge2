@@ -36,6 +36,11 @@ export interface DraftBinding {
   dataSourceId: string;
   path: string;
   table?: TableMapping;
+  /**
+   * An Open-Meteo field's place (#241): `screen` shows each screen's own place, which the publish puts in for
+   * `dataSourceId` on a screen with one; absent, the source's place everywhere. A screen never sees it.
+   */
+  place?: 'screen';
 }
 
 type DateDef = Extract<ScalarFieldDef, { type: 'date' | 'datetime' }>;
@@ -233,6 +238,82 @@ export function sampleAfterEdit(
     lists[f] = marks;
   }
   return compactSample({ texts, lists });
+}
+
+/** A draft's content as it would be on another version of its template (#451): what moves, what is dropped, what is sample copy. */
+export interface MovePlan<B> {
+  data: Record<string, unknown>;
+  assets: Record<string, string>;
+  bindings: Record<string, B>;
+  sample: SampleFields | null;
+  /** Fields the target has no field for, top level and `list.item`: their values are discarded. */
+  dropped: string[];
+}
+
+/**
+ * A Version move of a draft from `from` to `to` (#451), which `save_spot`, the editor's version picker and the
+ * Spots list's bulk move all read, so they never disagree. Fields are mapped by key:
+ *  - a value for a field `to` lacks, at the top level or in a list row, is dropped and named;
+ *  - a text, or a whole list, still marked as sample and still showing `from`'s sample takes `to`'s, still marked;
+ *  - a field new in `to` starts as `startData` starts it, or with its sample copy, marked, while the draft still
+ *    holds sample copy;
+ *  - everything else carries over. Whether the result passes `to`'s checks is the save's check, not this.
+ */
+export function planMove<B>(
+  draft: { data: Record<string, unknown>; assets: Record<string, string>; bindings: Record<string, B>; sample: SampleFields | null },
+  from: Pick<TemplateManifest, 'fields'>,
+  to: Pick<TemplateManifest, 'fields' | 'live'>,
+): MovePlan<B> {
+  const dropped = new Set<string>();
+  const kept = <T>(values: Record<string, T>) =>
+    Object.fromEntries(
+      Object.entries(values).filter(([f]) => {
+        if (!Object.hasOwn(to.fields, f)) dropped.add(f);
+        return Object.hasOwn(to.fields, f);
+      }),
+    );
+  const data = kept(draft.data);
+  const assets = kept(draft.assets);
+  const bindings = kept(draft.bindings);
+  const sample: SampleFields = { texts: draft.sample?.texts.filter((f) => to.fields[f]?.type === 'text') ?? [], lists: {} };
+  for (const [f, def] of Object.entries(to.fields)) {
+    const rows = data[f];
+    if (def.type !== 'list' || !Array.isArray(rows)) continue;
+    const item = def.item;
+    data[f] = rows.map((row: unknown) => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+      return Object.fromEntries(
+        Object.entries(row).filter(([k]) => {
+          if (!Object.hasOwn(item, k)) dropped.add(`${f}.${k}`);
+          return Object.hasOwn(item, k);
+        }),
+      );
+    });
+  }
+  for (const [f, rows] of Object.entries(draft.sample?.lists ?? {})) {
+    const def = to.fields[f];
+    if (def?.type === 'list') sample.lists[f] = rows.map((keys) => keys.filter((k) => Object.hasOwn(def.item, k)));
+  }
+  // Sample copy still as `from` gave it becomes `to`'s.
+  for (const [f, def] of Object.entries(to.fields)) {
+    const was = from.fields[f];
+    if (!was || was.type !== def.type || f in bindings) continue;
+    const showing = withDefault(data[f], was);
+    if (def.type === 'text' && sample.texts.includes(f) && same(showing, sampleValue(was))) data[f] = sampleValue(def);
+    if (def.type === 'list' && f in sample.lists && same(showing, sampleValue(was))) {
+      data[f] = sampleValue(def);
+      sample.lists[f] = sampleFieldsOf({ fields: { [f]: def } }, data)?.lists[f] ?? [];
+    }
+  }
+  const fresh = Object.fromEntries(Object.entries(to.fields).filter(([f]) => !Object.hasOwn(from.fields, f)));
+  const start = draft.sample ? sampleData({ fields: fresh, live: to.live }) : startData(fresh);
+  Object.assign(data, start);
+  if (draft.sample) {
+    const marks = sampleFieldsOf({ fields: fresh }, start);
+    sample.texts.push(...(marks?.texts ?? []));
+    Object.assign(sample.lists, marks?.lists);
+  }
+  return { data, assets, bindings, sample: compactSample(sample), dropped: [...dropped] };
 }
 
 /** A spot's draft (or published version), as `get_spot` gives it. */

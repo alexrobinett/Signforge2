@@ -27,6 +27,7 @@ import { Route as AcceptInvitationInvitationIdRouteImport } from './routes/accep
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as AppBrandKitsIndexRouteImport } from './routes/_app/brand-kits/index'
 import { Route as AppBrandKitsKitIdRouteImport } from './routes/_app/brand-kits/$kitId'
+import { Route as AppIntegrationsGoogleCalendarRouteImport } from './routes/_app/integrations_/google-calendar'
 import { Route as AppPlaylistsIndexRouteImport } from './routes/_app/playlists/index'
 import { Route as AppPlaylistsPlaylistIdRouteImport } from './routes/_app/playlists/$playlistId'
 import { Route as AppScreensIndexRouteImport } from './routes/_app/screens/index'
@@ -40,6 +41,7 @@ import { Route as AppSettingsScreensRouteImport } from './routes/_app/settings/s
 import { Route as AppSpotsIndexRouteImport } from './routes/_app/spots/index'
 import { Route as AppSpotsSpotIdRouteImport } from './routes/_app/spots/$spotId'
 import { Route as V1DeviceSplatRouteImport } from './routes/v1/device/$'
+import { Route as V1IngestSplatRouteImport } from './routes/v1/ingest/$'
 import { Route as AppSettingsApiIndexRouteImport } from './routes/_app/settings/api/index'
 import { Route as AppSettingsApiGrantIdRouteImport } from './routes/_app/settings/api/$grantId'
 import { Route as AppSettingsBrandKitsIndexRouteImport } from './routes/_app/settings_/brand-kits/index'
@@ -135,6 +137,12 @@ const AppBrandKitsKitIdRoute = AppBrandKitsKitIdRouteImport.update({
   path: '/brand-kits/$kitId',
   getParentRoute: () => AppRoute,
 } as any)
+const AppIntegrationsGoogleCalendarRoute =
+  AppIntegrationsGoogleCalendarRouteImport.update({
+    id: '/integrations_/google-calendar',
+    path: '/integrations/google-calendar',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppPlaylistsIndexRoute = AppPlaylistsIndexRouteImport.update({
   id: '/playlists/',
   path: '/playlists/',
@@ -201,6 +209,11 @@ const V1DeviceSplatRoute = V1DeviceSplatRouteImport.update({
   path: '/v1/device/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const V1IngestSplatRoute = V1IngestSplatRouteImport.update({
+  id: '/v1/ingest/$',
+  path: '/v1/ingest/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppSettingsApiIndexRoute = AppSettingsApiIndexRouteImport.update({
   id: '/api/',
   path: '/api/',
@@ -241,6 +254,7 @@ export interface FileRoutesByFullPath {
   '/accept-invitation/$invitationId': typeof AcceptInvitationInvitationIdRoute
   '/api/$': typeof ApiSplatRoute
   '/brand-kits/$kitId': typeof AppBrandKitsKitIdRoute
+  '/integrations/google-calendar': typeof AppIntegrationsGoogleCalendarRoute
   '/playlists/$playlistId': typeof AppPlaylistsPlaylistIdRoute
   '/screens/$screenId': typeof AppScreensScreenIdRoute
   '/settings/ai': typeof AppSettingsAiRoute
@@ -250,6 +264,7 @@ export interface FileRoutesByFullPath {
   '/settings/screens': typeof AppSettingsScreensRoute
   '/spots/$spotId': typeof AppSpotsSpotIdRoute
   '/v1/device/$': typeof V1DeviceSplatRoute
+  '/v1/ingest/$': typeof V1IngestSplatRoute
   '/brand-kits/': typeof AppBrandKitsIndexRoute
   '/playlists/': typeof AppPlaylistsIndexRoute
   '/screens/': typeof AppScreensIndexRoute
@@ -276,6 +291,7 @@ export interface FileRoutesByTo {
   '/api/$': typeof ApiSplatRoute
   '/': typeof AppIndexRoute
   '/brand-kits/$kitId': typeof AppBrandKitsKitIdRoute
+  '/integrations/google-calendar': typeof AppIntegrationsGoogleCalendarRoute
   '/playlists/$playlistId': typeof AppPlaylistsPlaylistIdRoute
   '/screens/$screenId': typeof AppScreensScreenIdRoute
   '/settings/ai': typeof AppSettingsAiRoute
@@ -285,6 +301,7 @@ export interface FileRoutesByTo {
   '/settings/screens': typeof AppSettingsScreensRoute
   '/spots/$spotId': typeof AppSpotsSpotIdRoute
   '/v1/device/$': typeof V1DeviceSplatRoute
+  '/v1/ingest/$': typeof V1IngestSplatRoute
   '/brand-kits': typeof AppBrandKitsIndexRoute
   '/playlists': typeof AppPlaylistsIndexRoute
   '/screens': typeof AppScreensIndexRoute
@@ -314,6 +331,7 @@ export interface FileRoutesById {
   '/api/$': typeof ApiSplatRoute
   '/_app/': typeof AppIndexRoute
   '/_app/brand-kits/$kitId': typeof AppBrandKitsKitIdRoute
+  '/_app/integrations_/google-calendar': typeof AppIntegrationsGoogleCalendarRoute
   '/_app/playlists/$playlistId': typeof AppPlaylistsPlaylistIdRoute
   '/_app/screens/$screenId': typeof AppScreensScreenIdRoute
   '/_app/settings/ai': typeof AppSettingsAiRoute
@@ -323,6 +341,7 @@ export interface FileRoutesById {
   '/_app/settings/screens': typeof AppSettingsScreensRoute
   '/_app/spots/$spotId': typeof AppSpotsSpotIdRoute
   '/v1/device/$': typeof V1DeviceSplatRoute
+  '/v1/ingest/$': typeof V1IngestSplatRoute
   '/_app/brand-kits/': typeof AppBrandKitsIndexRoute
   '/_app/playlists/': typeof AppPlaylistsIndexRoute
   '/_app/screens/': typeof AppScreensIndexRoute
@@ -352,6 +371,7 @@ export interface FileRouteTypes {
     | '/accept-invitation/$invitationId'
     | '/api/$'
     | '/brand-kits/$kitId'
+    | '/integrations/google-calendar'
     | '/playlists/$playlistId'
     | '/screens/$screenId'
     | '/settings/ai'
@@ -361,6 +381,7 @@ export interface FileRouteTypes {
     | '/settings/screens'
     | '/spots/$spotId'
     | '/v1/device/$'
+    | '/v1/ingest/$'
     | '/brand-kits/'
     | '/playlists/'
     | '/screens/'
@@ -387,6 +408,7 @@ export interface FileRouteTypes {
     | '/api/$'
     | '/'
     | '/brand-kits/$kitId'
+    | '/integrations/google-calendar'
     | '/playlists/$playlistId'
     | '/screens/$screenId'
     | '/settings/ai'
@@ -396,6 +418,7 @@ export interface FileRouteTypes {
     | '/settings/screens'
     | '/spots/$spotId'
     | '/v1/device/$'
+    | '/v1/ingest/$'
     | '/brand-kits'
     | '/playlists'
     | '/screens'
@@ -424,6 +447,7 @@ export interface FileRouteTypes {
     | '/api/$'
     | '/_app/'
     | '/_app/brand-kits/$kitId'
+    | '/_app/integrations_/google-calendar'
     | '/_app/playlists/$playlistId'
     | '/_app/screens/$screenId'
     | '/_app/settings/ai'
@@ -433,6 +457,7 @@ export interface FileRouteTypes {
     | '/_app/settings/screens'
     | '/_app/spots/$spotId'
     | '/v1/device/$'
+    | '/v1/ingest/$'
     | '/_app/brand-kits/'
     | '/_app/playlists/'
     | '/_app/screens/'
@@ -453,6 +478,7 @@ export interface RootRouteChildren {
   AcceptInvitationInvitationIdRoute: typeof AcceptInvitationInvitationIdRoute
   ApiSplatRoute: typeof ApiSplatRoute
   V1DeviceSplatRoute: typeof V1DeviceSplatRoute
+  V1IngestSplatRoute: typeof V1IngestSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -583,6 +609,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppBrandKitsKitIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/integrations_/google-calendar': {
+      id: '/_app/integrations_/google-calendar'
+      path: '/integrations/google-calendar'
+      fullPath: '/integrations/google-calendar'
+      preLoaderRoute: typeof AppIntegrationsGoogleCalendarRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/playlists/': {
       id: '/_app/playlists/'
       path: '/playlists'
@@ -674,6 +707,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof V1DeviceSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/v1/ingest/$': {
+      id: '/v1/ingest/$'
+      path: '/v1/ingest/$'
+      fullPath: '/v1/ingest/$'
+      preLoaderRoute: typeof V1IngestSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/settings/api/': {
       id: '/_app/settings/api/'
       path: '/api'
@@ -742,6 +782,7 @@ interface AppRouteChildren {
   AppSettingsRoute: typeof AppSettingsRouteWithChildren
   AppIndexRoute: typeof AppIndexRoute
   AppBrandKitsKitIdRoute: typeof AppBrandKitsKitIdRoute
+  AppIntegrationsGoogleCalendarRoute: typeof AppIntegrationsGoogleCalendarRoute
   AppPlaylistsPlaylistIdRoute: typeof AppPlaylistsPlaylistIdRoute
   AppScreensScreenIdRoute: typeof AppScreensScreenIdRoute
   AppSpotsSpotIdRoute: typeof AppSpotsSpotIdRoute
@@ -764,6 +805,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsRoute: AppSettingsRouteWithChildren,
   AppIndexRoute: AppIndexRoute,
   AppBrandKitsKitIdRoute: AppBrandKitsKitIdRoute,
+  AppIntegrationsGoogleCalendarRoute: AppIntegrationsGoogleCalendarRoute,
   AppPlaylistsPlaylistIdRoute: AppPlaylistsPlaylistIdRoute,
   AppScreensScreenIdRoute: AppScreensScreenIdRoute,
   AppSpotsSpotIdRoute: AppSpotsSpotIdRoute,
@@ -786,6 +828,7 @@ const rootRouteChildren: RootRouteChildren = {
   AcceptInvitationInvitationIdRoute: AcceptInvitationInvitationIdRoute,
   ApiSplatRoute: ApiSplatRoute,
   V1DeviceSplatRoute: V1DeviceSplatRoute,
+  V1IngestSplatRoute: V1IngestSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -33,7 +33,7 @@ import { scheduleQuery } from '~/queries/schedule';
 import { screensQuery } from '~/queries/screens';
 import { assetsQuery, brandKitsQuery, spotsQuery, templatesQuery } from '~/queries/spots';
 import { useAppStore } from '~/state/provider';
-import { shown } from '~/state/versioned-draft';
+import { draftError, shown } from '~/state/versioned-draft';
 
 /**
  * A move of a spot (#385): made at once, then shown. The rows slide from where they were to where they are
@@ -120,11 +120,10 @@ function PlaylistEditor() {
   const mine = saved?.orgId === orgId ? saved : undefined;
   // A saved draft is shown while the playlist is still at the version it saved.
   const editing = shown(mine, playlist?.version ?? null);
-  const status = mine?.status ?? 'saved';
-  const savedAt = mine?.savedAt ?? null;
-  const saveError = mine?.error ?? null;
-  const stale = mine?.stale ?? false;
-  const gone = mine?.gone ?? false;
+  const state = mine?.state;
+  const saveError = state ? draftError(state) : null;
+  const stale = state?.kind === 'stale';
+  const gone = state?.kind === 'gone';
   const leftOutList = useAppStore((s) => s.playlistEditor.leftOut);
   const dragging = useAppStore((s) => s.playlistEditor.dragging);
   const deleting = useAppStore((s) => s.playlistEditor.deleting);
@@ -176,7 +175,7 @@ function PlaylistEditor() {
       <EditorHeader
         back={{ to: '/playlists', label: 'Playlists' }}
         title={draft.name || playlist.name}
-        about={`${count} · ${loop} loop · ${saveWord(status, savedAt)} · ${playlistPublishWord(playlist)}`}
+        about={`${count} · ${loop} loop · ${saveWord(state)} · ${playlistPublishWord(playlist)}`}
       >
         {canPublish && <PublishButton pending={publishing} disabled={stale || gone} onPublish={() => void publish(orgId, playlist.id)} />}
         {canManage && <EditorMoreMenu onDelete={() => askDelete(true)} />}
@@ -190,7 +189,7 @@ function PlaylistEditor() {
           id={playlistId}
           version={playlist.version}
           spotNames={new Map(spots.map((x) => [x.id, x.name]))}
-          unsaved={status !== 'saved'}
+          unsaved={state !== undefined && state.kind !== 'saved'}
           canDecide={canManage}
         />
       )}
@@ -252,7 +251,8 @@ function PlaylistEditor() {
                         // The player names the spot, not its place: a spot listed twice is marked once, at its first place.
                         aria-current={row === `${playingSpot}#0` || undefined}
                         className={cn(
-                          'flex min-h-12 items-center gap-2 rounded-lg border bg-card py-1 pr-1 pl-2',
+                          // Wraps, so a warning takes a full line of its own under the row's controls (#674 C3).
+                          'flex min-h-12 flex-wrap items-center gap-x-2 rounded-lg border bg-card py-1 pr-1 pl-2',
                           playingSpot === id && 'border-primary bg-accent',
                           dragging === i && 'opacity-50',
                           dragging !== null && dragging !== i && 'border-dashed',
@@ -265,15 +265,6 @@ function PlaylistEditor() {
                           <span className="block truncate text-sm text-muted-foreground">
                             {spot ? `${spotWhat(spot, versions)} · ${seconds(spot.durationMs)} s` : ''}
                           </span>
-                          {why && (
-                            <span className="flex items-start gap-1.5 text-sm text-status-updating-foreground">
-                              <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                              <span>
-                                Not in the preview yet. {/* In words, by the field's label (#359). */}
-                                {why.map((p) => `${problemWords(p, versions.get(spot?.templateVersionId ?? '')?.manifest.fields ?? {})}.`).join(' ')}
-                              </span>
-                            </span>
-                          )}
                         </span>
                         {canManage && (
                           <span className="flex shrink-0">
@@ -312,6 +303,24 @@ function PlaylistEditor() {
                             >
                               <XIcon aria-hidden />
                             </Button>
+                          </span>
+                        )}
+                        {why && spot && (
+                          // Under the name, past the grip and the number.
+                          <span
+                            className={cn(
+                              'flex basis-full items-start gap-1.5 pr-2 pb-2 text-sm text-status-updating-foreground',
+                              canManage ? 'pl-14' : 'pl-8',
+                            )}
+                          >
+                            <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                            <span>
+                              Not in the preview yet. {/* In words, by the field's label (#359). */}
+                              {why.map((p) => `${problemWords(p, versions.get(spot.templateVersionId ?? '')?.manifest.fields ?? {})}.`).join(' ')}{' '}
+                              <Link to="/spots/$spotId" params={{ spotId: spot.id }} className="font-medium underline underline-offset-4">
+                                Open the spot<span className="sr-only"> {name}</span>
+                              </Link>
+                            </span>
                           </span>
                         )}
                       </li>

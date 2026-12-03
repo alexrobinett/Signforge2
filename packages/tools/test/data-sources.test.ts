@@ -186,11 +186,11 @@ describe('table sources', () => {
     expect(json).toMatchObject({ format: 'json-table', rowsPath: 'data.items' });
     expect(await refusal('save_data_source', { name: 'x', format: 'csv', feedUrl: 'https://a.example.com/', rowsPath: 'a' })).toMatchObject({
       error: 'invalid_input',
-      details: [{ path: 'rowsPath', message: 'rowsPath is for json-table sources only' }],
+      details: [{ path: 'rowsPath', message: 'rowsPath is for json-table and push-table sources only' }],
     });
     expect(await refusal('save_data_source', { dataSourceId: 'menu', rowsPath: 'a' })).toMatchObject({
       error: 'invalid_input',
-      details: [{ path: 'rowsPath', message: 'rowsPath is for json-table sources only' }],
+      details: [{ path: 'rowsPath', message: 'rowsPath is for json-table and push-table sources only' }],
     });
   });
 
@@ -202,17 +202,33 @@ describe('table sources', () => {
     };
     expect(await fields({ name: 'Menu', feedUrl: 'https://menu.example.com/a.csv' })).toEqual({ error: 'invalid_input', paths: ['format'] });
     expect(await fields({ format: 'csv', feedUrl: 'https://menu.example.com/a.csv', ifVersion: 1 })).toEqual({ error: 'invalid_input', paths: ['ifVersion'] });
-    expect(await fields({ name: 'Menu', format: 'csv', connectionId: 'con_x', resource: 'A1' })).toEqual({
+    // A source read through a connection takes no address.
+    expect(await fields({ name: 'Menu', format: 'csv', feedUrl: 'https://menu.example.com/a.csv', connectionId: 'con_x', resource: 'A1' })).toEqual({
       error: 'invalid_input',
-      paths: ['feedUrl', 'connectionId', 'resource'],
+      paths: ['feedUrl'],
+    });
+    expect(await fields({ name: 'Menu', format: 'csv', feedUrl: 'https://menu.example.com/a.csv', resource: 'A1' })).toEqual({
+      error: 'invalid_input',
+      paths: ['resource'],
     });
     // A feed with no feedUrl, and a provider source with no resource: each points at what is missing (#507).
     expect(await fields({ name: 'Menu', format: 'csv' })).toEqual({ error: 'invalid_input', paths: ['feedUrl'] });
-    expect(await fields({ name: 'Rota', format: 'provider', connectionId: 'con_x' })).toEqual({ error: 'invalid_input', paths: ['resource'] });
+    expect(await fields({ name: 'Rota', format: 'json', connectionId: 'con_x' })).toEqual({ error: 'invalid_input', paths: ['resource'] });
     await call('save_data_source', { id: 'paths', name: 'Paths', format: 'csv', feedUrl: 'https://menu.example.com/p.csv' });
     expect(await fields({ dataSourceId: 'paths', format: 'json' })).toEqual({ error: 'invalid_input', paths: ['format'] });
     expect(await fields({ dataSourceId: 'paths', horizonDays: 9 })).toEqual({ error: 'invalid_input', paths: ['horizonDays'] });
     expect(await fields({ dataSourceId: 'paths', resource: 'A1' })).toEqual({ error: 'invalid_input', paths: ['resource'] });
+  });
+
+  it("stores a Google Sheets link as its tab's CSV export for a csv source, made or changed, and any other format's as typed (#85)", async () => {
+    for (const d of (await owner.org.dataSources.list()).filter((d) => !['menu', 'stock'].includes(d.id))) await o.scope.dataSources.delete(d.id);
+    const sheet = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSheet';
+    await call('save_data_source', { id: 'sheet', name: 'Sheet', format: 'csv', feedUrl: `${sheet}/pubhtml?gid=4&single=true` });
+    expect(await owner.org.dataSources.get('sheet')).toMatchObject({ urlEncrypted: `sealed:feeds-org/sheet:${sheet}/pub?gid=4&single=true&output=csv` });
+    await call('save_data_source', { dataSourceId: 'sheet', feedUrl: `${sheet}/pubhtml` });
+    expect(await owner.org.dataSources.get('sheet')).toMatchObject({ urlEncrypted: `sealed:feeds-org/sheet:${sheet}/pub?output=csv` });
+    await call('save_data_source', { id: 'sheet-json', name: 'Sheet', format: 'json-table', feedUrl: `${sheet}/pubhtml` });
+    expect(await owner.org.dataSources.get('sheet-json')).toMatchObject({ urlEncrypted: `sealed:feeds-org/sheet-json:${sheet}/pubhtml` });
   });
 
   it('polls a json-table source afresh when the path to its rows changes', async () => {
@@ -247,6 +263,16 @@ describe('read_table', () => {
     expect(r).toEqual({ ok: true, output: { table } });
     expect(asked).toEqual([{ url: 'https://menu.example.com/m.json', format: 'json-table', rowsPath: 'items' }]);
     expect((await owner.org.dataSources.list()).length).toBe(before);
+    asked.length = 0;
+    const id = '1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms';
+    await dispatch(
+      registry,
+      'read_table',
+      { feedUrl: `https://docs.google.com/spreadsheets/d/${id}/edit#gid=12`, format: 'csv' },
+      { ...owner, role: 'viewer', services: { tables, rateLimit } },
+    );
+    // A sheet's link reads its tab's CSV (#85).
+    expect(asked).toEqual([{ url: `https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=12`, format: 'csv' }]);
     expect(
       await dispatch(registry, 'read_table', { feedUrl: 'https://menu.example.com/bad.csv', format: 'csv' }, { ...owner, services: { tables, rateLimit } }),
     ).toMatchObject({
@@ -440,7 +466,7 @@ describe("an agent's change that reaches screens with no publish (#122, review o
 
   it("refuses a draft-only agent a new provider source, which reads a resource through a person's connection; a feed it may add", async () => {
     expect(
-      await change('save_data_source', { name: 'Sheet', format: 'provider', connectionId: 'con_any', resource: 'Payroll!A1:Z99' }, agent('owner', drafts)),
+      await change('save_data_source', { name: 'Sheet', format: 'json', connectionId: 'con_any', resource: 'Payroll!A1:Z99' }, agent('owner', drafts)),
     ).toMatchObject({ ok: false, error: 'forbidden', message: expect.stringContaining('needs the right to publish') });
     expect(await change('save_data_source', { name: 'News', format: 'rss', feedUrl: 'https://news.example.com/rss' }, agent('owner', drafts))).toMatchObject({
       ok: true,
@@ -497,7 +523,7 @@ describe("a person's change that reaches screens with no publish (owner decision
       expect(await sealedOf('menu')).toBe(before);
       expect(await dispatch(registry, 'save_data_source', { dataSourceId: 'menu', name: 'Menu board' }, editor())).toMatchObject({ ok: true });
       expect(
-        await dispatch(registry, 'save_data_source', { name: 'Sheet', format: 'provider', connectionId: 'con_any', resource: 'Menu!A1:B9' }, editor()),
+        await dispatch(registry, 'save_data_source', { name: 'Sheet', format: 'json', connectionId: 'con_any', resource: 'Menu!A1:B9' }, editor()),
       ).toMatchObject({ ok: false, error: 'forbidden' });
       // A feed of its own an editor may still add: nothing shows it until a spot binding it is published.
       expect(await dispatch(registry, 'save_data_source', { name: 'News', format: 'rss', feedUrl: 'https://news.example.com/rss' }, editor())).toMatchObject({
@@ -522,5 +548,82 @@ describe("a person's change that reaches screens with no publish (owner decision
       await setPublish(true);
     }
     expect(await sealedOf('menu')).toBe(before);
+  });
+});
+
+describe('push sources (#86)', () => {
+  const TOKEN = 'tok_0123456789abcdefghijklmnopqrstuvwxyz';
+  const SECRET = 'sec_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  let p: SeededOrg;
+  let pusher: Caller;
+  const push = async <T = any>(name: string, input: unknown): Promise<T> => {
+    const r = await dispatch(registry, name, input, pusher);
+    if (!r.ok) throw new Error(`${name}: ${r.error}: ${r.message}`);
+    return r.output as T;
+  };
+  beforeAll(async () => {
+    p = await seedOrg(env.DB, 'push-org');
+    pusher = memberOf(testScope(env.DB, p.orgId), 'owner', { feedUrls: sealer });
+  });
+
+  it('adds one with the token and secret sealed together, in no output or audit row, and rotates them as a pair', async () => {
+    const { dataSource } = await push('save_data_source', { id: 'till', name: 'Till', format: 'push', ingestToken: TOKEN, signingSecret: SECRET });
+    expect(dataSource).toMatchObject({ id: 'till', format: 'push', nextPollAt: null, failures: 0 });
+    expect((await p.scope.dataSources.get('till'))?.urlEncrypted).toBe(`sealed:push-org/till:${JSON.stringify({ token: TOKEN, secret: SECRET })}`);
+    const rotated = { ingestToken: 'new_token_0123456789abcdefghijklmnopq', signingSecret: 'new_secret_0123456789ABCDEFGHIJKLMNOP' };
+    await push('save_data_source', { dataSourceId: 'till', ...rotated });
+    expect((await p.scope.dataSources.get('till'))?.urlEncrypted).toContain(rotated.signingSecret);
+    const seen = JSON.stringify([dataSource, await push('list_data_sources', {}), await push('get_data_source', { dataSourceId: 'till' })]);
+    const audit = JSON.stringify(await pusher.org.auditLog.list());
+    for (const secret of [TOKEN, SECRET, rotated.ingestToken, rotated.signingSecret]) {
+      expect(seen).not.toContain(secret);
+      expect(audit).not.toContain(secret);
+    }
+  });
+
+  it('takes a rows path as a push-table', async () => {
+    const { dataSource } = await push('save_data_source', {
+      id: 'stock',
+      name: 'Stock',
+      format: 'push-table',
+      rowsPath: 'items',
+      ingestToken: TOKEN,
+      signingSecret: SECRET,
+    });
+    expect(dataSource).toMatchObject({ format: 'push-table', rowsPath: 'items' });
+  });
+
+  it('refuses a push source a URL, a connection, a refresh, half a pair, and the pair on any other format or through a connection', async () => {
+    const paths = async (input: Record<string, unknown>) => {
+      const r = await dispatch(registry, 'save_data_source', input, pusher);
+      if (r.ok) throw new Error('saved');
+      return (r.details as { path: string }[]).map((d) => d.path);
+    };
+    expect(await paths({ name: 'x', format: 'push', ingestToken: TOKEN })).toEqual(['signingSecret']);
+    expect(await paths({ name: 'x', format: 'push', ingestToken: TOKEN, signingSecret: SECRET, feedUrl: 'https://a.example.com/' })).toEqual(['feedUrl']);
+    expect(await paths({ name: 'x', format: 'push', ingestToken: TOKEN, signingSecret: SECRET, refreshS: 600 })).toEqual(['refreshS']);
+    expect(await paths({ name: 'x', format: 'json', feedUrl: 'https://a.example.com/', signingSecret: SECRET })).toEqual(['signingSecret']);
+    expect(await paths({ dataSourceId: 'till', signingSecret: SECRET })).toEqual(['ingestToken', 'signingSecret']);
+    expect(await paths({ dataSourceId: 'till', feedUrl: 'https://a.example.com/' })).toEqual(['feedUrl']);
+    // A provider source is one with a connection (#87): never a push source, and never given a push source's keys.
+    const con = { connectionId: 'con_x', resource: 'room@example.com' };
+    expect(await paths({ name: 'x', format: 'push', ingestToken: TOKEN, signingSecret: SECRET, ...con })).toEqual(['connectionId', 'resource']);
+    expect(await paths({ name: 'x', format: 'ical', ingestToken: TOKEN, signingSecret: SECRET, ...con })).toEqual(['ingestToken', 'signingSecret']);
+    expect(await paths({ dataSourceId: 'till', resource: 'room@example.com' })).toEqual(['resource']);
+  });
+
+  it('refuses a token equal to the secret, which would put the HMAC key in every request, and keys of fewer than 8 different characters', async () => {
+    const refusal = async (input: Record<string, unknown>) => {
+      const r = await dispatch(registry, 'save_data_source', input, pusher);
+      if (r.ok) throw new Error('saved');
+      return { message: r.message, paths: (r.details as { path: string }[]).map((d) => d.path) };
+    };
+    expect(await refusal({ name: 'x', format: 'push', ingestToken: SECRET, signingSecret: SECRET })).toEqual({
+      message: expect.stringContaining('must differ'),
+      paths: ['signingSecret'],
+    });
+    expect((await refusal({ dataSourceId: 'till', ingestToken: TOKEN, signingSecret: TOKEN })).paths).toEqual(['signingSecret']);
+    expect((await refusal({ name: 'x', format: 'push', ingestToken: 'abcdefg'.repeat(5), signingSecret: SECRET })).paths).toEqual(['ingestToken']);
+    expect((await refusal({ name: 'x', format: 'push', ingestToken: TOKEN, signingSecret: 'a'.repeat(32) })).paths).toEqual(['signingSecret']);
   });
 });

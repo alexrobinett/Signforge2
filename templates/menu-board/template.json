@@ -1,6 +1,6 @@
 {
   "id": "menu-board",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "name": "Menu Board",
   "description": "A priced list in one or two columns with optional tags. For menus, service lists and price lists.",
   "fields": {
@@ -14,9 +14,11 @@
         "name": { "type": "text", "label": "Name", "maxLength": 36 },
         "description": { "type": "text", "label": "Description", "default": "", "maxLength": 70 },
         "price": { "type": "text", "label": "Price", "maxLength": 10 },
-        "tag": { "type": "select", "label": "Tag", "options": ["", "New", "Popular", "Vegan", "Spicy", "Limited"], "default": "" }
+        "tag": { "type": "select", "label": "Tag", "options": ["", "New", "Popular", "Vegan", "Spicy", "Limited"], "default": "" },
+        "soldOut": { "type": "boolean", "label": "Sold out", "default": false }
       }
     },
+    "soldOut": { "type": "select", "label": "Sold-out items", "options": ["mark", "hide"], "default": "mark" },
     "footnote": { "type": "text", "label": "Footnote", "default": "", "maxLength": 120 },
     "accent": { "type": "color", "label": "Accent colour", "default": "$brand.accent" },
     "theme": { "type": "select", "label": "Theme", "options": ["dark", "light"], "default": "dark" }

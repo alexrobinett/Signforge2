@@ -1,7 +1,9 @@
 // The live values the spot editor shows read from snapshots as the poller stores them: the
 // normalised feed through canonicalJson, which sorts every object's keys.
+import { madeBySpotEditor } from '@signforge/compiler/weather';
 import { canonicalJson, liveSources, parseTemplateManifest, readPath, type FieldDef, type TemplateManifest } from '@signforge/contract';
-import { parseCalendar, parseNews } from '@signforge/feeds';
+import { parseCalendar, parseNews, SQUARE_COLUMNS } from '@signforge/feeds';
+import menuBoard from '@signforge/template-menu-board/template.json';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import twoSources from '../e2e/fixtures/two-sources/template.json';
@@ -10,7 +12,7 @@ import {
   type DataSourceView,
   freshness,
   guessMapping,
-  madeByEditor,
+  isFresh,
   rowTitles,
   sameWeather,
   tableRows,
@@ -33,6 +35,14 @@ describe("a source's freshness, by the age screens keep it (#624)", () => {
     );
     expect(freshness(failing('ical'), snapshot('2026-11-18T17:10:00Z'), NOW)).toBe('Not confirmed for 30 min: screens show the fallback values.');
     expect(freshness(failing('csv'), snapshot('2026-11-18T17:15:00Z'), NOW)).toContain('Screens keep this data for a day');
+  });
+
+  it("keeps a push source's data until the next push, however old (#86)", () => {
+    const lastPush = snapshot('2026-11-17T16:40:00Z');
+    for (const format of ['push', 'push-table']) {
+      expect(isFresh(failing(format), lastPush, NOW)).toBe(true);
+      expect(freshness(failing(format), lastPush, NOW)).toMatch(/^Checked 25 h ago\. .*Screens keep this data until the next good push\.$/);
+    }
   });
 
   it('calls a check fresh when the browser clock is behind the server (review of #630)', () => {
@@ -82,16 +92,16 @@ const ATLANTA = {
   timezone: 'America/New_York',
 };
 
-describe('madeByEditor', () => {
+describe('madeBySpotEditor', () => {
   it('knows the weather sources the editor makes from a place and units, and nothing a person typed', async () => {
     const live = { source: 'open-meteo' as const, fields: { temp: 'current.temperature_2m', high: 'daily.temperature_2m_max.0' } };
     for (const units of [
       { temperature: '°F', wind: 'mph' },
       { temperature: '°C', wind: 'km/h' },
     ] as const)
-      expect(madeByEditor((await weatherSource(live, ATLANTA, units)).id)).toBe(true);
+      expect(madeBySpotEditor((await weatherSource(live, ATLANTA, units)).id)).toBe(true);
     // A feed or calendar added by its address gets the server's id, or one a person or agent chose.
-    for (const id of ['src_8f2k3j4h5g6f7d8s', 'weather', 'news-bbc', 'weather-atlanta', 'weather-4180439-f-mph']) expect(madeByEditor(id), id).toBe(false);
+    for (const id of ['src_8f2k3j4h5g6f7d8s', 'weather', 'news-bbc', 'weather-atlanta', 'weather-4180439-f-mph']) expect(madeBySpotEditor(id), id).toBe(false);
   });
 
   it('omits daily.time, current.time and top-level timezone from Open-Meteo query variables while keeping forecast_days', async () => {
@@ -184,6 +194,10 @@ describe('a table template (issue #84)', () => {
   it('guesses each column by its name or a usual other word, and gives each property without a default a column', () => {
     expect(guessMapping(items, ['Section', 'Item', 'Cost', 'Notes'])).toEqual({ columns: { name: 'Item', price: 'Cost' } });
     expect(guessMapping(items, ['A', 'B', 'Description'])).toEqual({ columns: { name: 'A', price: 'B', description: 'Description' } });
+    // A Square location's table (#89): Menu board's sold-out flag by its label.
+    expect(guessMapping(menuBoard.fields.items as Extract<FieldDef, { type: 'list' }>, [...SQUARE_COLUMNS])).toEqual({
+      columns: { name: 'Name', description: 'Description', price: 'Price', soldOut: 'Sold out' },
+    });
     // Property names an org template chose, which are also every object's keys.
     const odd: Extract<FieldDef, { type: 'list' }> = JSON.parse(
       '{"type":"list","label":"Rows","item":{"constructor":{"type":"text","label":"Maker"},"toString":{"type":"text","label":"Label","default":""}}}',
@@ -217,7 +231,7 @@ describe('a table template (issue #84)', () => {
   });
 
   it('is a source a person added, which the editor never deletes', () => {
-    expect(madeByEditor('src_8f2k3j4h5g6f7d8s')).toBe(false);
+    expect(madeBySpotEditor('src_8f2k3j4h5g6f7d8s')).toBe(false);
   });
 });
 

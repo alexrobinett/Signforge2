@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { axe, createOrg, disabledOnServer, hydrated, shots, signInAs, tool } from './helpers';
+import { axe, choose, createOrg, disabledOnServer, hydrated, shots, signInAs, tool } from './helpers';
 import { API_PORT, CMS_URL } from './servers';
 
 /** This spec's own client addresses, so its sign-in and pairing have their own rate limits. */
@@ -23,14 +23,13 @@ test('a change shows in the audit log, filters to it, pages and exports, with th
   const { screen } = (await tool(page, 'claim_screen', { code, name: 'Lobby', timezone: 'UTC', orientation: 'landscape' })) as { screen: { id: string } };
   for (let i = 1; i <= 55; i++) await tool(page, 'update_screen', { screenId: screen.id, name: `Lobby ${i}` });
 
-  /** Narrow the log to the screen from its first row's target link. */
+  /** Narrow the log to the screen from its first row's target link, which names it as it is now, its id in the title. */
   const onlyTheScreen = async () => {
-    await rows
-      .first()
-      .getByRole('link', { name: `Only screen ${screen.id}` })
-      .click();
+    const link = rows.first().getByRole('link', { name: 'Only screen Lobby 55' });
+    await expect(link).toHaveAttribute('title', screen.id);
+    await link.click();
     await expect(page).toHaveURL(new RegExp(`targetId=${screen.id}`));
-    await expect(page.getByText(`Only Screen ${screen.id}.`)).toBeVisible();
+    await expect(page.getByText('Only Screen Lobby 55.')).toBeVisible();
   };
 
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Audit log' }).click();
@@ -51,20 +50,22 @@ test('a change shows in the audit log, filters to it, pages and exports, with th
   await expect(rows).toHaveCount(58);
   await expect(page.getByRole('button', { name: 'Load older' })).toHaveCount(0);
   await expect(page.getByText('Showing 58 entries, all there are')).toBeVisible();
+  // In words (#673): what it was paired with, and nothing a machine reads, not even the redacted code.
   const paired = rows.filter({ hasText: 'Paired' });
-  await expect(paired).toContainText('code: [redacted]');
+  await expect(paired).toContainText('time zone UTC · landscape');
+  await expect(paired).not.toContainText('[redacted]');
   await expect(paired).not.toContainText(code);
 
   // Filter to the CMS change. The filters' labels are matched exactly: a random id in a row's
   // "Only member <id>" link can contain "who" (#178's e2e run met mem_…kwhoy).
-  await page.getByLabel('What', { exact: true }).selectOption('update_org_settings');
+  await choose(page.getByRole('combobox', { name: 'What', exact: true }), 'Organization: Settings changed');
   await expect(page).toHaveURL(/what=update_org_settings/);
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Settings changed');
-  await expect(rows.first()).toContainText('timezone: Europe/London');
+  await expect(rows.first()).toContainText('time zone Europe/London');
 
   // Search, then clear.
-  await page.getByLabel('What', { exact: true }).selectOption('');
+  await choose(page.getByRole('combobox', { name: 'What', exact: true }), 'All changes');
   await page.getByLabel('Search', { exact: true }).fill('Lobby 12');
   await page.getByLabel('Search', { exact: true }).press('Enter');
   await expect(rows).toHaveCount(1);
@@ -75,12 +76,12 @@ test('a change shows in the audit log, filters to it, pages and exports, with th
   await expect(page.getByLabel('Search', { exact: true })).toHaveValue('');
 
   // One target: the screen's own history.
-  await page.getByLabel('Who', { exact: true }).selectOption('people');
+  await choose(page.getByRole('combobox', { name: 'Who', exact: true }), 'People');
   await onlyTheScreen();
 
   // Export what the filters match: the screen's 56 entries, its code still redacted.
   await page.getByRole('link', { name: 'Show every screen' }).click();
-  await page.getByLabel('Target', { exact: true }).selectOption('screen');
+  await choose(page.getByRole('combobox', { name: 'Target', exact: true }), 'Screen');
   await expect(rows).toHaveCount(50);
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export CSV' }).click();
@@ -143,16 +144,19 @@ test("the What filter's create and change find a content save's rows, which list
   await page.goto('/audit');
   await hydrated(page);
   const rows = page.locator('tbody tr');
-  const what = page.getByLabel('What', { exact: true });
-  await expect(what.locator('option[value="save_playlist"]')).toHaveCount(0);
-  await what.selectOption('create_playlist');
+  const what = page.getByRole('combobox', { name: 'What', exact: true });
+  await expect(page.locator('option[value="save_playlist"]')).toHaveCount(0);
+  await choose(what, 'Playlists: Created');
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Created');
-  await expect(rows.first()).toContainText('name: Breakfast');
-  await what.selectOption('update_playlist');
+  // Each row names the playlist as it named it then; neither shows the idempotency key or ifVersion (#673).
+  await expect(rows.first().getByRole('link', { name: 'Only playlist Breakfast', exact: true })).toBeVisible();
+  await expect(rows.first()).not.toContainText('idempotencyKey');
+  await choose(what, 'Playlists: Draft changed');
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Draft changed');
-  await expect(rows.first()).toContainText('name: Breakfast menu');
+  await expect(rows.first().getByRole('link', { name: 'Only playlist Breakfast menu', exact: true })).toBeVisible();
+  await expect(rows.first()).not.toContainText('ifVersion');
   await shots(page, '52-audit-log-save-filter');
   await page.setViewportSize({ width: 390, height: 844 });
   await shots(page, '53-audit-log-save-filter-phone');
@@ -169,7 +173,7 @@ test("the audit log's filters, search and Export CSV are disabled in the server'
   // Rendered by the server, they are enabled once the page has hydrated.
   await page.goto('/audit');
   await hydrated(page);
-  await expect(page.getByLabel('When', { exact: true })).toBeEnabled();
+  await expect(page.getByRole('combobox', { name: 'When', exact: true })).toBeEnabled();
 });
 
 test("searching the audit log for an invitee's email keeps it out of the page's URL and every request's (#140)", async ({ page }) => {

@@ -1,12 +1,12 @@
 # CI
 
-One job, `check`, in `.github/workflows/ci.yml`, on pull requests that are ready for review, on pushes to `master`, nightly and by hand. (The player release workflows, run by hand only, are in [Player releases](#player-releases).) It runs Turbo's tasks (typecheck, test, the CMS end-to-end run and the CMS ESLint) and the repo-wide checks.
+One job, `check`, in `.github/workflows/ci.yml`, on pull requests that are ready for review, on pushes to `master`, nightly and by hand. (The player release workflows, run by hand only, are in [Player releases](#player-releases), and the signage OS image's in [Device OS image](#device-os-image).) It runs Turbo's tasks (typecheck, test, the CMS end-to-end run and the CMS ESLint) and the repo-wide checks.
 
 - **A pull request** runs typecheck, test and lint for the packages its diff affects. It does not run the CMS end-to-end run (`test:e2e`): run that locally before marking the pull request ready or pushing to it, on your own ports (`E2E_API_PORT=... E2E_CMS_PORT=... pnpm --filter @signforge/cms test:e2e`), and say in the pull request that it passed.
 - **A draft pull request** runs nothing: the job is skipped. Marking it ready (`gh pr ready <n>`) starts the run.
 - **A push to `master`** runs every task, the CMS end-to-end run included, of the packages affected since the newest `master` commit whose CI passed. Each green run vouches for the one before it, so what a red or cancelled run did not get through runs again on the next push. When none of the 20 newest green non-PR runs is on a commit HEAD contains, or the Actions API cannot be read (the log says why), it runs everything, and so it does when the root `package.json` or the lockfile's root importer changed since that commit (see [What "affected" means](#what-affected-means)). A red `master` run is fixed first, before more merges.
 - **The nightly run** (07:30 UTC) and **a manual run** (Actions, CI, "Run workflow", or `gh workflow run ci.yml`) run every task, so nothing an affected run leaves out goes untested for long. Tasks whose inputs did not change replay from the Turbo cache; the e2e always runs. The nightly run does nothing when the last nightly run passed on the same commit.
-- **A change to docs and Markdown only** (`docs/**`, `**/*.md`, but not `fonts/README.md`, which the compiler's fonts test checks) starts no run, on a pull request or on `master`. `gh pr checks` then says "no checks reported", which on such a pull request is a pass.
+- **A change to docs and Markdown only** (`docs/**`, `**/*.md`, but not `fonts/README.md`, which the compiler's fonts test checks) starts no run on `master`. On a pull request it runs the install and the repo-wide checks, about a minute, with no package's tasks: `master` requires `check` ([Required status check](#required-status-check)), and a pull request that started no run would wait for it forever.
 
 **Agents** open pull requests as drafts (`gh pr create --draft`), run their local checks (`pnpm lint`, `pnpm typecheck`, the tests of what they touched and the CMS e2e), push their fixes, and only then mark the pull request ready. Every push to a ready pull request runs CI, and a new push cancels the run in progress, so push to a ready pull request only what it needs. Runs are grouped by event and ref, so a push to `master` cancels an older push's run but never the nightly or a manual run.
 
@@ -153,7 +153,7 @@ The week before this workflow (2026-11-15 to 22, from the Actions API): 333 pull
 | Run | Before | After |
 | --- | ---: | ---: |
 | Draft pull request | the affected tasks on every push | job skipped, 0 minutes (45108818670) |
-| Docs-only pull request or push | about a minute on a pull request, every task on `master`: 10 such runs, 43 minutes in the week | no run (#255) |
+| Docs-only pull request or push | about a minute on a pull request, every task on `master`: 10 such runs, 43 minutes in the week | no run (#255); a pull request runs again, about a minute, since `master` requires `check` |
 | Pull request, every task with a cold cache (no e2e) | 21 m 01 s, Turbo 19 m 58 s (#201, 44979171863) | 15 m 07 s, Turbo 14 m 06 s (#254, 45108976002) |
 | `player:test` in that run | 1,168 s, one file at a time | 817 s, two files at a time (`templates.test.ts` 809 s beside the other 22) |
 | Pull request, typical | about 4 min (#195 4 m 24 s, #246 3 m 55 s: 45069709571, 45104405919) | the same: what it affects |
@@ -182,11 +182,20 @@ Before, `packages/player/browser/templates.test.ts` played every template inside
 
 A change to `templates/clock` alone now runs `template-clock:test` (5 s) beside the cli's, the API's, the tools', the runtime check's and the CMS unit tests, and no longer `player:test`. The template tasks have more tests than templates.test.ts had (283, from 138) because the brand-colour checks that played six templates in one test now run per template.
 
+## Deploying
+
+`.github/workflows/deploy-demo.yml` deploys the `demo` environment to Cloudflare (`https://demo.signforge.alexrobinett.dev`) after `CI` succeeds on `master`, or on manual dispatch. It runs in dependency order: `signforge-template-check` (container image + Worker), D1 migrations on `signforge-demo`, `signforge-api-demo`, the player and CMS builds, `signforge-cms-demo`, and `pnpm seed:templates` when `SF_DEMO_ADMIN_TOKEN` is configured.
+
+Required GitHub Actions repository secrets (environments need GitHub Pro on a private repository):
+- `CLOUDFLARE_API_TOKEN` (Workers Scripts, Containers, D1, R2 and Queues edit permissions)
+- `CLOUDFLARE_ACCOUNT_ID`
+- `SF_DEMO_ADMIN_TOKEN` (optional: seeds base templates after deploy)
+
 ## Required status check
 
-`master` requires no check today. The repository was private on a plan without branch protection; it is public now, so rulesets work, but none is set yet. Nothing waits on `check`: a docs-only pull request, which starts no run, merges as any other.
+`master` has a ruleset, named `master` (Settings › Rules): no force push, no deletion, and every change through a pull request, with no approval required and no bypass, the owner's included. The player releases depend on it: their environment trusts `master` only (see [Player releases](#player-releases)).
 
-A `master` ruleset should block force pushes and deletion and require a pull request. The player releases depend on it: their environment trusts `master` only (see [Player releases](#player-releases)). To require `check` as well, change one thing first. A draft's skipped job counts as passed, but a docs-only pull request starts no run at all, so a required `check` would sit pending on it forever. Either drop the workflow's `paths:` filter (the run then only installs and runs the repo-wide checks, about 50 s, billed as a minute) or add a second workflow with the same job name that runs on exactly those paths and passes.
+It requires `check`, the CI workflow's job, to have passed on the pull request's head; not that the branch is up to date with `master`. So the workflow has no `paths:` filter on pull requests: a required check that never starts sits pending forever. A draft's skipped job counts as passed, and a draft cannot be merged anyway.
 
 ## Player releases
 
@@ -232,3 +241,12 @@ Only demo is set up. When prod is, sign one release once and register it in both
 4. **The bucket and a deploy.** `signforge-releases-demo` must exist (`pnpm exec wrangler r2 bucket create signforge-releases-demo` in `apps/api`) before the API is deployed with its `PLAYER_RELEASES` binding.
 
 A run's log and summary are public, like the repository. The workflows print release numbers, hashes and short screen hashes, never a screen's id, an org's name or the account id.
+
+## Device OS image
+
+`device-os.yml` builds the signage OS image for mini PCs ([device/bootc](../device/bootc/README.md)) with podman and pushes it to GHCR as `ghcr.io/<owner>/signforge-os`. It runs `pnpm build:player` first, set up as the player release workflow's build job is: the image carries that build, and the Pi's supervisor, updater and player server from `device/pi`.
+
+- **A push to `master`** that touches `device/bootc/`, one of the six `device/pi` files the image copies (`supervisor.py`, `updater.py`, `player_web.py`, `wifi_setup.py`, `player-release.pub`, `player-release.floor`) or the workflow, or a manual run with no input, builds the image and pushes it as `:canary` and as `:<commit SHA>`. A change to the player alone builds no image: screens take player updates from the signed release channel ([Player releases](#player-releases)). The repository variable `SIGNFORGE_KIOSK_URL`, when set, is the URL the kiosk opens, `http://127.0.0.1:8090/index.html?content=https://<api-host>/v1/device`; otherwise the Containerfile's placeholder, whose API is `api.example.com`. Devices on `:canary` take it in their next nightly window.
+- **A manual run with `promote`** set to a commit SHA tags that commit's image `:stable` with `skopeo copy`: the same bytes a canary ran, never a rebuild. It takes only a full SHA, not `:canary`, which may have moved on since.
+
+The job writes with the run's `GITHUB_TOKEN` (`packages: write`), and holds no other secret. Devices pull without one only while the package is public.

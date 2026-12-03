@@ -40,6 +40,7 @@ describe('fillChanges', () => {
         changed: [{ name: 'Latte', key: 'latte', cells: [{ column: 'price', label: 'Price', before: '$4.50', after: '$4.75' }] }],
         added: ['Flat white · $4.00'],
         removed: ['Mocha · $5.00'],
+        reordered: false,
       },
     ]);
   });
@@ -55,6 +56,31 @@ describe('fillChanges', () => {
     const after = { ...BEFORE, items: [{ ...BEFORE.items[0], name: ' latte ' }, ...BEFORE.items.slice(1)] };
     const [items] = fillChanges(FIELDS, BEFORE, after);
     expect(items).toMatchObject({ kind: 'rows', added: [], removed: [], changed: [{ name: 'Latte', cells: [{ label: 'Name' }] }] });
+  });
+
+  it('says a list whose rows only moved, as "put Latte first" does, is in a new order (#667)', () => {
+    const after = { ...BEFORE, items: [BEFORE.items[2], BEFORE.items[0], BEFORE.items[1]] };
+    expect(fillChanges(FIELDS, BEFORE, after)).toEqual([
+      { field: 'items', label: 'Items', kind: 'rows', changed: [], added: [], removed: [], reordered: true },
+    ]);
+  });
+
+  it('says nothing of a list whose rows lost only a cell the list does not have, as a Version move drops one (#667)', () => {
+    const before = { ...BEFORE, items: BEFORE.items.map((r) => ({ ...r, note: 'Oat milk' })) };
+    expect(fillChanges(FIELDS, before, BEFORE)).toEqual([]);
+  });
+
+  it("says nothing of a cell a row lacked that the update writes as its default, as Menu board's sold-out flag (#89)", () => {
+    const fields: Record<string, FieldDef> = {
+      items: {
+        type: 'list',
+        label: 'Items',
+        item: { ...(FIELDS.items as Extract<FieldDef, { type: 'list' }>).item, soldOut: { type: 'boolean', label: 'Sold out', default: false } },
+      },
+    };
+    const after = { ...AFTER, items: AFTER.items.map((r) => ({ ...r, soldOut: false })) };
+    expect(fillChanges(fields, BEFORE, after)).toMatchObject([{ changed: [{ name: 'Latte', cells: [{ column: 'price' }] }] }]);
+    expect(fillChanges(fields, BEFORE, { ...BEFORE, items: BEFORE.items.map((r) => ({ ...r, soldOut: false })) })).toEqual([]);
   });
 });
 

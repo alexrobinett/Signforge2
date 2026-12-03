@@ -1,0 +1,22 @@
+{
+  "name": "Headlines, live",
+  "kind": "template",
+  "template": "news",
+  "durationMs": 6000,
+  "data": {
+    "look": "night",
+    "title": "Around the city",
+    "source": "Stress v2 wire",
+    "rotationSeconds": 4
+  },
+  "bindings": {
+    "items": {
+      "source": "news",
+      "path": "items"
+    },
+    "language": {
+      "source": "news",
+      "path": "language"
+    }
+  }
+}

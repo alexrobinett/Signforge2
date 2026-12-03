@@ -44,7 +44,7 @@ export function FillSource({
       <p id="fill-help" className="text-sm text-foreground">
         {help}
       </p>
-      <label className="relative flex min-h-16 cursor-pointer items-center justify-center rounded-md border border-dashed border-input bg-card px-3 py-2 text-center text-sm has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50">
+      <label className="relative flex min-h-16 cursor-pointer items-center justify-center rounded-md border border-dashed border-input bg-card px-3 py-2 text-center text-sm has-focus-visible:ring-3 has-focus-visible:ring-ring">
         <input
           type="file"
           accept="image/jpeg,image/png,image/webp"

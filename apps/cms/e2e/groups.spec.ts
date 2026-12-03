@@ -2,7 +2,7 @@
 // rename a group and refuse to delete one a schedule entry aims at (the entry shown), from
 // Settings, Screens & groups; and a revoked screen leaving the default list for the Retired filter.
 import { expect, test, type Page } from '@playwright/test';
-import { axe, createOrg, hydrated, shots, signInAs, tool } from './helpers';
+import { axe, choose, createOrg, hydrated, shots, signInAs, tool } from './helpers';
 import { API_PORT } from './servers';
 
 /** This spec's own client address, so its sign-in has its own rate limit and leaves the other specs theirs. */
@@ -64,7 +64,11 @@ test('add three selected screens to a group at once, rename a group, refuse to d
   await expect(page.getByText('Added 3 screens to Drive')).toBeVisible();
   expect(adds).toHaveLength(1);
   expect((JSON.parse(adds[0]!) as { screenIds: string[] }).screenIds).toHaveLength(3);
-  await expect(page.getByLabel('Group', { exact: true })).toContainText('Drive (3)');
+  // The Filter menu lists each group with its screens (#672).
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Drive (3)' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
 
   // Needs attention names the group with a screen that needs you, and filters to it.
   const attention = page.getByRole('region', { name: 'Needs attention' });
@@ -73,9 +77,12 @@ test('add three selected screens to a group at once, rename a group, refuse to d
   await attention.getByRole('button').click();
   await expect(page).toHaveURL(new RegExp(`group=${drive.id}`));
   await expect(page.getByRole('rowheader')).toHaveCount(3);
+  // The group filter is a chip, as a label's is (#672).
+  await expect(page.getByRole('list', { name: 'Filters' }).getByText('Group: Drive')).toBeVisible();
 
-  // The Group filter links to the Groups list.
-  await page.getByRole('link', { name: 'Manage groups' }).click();
+  // The Filter menu links to the Groups list.
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Manage groups' }).click();
   await expect(page).toHaveURL(/\/settings\/screens#groups$/);
   await hydrated(page);
   const groups = page.getByRole('region', { name: 'Groups' });
@@ -129,7 +136,7 @@ test('add three selected screens to a group at once, rename a group, refuse to d
   // Lobby revoked: it leaves the list, its count and North's; the Retired filter shows it.
   await page.goto(`/screens/${lobby.id}`);
   await hydrated(page);
-  await page.getByRole('button', { name: /More actions/ }).click();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Revoke…' }).click();
   await expect(page.getByRole('alertdialog')).toContainText('the Retired filter still shows it');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke' }).click();
@@ -139,23 +146,36 @@ test('add three selected screens to a group at once, rename a group, refuse to d
   await expect(page.getByRole('link', { name: 'Drive-thru R' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Lobby' })).toBeHidden();
   await expect(page.getByRole('status').filter({ hasText: '3 screens' })).toBeVisible();
-  await expect(page.getByLabel('Group', { exact: true })).toContainText('North (1)');
-  await page.getByLabel('Status', { exact: true }).selectOption('Retired');
+  // The Filter menu lists each group with its screens (#672).
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'North (1)' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await choose(page.getByRole('combobox', { name: 'Status' }), 'Retired');
   await expect(page.getByRole('link', { name: 'Lobby' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Drive-thru R' })).toBeHidden();
-  await page.getByLabel('Status', { exact: true }).selectOption('Any');
+  await choose(page.getByRole('combobox', { name: 'Status' }), 'Any');
 
   // At phone width, Needs attention is one line and the first screen is in the first view.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const card = page.getByRole('region', { name: 'Needs attention' }).getByRole('button');
   expect((await card.boundingBox())?.height).toBeLessThan(50);
-  await expect(
-    page
-      .getByRole('main')
-      .getByRole('link', { name: /^Drive-thru|^Menu board/ })
-      .first(),
-  ).toBeInViewport();
+  // The toolbar is the search and one Filters button, so the first screen is in the first view whole (#672).
+  const firstTile = page
+    .getByRole('main')
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('link', { name: /^Drive-thru|^Menu board/ }) })
+    .first();
+  await expect(firstTile).toBeInViewport({ ratio: 1 });
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Filters' });
+  await expect(sheet.getByRole('combobox', { name: 'Status' })).toBeVisible();
+  await expect(sheet.getByRole('radiogroup', { name: 'View' })).toBeVisible();
+  await axe(page);
+  await shots(page, '94-phone-screens-filters');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
   await axe(page);
   await shots(page, '93-phone-screens-needs-attention');
 });
@@ -201,7 +221,7 @@ test('groups and screens in name order wherever they are listed, though their id
   await page.goto(`/screens/${pairs[0]}`);
   await hydrated(page);
   await expect(page.getByText('group Alpha, Zeta')).toBeVisible();
-  await page.getByRole('button', { name: /More actions/ }).click();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Settings and groups…' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await expect(settings.getByRole('checkbox', { name: 'Alpha' })).toBeVisible();
@@ -243,7 +263,7 @@ test('a smart group is shown where a screen is in it, never offered to tick by h
   await page.goto(`/screens/${id}`);
   await hydrated(page);
   await expect(page.getByText('group Bayside')).toBeVisible();
-  await page.getByRole('button', { name: /More actions/ }).click();
+  await page.getByRole('button', { name: 'Screen', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Settings and groups…' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await expect(ticks(settings)).toHaveCount(1);
@@ -291,7 +311,7 @@ test('a smart group made from a rule, the screens it matches seen before it is s
   await made.getByLabel('Name').fill('North');
   await made.getByRole('radio', { name: /Screens that match/ }).click();
   const first = made.getByRole('group', { name: 'Condition 1' });
-  await first.getByLabel('Label').selectOption('region');
+  await choose(first.getByRole('combobox', { name: 'Label' }), 'region');
   await first.getByLabel('Value').fill('NORTH');
   const matched = made.getByRole('region', { name: 'Matching screens' });
   await expect(matched).toContainText('Matches 2 screens now');
@@ -299,11 +319,11 @@ test('a smart group made from a rule, the screens it matches seen before it is s
   // A second condition no screen meets with the first: it says none matches, and why when no screen meets it at all.
   await made.getByRole('button', { name: 'Add a condition' }).click();
   const second = made.getByRole('group', { name: 'Condition 2' });
-  await second.getByLabel('Label').selectOption('store');
-  await second.getByLabel('Compared').selectOption({ label: 'is one of' });
+  await choose(second.getByRole('combobox', { name: 'Label' }), 'store');
+  await choose(second.getByRole('combobox', { name: 'Compared' }), 'is one of');
   await second.getByRole('checkbox', { name: '0142' }).check();
   await expect(matched.getByRole('alert')).toHaveText('Matches no screen now.');
-  await second.getByLabel('Compared').selectOption({ label: 'is not set' });
+  await choose(second.getByRole('combobox', { name: 'Compared' }), 'is not set');
   await expect(matched).toContainText('Matches 2 screens now');
   await axe(page);
   await shotsBoth(page, '186-new-smart-group');
@@ -318,7 +338,7 @@ test('a smart group made from a rule, the screens it matches seen before it is s
   await expect(page.getByRole('menuitem', { name: 'Members…' })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'Rule…' }).click();
   const rule = page.getByRole('dialog', { name: 'North’s rule' });
-  await expect(rule.getByRole('group', { name: 'Condition 2' }).getByLabel('Compared')).toHaveValue('missing');
+  await expect(rule.getByRole('group', { name: 'Condition 2' }).getByRole('combobox', { name: 'Compared' })).toHaveText('is not set');
   await rule.getByRole('button', { name: 'Remove condition 2' }).click();
   await rule.getByRole('group', { name: 'Condition 1' }).getByLabel('Value').fill('south');
   await expect(rule.getByRole('region', { name: 'Matching screens' })).toContainText('Matches 1 screen now');
@@ -334,7 +354,7 @@ test('a smart group made from a rule, the screens it matches seen before it is s
   await groups.getByRole('button', { name: 'Change Zoned' }).click();
   await page.getByRole('menuitem', { name: 'Rule…' }).click();
   const zoned = page.getByRole('dialog', { name: 'Zoned’s rule' });
-  await expect(zoned.getByRole('group', { name: 'Condition 1' }).getByLabel('Label')).toHaveValue('zone');
+  await expect(zoned.getByRole('group', { name: 'Condition 1' }).getByRole('combobox', { name: 'Label' })).toHaveText('zone (no screen has it)');
   await expect(zoned.getByRole('group', { name: 'Condition 1' }).getByLabel('Value')).toHaveValue('a');
   await page.keyboard.press('Escape');
   await shotsBoth(page, '186-groups-rule-badge');
@@ -382,8 +402,8 @@ test("save a filtered view as a smart group, then schedule a playlist to it (#18
   const entry = page.getByRole('dialog', { name: 'Schedule a playlist' });
   await expect(entry.getByRole('combobox', { name: 'Plays on' })).toHaveText('North');
   await expect(entry.getByRole('combobox', { name: 'Plays on' })).toHaveAccessibleDescription('Its rule matches 2 screens now: North door, North kiosk');
-  await entry.getByLabel('Playlist', { exact: true }).selectOption({ label: 'Breakfast' });
-  await entry.getByRole('button', { name: 'Save draft' }).click();
+  await choose(entry.getByRole('combobox', { name: 'Playlist', exact: true }), 'Breakfast');
+  await entry.getByRole('button', { name: 'Done' }).click();
   await expect(entry).toBeHidden();
   const groups = (await tool(page, 'list_groups', {})) as { groups: { name: string; selector: unknown; screenIds: string[] }[] };
   expect(groups.groups).toEqual([

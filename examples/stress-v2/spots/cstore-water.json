@@ -1,0 +1,20 @@
+{
+  "name": "Sparkling water 4 for $6",
+  "kind": "template",
+  "template": "cstore-promo",
+  "durationMs": 5000,
+  "data": {
+    "quantity": "4",
+    "price": "6",
+    "points": "300",
+    "promo": "Stock up: any 4",
+    "product": "Sparkling Water",
+    "detail": "Lime, berry or plain, 500 mL",
+    "disclaimer": ""
+  },
+  "assets": {
+    "imageLeft": "bottle-purple.svg",
+    "imageCenter": "bottle-blue.svg",
+    "imageRight": "bottle-red.svg"
+  }
+}
