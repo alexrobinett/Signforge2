@@ -56,9 +56,21 @@ async function discover(doFetch: Fetch, api: string): Promise<Endpoints> {
 const form = (doFetch: Fetch, url: string, params: Record<string, string>) =>
   doFetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params) });
 
-/** RFC 7009: revoking the refresh token ends its grant (apps/api's agent grants). */
-const revoke = async (doFetch: Fetch, endpoints: Endpoints, refreshToken: string) =>
-  (await form(doFetch, endpoints.revocation_endpoint, { token: refreshToken, token_type_hint: 'refresh_token', client_id: CLIENT_ID })).ok;
+/**
+ * RFC 7009: revoking the refresh token ends its grant (apps/api's agent grants). The provider answers
+ * 400 `token not found` for a token it no longer holds (a revoke sent twice, a member removed, a
+ * connection revoked in Settings): that sign-in had already ended. Gives why the sign-in may still
+ * be live, or nothing once it has ended.
+ */
+async function revoke(doFetch: Fetch, endpoints: Endpoints, refreshToken: string): Promise<string | undefined> {
+  let res: Response;
+  try {
+    res = await form(doFetch, endpoints.revocation_endpoint, { token: refreshToken, token_type_hint: 'refresh_token', client_id: CLIENT_ID });
+  } catch {
+    return 'the site did not answer';
+  }
+  return res.ok || res.status === 400 ? undefined : `the site answered ${res.status}`;
+}
 
 const loginOf = (body: unknown, now: number): { orgId: string; login: Login } => {
   const t = tokenResponse.parse(body);
@@ -152,26 +164,33 @@ export async function login(opts: LoginOptions): Promise<{ orgId: string; orgNam
   const before = opts.store.get(opts.api, orgId);
   opts.store.set(opts.api, orgId, signedIn);
   // Its grant would otherwise stay connected, unused, until it ends idle.
-  if (before && !(await revoke(doFetch, endpoints, before.refreshToken))) log(`note: the previous sign-in to ${before.orgName} could not be revoked`);
+  const notRevoked = before && (await revoke(doFetch, endpoints, before.refreshToken));
+  if (notRevoked) log(`note: the previous sign-in to ${before.orgName} could not be revoked: ${notRevoked}`);
   return { orgId, orgName: signedIn.orgName };
 }
 
 /**
  * Signs out of `orgId` at `api`, or of every org there: each refresh token revoked, which ends its
- * grant, then forgotten. One the API does not revoke is kept, so the sign-out can be run again.
+ * grant, then forgotten. One the site may still hold (it did not answer, or failed) is kept, with
+ * why, so the sign-out can be run again; the other orgs are signed out all the same.
  */
-export async function logout(opts: { api: string; orgId?: string; store: CredentialStore; fetch?: Fetch }): Promise<string[]> {
+export async function logout(opts: { api: string; orgId?: string; store: CredentialStore; fetch?: Fetch }): Promise<{ signedOut: string[]; kept: string[] }> {
   const doFetch = opts.fetch ?? fetch;
   const logins = Object.entries(opts.store.list(opts.api)).filter(([id]) => opts.orgId === undefined || id === opts.orgId);
-  if (!logins.length) return [];
+  const signedOut: string[] = [];
+  const kept: string[] = [];
+  if (!logins.length) return { signedOut, kept };
   const endpoints = await discover(doFetch, opts.api);
-  const out: string[] = [];
   for (const [orgId, l] of logins) {
-    if (!(await revoke(doFetch, endpoints, l.refreshToken))) throw new Error(`${l.orgName}: the API did not revoke the sign-in; try again`);
+    const notRevoked = await revoke(doFetch, endpoints, l.refreshToken);
+    if (notRevoked) {
+      kept.push(`${l.orgName}: ${notRevoked}`);
+      continue;
+    }
     opts.store.delete(opts.api, orgId);
-    out.push(l.orgName);
+    signedOut.push(l.orgName);
   }
-  return out;
+  return { signedOut, kept };
 }
 
 /**

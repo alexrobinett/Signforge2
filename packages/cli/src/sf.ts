@@ -469,8 +469,13 @@ if ((cmd === 'login' || cmd === 'logout') && dirArg === '--api' && rest[0]) {
       const { orgId, orgName } = await login({ api, store, open: openBrowser, now: Date.now, log: (l) => console.log(l) });
       console.log(`Signed in to ${orgName} (${orgId}). Push with: sf template push <dir> --api ${api} --org ${orgId}`);
     } else {
-      const ended = await logout({ api, store, ...(flag('org') ? { orgId: flag('org') } : {}) });
-      console.log(ended.length ? `Signed out of ${ended.join(', ')}` : 'Not signed in there; nothing to do');
+      const { signedOut, kept } = await logout({ api, store, ...(flag('org') ? { orgId: flag('org') } : {}) });
+      if (signedOut.length) console.log(`Signed out of ${signedOut.join(', ')}`);
+      else if (!kept.length) console.log('Not signed in there; nothing to do');
+      if (kept.length) {
+        console.error(`Still signed in, run sf logout again:\n${kept.map((k) => `  - ${k}`).join('\n')}`);
+        process.exit(1);
+      }
     }
   } catch (err) {
     console.error(`sf ${cmd} failed: ${err instanceof Error ? err.message : String(err)}`);

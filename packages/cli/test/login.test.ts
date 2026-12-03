@@ -26,8 +26,14 @@ const kept = (n: number, expiresAt = NOW + 3_600_000): Login => ({ orgName: `Org
 
 type Call = { url: string; method: string; body: URLSearchParams };
 
-/** The API's OAuth side: metadata, a code for the PKCE challenge it was shown, tokens naming org `org_1`, refresh and revoke. */
-function fakeApi(opts: { refresh?: number; revoke?: number; tokenAfter?: Promise<unknown> } = {}) {
+/** What the provider answers a revoke of a token it no longer holds. */
+const TOKEN_NOT_FOUND = { error: 'invalid_request', error_description: 'token not found' };
+
+/**
+ * The API's OAuth side: metadata, a code for the PKCE challenge it was shown, tokens naming org
+ * `org_1`, refresh and revoke. `revoke` answers by refresh token: a status, or no answer at all.
+ */
+function fakeApi(opts: { refresh?: number; revoke?: Record<string, number | 'no answer'>; tokenAfter?: Promise<unknown> } = {}) {
   const calls: Call[] = [];
   let challenge = '';
   let issued = 0;
@@ -55,18 +61,25 @@ function fakeApi(opts: { refresh?: number; revoke?: number; tokenAfter?: Promise
         await opts.tokenAfter;
         if (createHash('sha256').update(body.get('code_verifier')!).digest('base64url') !== challenge) return json({ error: 'invalid_grant' }, 400);
         return tokens();
-      case '/api/auth/oauth2/revoke':
-        return new Response(null, { status: opts.revoke ?? 200 });
+      case '/api/auth/oauth2/revoke': {
+        const answer = opts.revoke?.[body.get('token')!] ?? 200;
+        if (answer === 'no answer') throw new TypeError('fetch failed');
+        return answer === 400 ? json(TOKEN_NOT_FOUND, 400) : new Response(null, { status: answer });
+      }
       default:
         return new Response('not found', { status: 404 });
     }
   };
-  /** The person's browser: shown the consent page, they allow, and it follows the redirect to the CLI's loopback. */
-  const browser = async (authorizeUrl: string) => {
+  /**
+   * The person's browser: shown the consent page, they allow, and it follows the redirect to the
+   * CLI's loopback. `differ` changes the redirect, as another page or process on the machine might.
+   */
+  const browser = async (authorizeUrl: string, differ: { path?: string; state?: string; iss?: string } = {}) => {
     const q = new URL(authorizeUrl).searchParams;
     challenge = q.get('code_challenge')!;
     const back = new URL(q.get('redirect_uri')!);
-    back.search = new URLSearchParams({ code: 'the-code', state: q.get('state')!, iss: `${API}/api/auth` }).toString();
+    if (differ.path) back.pathname = differ.path;
+    back.search = new URLSearchParams({ code: 'the-code', state: differ.state ?? q.get('state')!, iss: differ.iss ?? `${API}/api/auth` }).toString();
     return globalThis.fetch(back);
   };
   return { fetch, calls, browser };
@@ -156,6 +169,40 @@ describe('sf login', () => {
     expect(s.get(API, 'org_1')?.refreshToken).toBe('rt-new-1');
   });
 
+  it.each([
+    ['another state', { state: 'not-the-state' }],
+    ['another path', { path: '/elsewhere' }],
+  ])('answers a callback with %s 404, and signs in on the real one', async (_, differ) => {
+    const api = fakeApi();
+    const s = store();
+    const answers: Promise<number>[] = [];
+    await login({
+      api: API,
+      store: s,
+      fetch: api.fetch,
+      now: () => NOW,
+      open: (url) => {
+        answers.push(
+          api.browser(url, differ).then(async (stray) => {
+            await api.browser(url);
+            return stray.status;
+          }),
+        );
+      },
+    });
+    expect(await answers[0]).toBe(404);
+    expect(s.get(API, 'org_1')?.refreshToken).toBe('rt-new-1');
+  });
+
+  it('refuses a callback from another issuer, and asks for no token', async () => {
+    const api = fakeApi();
+    const s = store();
+    const signIn = login({ api: API, store: s, fetch: api.fetch, now: () => NOW, open: (url) => void api.browser(url, { iss: 'https://evil.test' }) });
+    await expect(signIn).rejects.toThrow('the sign-in came back from https://evil.test, not http://cms.test/api/auth');
+    expect(api.calls.filter((c) => c.url === '/api/auth/oauth2/token')).toEqual([]);
+    expect(s.list(API)).toEqual({});
+  });
+
   it('ends with the reason when the person cancels on the consent page', async () => {
     const api = fakeApi();
     const cancel = (url: string) => {
@@ -205,8 +252,8 @@ describe('sf logout', () => {
     s.set(API, 'org_1', kept(1));
     s.set(API, 'org_2', kept(2));
     s.set('http://other.test', 'org_1', kept(3));
-    expect(await logout({ api: API, orgId: 'org_1', store: s, fetch: api.fetch })).toEqual(['Org 1']);
-    expect(await logout({ api: API, store: s, fetch: api.fetch })).toEqual(['Org 2']);
+    expect(await logout({ api: API, orgId: 'org_1', store: s, fetch: api.fetch })).toEqual({ signedOut: ['Org 1'], kept: [] });
+    expect(await logout({ api: API, store: s, fetch: api.fetch })).toEqual({ signedOut: ['Org 2'], kept: [] });
     expect(api.calls.filter((c) => c.url === '/api/auth/oauth2/revoke').map((c) => c.body.get('token'))).toEqual(['rt-1', 'rt-2']);
     expect(s.list(API)).toEqual({});
     expect(s.get('http://other.test', 'org_1')).toEqual(kept(3));
@@ -215,12 +262,28 @@ describe('sf logout', () => {
     );
   });
 
-  it('keeps a sign-in the API did not revoke, so it can be run again', async () => {
-    const api = fakeApi({ revoke: 503 });
+  it('forgets a sign-in the site had already ended, and signs out of the next org too', async () => {
+    // The provider no longer holds rt-1: signed out before, removed from the org, or revoked in Settings.
+    const api = fakeApi({ revoke: { 'rt-1': 400 } });
     const s = store();
     s.set(API, 'org_1', kept(1));
-    await expect(logout({ api: API, store: s, fetch: api.fetch })).rejects.toThrow('the API did not revoke the sign-in');
-    expect(s.get(API, 'org_1')).toEqual(kept(1));
+    s.set(API, 'org_2', kept(2));
+    expect(await logout({ api: API, store: s, fetch: api.fetch })).toEqual({ signedOut: ['Org 1', 'Org 2'], kept: [] });
+    expect(api.calls.filter((c) => c.url === '/api/auth/oauth2/revoke').map((c) => c.body.get('token'))).toEqual(['rt-1', 'rt-2']);
+    expect(s.list(API)).toEqual({});
+  });
+
+  it('keeps, and names, a sign-in the site did not answer for or failed on, and signs out of the rest', async () => {
+    const api = fakeApi({ revoke: { 'rt-1': 503, 'rt-2': 'no answer' } });
+    const s = store();
+    s.set(API, 'org_1', kept(1));
+    s.set(API, 'org_2', kept(2));
+    s.set(API, 'org_3', kept(3));
+    expect(await logout({ api: API, store: s, fetch: api.fetch })).toEqual({
+      signedOut: ['Org 3'],
+      kept: ['Org 1: the site answered 503', 'Org 2: the site did not answer'],
+    });
+    expect(s.list(API)).toEqual({ org_1: kept(1), org_2: kept(2) });
   });
 });
 
