@@ -9,6 +9,7 @@ import { env, exports } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import menuBoard from '@signforge/template-menu-board/template.json';
 import { ProviderError, providerFetch } from '../src/connectors/adapter';
+import { REFRESH_MARGIN_MS } from '../src/connectors/grants';
 import { squareAdapter } from '../src/connectors/square';
 import { squareWebhook } from '../src/connectors/square-webhook';
 import { openGrant, sealGrant } from '../src/connectors/vault';
@@ -458,15 +459,22 @@ describe('a seller who removes SignForge in Square (#733)', () => {
   const seller = fakeSquare({ now: () => clock, merchant: 'MERCHANT-GONE' });
   const goneConnectors = { adapters: [adapter], fetch: seller.fetch };
 
-  it('asks for the connection to be reconnected though Square refuses the refresh as UNAUTHORIZED', async () => {
+  const connect = async (name: string) => {
     const who = new Client(testApp({ connectors: goneConnectors }));
-    await who.signIn(email('square-gone'));
-    const orgId = (await who.createOrg('square-gone')).id;
+    await who.signIn(email(name));
+    const orgId = (await who.createOrg(name)).id;
     const { authorizeUrl } = await json(await who.tool('start_connection', { provider: 'square' }));
     const back = seller.consent(authorizeUrl, CALLBACK);
     const res = await who.get(`${back.pathname}${back.search}`);
     const connectionId = new URL(res.headers.get('location') ?? '', 'https://x').searchParams.get('connected') ?? '';
     await json(await who.tool('save_data_source', { id: 'menu', name: 'Menu', format: 'json-table', connectionId, resource: 'L1MAIN' }));
+    const org = testScope(env.DB, orgId);
+    const weekUp = ((await org.connections.get(connectionId))?.expiresAt ?? 0) - REFRESH_MARGIN_MS;
+    return { orgId, connectionId, org, weekUp };
+  };
+
+  it('asks for the connection to be reconnected though Square refuses the refresh as UNAUTHORIZED', async () => {
+    const { orgId, connectionId } = await connect('square-gone');
     // Square's general refusal, as a wrong application's credentials get too: what Square answers a revoked refresh
     // token is not documented. The API's ACCESS_TOKEN_REVOKED before it is what says the grant is gone.
     seller.removeApp();
@@ -475,6 +483,23 @@ describe('a seller who removes SignForge in Square (#733)', () => {
     const org = testScope(env.DB, orgId);
     expect(await org.connections.get(connectionId)).toMatchObject({ status: 'needs_reconnect', lastError: 'invalid_grant' });
     expect(await org.dataSources.get('menu')).toMatchObject({ lastError: 'needs-reconnect' });
+  });
+
+  it('asks for reconnecting when the week is up and the refresh before any API call is refused as UNAUTHORIZED', async () => {
+    const { orgId, connectionId, org, weekUp } = await connect('square-gone-week');
+    seller.removeApp();
+    seller.refusesRevokedRefreshWith('UNAUTHORIZED');
+    await (await pollNow(env, orgId, connectionId, { now: weekUp, connectors: goneConnectors })).done;
+    expect(await org.connections.get(connectionId)).toMatchObject({ status: 'needs_reconnect', lastError: 'invalid_grant' });
+    expect(await org.dataSources.get('menu')).toMatchObject({ lastError: 'needs-reconnect' });
+  });
+
+  it("keeps connections active when the week is up and Square refuses SignForge's own client as UNAUTHORIZED", async () => {
+    const { orgId, connectionId, org, weekUp } = await connect('square-wrong-secret');
+    const wrong = { adapters: [squareAdapter({ ...SQUARE_CLIENT, secret: 'not-the-secret' })], fetch: seller.fetch };
+    await (await pollNow(env, orgId, connectionId, { now: weekUp, connectors: wrong })).done;
+    expect(await org.connections.get(connectionId)).toMatchObject({ status: 'active', lastError: null });
+    expect(await org.dataSources.get('menu')).toMatchObject({ lastError: 'http-status' });
   });
 });
 
