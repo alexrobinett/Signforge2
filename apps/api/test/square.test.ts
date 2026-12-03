@@ -179,6 +179,7 @@ describe("a Menu board fed by a Square location, kept fresh by Square's webhooks
     );
     const row = await o.scope.connections.insert({
       provider: 'square',
+      nickname: 'Square 1',
       account: 'Corner Café',
       scopesJson: '[]',
       status: 'active',
