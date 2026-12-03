@@ -957,9 +957,33 @@ export interface ScreenManifest {
 export const SCREEN_KINDS = ['device', 'browser'] as const;
 export type ScreenKind = (typeof SCREEN_KINDS)[number];
 
+/** Codes are 6 of these 32 letters (about a billion codes): no 0/O, 1/I, so a code read off a screen types cleanly. */
+export const PAIRING_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const PAIRING_CODE_LENGTH = 6;
+
+/**
+ * A device API base a screen can be handed to (docs/proposals/screen-server.md): https, a dotted host name, an optional
+ * port, and a path of plain segments, such as `https://signage.example.com/v1/device`. No user, query or fragment. The
+ * host is a name a certificate can be issued for: no IP address (its last label would be a number), no bare name such
+ * as `localhost`, and nothing under `.localhost`, which browsers send to the screen itself. Local dev is http, so never
+ * one of these.
+ */
+export const DEVICE_API_BASE =
+  /^https:\/\/(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+(?!localhost(?![A-Za-z0-9-]))[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(:[0-9]{1,5})?(\/[A-Za-z0-9._~-]+)*$/i;
+
+/** An Ed25519 public key as base64 SPKI DER, the form of the API's `PLAYER_RELEASE_PUBLIC_KEY`: 60 characters. */
+export const RELEASE_PUBLIC_KEY = /^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$/;
+
 /** `POST /v1/device/pair/start`. The screen says what it is; the claim makes a screen of that kind. An empty body is a device. */
 export interface PairStartRequest {
   kind?: ScreenKind;
+  /**
+   * The lowercase hex SHA-256 of a secret the screen made and keeps, in the form of a poll token (32 random bytes in
+   * base64url). Sent to the default pairing server, so a server that claims the code elsewhere can give the screen its
+   * credential: the screen collects it there with the secret, which this server never sees. Absent: the code pairs
+   * only here.
+   */
+  handoffHash?: string;
 }
 
 /** `POST /v1/device/pair/start` */
@@ -969,14 +993,38 @@ export interface PairStartResponse {
   /** Secret, kept by the screen, to collect the credential. Never shown. */
   pollToken: string;
   expiresAt: string;
+  /** The https page the screen's QR code opens: this server's CMS with the code, and a token a handoff can show. */
+  pairUrl?: string;
 }
 
 /** `POST /v1/device/pair/poll` with `{ pollToken }` */
 export type PairPollResponse =
   | { status: 'waiting' }
   | { status: 'expired' }
-  /** Returned once. The credential is `sfd_<screenId>.<secret>`, sent as a bearer token on every device request. */
-  | { status: 'paired'; screenId: string; credential: string };
+  /**
+   * Returned once. The credential is `sfd_<screenId>.<secret>`, sent as a bearer token on every device request.
+   * `releaseKey`: the server's player release key, when it is not the one the screen's image carries.
+   */
+  | { status: 'paired'; screenId: string; credential: string; releaseKey?: string }
+  /** Another server claimed the code: poll its `pair/poll` at `api` (a `DEVICE_API_BASE`) with the secret behind `handoffHash`. */
+  | { status: 'handed-off'; api: string };
+
+/**
+ * `POST /v1/device/pair/handoff`, server to server: a member of another server typed a code this server gave out.
+ * `api` is the claiming server's device API base, where the screen will collect its credential. `token` is the one
+ * in the code's `pairUrl`, when the member came from its QR code.
+ */
+export interface PairHandoffRequest {
+  code: string;
+  api: string;
+  token?: string;
+}
+
+/** The answer to a handoff: the kind of screen showing the code, and its `handoffHash`, for the claiming server's own pairing. */
+export interface PairHandoffResponse {
+  kind: ScreenKind;
+  handoffHash: string;
+}
 
 /**
  * A temporary display state set from the CMS, for someone standing at a dark screen. The server
@@ -1261,6 +1309,26 @@ export interface FailedPlayerRelease {
  */
 export interface SupervisorAliveResponse {
   failedRelease?: FailedPlayerRelease;
+}
+
+/** Where the supervisor's answer to "which server?" came from: the paired credential, the install's setup file, or the image. */
+export const SUPERVISOR_SERVER_SOURCES = ['credential', 'setup', 'default'] as const;
+
+/** `GET /server` on the device supervisor: the device API base a player opened without `content=` uses. */
+export interface SupervisorServer {
+  api: string;
+  source: (typeof SUPERVISOR_SERVER_SOURCES)[number];
+}
+
+/**
+ * `POST /credential` on the device supervisor: a credential from pairing, the device API base it is bound to, and
+ * that server's release key when the pairing named one (`PairPollResponse`'s `releaseKey`). A `releaseKey` comes only
+ * with an https `api`.
+ */
+export interface SupervisorCredential {
+  credential: string;
+  api: string;
+  releaseKey?: string;
 }
 
 /** Server to screen, over the socket. Kept rare: the socket exists to nudge, not to carry data. */
