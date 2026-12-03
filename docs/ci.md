@@ -1,6 +1,6 @@
 # CI
 
-One job, `check`, in `.github/workflows/ci.yml`, on pull requests that are ready for review, on pushes to `master`, nightly and by hand. (The player release workflows, run by hand only, are in [Player releases](#player-releases), the signage OS image's in [Device OS image](#device-os-image), and the dependency scan in [CVE scan](#cve-scan).) It runs Turbo's tasks (typecheck, test, the CMS end-to-end run and the CMS ESLint) and the repo-wide checks.
+One job, `check`, in `.github/workflows/ci.yml`, on pull requests that are ready for review, on pushes to `master`, nightly and by hand. (The player release workflows, run by hand only, are in [Player releases](#player-releases), the signage OS image's and its weekly scan in [Device OS image](#device-os-image), and the dependency scan in [CVE scan](#cve-scan).) It runs Turbo's tasks (typecheck, test, the CMS end-to-end run and the CMS ESLint) and the repo-wide checks.
 
 - **A pull request** runs typecheck, test and lint for the packages its diff affects. It does not run the CMS end-to-end run (`test:e2e`): run that locally before marking the pull request ready or pushing to it, on your own ports (`E2E_API_PORT=... E2E_CMS_PORT=... pnpm --filter @signforge/cms test:e2e`), and say in the pull request that it passed.
 - **A draft pull request** runs nothing: the job is skipped. Marking it ready (`gh pr ready <n>`) starts the run.
@@ -201,7 +201,7 @@ When it finds advisories at moderate or above, it posts them to a T3 Code webhoo
 - opens one pull request labelled `security`. It never merges and never deploys;
 - turns a fix that needs a breaking major version into an issue labelled `security` and `needs-triage`.
 
-T3 holds a request that arrives while the Mac is offline and runs it when the Mac is back, unless it is more than a day old; the next day's scan sends it again. The scan does not cover the signage OS image: its Fedora packages are updated only when the image is rebuilt ([Device OS image](#device-os-image)).
+T3 holds a request that arrives while the Mac is offline and runs it when the Mac is back, unless it is more than a day old; the next day's scan sends it again. This scan does not cover the signage OS image, whose Fedora packages are updated only when the image is rebuilt: it has its own scan ([Image scan](#image-scan)).
 
 ## Required status check
 
@@ -258,7 +258,17 @@ A run's log and summary are public, like the repository. The workflows print rel
 
 `device-os.yml` builds the signage OS image for mini PCs ([device/bootc](../device/bootc/README.md)) with podman and pushes it to GHCR as `ghcr.io/<owner>/signforge-os`. It runs `pnpm build:player` first, set up as the player release workflow's build job is: the image carries that build, and the Pi's supervisor, updater and player server from `device/pi`.
 
-- **A push to `master`** that touches `device/bootc/`, one of the six `device/pi` files the image copies (`supervisor.py`, `updater.py`, `player_web.py`, `wifi_setup.py`, `player-release.pub`, `player-release.floor`) or the workflow, or a manual run with no input, builds the image and pushes it as `:canary` and as `:<commit SHA>`. A change to the player alone builds no image: screens take player updates from the signed release channel ([Player releases](#player-releases)). The repository variable `SIGNFORGE_KIOSK_URL`, when set, is the URL the kiosk opens, `http://127.0.0.1:8090/index.html?content=https://<api-host>/v1/device`; otherwise the Containerfile's placeholder, whose API is `api.example.com`. Devices on `:canary` take it in their next nightly window.
-- **A manual run with `promote`** set to a commit SHA tags that commit's image `:stable` with `skopeo copy`: the same bytes a canary ran, never a rebuild. It takes only a full SHA, not `:canary`, which may have moved on since.
+- **A push to `master`** that touches `device/bootc/`, one of the six `device/pi` files the image copies (`supervisor.py`, `updater.py`, `player_web.py`, `wifi_setup.py`, `player-release.pub`, `player-release.floor`) or the workflow, or a manual run with no input, builds the image, pushes it as `:canary` and as `:<commit SHA>`, and scans it ([Image scan](#image-scan)). A change to the player alone builds no image: screens take player updates from the signed release channel ([Player releases](#player-releases)). The repository variable `SIGNFORGE_KIOSK_URL`, when set, is the URL the kiosk opens, `http://127.0.0.1:8090/index.html?content=https://<api-host>/v1/device`; otherwise the Containerfile's placeholder, whose API is `api.example.com`. Devices on `:canary` take it in their next nightly window.
+- **A manual run with `promote`** set to a commit SHA tags that commit's image `:stable` with `skopeo copy`: the same bytes a canary ran, never a rebuild. It takes only a full SHA, not `:canary`, which may have moved on since. The `gate` job first resolves the tag to a digest and scans it; `stable` copies that digest, and only if the gate passed.
 
-The job writes with the run's `GITHUB_TOKEN` (`packages: write`), and holds no other secret. Devices pull without one only while the package is public.
+`canary` and `stable` write with the run's `GITHUB_TOKEN` (`packages: write`), and hold no other secret. `scan` and `gate` run the scanners and hold only `contents: read`. Devices, and the scans, pull without a token only while the package is public.
+
+### Image scan
+
+`device/release/scan.sh` scans the image by digest, reading it from GHCR: syft writes its SBOM (SPDX JSON) and grype matches the SBOM against its vulnerability database, which includes Fedora's advisories. Both are pinned with their sha256 in `device/release/tools.sh`. Not trivy: 0.77.0 (2026-12-01) still finds no OS in this image ("Unsupported os") and scans only its Go binaries. Each scan keeps `signforge-os.spdx.json`, `signforge-os.vulns.json`, `signforge-os.vulns.txt` and `summary.md` as the run's artifact, and puts the summary on the run's page: counts by severity, with and without a fix, and each critical and high with a fix.
+
+- **After each canary push**, the `scan` job scans the pushed digest. It reports and never fails on findings: a canary is how a fix gets tried.
+- **At promotion**, `gate` scans the candidate against grype's database as it is then, since a canary may wait days, and fails the run before `:stable` moves when the image has a critical in one of Fedora's packages (an rpm) with a fix released. A rebuild picks such a fix up, so a new canary is the remedy. Everything else is reported, not blocking: a critical with no fix (nothing could be promoted instead), and one in a Go module or Python library inside a Fedora binary, whose fix reaches the image only when Fedora rebuilds that package.
+- **Weekly**, `device-os-scan.yml` (Mondays 07:00 UTC, and by hand: `gh workflow run device-os-scan.yml`) scans what `:canary` and `:stable` point at now, since new CVEs land against images already published; a tag not pushed yet is skipped. When one has a critical or high with a fix in Fedora's packages, it opens that tag's issue labelled `security` ("Signage OS image :<tag> has vulnerabilities a rebuild fixes"), or updates the open one, and closes it when a later scan finds none. The fix is a rebuild, and a rebuild ships to screens, so the workflow never starts one: a person does, by a push to `master` that touches the image or a manual run of `device-os.yml`, then promotes the canary.
+
+A scan step that fails, a registry or database download say, fails its job: a broken scan never reads as clean.
