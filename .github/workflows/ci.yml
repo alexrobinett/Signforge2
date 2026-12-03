@@ -248,6 +248,13 @@ jobs:
           if find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell -o -name '*.so*' \) -exec ldd {} + 2>/dev/null | grep -q 'not found'; then
             pnpm --filter @signforge/player exec playwright install-deps chromium
           fi
+      # The script fonts, as `check` installs them for the Alert: spots.spec.ts types U+FDFD, the widest glyph, into
+      # an Alert and waits for the shrink warning, and without an Arabic font it draws as a narrow empty box.
+      - name: Install script fonts
+        if: steps.plan.outputs.e2e == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends fonts-thai-tlwg fonts-noto-core
 
       # The e2e's setup (apps/cms/e2e/global-setup.ts) builds the player and the CMS, starts the API with a fresh
       # local database and seeds the templates, so it needs nothing built here. Turbo's test:e2e waits for its
