@@ -30,7 +30,10 @@ import {
   parseDisplayHours,
   parseManifest,
   parsePairHandoffRequest,
+  parsePairVouchRequest,
+  parsePairVouchResponse,
   parsePairHandoffResponse,
+  parsePairPollRequest,
   parsePairPollResponse,
   parsePairStartRequest,
   parsePairStartResponse,
@@ -70,7 +73,10 @@ import {
   validateManifest,
   validatePairHandoffRequest,
   validatePairHandoffResponse,
+  validatePairPollRequest,
   validatePairPollResponse,
+  validatePairVouchRequest,
+  validatePairVouchResponse,
   validatePairStartRequest,
   validatePairStartResponse,
   validatePreviewHostMessage,
@@ -478,9 +484,24 @@ const validators: [string, (v: unknown) => string[], (() => unknown)?][] = [
   ['validatePairStartRequest', validatePairStartRequest, () => ({ kind: 'browser' })],
   ['validatePairStartResponse', validatePairStartResponse, () => ({ code: 'ABC123', pollToken: 'p', expiresAt: '2026-11-17T13:15:00Z' })],
   ['validatePairPollResponse', validatePairPollResponse, () => ({ status: 'paired', screenId: 's1', credential: 'sfd_s1.secret' })],
-  ['validatePairPollResponse handed off', validatePairPollResponse, () => ({ status: 'handed-off', api: 'https://signage.example.com/v1/device' })],
-  ['validatePairHandoffRequest', validatePairHandoffRequest, () => ({ code: 'ABC234', api: 'https://signage.example.com/v1/device', token: 'A'.repeat(22) })],
-  ['validatePairHandoffResponse', validatePairHandoffResponse, () => ({ kind: 'device', handoffHash: 'a'.repeat(64) })],
+  ['validatePairPollRequest', validatePairPollRequest, () => ({ code: 'ABC234', handoffKey: `B${'a'.repeat(86)}`, signature: 'a'.repeat(86) })],
+  [
+    'validatePairPollResponse handed off',
+    validatePairPollResponse,
+    () => ({ status: 'handed-off', api: 'https://signage.example.com/v1/device', withToken: false }),
+  ],
+  [
+    'validatePairHandoffRequest',
+    validatePairHandoffRequest,
+    () => ({ code: 'ABC234', api: 'https://signage.example.com/v1/device', token: 'A'.repeat(22), proof: 'a'.repeat(43) }),
+  ],
+  ['validatePairHandoffResponse', validatePairHandoffResponse, () => ({ kind: 'device', handoffKey: `B${'a'.repeat(86)}` })],
+  [
+    'validatePairVouchRequest',
+    validatePairVouchRequest,
+    () => ({ directory: 'https://pair.example.com/v1/device', code: 'ABC234', proof: 'a'.repeat(43), nonce: 'b'.repeat(43) }),
+  ],
+  ['validatePairVouchResponse', validatePairVouchResponse, () => ({ answer: 'a'.repeat(43) })],
   ['validateSyncRequest', validateSyncRequest, validSyncRequest],
   ['validateSyncResponse', validateSyncResponse, validSyncResponse],
   ['validateDeviceCommand', validateDeviceCommand, () => ({ type: 'display', override: { state: 'on', until: '2026-11-17T18:00:00Z' } })],
@@ -521,9 +542,12 @@ const parsers: [string, (v: unknown) => { ok: true; value: unknown } | { ok: fal
   ['parseDisplayHours', parseDisplayHours, displayHoursProblems],
   ['parsePairStartRequest', parsePairStartRequest, validatePairStartRequest],
   ['parsePairStartResponse', parsePairStartResponse, validatePairStartResponse],
+  ['parsePairPollRequest', parsePairPollRequest, validatePairPollRequest],
   ['parsePairPollResponse', parsePairPollResponse, validatePairPollResponse],
   ['parsePairHandoffRequest', parsePairHandoffRequest, validatePairHandoffRequest],
   ['parsePairHandoffResponse', parsePairHandoffResponse, validatePairHandoffResponse],
+  ['parsePairVouchRequest', parsePairVouchRequest, validatePairVouchRequest],
+  ['parsePairVouchResponse', parsePairVouchResponse, validatePairVouchResponse],
   ['parseSyncRequest', parseSyncRequest, validateSyncRequest],
   ['parseSyncResponse', parseSyncResponse, validateSyncResponse],
   ['parseDeviceCommand', parseDeviceCommand, validateDeviceCommand],
@@ -2225,14 +2249,31 @@ describe('validatePairStartRequest', () => {
 
 describe('pairing through the default pairing server', () => {
   const API = 'https://signage.example.com/v1/device';
-  const HASH = 'ab'.repeat(32);
+  const HANDOFF = `B${'x'.repeat(85)}A`;
+  const SIGNATURE = 's'.repeat(86);
+  const PROOF = 'p'.repeat(43);
   const KEY = 'MCowBQYDK2VwAyEAwCkrMWF7x/CTowuvNj/Nf1gY+pzpogvDKvv1JMlgfks=';
   const SECRET = 'A'.repeat(43);
 
-  it("takes a start with the hash of the screen's handoff secret, and only a lowercase hex SHA-256", () => {
-    expect(parsePairStartRequest({ handoffHash: HASH })).toEqual({ ok: true, value: { handoffHash: HASH } });
-    expect(validatePairStartRequest({ kind: 'device', handoffHash: HASH.toUpperCase() })).toEqual(['handoffHash must be a lowercase hex SHA-256']);
-    expect(validatePairStartRequest({ handoffHash: SECRET })).toEqual(['handoffHash must be a lowercase hex SHA-256']);
+  it("takes a start with the screen's handoff key, a raw P-256 point in base64url", () => {
+    expect(parsePairStartRequest({ handoffKey: HANDOFF })).toEqual({ ok: true, value: { handoffKey: HANDOFF } });
+    const problem = ['handoffKey must be a P-256 public key, raw, in base64url'];
+    // A compressed point, a key cut short, standard base64, and a secret where the key goes.
+    for (const handoffKey of [`A${HANDOFF.slice(1)}`, HANDOFF.slice(0, 86), `${HANDOFF.slice(0, 86)}+`, SECRET])
+      expect(validatePairStartRequest({ kind: 'device', handoffKey }), handoffKey).toEqual(problem);
+  });
+
+  it("takes a poll with a poll token, or with a handed-off screen's code, key and signature", () => {
+    expect(parsePairPollRequest({ pollToken: SECRET })).toEqual({ ok: true, value: { pollToken: SECRET } });
+    const handedOff = { code: 'ABC234', handoffKey: HANDOFF, signature: SIGNATURE };
+    expect(parsePairPollRequest({ ...handedOff, pollToken: SECRET })).toEqual({ ok: true, value: handedOff });
+    expect(validatePairPollRequest({ pollToken: 'short' })).toEqual(['send { pollToken } from pair/start, or { code, handoffKey, signature } once handed off']);
+    // The code is what the claiming server keys the screen's row by, with the key.
+    expect(validatePairPollRequest({ handoffKey: HANDOFF, signature: SIGNATURE })).toEqual(['code must be 6 of ABCDEFGHJKLMNPQRSTUVWXYZ23456789']);
+    expect(validatePairPollRequest({ code: 'ABC234', handoffKey: HANDOFF })).toEqual(['signature must be a P-256 signature in base64url, 86 characters']);
+    expect(validatePairPollRequest({ code: 'ABC234', handoffKey: SECRET, signature: SIGNATURE })).toEqual([
+      'handoffKey must be a P-256 public key, raw, in base64url',
+    ]);
   });
 
   it('gives the screen an https pairUrl for its QR code, or none', () => {
@@ -2243,7 +2284,13 @@ describe('pairing through the default pairing server', () => {
   });
 
   it('sends a handed-off screen to an https device API base, and nowhere else', () => {
-    expect(parsePairPollResponse({ status: 'handed-off', api: API, credential: 'sfd_s1.x' })).toEqual({ ok: true, value: { status: 'handed-off', api: API } });
+    expect(parsePairPollResponse({ status: 'handed-off', api: API, withToken: true, credential: 'sfd_s1.x' })).toEqual({
+      ok: true,
+      value: { status: 'handed-off', api: API, withToken: true },
+    });
+    // Whether the claim showed the QR token decides whether the screen keeps a release key from that server.
+    expect(validatePairPollResponse({ status: 'handed-off', api: API })).toEqual(['withToken must be true or false']);
+    expect(validatePairPollResponse({ status: 'handed-off', api: API, withToken: 'yes' })).toEqual(['withToken must be true or false']);
     for (const api of [
       'http://signage.example.com/v1/device',
       'https://user:pw@signage.example.com/v1/device',
@@ -2265,14 +2312,14 @@ describe('pairing through the default pairing server', () => {
       'https://signage..example.com/v1/device',
       'https://signage.example.com./v1/device',
     ])
-      expect(validatePairPollResponse({ status: 'handed-off', api }), String(api)).toEqual(['api must be an https device API base']);
+      expect(validatePairPollResponse({ status: 'handed-off', api, withToken: false }), String(api)).toEqual(['api must be an https device API base']);
     for (const api of [
       'https://pair.test/v1/device',
       'https://api.signforge.app:8443/v1/device',
       'https://localhost.example.com/v1/device',
       'https://a.xn--p1ai',
     ])
-      expect(validatePairPollResponse({ status: 'handed-off', api }), api).toEqual([]);
+      expect(validatePairPollResponse({ status: 'handed-off', api, withToken: false }), api).toEqual([]);
     expect(validatePairPollResponse({ status: 'moved' })).toEqual(['status must be waiting, expired, paired or handed-off']);
   });
 
@@ -2291,15 +2338,28 @@ describe('pairing through the default pairing server', () => {
       expect(validatePairPollResponse({ ...paired, releaseKey }), String(releaseKey)).toEqual(problem);
   });
 
-  it("takes a handoff of a code as the screen shows it, to a claiming server's https device API", () => {
-    expect(parsePairHandoffRequest({ code: 'ABC234', api: API })).toEqual({ ok: true, value: { code: 'ABC234', api: API } });
-    expect(validatePairHandoffRequest({ code: 'abc234', api: API })).toEqual(['code must be 6 of ABCDEFGHJKLMNPQRSTUVWXYZ23456789']);
+  it("takes a handoff of a code as the screen shows it, to a claiming server's https device API, with its proof", () => {
+    const handoff = { code: 'ABC234', api: API, proof: PROOF };
+    expect(parsePairHandoffRequest(handoff)).toEqual({ ok: true, value: handoff });
+    expect(validatePairHandoffRequest({ ...handoff, code: 'abc234' })).toEqual(['code must be 6 of ABCDEFGHJKLMNPQRSTUVWXYZ23456789']);
     // 0, O, 1 and I are not in the alphabet.
-    expect(validatePairHandoffRequest({ code: 'ABC10O', api: API })).toEqual(['code must be 6 of ABCDEFGHJKLMNPQRSTUVWXYZ23456789']);
-    expect(validatePairHandoffRequest({ code: 'ABC234', api: 'http://10.0.0.5:8787/v1/device' })).toEqual(['api must be an https device API base']);
-    expect(validatePairHandoffRequest({ code: 'ABC234', api: API, token: 'short' })).toEqual(['token must be the 22 characters in the pairUrl']);
-    expect(parsePairHandoffResponse({ kind: 'browser', handoffHash: HASH, extra: 1 })).toEqual({ ok: true, value: { kind: 'browser', handoffHash: HASH } });
-    expect(validatePairHandoffResponse({ kind: 'device' })).toEqual(['handoffHash must be a lowercase hex SHA-256']);
+    expect(validatePairHandoffRequest({ ...handoff, code: 'ABC10O' })).toEqual(['code must be 6 of ABCDEFGHJKLMNPQRSTUVWXYZ23456789']);
+    expect(validatePairHandoffRequest({ ...handoff, api: 'http://10.0.0.5:8787/v1/device' })).toEqual(['api must be an https device API base']);
+    expect(validatePairHandoffRequest({ ...handoff, token: 'short' })).toEqual(['token must be the 22 characters in the pairUrl']);
+    expect(validatePairHandoffRequest({ code: 'ABC234', api: API })).toEqual(['proof must be 43 base64url characters']);
+    expect(parsePairHandoffResponse({ kind: 'browser', handoffKey: HANDOFF, extra: 1 })).toEqual({ ok: true, value: { kind: 'browser', handoffKey: HANDOFF } });
+    expect(validatePairHandoffResponse({ kind: 'device' })).toEqual(['handoffKey must be a P-256 public key, raw, in base64url']);
+  });
+
+  it('asks the claiming server to vouch for its handoff with a fresh nonce, and reads its answer', () => {
+    const vouch = { directory: 'https://pair.example.com/v1/device', code: 'ABC234', proof: PROOF, nonce: 'n'.repeat(43) };
+    expect(parsePairVouchRequest(vouch)).toEqual({ ok: true, value: vouch });
+    expect(validatePairVouchRequest({ ...vouch, nonce: 'short' })).toEqual(['nonce must be 43 base64url characters']);
+    // The asking server names itself, so a claimant vouches only to the default server it sent its proof to.
+    expect(validatePairVouchRequest({ ...vouch, directory: undefined })).toEqual(['directory must be an https device API base']);
+    expect(parsePairVouchResponse({ answer: 'a'.repeat(43) })).toEqual({ ok: true, value: { answer: 'a'.repeat(43) } });
+    // A poll's answer is not a vouch's.
+    expect(validatePairVouchResponse({ status: 'expired' })).toEqual(['answer must be 43 base64url characters']);
   });
 
   it("reads the supervisor's server and the credential the player hands it", () => {

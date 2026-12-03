@@ -998,16 +998,32 @@ export const DEVICE_API_BASE =
 /** An Ed25519 public key as base64 SPKI DER, the form of the API's `PLAYER_RELEASE_PUBLIC_KEY`: 60 characters. */
 export const RELEASE_PUBLIC_KEY = /^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$/;
 
+/**
+ * A screen's handoff key: the public half of an ECDSA P-256 key pair it made and keeps, as the raw uncompressed point
+ * (65 bytes, the first 0x04) in base64url without padding, 87 characters.
+ */
+export const HANDOFF_KEY = /^B[A-Za-z0-9_-]{86}$/;
+/** An ECDSA P-256 signature with SHA-256, as WebCrypto gives it (r then s, 64 bytes), in base64url: 86 characters. */
+export const HANDOFF_SIGNATURE = /^[A-Za-z0-9_-]{86}$/;
+/**
+ * What a handed-off screen signs to collect its credential: this, then the `api` it is polling, exactly as `handed-off`
+ * named it, a newline, and its code. The signature binds the poll to that one server and that one code, so a server
+ * the screen was wrongly sent to holds nothing it can collect with elsewhere.
+ */
+export const HANDOFF_POLL_CONTEXT = 'signforge-pair-poll.v1\n';
+/** 32 random bytes, or an HMAC-SHA256, in base64url: a handoff's `proof`, a vouch's `nonce` and its `answer`. */
+export const PAIR_VOUCH_VALUE = /^[A-Za-z0-9_-]{43}$/;
+
 /** `POST /v1/device/pair/start`. The screen says what it is; the claim makes a screen of that kind. An empty body is a device. */
 export interface PairStartRequest {
   kind?: ScreenKind;
   /**
-   * The lowercase hex SHA-256 of a secret the screen made and keeps, in the form of a poll token (32 random bytes in
-   * base64url). Sent to the default pairing server, so a server that claims the code elsewhere can give the screen its
-   * credential: the screen collects it there with the secret, which this server never sees. Absent: the code pairs
-   * only here.
+   * The screen's handoff key (`HANDOFF_KEY`), whose private half it keeps. Sent to the default pairing server, so a
+   * server that claims the code elsewhere can give the screen its credential: the screen collects it there with a
+   * signature only it can make (`PairPollRequest`). A new key pair for every `pair/start`, never one used before: a
+   * public key proves nothing about who holds it. Absent: the code pairs only here.
    */
-  handoffHash?: string;
+  handoffKey?: string;
 }
 
 /** `POST /v1/device/pair/start` */
@@ -1021,33 +1037,70 @@ export interface PairStartResponse {
   pairUrl?: string;
 }
 
-/** `POST /v1/device/pair/poll` with `{ pollToken }` */
+/**
+ * `POST /v1/device/pair/poll`. On the server the screen started on, the `pollToken` from `pair/start`. On the server a
+ * `handed-off` answer named, the screen's `code`, its `handoffKey`, and its `signature` (`HANDOFF_SIGNATURE`) of
+ * `HANDOFF_POLL_CONTEXT`, that server's `api`, a newline and the code.
+ */
+export type PairPollRequest = { pollToken: string } | { code: string; handoffKey: string; signature: string };
+
+/** `POST /v1/device/pair/poll` */
 export type PairPollResponse =
   | { status: 'waiting' }
   | { status: 'expired' }
   /**
    * Returned once. The credential is `sfd_<screenId>.<secret>`, sent as a bearer token on every device request.
-   * `releaseKey`: the server's player release key, when it is not the one the screen's image carries.
+   * `releaseKey`: the server's player release key, when it is not the one the screen's image carries. A screen pins
+   * it only from the server it started on, or from one a `handed-off` with `withToken` sent it to.
    */
   | { status: 'paired'; screenId: string; credential: string; releaseKey?: string }
-  /** Another server claimed the code: poll its `pair/poll` at `api` (a `DEVICE_API_BASE`) with the secret behind `handoffHash`. */
-  | { status: 'handed-off'; api: string };
+  /**
+   * Another server claimed the code: poll its `pair/poll` at `api` (a `DEVICE_API_BASE`), signing with the handoff
+   * key. A screen follows this once, and only from the server it started pairing on. It polls `api` until its code's
+   * `expiresAt`, through `expired` too: that is the answer while a claim that failed after the handoff is retried.
+   * `withToken`: the claiming server showed the token from the code's QR link, so its member scanned the screen and did
+   * not guess the code. Only then does the screen keep a `releaseKey` from that server.
+   */
+  | { status: 'handed-off'; api: string; withToken: boolean };
 
 /**
  * `POST /v1/device/pair/handoff`, server to server: a member of another server typed a code this server gave out.
  * `api` is the claiming server's device API base, where the screen will collect its credential. `token` is the one
- * in the code's `pairUrl`, when the member came from its QR code.
+ * in the code's `pairUrl`, when the member came from its QR code. `proof` (`PAIR_VOUCH_VALUE`) is a value only the
+ * claiming server can make for this code, which it confirms when this server asks (`PairVouchRequest`).
  */
 export interface PairHandoffRequest {
   code: string;
   api: string;
   token?: string;
+  proof: string;
 }
 
-/** The answer to a handoff: the kind of screen showing the code, and its `handoffHash`, for the claiming server's own pairing. */
+/** The answer to a handoff: the kind of screen showing the code, and its `handoffKey`, for the claiming server's own pairing. */
 export interface PairHandoffResponse {
   kind: ScreenKind;
-  handoffHash: string;
+  handoffKey: string;
+}
+
+/**
+ * `POST /v1/device/pair/vouch` on the server a handoff names as `api`, from the default pairing server: did you send
+ * this handoff? `directory` is the asking server's device API base, as the handoff reached it. `nonce` is 32 random
+ * bytes it made for this question (`PAIR_VOUCH_VALUE`). The claiming server answers only for a `proof` it made for
+ * `code`, asked by the default server it sent that proof to, and refuses any other with 404.
+ */
+export interface PairVouchRequest {
+  directory: string;
+  code: string;
+  proof: string;
+  nonce: string;
+}
+
+/**
+ * The claiming server's answer to a vouch: the HMAC-SHA256 of the nonce's characters, keyed with the proof's, in
+ * base64url. It changes with every nonce, so no fixed response passes, and only a server holding the proof can make it.
+ */
+export interface PairVouchResponse {
+  answer: string;
 }
 
 /**
@@ -1346,8 +1399,9 @@ export interface SupervisorServer {
 
 /**
  * `POST /credential` on the device supervisor: a credential from pairing, the device API base it is bound to, and
- * that server's release key when the pairing named one (`PairPollResponse`'s `releaseKey`). A `releaseKey` comes only
- * with an https `api`.
+ * that server's release key when the pairing named one (`PairPollResponse`'s `releaseKey`) and the screen keeps it: from
+ * the server it started on, or one a `handed-off` with `withToken` sent it to. A `releaseKey` comes only with an https
+ * `api`.
  */
 export interface SupervisorCredential {
   credential: string;

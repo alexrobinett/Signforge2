@@ -554,15 +554,18 @@ export const pairingCodes = sqliteTable(
     collectedCredentialId: text('collected_credential_id'),
     collectedAt: integer('collected_at'),
     /**
-     * Pairing through this server as the default pairing server (docs/proposals/screen-server.md). The hash of the
-     * screen's handoff secret, from its start: without it the code pairs only here. The hash of the token in the code's
-     * pair URL, which a handoff can show once typed codes are past their failure budget. The device API base of the
-     * server the code was handed to, and when.
+     * Pairing through this server as the default pairing server (docs/proposals/screen-server.md). The screen's
+     * handoff key, from its start: without it the code pairs only here. The hash of the token in the code's pair URL,
+     * which a handoff can show once typed codes are past their failure budget. The device API base of the server the
+     * code was handed to, when, and whether that handoff showed the token.
      */
+    handoffKey: text('handoff_key'),
+    /** Unused since #797, which replaced it with `handoffKey`. Kept while a Worker that writes it may still run; a later migration drops it. */
     handoffHash: text('handoff_hash'),
     handoffTokenHash: text('handoff_token_hash'),
     handedOffApi: text('handed_off_api'),
     handedOffAt: integer('handed_off_at'),
+    handedOffWithToken: integer('handed_off_with_token', { mode: 'boolean' }),
     createdAt: created(),
   },
   (t) => [

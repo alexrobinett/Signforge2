@@ -28,6 +28,12 @@ async function claim(orgId: string, code: string, at = T0) {
 }
 
 describe('pairing', () => {
+  it('says a code already live is in use, so the caller picks another', async () => {
+    const p = fresh();
+    expect(await startPairing(env.DB, { ...p, now: T0 })).toBe(true);
+    expect(await startPairing(env.DB, { ...fresh(), code: p.code, now: T0 + 1000 })).toBe(false);
+  });
+
   it('waits until claimed, then hands over the credential', async () => {
     const p = fresh();
     expect(await startPairing(env.DB, { ...p, now: T0 })).toBe(true);

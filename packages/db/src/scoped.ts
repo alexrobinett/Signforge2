@@ -66,6 +66,24 @@ export interface PlaceSource {
   for: readonly string[];
 }
 
+/** How long a claimed or handed-off pairing code is kept, for a screen to collect from or be told where it went. */
+const CLAIMED_KEEP_MS = 24 * 3_600_000;
+
+/**
+ * The pairing codes whose time is up at `now`: unclaimed ones at expiry, claimed or handed-off ones after a day. Not
+ * tenant rows (./schema.ts), so swept across orgs, wherever a code is written.
+ */
+export const sweptPairingCodes = (now: number) =>
+  sql`(${s.pairingCodes.claimedAt} IS NULL AND ${s.pairingCodes.handedOffAt} IS NULL AND ${s.pairingCodes.expiresAt} <= ${now})
+    OR ${s.pairingCodes.claimedAt} <= ${now - CLAIMED_KEEP_MS} OR ${s.pairingCodes.handedOffAt} <= ${now - CLAIMED_KEEP_MS}`;
+
+/**
+ * What a code handed in from the default pairing server is found by, in place of a poll token's hash: the code and the
+ * screen's handoff key together. A public key alone proves nothing about who holds it, so a row for one code is never
+ * the row for another. A poll token's hash is 64 hex characters, so it never equals one of these.
+ */
+export const handedInPollKey = (code: string, handoffKey: string) => `handoff:${code}:${handoffKey}`;
+
 /** The most labels a screen has, and the most label keys an org's screens use between them. */
 export const LABEL_LIMITS = { perScreen: 32, keys: 100 } as const;
 type PublishRequestRow = typeof s.publishRequests.$inferSelect;
@@ -1113,6 +1131,19 @@ export function scoped(d1: D1Database, orgId: string) {
             .where(and(eq(pcodes.code, code), isNull(pcodes.claimedOrgId), isNull(pcodes.handedOffApi), sql`${pcodes.expiresAt} > ${now}`))
             .get()
         )?.kind,
+      /**
+       * Whether this server holds a row for `code` that is not yet swept, open or not: claimed here, handed in here, or
+       * handed off from here. Such a code is never one to ask the default pairing server for.
+       */
+      held: async (code: string, now: number): Promise<boolean> =>
+        (await db
+          .select({ id: pcodes.id })
+          .from(pcodes)
+          // A column never set compares as NULL, so the sweep's condition is NULL, not false, for a row it keeps.
+          .where(and(eq(pcodes.code, code), sql`coalesce(${sweptPairingCodes(now)}, 0) = 0`))
+          .get()) !== undefined,
+      /** Whether this server has any row for `code`, swept or not: a code that was ever given out or handed in here. */
+      stored: async (code: string): Promise<boolean> => (await db.select({ id: pcodes.id }).from(pcodes).where(eq(pcodes.code, code)).get()) !== undefined,
       stage: {
         /**
          * Bind an open code to `screenId`, staged after the screen's insert (the code references
@@ -1136,17 +1167,20 @@ export function scoped(d1: D1Database, orgId: string) {
           ),
         /**
          * A code the default pairing server handed to this server, stored claimed for `screenId`, staged after the
-         * screen's insert. Its poll token hash is the screen's handoff hash, so the screen collects with the secret
-         * behind it, through `collectPairing` as any code. The batch fails, writing nothing, if this server already
-         * stored that handoff (another claim here won it) or holds the code.
+         * screen's insert. It is found by its code and the screen's handoff key (`handedInPollKey`), so the screen collects with a
+         * signature only it can make, through `collectPairing` as any code. Codes whose time is up are swept first: a
+         * server where no screen starts sweeps nothing else, and a kept row would hold the code against a later
+         * handoff of it. The batch fails, writing nothing, if this server already stored that handoff (another claim
+         * here won it) or holds the code.
          */
-        handedIn: (v: { code: string; handoffHash: string; kind: ScreenKind; screenId: string; now: number }): Staged =>
+        handedIn: (v: { code: string; handoffKey: string; kind: ScreenKind; screenId: string; now: number }): Staged =>
           staged(
             undefined,
+            db.delete(pcodes).where(sweptPairingCodes(v.now)),
             db.insert(pcodes).values({
               id: newId('pair'),
               code: v.code,
-              pollTokenHash: v.handoffHash,
+              pollTokenHash: handedInPollKey(v.code, v.handoffKey),
               kind: v.kind,
               expiresAt: v.now,
               claimedOrgId: orgId,
