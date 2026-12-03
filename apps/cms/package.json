@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "types": "wrangler types --env dev --include-runtime=false",
     "typecheck": "wrangler types --env dev --include-runtime=false >/dev/null && tsc -p . && tsc -p test/registry",
-    "test": "vitest run && vitest run --config vitest.oracle.config.ts",
+    "test": "vitest run && ORACLE_SEED=20261204 vitest run --config vitest.oracle.config.ts",
     "test:e2e": "playwright test",
     "lint": "eslint src e2e oracles"
   },

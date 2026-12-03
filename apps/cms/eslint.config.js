@@ -20,7 +20,7 @@ const noGlobalStore =
   "zustand's create() makes one store for the whole server, shared between requests. Add a slice to src/state/ and read it with useAppStore.";
 
 export default defineConfig(
-  { ignores: ['dist/**', '.wrangler/**', '.e2e/**', 'test-results/**', 'src/routeTree.gen.ts', 'worker-configuration.d.ts'] },
+  { ignores: ['dist/**', '.wrangler/**', '.e2e/**', 'test-results/**', '.oracle-gaps-*/**', 'src/routeTree.gen.ts', 'worker-configuration.d.ts'] },
   { linterOptions: { reportUnusedDisableDirectives: 'error' } },
   // The oracle files (oracles/*.oracle.ts): the plugin's rules against an oracle that passes without enforcing its law.
   { ...oracles.configs.recommended, files: ['oracles/**/*.ts'], languageOptions: { parser: tseslint.parser } },

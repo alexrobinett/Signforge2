@@ -18,3 +18,5 @@ spike/stress-v2/ladder/media/
 .env
 wrangler.deploy.jsonc
 spike/pq-signing/**/.wrangler
+# oracle-gaps scratch configs and copies, while a gap check runs
+.oracle-gaps-*/
