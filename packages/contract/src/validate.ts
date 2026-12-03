@@ -1430,10 +1430,11 @@ export const pairPollRequestShape = custom<PairPollRequest>((r) => {
   if (own(r, 'handoffKey') === undefined)
     return isStr(r.pollToken) && /^[A-Za-z0-9_-]{43}$/.test(r.pollToken)
       ? accepted({ pollToken: r.pollToken })
-      : refused(['send { pollToken } from pair/start, or { handoffKey, signature } once handed off']);
+      : refused(['send { pollToken } from pair/start, or { code, handoffKey, signature } once handed off']);
+  if (!isStr(r.code) || !PAIRING_CODE.test(r.code)) return refused([`code must be ${PAIRING_CODE_LENGTH} of ${PAIRING_CODE_ALPHABET}`]);
   if (!isStr(r.handoffKey) || !HANDOFF_KEY.test(r.handoffKey)) return refused(['handoffKey must be a P-256 public key, raw, in base64url']);
   if (!isStr(r.signature) || !HANDOFF_SIGNATURE.test(r.signature)) return refused(['signature must be a P-256 signature in base64url, 86 characters']);
-  return accepted({ handoffKey: r.handoffKey, signature: r.signature });
+  return accepted({ code: r.code, handoffKey: r.handoffKey, signature: r.signature });
 });
 export const validatePairPollRequest = (r: unknown) => problemsOf(pairPollRequestShape, r);
 

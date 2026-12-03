@@ -1007,8 +1007,8 @@ export const HANDOFF_KEY = /^B[A-Za-z0-9_-]{86}$/;
 export const HANDOFF_SIGNATURE = /^[A-Za-z0-9_-]{86}$/;
 /**
  * What a handed-off screen signs to collect its credential: this, then the `api` it is polling, exactly as `handed-off`
- * named it. The signature binds the poll to that one server, so a server the screen was wrongly sent to holds nothing
- * it can collect with elsewhere.
+ * named it, a newline, and its code. The signature binds the poll to that one server and that one code, so a server
+ * the screen was wrongly sent to holds nothing it can collect with elsewhere.
  */
 export const HANDOFF_POLL_CONTEXT = 'signforge-pair-poll.v1\n';
 /** 32 random bytes, or an HMAC-SHA256, in base64url: a handoff's `proof`, a vouch's `nonce` and its `answer`. */
@@ -1020,7 +1020,8 @@ export interface PairStartRequest {
   /**
    * The screen's handoff key (`HANDOFF_KEY`), whose private half it keeps. Sent to the default pairing server, so a
    * server that claims the code elsewhere can give the screen its credential: the screen collects it there with a
-   * signature only it can make (`PairPollRequest`). Absent: the code pairs only here.
+   * signature only it can make (`PairPollRequest`). A new key pair for every `pair/start`, never one used before: a
+   * public key proves nothing about who holds it. Absent: the code pairs only here.
    */
   handoffKey?: string;
 }
@@ -1038,10 +1039,10 @@ export interface PairStartResponse {
 
 /**
  * `POST /v1/device/pair/poll`. On the server the screen started on, the `pollToken` from `pair/start`. On the server a
- * `handed-off` answer named, the screen's `handoffKey` and its `signature` (`HANDOFF_SIGNATURE`) of
- * `HANDOFF_POLL_CONTEXT` followed by that server's `api`.
+ * `handed-off` answer named, the screen's `code`, its `handoffKey`, and its `signature` (`HANDOFF_SIGNATURE`) of
+ * `HANDOFF_POLL_CONTEXT`, that server's `api`, a newline and the code.
  */
-export type PairPollRequest = { pollToken: string } | { handoffKey: string; signature: string };
+export type PairPollRequest = { pollToken: string } | { code: string; handoffKey: string; signature: string };
 
 /** `POST /v1/device/pair/poll` */
 export type PairPollResponse =

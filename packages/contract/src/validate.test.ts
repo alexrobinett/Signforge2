@@ -484,7 +484,7 @@ const validators: [string, (v: unknown) => string[], (() => unknown)?][] = [
   ['validatePairStartRequest', validatePairStartRequest, () => ({ kind: 'browser' })],
   ['validatePairStartResponse', validatePairStartResponse, () => ({ code: 'ABC123', pollToken: 'p', expiresAt: '2026-11-17T13:15:00Z' })],
   ['validatePairPollResponse', validatePairPollResponse, () => ({ status: 'paired', screenId: 's1', credential: 'sfd_s1.secret' })],
-  ['validatePairPollRequest', validatePairPollRequest, () => ({ handoffKey: `B${'a'.repeat(86)}`, signature: 'a'.repeat(86) })],
+  ['validatePairPollRequest', validatePairPollRequest, () => ({ code: 'ABC234', handoffKey: `B${'a'.repeat(86)}`, signature: 'a'.repeat(86) })],
   [
     'validatePairPollResponse handed off',
     validatePairPollResponse,
@@ -2259,15 +2259,17 @@ describe('pairing through the default pairing server', () => {
       expect(validatePairStartRequest({ kind: 'device', handoffKey }), handoffKey).toEqual(problem);
   });
 
-  it('takes a poll with a poll token, or with a handed-off screen key and its signature', () => {
+  it("takes a poll with a poll token, or with a handed-off screen's code, key and signature", () => {
     expect(parsePairPollRequest({ pollToken: SECRET })).toEqual({ ok: true, value: { pollToken: SECRET } });
-    expect(parsePairPollRequest({ handoffKey: HANDOFF, signature: SIGNATURE, pollToken: SECRET })).toEqual({
-      ok: true,
-      value: { handoffKey: HANDOFF, signature: SIGNATURE },
-    });
-    expect(validatePairPollRequest({ pollToken: 'short' })).toEqual(['send { pollToken } from pair/start, or { handoffKey, signature } once handed off']);
-    expect(validatePairPollRequest({ handoffKey: HANDOFF })).toEqual(['signature must be a P-256 signature in base64url, 86 characters']);
-    expect(validatePairPollRequest({ handoffKey: SECRET, signature: SIGNATURE })).toEqual(['handoffKey must be a P-256 public key, raw, in base64url']);
+    const handedOff = { code: 'ABC234', handoffKey: HANDOFF, signature: SIGNATURE };
+    expect(parsePairPollRequest({ ...handedOff, pollToken: SECRET })).toEqual({ ok: true, value: handedOff });
+    expect(validatePairPollRequest({ pollToken: 'short' })).toEqual(['send { pollToken } from pair/start, or { code, handoffKey, signature } once handed off']);
+    // The code is what the claiming server keys the screen's row by, with the key.
+    expect(validatePairPollRequest({ handoffKey: HANDOFF, signature: SIGNATURE })).toEqual(['code must be 6 of ABCDEFGHJKLMNPQRSTUVWXYZ23456789']);
+    expect(validatePairPollRequest({ code: 'ABC234', handoffKey: HANDOFF })).toEqual(['signature must be a P-256 signature in base64url, 86 characters']);
+    expect(validatePairPollRequest({ code: 'ABC234', handoffKey: SECRET, signature: SIGNATURE })).toEqual([
+      'handoffKey must be a P-256 public key, raw, in base64url',
+    ]);
   });
 
   it('gives the screen an https pairUrl for its QR code, or none', () => {
