@@ -1636,7 +1636,7 @@ export const supervisorServerShape = object(
 );
 assertSame<Same<Infer<typeof supervisorServerShape>, SupervisorServer>>();
 
-export const supervisorCredentialShape = object(
+const supervisorCredentialFields = object(
   {
     credential: is(
       (v): v is string => typeof v === 'string' && /^sfd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(v),
@@ -1647,7 +1647,15 @@ export const supervisorCredentialShape = object(
   },
   'request is not an object',
 );
-assertSame<Same<Infer<typeof supervisorCredentialShape>, SupervisorCredential>>();
+assertSame<Same<Infer<typeof supervisorCredentialFields>, SupervisorCredential>>();
+
+// A release key decides what code the screen runs, so it comes only from a server reached over https: over http,
+// anyone on the path could put their own there.
+export const supervisorCredentialShape = custom<SupervisorCredential>((v) => {
+  const r = supervisorCredentialFields.read(v);
+  if (!r.ok || r.value.releaseKey === undefined || r.value.api.startsWith('https://')) return r;
+  return refused(['releaseKey needs an https api']);
+});
 
 /** `POST /v1/device/sync`, as the server receives it. */
 export const syncRequestShape = object(

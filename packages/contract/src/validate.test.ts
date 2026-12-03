@@ -2226,8 +2226,27 @@ describe('pairing through the default pairing server', () => {
       `${API}/`,
       'https://',
       7,
+      // Addresses and names a certificate is not issued for, which a screen must not be sent to.
+      'https://127.0.0.1:8090/v1/device',
+      'https://169.254.169.254/latest',
+      'https://[::1]/v1/device',
+      'https://localhost/v1/device',
+      'https://signage.localhost/v1/device',
+      'https://LOCALHOST:443/v1/device',
+      'https://signage/v1/device',
+      'https://-',
+      'https://-signage.example.com/v1/device',
+      'https://signage..example.com/v1/device',
+      'https://signage.example.com./v1/device',
     ])
       expect(validatePairPollResponse({ status: 'handed-off', api }), String(api)).toEqual(['api must be an https device API base']);
+    for (const api of [
+      'https://pair.test/v1/device',
+      'https://api.signforge.app:8443/v1/device',
+      'https://localhost.example.com/v1/device',
+      'https://a.xn--p1ai',
+    ])
+      expect(validatePairPollResponse({ status: 'handed-off', api }), api).toEqual([]);
     expect(validatePairPollResponse({ status: 'moved' })).toEqual(['status must be waiting, expired, paired or handed-off']);
   });
 
@@ -2265,6 +2284,12 @@ describe('pairing through the default pairing server', () => {
     const credential = `sfd_scr_1.${SECRET}`;
     expect(parseSupervisorCredential({ credential, api: API })).toEqual({ ok: true, value: { credential, api: API } });
     expect(parseSupervisorCredential({ credential, api: API, releaseKey: KEY })).toEqual({ ok: true, value: { credential, api: API, releaseKey: KEY } });
+    // Over http, anyone on the path could name the key that decides what code the screen runs.
+    expect(parseSupervisorCredential({ credential, api: 'http://10.0.0.5:8787/v1/device' }).ok).toBe(true);
+    expect(parseSupervisorCredential({ credential, api: 'http://10.0.0.5:8787/v1/device', releaseKey: KEY })).toEqual({
+      ok: false,
+      problems: ['releaseKey needs an https api'],
+    });
     expect(parseSupervisorCredential({ credential: 'sfd_scr_1.short', api: 'ftp://x' })).toEqual({
       ok: false,
       problems: ['credential must be sfd_<screenId>.<secret>', 'api must be a device API base'],

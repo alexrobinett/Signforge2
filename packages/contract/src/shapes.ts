@@ -962,10 +962,14 @@ export const PAIRING_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const PAIRING_CODE_LENGTH = 6;
 
 /**
- * A device API base a screen can be handed to (docs/proposals/screen-server.md): https, a host, an optional port, and
- * a path of plain segments, such as `https://signage.example.com/v1/device`. No user, query or fragment.
+ * A device API base a screen can be handed to (docs/proposals/screen-server.md): https, a dotted host name, an optional
+ * port, and a path of plain segments, such as `https://signage.example.com/v1/device`. No user, query or fragment. The
+ * host is a name a certificate can be issued for: no IP address (its last label would be a number), no bare name such
+ * as `localhost`, and nothing under `.localhost`, which browsers send to the screen itself. Local dev is http, so never
+ * one of these.
  */
-export const DEVICE_API_BASE = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._~-]+)*$/;
+export const DEVICE_API_BASE =
+  /^https:\/\/(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+(?!localhost(?![A-Za-z0-9-]))[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(:[0-9]{1,5})?(\/[A-Za-z0-9._~-]+)*$/i;
 
 /** An Ed25519 public key as base64 SPKI DER, the form of the API's `PLAYER_RELEASE_PUBLIC_KEY`: 60 characters. */
 export const RELEASE_PUBLIC_KEY = /^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$/;
@@ -1318,7 +1322,8 @@ export interface SupervisorServer {
 
 /**
  * `POST /credential` on the device supervisor: a credential from pairing, the device API base it is bound to, and
- * that server's release key when the pairing named one (`PairPollResponse`'s `releaseKey`).
+ * that server's release key when the pairing named one (`PairPollResponse`'s `releaseKey`). A `releaseKey` comes only
+ * with an https `api`.
  */
 export interface SupervisorCredential {
   credential: string;
