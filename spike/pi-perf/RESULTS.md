@@ -1836,6 +1836,33 @@ A crossfade into a portrait spot dropped about a fifth of its frames (#708: 1.72
 - **The next prepare** is 13 ms faster in portrait with the fix (median of 40 against 40), within the spread of either side.
 - **Earlier portrait rows here were measured with the output turned**, so each includes cage's pass. That pass costs most where the whole screen changes every frame: fades and crossfades (the look kit's 7.5 to 17.4% of portrait fade frames, Pop's and Poster's portrait fades over 1%). Those numbers overstate what a portrait screen set up with `rotate=` drops. They are not re-measured here.
 
+## Portrait video, turned by `rotate=` or by the output (issue #725, 2026-12-02)
+
+#709 measured `rotate=` with templates only. A turned `<video>` could lose Chromium's direct path and cost more than it did on a turned output. **It doesn't: a video spot with `rotate=90` drops what it drops in landscape, and about half of what it drops with the output turned.** A crossfade between a video and a template goes from 6.17% to 3.53% overall, and the decoder drops 0.75% of video frames against 2.65%. Cage's pass on a turned output is again the difference: it takes 23 to 31% of the V3D there and none with `rotate=`. Chromium's own GPU time is the same in all three setups.
+
+| Median (range) | Passes | Overall | Playing | Transition | Video frames the decoder dropped | Worst frame | Prepares, median | GPU p90: cage + Chromium |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| video, cut, landscape | 3 | 1.19% (0.83–1.44) | 1.12% | – | 1.45% (0.93–1.63) | 83–150 ms | 325 ms | 0 + 18–19% |
+| video, cut, `rotate=90` | 5 | 1.36% (1.17–1.53) | 1.06% | – | 1.20% (0.98–1.75) | 83–133 ms | 335 ms | 0 + 16–18% |
+| video, cut, `--transform 90` | 5 | 2.33% (2.19–2.61) | 1.53% | – | 2.24% (1.89–2.42) | 83–117 ms | 392 ms | 23–27 + 18–19% |
+| video + template, crossfade, landscape | 3 | 3.97% (3.58–4.22) | 1.05% | 15.9% (15.5–19.1) | 1.11% (0.91–1.66) | 83–200 ms | 347 ms | 0 + 44–46% |
+| video + template, crossfade, `rotate=90` | 5 | **3.53% (3.14–3.61)** | 0.90% | **14.0% (13.7–14.1)** | **0.75% (0.29–1.30)** | 67–117 ms | 346 ms | 0 + 46–47% |
+| video + template, crossfade, `--transform 90` | 5 | 6.17% (6.06–6.64) | 1.99% | 28.8% (27.9–30.1) | 2.65% (2.37–2.92) | 83–117 ms | 496 ms (331–1,609) | 29–31 + 45–47% |
+
+**Measured** on the Pi 400 at 1080p60 with the panel off, so a 1080p60 connector was forced as for #709 (~/.signforge-agent-notes/gh-709.md). Master's player (`78894d1e`) was served beside the deployed one (release 4), with `examples/stress-v2` content built by `sf build` per orientation. The spots were `video-ember` (5 s, the 1920x1080 30 fps clip at 7.9 Mbit/s) and `cstore-sport` (C-Store Promo, Stage). The runs were `isolate.py`'s measurement, 60 s per spec after 10 s to settle: the video alone with `cut`, then video and template alternating with `crossfade` (500 ms, both video→template and template→video). Passes alternated L R T T R L R T T R R T L, all in one boot. Supervisor and soak logger were stopped. Added to `isolate.py`'s numbers:
+- the decoder's counts, from `getVideoPlaybackQuality()` summed over every `<video>` played (1,793 to 1,849 frames a cut spec, 1,044 to 1,077 a crossfade spec, so the video played throughout);
+- the V3D's busy time per process from `/proc/<pid>/fdinfo`, as for #709.
+
+No spot was skipped and the decoder logged no error.
+
+- **The clip is a landscape one on a portrait screen** (`fit: cover`, cropped to 1080x1920). A 1080x1920 clip, as `@signforge/media-check` asks for portrait, hung the Pi's hardware decoder in all 4 tries, with `rotate=` and with the output turned alike, and every video after it failed until a reboot: #763. Two earlier runs of this table were lost to it.
+- **Which way `rotate=90` turns.** A CDP screenshot of a portrait spot under `rotate=90` has the page's top on the output's right edge, turned clockwise, as the player's docs say. The panel was not connected, so the picture was not compared with `--transform 90` on a screen.
+- **Landscape is near or over the 1% budget too:**
+  - the video on a cut: 0.83 to 1.44% overall, 2.4 to 5.1% of frames while the next play of the clip loads;
+  - the video crossfade: 3.58 to 4.22%, 15 to 19% of its transition.
+
+  That is the cost of video itself on the Pi, not of turning it, and is not traced here.
+
 ## Menu board's sold-out marks (issue #89, 2026-12-02)
 
 Menu board 1.6.0 draws a sold-out item in its place, name and price in the muted colour and "Sold out" for its price (or hides it, which draws less). **The marks cost no frames, and add about 12 ms to a prepare.** Two spots of the same 12 items, title, subtitle and footnote: `menu-plain` (none sold out) and `menu-soldout` (every third, four of twelve, marked).
