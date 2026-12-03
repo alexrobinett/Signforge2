@@ -98,7 +98,7 @@ jobs:
         run: pnpm --filter @signforge/db exec vitest run --project node
       # The Pi supervisor's tests (device/pi/test_supervisor.py, #558; test_updater.py, #628; test_tune.py, tune.sh's boot
       # files): unittest against a faked wlr-randr, API and sudo, no package to make them affected, so on every change.
-      # About PI_TIME s. The update channel checks Ed25519 with python3-cryptography, which Raspberry Pi OS ships;
+      # About 1 s (it was 11 before the tests' servers stopped at once, #796). The update channel checks Ed25519 with python3-cryptography, which Raspberry Pi OS ships;
       # installed here when the runner lacks it.
       - name: Pi supervisor tests
         run: |
@@ -194,7 +194,7 @@ jobs:
     name: e2e ${{ matrix.shard }}
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
-    # Each shard takes about SHARD_TIME min; the whole e2e on one runner took 12.
+    # A shard's job takes 2–6 min (docs/ci.md); the whole e2e on one runner took 12.
     timeout-minutes: 20
     strategy:
       fail-fast: false # one shard's failure does not hide another's
