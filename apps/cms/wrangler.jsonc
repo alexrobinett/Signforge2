@@ -1,8 +1,9 @@
 {
   // SignForge CMS: TanStack Start on Workers. It shares a hostname with the API Worker
   // (apps/api), so the session cookie is same-origin: in a deployed environment the API Worker's
-  // routes take `<host>/api/*`, and this Worker takes the rest of `<host>/*`. Routes are added per
-  // environment when hostnames exist (M3-24). See apps/cms/README.md.
+  // routes take `<host>/api/*`, and this Worker takes the rest of `<host>/*`. The hostname is the
+  // deployment's CMS_HOSTNAME, a placeholder the deploy renders into the build's config
+  // (scripts/render-wrangler.ts, docs/self-hosting.md). See apps/cms/README.md.
   "$schema": "../../node_modules/wrangler/config-schema.json",
   // No top-level entry point, name, vars or API binding, on purpose, as in apps/api: every
   // environment is explicit, so a build or deploy that names none fails instead of shipping dev
@@ -25,13 +26,14 @@
       "name": "signforge-cms-demo",
       "main": "@tanstack/react-start/server-entry",
       "vars": { "ENVIRONMENT": "demo" },
-      "routes": [{ "pattern": "demo.signforge.alexrobinett.dev", "custom_domain": true }],
+      "routes": [{ "pattern": "${CMS_HOSTNAME}", "custom_domain": true }],
       "services": [{ "binding": "API", "service": "signforge-api-demo" }]
     },
     "prod": {
       "name": "signforge-cms-prod",
       "main": "@tanstack/react-start/server-entry",
       "vars": { "ENVIRONMENT": "prod" },
+      "routes": [{ "pattern": "${CMS_HOSTNAME}", "custom_domain": true }],
       "services": [{ "binding": "API", "service": "signforge-api-prod" }]
     }
   }

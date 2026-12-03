@@ -1,13 +1,23 @@
 #!/bin/bash
-# Builds the unattended USB installer for the signage OS: ./build-iso.sh [image]
+# Builds the unattended USB installer for the signage OS: [IMAGE=<image>] ./build-iso.sh
 # The ISO it makes erases every disk in the machine it boots on. With WIFI_SSID and WIFI_PSK it also carries that
 # network's password, to the device and to anyone holding the stick.
 set -euo pipefail
 
-image=${1:-ghcr.io/alexrobinett/signforge-os:stable}
 pubkey_file=${SSH_PUBKEY_FILE:-$HOME/.ssh/id_ed25519.pub}
 timezone=${TIMEZONE:-UTC}
 dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+# Unset, the stable channel device-os.yml publishes for this checkout's GitHub repository: ghcr.io/<its owner>/signforge-os.
+image=${IMAGE:-}
+if [ -z "$image" ]; then
+  origin=$(git -C "$dir" remote get-url origin 2>/dev/null || true)
+  if [[ ! $origin =~ github\.com[:/]([^/]+)/ ]]; then
+    echo "build-iso.sh: origin is not a GitHub repository; set IMAGE to the signage OS image to install" >&2
+    exit 1
+  fi
+  image="ghcr.io/${BASH_REMATCH[1],,}/signforge-os:stable"
+fi
 
 if [ ! -f "$pubkey_file" ]; then
   echo "build-iso.sh: no SSH public key at $pubkey_file; set SSH_PUBKEY_FILE" >&2

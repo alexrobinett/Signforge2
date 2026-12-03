@@ -184,12 +184,14 @@ A change to `templates/clock` alone now runs `template-clock:test` (5 s) beside 
 
 ## Deploying
 
-`.github/workflows/deploy-demo.yml` deploys the `demo` environment to Cloudflare (`https://demo.signforge.alexrobinett.dev`) after `CI` succeeds on `master`, or on manual dispatch. It runs in dependency order: `signforge-template-check` (container image + Worker), D1 migrations on `signforge-demo`, `signforge-api-demo`, the player and CMS builds, `signforge-cms-demo`, and `pnpm seed:templates` when `SF_DEMO_ADMIN_TOKEN` is configured.
+`.github/workflows/deploy-demo.yml` deploys the `demo` environment to Cloudflare (at `https://<CMS_HOSTNAME>`) after `CI` succeeds on `master`, or on manual dispatch. It runs in dependency order: `signforge-template-check` (container image + Worker), D1 migrations on `signforge-demo`, `signforge-api-demo`, the player and CMS builds, `signforge-cms-demo`, and `pnpm seed:templates` when `SF_DEMO_ADMIN_TOKEN` is configured. The deployment's own values are not in the configs: the workflow renders them in from the variables below with `pnpm render:wrangler` and deploys the rendered configs (docs/self-hosting.md, "Your values"; `.env.example` says what each is).
 
 Required GitHub Actions repository secrets (environments need GitHub Pro on a private repository):
 - `CLOUDFLARE_API_TOKEN` (Workers Scripts, Containers, D1, R2 and Queues edit permissions)
 - `CLOUDFLARE_ACCOUNT_ID`
 - `SF_DEMO_ADMIN_TOKEN` (optional: seeds base templates after deploy)
+
+Required repository variables: `D1_DATABASE_ID`, `CMS_HOSTNAME`, `EMAIL_FROM` and `WORKERS_DEV_SUBDOMAIN`. A run with any unset fails at its render step, before it deploys anything.
 
 ## CVE scan
 
