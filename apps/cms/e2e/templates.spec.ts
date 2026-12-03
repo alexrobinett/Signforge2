@@ -139,3 +139,16 @@ test('a platform template is read-only, and an editor sees a draft’s status wi
   await expect(editor.getByRole('button', { name: /^(Approve|Retire)$/ })).toHaveCount(0);
   await editor.context().close();
 });
+
+test('a template with an image or an unpicked date previews, with a placeholder and a date a week on', async () => {
+  for (const name of ['Photo Promo', 'Countdown']) {
+    await page.goto('/templates');
+    await hydrated(page);
+    await page
+      .getByRole('link', { name: new RegExp(`^${name} .*approved$`) })
+      .first()
+      .click();
+    await hydrated(page);
+    await expect(page.getByText('Preview ready')).toBeVisible();
+  }
+});

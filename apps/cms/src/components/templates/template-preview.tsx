@@ -53,7 +53,7 @@ export function TemplatePreview({ orgId, versionId, orientation, name }: { orgId
         {status.error
           ? `The player could not show it: ${status.error}`
           : status.playing
-            ? 'Preview ready: the version with its default values, on the real player.'
+            ? 'Preview ready: the version with its default values, a placeholder for each image and a date a week on, on the real player.'
             : 'Drawing…'}
       </figcaption>
     </figure>
