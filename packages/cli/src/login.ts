@@ -57,11 +57,15 @@ async function discover(doFetch: Fetch, api: string): Promise<Endpoints> {
 const form = (doFetch: Fetch, url: string, params: Record<string, string>) =>
   doFetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params) });
 
+/** An OAuth error answer (RFC 6749 §5.2), as far as `revoke` reads it. */
+const OAuthError = z.object({ error: z.string() });
+
 /**
  * RFC 7009: revoking the refresh token ends its grant (apps/api's agent grants). The provider answers
- * 400 `token not found` for a token it no longer holds (a revoke sent twice, a member removed, a
- * connection revoked in Settings): that sign-in had already ended. Gives why the sign-in may still
- * be live, or nothing once it has ended.
+ * 400 `invalid_request` (`token not found`, `refresh token revoked`) for a token it no longer holds or
+ * has revoked (a revoke sent twice, a member removed, a connection revoked in Settings): that sign-in
+ * had already ended. Any other 400, an `invalid_client` or a proxy's, says nothing about the token.
+ * Gives why the sign-in may still be live, or nothing once it has ended.
  */
 async function revoke(doFetch: Fetch, endpoints: Endpoints, refreshToken: string): Promise<string | undefined> {
   let res: Response;
@@ -70,7 +74,11 @@ async function revoke(doFetch: Fetch, endpoints: Endpoints, refreshToken: string
   } catch {
     return 'the site did not answer';
   }
-  return res.ok || res.status === 400 ? undefined : `the site answered ${res.status}`;
+  if (res.ok) return undefined;
+  // A proxy's or a failing site's answer need not be JSON: then it names no error.
+  const error = OAuthError.safeParse(await res.json().catch(() => undefined)).data?.error;
+  if (res.status === 400 && error === 'invalid_request') return undefined;
+  return `the site answered ${res.status}${error ? ` ${error}` : ''}`;
 }
 
 const loginOf = (body: unknown, now: number): { orgId: string; login: Login } => {
