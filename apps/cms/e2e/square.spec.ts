@@ -32,7 +32,10 @@ const MENU = {
   prices: { 'LATTE-R': '$4.50', 'CROISSANT-R': '$3.25', 'SCONE-R': '$3.50', 'BUN-F': '$14.00' },
 };
 
-test('a Square location feeds a Menu Board through the mapping the editor guesses, and a screen shows every item, marking what Square has sold out', async ({ page, browser }) => {
+test('a Square location feeds a Menu Board through the mapping the editor guesses, and a screen shows every item, marking what Square has sold out', async ({
+  page,
+  browser,
+}) => {
   // Sign-in, pairing and a publish, each bounded by its own wait.
   test.setTimeout(240_000);
   await signInAs(page, `e2e-square-${Date.now()}@example.com`, ADDRESS);
