@@ -454,10 +454,34 @@ describe('two connections to one Square seller disconnecting at once (#733)', ()
   });
 });
 
+describe('a seller who removes SignForge in Square (#733)', () => {
+  const seller = fakeSquare({ now: () => clock, merchant: 'MERCHANT-GONE' });
+  const goneConnectors = { adapters: [adapter], fetch: seller.fetch };
+
+  it('asks for the connection to be reconnected though Square refuses the refresh as UNAUTHORIZED', async () => {
+    const who = new Client(testApp({ connectors: goneConnectors }));
+    await who.signIn(email('square-gone'));
+    const orgId = (await who.createOrg('square-gone')).id;
+    const { authorizeUrl } = await json(await who.tool('start_connection', { provider: 'square' }));
+    const back = seller.consent(authorizeUrl, CALLBACK);
+    const res = await who.get(`${back.pathname}${back.search}`);
+    const connectionId = new URL(res.headers.get('location') ?? '', 'https://x').searchParams.get('connected') ?? '';
+    await json(await who.tool('save_data_source', { id: 'menu', name: 'Menu', format: 'json-table', connectionId, resource: 'L1MAIN' }));
+    // Square's general refusal, as a wrong application's credentials get too: what Square answers a revoked refresh
+    // token is not documented. The API's ACCESS_TOKEN_REVOKED before it is what says the grant is gone.
+    seller.removeApp();
+    seller.refusesRevokedRefreshWith('UNAUTHORIZED');
+    await (await pollNow(env, orgId, connectionId, { now: clock, connectors: goneConnectors })).done;
+    const org = testScope(env.DB, orgId);
+    expect(await org.connections.get(connectionId)).toMatchObject({ status: 'needs_reconnect', lastError: 'invalid_grant' });
+    expect(await org.dataSources.get('menu')).toMatchObject({ lastError: 'needs-reconnect' });
+  });
+});
+
 describe("Square's token endpoint refusals (#89)", () => {
-  const answering = (status: number, body: unknown) => {
+  const answering = (status: number, body: unknown, after?: ProviderError) => {
     const http = providerFetch(adapter, async () => new Response(JSON.stringify(body), { status }));
-    return adapter.refresh({ accessToken: 'a', refreshToken: 'r', expiresAt: NOW }, http, NOW);
+    return adapter.refresh({ accessToken: 'a', refreshToken: 'r', expiresAt: NOW }, http, NOW, after);
   };
 
   it('reads only a refused token as invalid_grant, never a refused client or request', async () => {
@@ -476,5 +500,18 @@ describe("Square's token endpoint refusals (#89)", () => {
       expect(e, JSON.stringify(body)).toBeInstanceOf(ProviderError);
       expect(e, JSON.stringify(body)).toMatchObject({ code });
     }
+  });
+
+  it('reads UNAUTHORIZED as invalid_grant only after the API said the access token was revoked (#733)', async () => {
+    const refused = (code: string) => ({ errors: [{ category: 'AUTHENTICATION_ERROR', code, detail: 'x' }] });
+    const revoked = new ProviderError('unauthorized', 'refused', { revoked: true });
+    const expired = new ProviderError('unauthorized', 'refused');
+    const cases: [ProviderError | undefined, unknown, string][] = [
+      [revoked, refused('UNAUTHORIZED'), 'invalid_grant'],
+      [expired, refused('UNAUTHORIZED'), 'http-status'],
+      [undefined, refused('UNAUTHORIZED'), 'http-status'],
+      [revoked, refused('CLIENT_DISABLED'), 'http-status'],
+    ];
+    for (const [after, body, code] of cases) expect(await answering(401, body, after).catch((x: unknown) => x), `${after?.revoked}`).toMatchObject({ code });
   });
 });

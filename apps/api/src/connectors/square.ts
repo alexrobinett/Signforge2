@@ -16,7 +16,8 @@
  *   was issued (`RENEW_MS`).
  * - A refused grant is told by the error's code (`{ errors: [{ category, code }] }`, `REFUSED_GRANT`): only a token
  *   refusal is `invalid_grant`, so a refused client (a wrong application, a disabled one) does not mark connections
- *   for reconnecting.
+ *   for reconnecting. `UNAUTHORIZED` is one too after the API said the access token was revoked (`ACCESS_TOKEN_REVOKED`,
+ *   #733): a seller who removed SignForge revoked every token, and a wrong client could not have made the API say so.
  * - Revocation (`/oauth2/revoke`) authenticates as `Client <application secret>`. By default it ends every token the
  *   seller granted this application, so while another active connection (another org's, too) holds a grant from the
  *   same seller, only this access token is revoked (`revoke_only_access_token`); a disconnect asks once its own
@@ -41,7 +42,8 @@ const RENEW_MS = 7 * 86_400_000;
 /**
  * The error codes that name a refused token, not the client. `UNAUTHORIZED`, Square's general refusal, is left out: it
  * is also what a request with the wrong application's credentials gets, which must not mark every connection for
- * reconnecting. What a revoked refresh token gets is not documented; the live sandbox run checks it.
+ * reconnecting, unless the API had said the access token was revoked. What a revoked refresh token gets is not
+ * documented; the live sandbox run checks it.
  */
 const REFUSED_GRANT = new Set(['ACCESS_TOKEN_EXPIRED', 'ACCESS_TOKEN_REVOKED']);
 
@@ -63,8 +65,11 @@ export function squareAdapter(client: { id: string; secret: string }): ProviderA
     ...(authorization && { authorization }),
   });
 
-  /** A token answer as a grant to renew within `RENEW_MS` of `now`, and the seller it is for. */
-  const token = async (http: ProviderFetch, body: Obj, now: number) => {
+  /**
+   * A token answer as a grant to renew within `RENEW_MS` of `now`, and the seller it is for. `revoked`: the API said the
+   * access token was revoked, so Square's general refusal names the grant too.
+   */
+  const token = async (http: ProviderFetch, body: Obj, now: number, revoked = false) => {
     const res = await http(`${base}/oauth2/token`, {
       method: 'POST',
       headers: headers(),
@@ -73,7 +78,8 @@ export function squareAdapter(client: { id: string; secret: string }): ProviderA
     const answer: unknown = await res.json().catch(() => undefined);
     if (!res.ok) {
       const refused = (isObj(answer) && Array.isArray(answer.errors) ? answer.errors : []).some(
-        (e) => isObj(e) && e.category === 'AUTHENTICATION_ERROR' && typeof e.code === 'string' && REFUSED_GRANT.has(e.code),
+        (e) =>
+          isObj(e) && e.category === 'AUTHENTICATION_ERROR' && typeof e.code === 'string' && (REFUSED_GRANT.has(e.code) || (revoked && e.code === 'UNAUTHORIZED')),
       );
       if (refused && (res.status === 400 || res.status === 401)) throw new ProviderError('invalid_grant', 'Square refused the grant');
       throw new ProviderError('http-status', `Square's token endpoint answered ${res.status}`);
@@ -110,8 +116,9 @@ export function squareAdapter(client: { id: string; secret: string }): ProviderA
       ...(body && { body: JSON.stringify(body) }),
     });
     if (res.status === 401) {
-      await res.body?.cancel();
-      throw new ProviderError('unauthorized', 'Square refused the access token');
+      const answer: unknown = await res.json().catch(() => undefined);
+      const revoked = (isObj(answer) && Array.isArray(answer.errors) ? answer.errors : []).some((e) => isObj(e) && e.code === 'ACCESS_TOKEN_REVOKED');
+      throw new ProviderError('unauthorized', 'Square refused the access token', { revoked });
     }
     if (!res.ok) {
       await res.body?.cancel();
@@ -166,9 +173,9 @@ export function squareAdapter(client: { id: string; secret: string }): ProviderA
       return { grant, account: name, externalId: merchantId, scopes: [...SQUARE_SCOPES] };
     },
 
-    async refresh(grant, http, now) {
+    async refresh(grant, http, now, after) {
       if (!grant.refreshToken) throw new ProviderError('invalid_grant', 'the grant has no refresh token');
-      const fresh = (await token(http, { grant_type: 'refresh_token', refresh_token: grant.refreshToken }, now)).grant;
+      const fresh = (await token(http, { grant_type: 'refresh_token', refresh_token: grant.refreshToken }, now, after?.revoked)).grant;
       return { ...fresh, refreshToken: fresh.refreshToken ?? grant.refreshToken };
     },
 
