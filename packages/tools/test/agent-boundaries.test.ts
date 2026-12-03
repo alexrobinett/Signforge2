@@ -105,6 +105,10 @@ describe("an agent, even an owner's with every scope", () => {
       const r = await dispatch(registry, 'list_connections', {}, caller);
       expect(r, via).toMatchObject({ ok: true, output: { connections: [{ nickname: 'Facilities', account: null }] } });
       expect(JSON.stringify(r), via).not.toContain('facilities@');
+      // On /mcp, read serves list_connections: its default summary names the connection too.
+      const read = await dispatch(registry, 'read', { type: 'connection' }, caller);
+      expect(read, `read via ${via}`).toMatchObject({ ok: true, output: { items: [{ nickname: 'Facilities' }] } });
+      expect(JSON.stringify(read), `read via ${via}`).not.toContain('facilities@');
     }
     expect(await dispatch(registry, 'list_connections', {}, owner())).toMatchObject({
       ok: true,
