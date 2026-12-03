@@ -13,12 +13,26 @@
  *   (`agentGrantForToken` in packages/db), so a failure between the two leaves nothing usable.
  * - **Removal.** A member removed from an org, or leaving it, loses their grants there: revoked,
  *   with the provider's tokens and consents for them, after Better Auth's change.
+ * - **The client's own end.** A client revoking its refresh token (RFC 7009, `sf logout`) ends the
+ *   grant it stands for, so nothing it left stays connected in Settings.
+ * - **The org in the token response.** A token response names the grant's org (`organization`, an
+ *   extra parameter RFC 6749 §5.1 allows), so a client that keeps tokens per org (`sf login`) knows
+ *   which the person chose.
  */
 import { type Role, SCOPES, type Scope, shownClient } from '@signforge/tools';
 import { verifyOAuthQueryParams } from '@better-auth/oauth-provider';
 import type { BetterAuthPlugin } from 'better-auth';
 import { APIError, createAuthEndpoint, createAuthMiddleware, getSessionFromCtx, sessionMiddleware } from 'better-auth/api';
 import { z } from 'zod';
+
+/** SHA-256 in base64url, as the provider stores a token (`storeTokens: 'hashed'`). */
+export async function tokenHash(token: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
+  return btoa(String.fromCharCode(...digest))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+}
 
 /** What a client may ask for: the tool scopes, and `offline_access` for a refresh token. */
 export const OAUTH_SCOPES = [...SCOPES, 'offline_access'] as const;
@@ -42,6 +56,10 @@ export interface GrantDeps {
   revokeMember(orgId: string, userId: string, by: string): Promise<void>;
   /** Revokes one grant the provider issued no code for, audited as `by`. */
   revokeUnissued(orgId: string, grantId: string, by: string): Promise<void>;
+  /** The org of the grant an access token `clientId` was just issued stands for, by the token's hash. */
+  orgOfToken(accessTokenHash: string, clientId: string): Promise<{ id: string; name: string } | undefined>;
+  /** Revokes the grant a refresh token `clientId` holds stands for, by the token's hash, audited as the agent. */
+  revokeByClient(refreshTokenHash: string, clientId: string): Promise<void>;
   /** The user's orgs, each with their role and which of `requested` a grant there may hold now (for the consent page). */
   offers(userId: string, requested: Scope[]): Promise<{ orgId: string; name: string; role: Role; scopes: Scope[] }[]>;
 }
@@ -147,6 +165,26 @@ export function agentGrants(grants: GrantDeps, link: ConsentLink) {
     },
     hooks: {
       after: [
+        {
+          matcher: (ctx: { path?: string }) => ctx.path === '/oauth2/token',
+          handler: createAuthMiddleware(async (ctx) => {
+            const returned = ctx.context.returned;
+            const clientId = isRecord(ctx.body) ? ctx.body.client_id : undefined;
+            if (!isRecord(returned) || typeof returned.access_token !== 'string' || typeof clientId !== 'string') return;
+            const organization = await grants.orgOfToken(await tokenHash(returned.access_token), clientId);
+            if (!organization) throw new Error(`a token issued to ${clientId} stands for no grant`);
+            return ctx.json({ ...returned, organization });
+          }),
+        },
+        {
+          matcher: (ctx: { path?: string }) => ctx.path === '/oauth2/revoke',
+          handler: createAuthMiddleware(async (ctx) => {
+            const body = isRecord(ctx.body) ? ctx.body : {};
+            if (ctx.context.returned instanceof Error || body.token_type_hint === 'access_token') return;
+            if (typeof body.token !== 'string' || typeof body.client_id !== 'string') return;
+            await grants.revokeByClient(await tokenHash(body.token), body.client_id);
+          }),
+        },
         {
           matcher: (ctx: { path?: string }) => Boolean(ctx.path && ENDS_MEMBERSHIP[ctx.path]),
           handler: createAuthMiddleware(async (ctx) => {

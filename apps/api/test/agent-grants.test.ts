@@ -84,6 +84,62 @@ describe('the OAuth round trip', () => {
   });
 });
 
+describe('the first-party CLI (sf login, sf logout: M4-13)', () => {
+  /** `sf login`'s round trip for sf-cli, on a loopback port of its own (RFC 8252). */
+  async function cliLogin() {
+    const { t, owner, ownerId, org } = await team();
+    const { back, verifier } = await authorize(
+      owner,
+      'sf-cli',
+      { organizationId: org.id, scopes: ['content:read', 'content:draft'] },
+      'content:read content:draft offline_access',
+    );
+    const tokens = await exchange(t, 'sf-cli', back!.searchParams.get('code')!, verifier);
+    return { t, ownerId, org, tokens: tokens as typeof tokens & { organization: unknown } };
+  }
+
+  it("names the grant's org in each token response, so the CLI keeps its tokens per org", async () => {
+    const { t, org, tokens } = await cliLogin();
+    expect(tokens.organization).toEqual({ id: org.id, name: 'Grants Co' });
+    const refreshed = await form(t, '/api/auth/oauth2/token', {
+      grant_type: 'refresh_token',
+      refresh_token: tokens.refresh_token,
+      client_id: 'sf-cli',
+      resource: RESOURCE,
+    });
+    expect(refreshed.status).toBe(200);
+    expect(await refreshed.json()).toMatchObject({ organization: { id: org.id, name: 'Grants Co' } });
+  });
+
+  it('ends the grant when the client revokes its refresh token, audited as the agent', async () => {
+    const { t, org, tokens } = await cliLogin();
+    const grant = (await check(tokens.access_token))!;
+    const revoked = await form(t, '/api/auth/oauth2/revoke', { token: tokens.refresh_token, token_type_hint: 'refresh_token', client_id: 'sf-cli' });
+    expect(revoked.status).toBe(200);
+    expect(await check(tokens.access_token)).toBeUndefined();
+    expect(await scoped(env.DB, org.id).agentGrants.connected()).toEqual([]);
+    const [ended] = (await scoped(env.DB, org.id).auditLog.list({ limit: 50 })).filter((e) => e.action === 'revoke_agent_grant');
+    expect(ended).toMatchObject({ actorKind: 'agent', actorId: grant.grantId, clientId: 'sf-cli', targetId: grant.grantId });
+    expect(JSON.parse(ended!.detailJson!)).toEqual({ reason: 'client_revoked' });
+    // The refresh is refused too.
+    const again = await form(t, '/api/auth/oauth2/token', {
+      grant_type: 'refresh_token',
+      refresh_token: tokens.refresh_token,
+      client_id: 'sf-cli',
+      resource: RESOURCE,
+    });
+    expect(again.status).toBe(400);
+  });
+
+  it('leaves the grant to its owner when another client names the token, or the client revokes only an access token', async () => {
+    const { t, org, tokens } = await cliLogin();
+    const other = await register(t);
+    expect((await form(t, '/api/auth/oauth2/revoke', { token: tokens.refresh_token, token_type_hint: 'refresh_token', client_id: other })).status).toBe(200);
+    expect((await form(t, '/api/auth/oauth2/revoke', { token: tokens.access_token, token_type_hint: 'access_token', client_id: 'sf-cli' })).status).toBe(200);
+    expect(await scoped(env.DB, org.id).agentGrants.connected()).toHaveLength(1);
+  });
+});
+
 describe("a grant's org and scopes", () => {
   it("works in the org chosen at consent only, not the session's active org", async () => {
     const { t, owner, org } = await team();

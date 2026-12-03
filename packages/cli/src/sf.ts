@@ -4,7 +4,10 @@
  *
  *   sf build <project-dir> --out <dir>
  *   sf push <out-dir> --screen <id> --api <url>
- *   sf template push <template-dir> --api <url> [--org <id>] [--approve]
+ *   sf login --api <url>
+ *   sf logout --api <url> [--org <id>]
+ *   sf template push <template-dir> --api <url> --org <id>
+ *   sf template push <template-dir> --api <url> [--approve]
  *   sf template seed [templates-dir] --api <url>
  *   sf fonts push --api <url>
  *
@@ -20,9 +23,12 @@
  * secret, read from the `SF_ADMIN_TOKEN` environment variable; the API publishes through its tool
  * registry and audits it as `sf-push`. See ./push.ts.
  *
- * `sf template push` builds one template, uploads its bundle and the author's sources, and
- * registers the version; the API repeats the build's checks (./template-push.ts). Without `--org`
- * it is a base template every org can use. `sf template seed` pushes every template in
+ * `sf login` signs in to one org at a SignForge site in the browser, as the first-party OAuth client
+ * `sf-cli`, and keeps its tokens in `~/.config/signforge/credentials.json`; `sf logout` revokes them
+ * (./login.ts). `sf template push --org` builds one template and sends it over `/mcp` with that
+ * sign-in, as a draft a person approves in the CMS; the API repeats the build's checks and runs the
+ * runtime check (./template-push.ts). Without `--org` it is a base template every org can use,
+ * through `/admin` with the deploy secret. `sf template seed` pushes every template in
  * `templates/` as an approved base template, and the brand font catalogue (`fonts/`, as
  * `sf fonts push` does), and is run on each deploy.
  *
@@ -31,6 +37,7 @@
  *   { "colors": { ... all eight ... }, "shape": "soft",
  *     "fonts": { "display": "base/oswald", "body": "base/inter" }, "logo": { "onDark": "logo.svg" } }
  */
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
@@ -73,7 +80,9 @@ import { staleAge } from '@signforge/player-core';
 import { push, PushError } from './push';
 import { buildTemplate, type BuiltTemplate } from '@signforge/template-build';
 import { checkVideoFile } from './video';
-import { pushFonts, pushTemplate, TemplatePushError } from './template-push';
+import { pushFonts, pushOrgTemplate, pushTemplate, TemplatePushError } from './template-push';
+import { CredentialStore } from './credentials';
+import { accessToken, login, logout } from './login';
 
 const MIME: Record<string, string> = {
   '.html': 'text/html',
@@ -437,13 +446,64 @@ async function uploadFonts(token: string): Promise<void> {
   }
 }
 
+/** Opens `url` in the person's browser; the URL is printed too, for when none opens. */
+function openBrowser(url: string) {
+  const [command, ...args] =
+    process.platform === 'darwin' ? ['open', url] : process.platform === 'win32' ? ['cmd', '/c', 'start', '""', url] : ['xdg-open', url];
+  spawn(command!, args, { stdio: 'ignore', detached: true })
+    .on('error', () => {})
+    .unref();
+}
+
 const USAGE =
-  'usage:\n  sf build <project-dir> [--out <dir>] [--templates <dir>]\n  sf feeds <project-dir> [--out <dir>]   (live data snapshots, default dist/content/data)\n  sf push <out-dir> --screen <id> --api <url>   (token in SF_ADMIN_TOKEN)\n  sf template push <template-dir> --api <url> [--org <id>] [--approve]   (base template unless --org)\n  sf template seed [templates-dir] --api <url>   (every template, as approved base templates, and the brand fonts)\n  sf fonts push --api <url>   (the brand font catalogue, to sys/b/)';
+  'usage:\n  sf build <project-dir> [--out <dir>] [--templates <dir>]\n  sf feeds <project-dir> [--out <dir>]   (live data snapshots, default dist/content/data)\n  sf push <out-dir> --screen <id> --api <url>   (token in SF_ADMIN_TOKEN)\n  sf login --api <url>   (sign in to an org in the browser; <url> is the SignForge site)\n  sf logout --api <url> [--org <id>]   (revoke the sign-in to one org, or every org there)\n  sf template push <template-dir> --api <url> --org <id>   (a draft in the org, with your sf login)\n  sf template push <template-dir> --api <url> [--approve]   (a base template; token in SF_ADMIN_TOKEN)\n  sf template seed [templates-dir] --api <url>   (every template, as approved base templates, and the brand fonts)\n  sf fonts push --api <url>   (the brand font catalogue, to sys/b/)';
 const flag = (name: string, fallback?: string) => {
   const i = rest.indexOf(`--${name}`);
   return i >= 0 && rest[i + 1] ? rest[i + 1]! : fallback;
 };
-if (cmd === 'build' && dirArg) {
+if ((cmd === 'login' || cmd === 'logout') && dirArg === '--api' && rest[0]) {
+  const api = rest[0];
+  const store = new CredentialStore();
+  try {
+    if (cmd === 'login') {
+      const { orgId, orgName } = await login({ api, store, open: openBrowser, now: Date.now, log: (l) => console.log(l) });
+      console.log(`Signed in to ${orgName} (${orgId}). Push with: sf template push <dir> --api ${api} --org ${orgId}`);
+    } else {
+      const { signedOut, kept } = await logout({ api, store, ...(flag('org') ? { orgId: flag('org') } : {}) });
+      if (signedOut.length) console.log(`Signed out of ${signedOut.join(', ')}`);
+      else if (!kept.length) console.log('Not signed in there; nothing to do');
+      if (kept.length) {
+        console.error(`Still signed in, run sf logout again:\n${kept.map((k) => `  - ${k}`).join('\n')}`);
+        process.exit(1);
+      }
+    }
+  } catch (err) {
+    console.error(`sf ${cmd} failed: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+} else if (cmd === 'template' && dirArg === 'push' && flag('api') && flag('org')) {
+  const api = flag('api')!;
+  const orgId = flag('org')!;
+  const dir = rest[0] && !rest[0].startsWith('--') ? resolve(rest[0]) : undefined;
+  if (!dir || rest.includes('--approve')) {
+    console.error(rest.includes('--approve') ? "An org's template is approved by a person in the CMS, not with --approve" : USAGE);
+    process.exit(2);
+  }
+  console.log(`Pushing ${basename(dir)} to org ${orgId}`);
+  const built = await buildTemplate(dir);
+  if (built.problems.length) {
+    for (const p of built.problems) console.error(`  - ${p}`);
+    process.exit(1);
+  }
+  try {
+    const token = await accessToken({ api, orgId, store: new CredentialStore(), now: Date.now });
+    await pushOrgTemplate({ api, accessToken: token, ...built, log: (l) => console.log(`  ${l}`) });
+  } catch (err) {
+    if (!(err instanceof TemplatePushError)) throw err;
+    console.error(`  failed: ${err.message}`);
+    process.exit(1);
+  }
+} else if (cmd === 'build' && dirArg) {
   await buildProject(resolve(dirArg), resolve(flag('out', 'dist/content')!), resolve(flag('templates', 'templates')!));
 } else if (cmd === 'feeds' && dirArg) {
   console.log(`Fetching feeds for ${dirArg}`);
@@ -475,10 +535,9 @@ if (cmd === 'build' && dirArg) {
   await uploadFonts(adminToken('sf fonts push'));
 } else if (cmd === 'template' && (dirArg === 'push' || dirArg === 'seed') && flag('api')) {
   const token = adminToken(`sf template ${dirArg}`);
-  const org = flag('org');
   // seed: every template in the directory, as approved base templates. push: one, as a draft unless --approve.
   const target = rest[0] && !rest[0].startsWith('--') ? resolve(rest[0]) : dirArg === 'seed' ? resolve('templates') : undefined;
-  if (!target || (dirArg === 'seed' && org)) {
+  if (!target || flag('org')) {
     console.error(USAGE);
     process.exit(2);
   }
@@ -489,11 +548,10 @@ if (cmd === 'build' && dirArg) {
           .filter((d) => existsSync(join(d, 'template.json')))
           .sort()
       : [target];
-  const owner = org ? { org } : ('base' as const);
   if (dirArg === 'seed') await uploadFonts(token);
   let failed = 0;
   for (const dir of dirs) {
-    console.log(`Pushing ${basename(dir)} to ${org ? `org ${org}` : 'base templates'}`);
+    console.log(`Pushing ${basename(dir)} to base templates`);
     const built = await buildTemplate(dir);
     if (built.problems.length) {
       failed++;
@@ -504,7 +562,7 @@ if (cmd === 'build' && dirArg) {
       await pushTemplate({
         api: flag('api')!,
         token,
-        owner,
+        owner: 'base',
         ...built,
         approve: dirArg === 'seed' || rest.includes('--approve'),
         log: (l) => console.log(`  ${l}`),
