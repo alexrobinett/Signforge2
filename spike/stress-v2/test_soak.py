@@ -67,6 +67,15 @@ class Verdict(unittest.TestCase):
         self.assertIsNone(limited(idle))
         self.assertNotIn("gpuClockPct", idle)  # an idle GPU's low clock is not a reading of its limit
 
+    def test_a_busy_gpu_whose_clock_was_not_read_is_not_fatal(self):
+        # i915 answered a bare "gpufreq" mid-update: the sample has a maximum and a busy RC6 reading but no clock.
+        a = parse_sensors("uptime 10.0\ngpufreq 300\ngpumax 750\ngpurc6 0\n")
+        b = parse_sensors("uptime 15.0\ngpufreq\ngpumax 750\ngpurc6 0\n")
+        b.update(clocks(a, b))
+        self.assertEqual(b["gpuBusyPct"], 100)
+        self.assertNotIn("gpuClockPct", b)
+        self.assertIsNone(limited(b))
+
     def test_thermal_events_apart(self):
         a = x86(10.0, [800] * 4, [(0, 0)] * 4, 0, pkg=12)
         b = x86(15.0, [800] * 4, [(0, 0)] * 4, 0, pkg=15)
@@ -102,6 +111,11 @@ class Summary(unittest.TestCase):
     def test_sensors_that_never_saw_load_are_not_judged(self):
         rows = [{"t": 0, "frames": 300, "dropped": 0, "worstMs": 10, "cpuMaxMhz": 3400, "gpuMaxMhz": 750}]
         self.assertIn("Clock-limited (power or heat): not judged, no core and no GPU was over 50% busy", summary(rows))
+
+    def test_a_busy_gpu_with_no_clock_percentage_is_not_called_idle(self):
+        rows = [{"t": 0, "frames": 300, "dropped": 0, "worstMs": 10, "cpuMaxMhz": 3400, "gpuBusyPct": 100}]
+        lines = summary(rows)
+        self.assertIn("Clock-limited (power or heat): not judged, the GPU was up to 100% busy but its clock or maximum was not read", lines)
 
     def test_a_mode_change_and_a_kiosk_restart_are_said(self):
         rows = [self.row(0, 0), self.row(60, 0, outputMode="3840x2160@60.000000", event="kiosk restarted, page up 3 s")]

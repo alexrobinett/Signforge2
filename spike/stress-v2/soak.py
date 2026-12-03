@@ -136,7 +136,7 @@ def clocks(prev, cur):
         idle = (cur["gpuRc6Ms"] - prev["gpuRc6Ms"]) / (1000 * (cur["uptimeS"] - prev["uptimeS"]))
         out["gpuBusyPct"] = max(0, round(100 * (1 - idle)))
         # An idle GPU sits at its lowest clock by design: only a busy one's clock says anything.
-        if cur.get("gpuMaxMhz") and out["gpuBusyPct"] > 100 * BUSY:
+        if cur.get("gpuMaxMhz") and "gpuMhz" in cur and out["gpuBusyPct"] > 100 * BUSY:
             out["gpuClockPct"] = round(100 * cur["gpuMhz"] / cur["gpuMaxMhz"])
     return out
 
@@ -200,6 +200,9 @@ def summary(rows):
         lines.append(f"Dropped before it {dropped_pct(before) if before else '-'}%, from it on {dropped_pct([r for r in ok if r['t'] >= first['t']])}%")
     elif any(r.get("busyCoreClockPct") is not None or r.get("gpuClockPct") is not None or r.get("piThrottled") for r in ok):
         lines.append(f"Clock-limited (power or heat): no (what was over {round(100 * BUSY)}% busy stayed at {round(100 * LIMIT)}% of its maximum clock or more)")
+    elif any(r.get("gpuBusyPct", 0) > 100 * BUSY for r in ok):
+        top = max(r.get("gpuBusyPct", 0) for r in ok)
+        lines.append(f"Clock-limited (power or heat): not judged, the GPU was up to {top}% busy but its clock or maximum was not read")
     elif any(r.get("cpuMaxMhz") or r.get("gpuMaxMhz") for r in ok):
         lines.append(f"Clock-limited (power or heat): not judged, no core and no GPU was over {round(100 * BUSY)}% busy")
     else:
