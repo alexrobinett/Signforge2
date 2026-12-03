@@ -2,7 +2,7 @@
  * Better Auth, built per request from the environment (proven in M3-00). Passing the D1 binding
  * as `database` makes Better Auth use its own D1 dialect with transactions off.
  */
-import { isLastOwnerRefusal, scoped, startingOrg } from '@signforge/db';
+import { isLastOwnerRefusal, scoped, startingOrg, takeCount } from '@signforge/db';
 import { betterAuth } from 'better-auth';
 import { APIError } from 'better-auth/api';
 import type { EmailSender } from '../email';
@@ -75,6 +75,7 @@ export function createAuth(env: Env, request: Request, email: EmailSender) {
       mcpResource: `${appUrl}/mcp`,
       grants: grantStore(env.DB),
       consent,
+      inviteCounts: (key, window) => takeCount(env.DB, key, window, Date.now()),
     }),
     database: sayingWhyAnOwnerStays(env.DB),
     baseURL: origin,

@@ -12,6 +12,8 @@ import { emailOTP, organization } from 'better-auth/plugins';
 import type { EmailSender } from '../email';
 import { agentGrants, type ConsentLink, type GrantDeps, OAUTH_SCOPES } from './agent-grants';
 import { clientNameRefusal } from './client-names';
+import { inviteLimits, type TakeCount } from './invite-limits';
+import { orgNameRefusal } from './org-names';
 import { ac, ROLES, roles } from './roles';
 
 /** Session cookies are `sf.*` (`__Secure-sf.*` over https). */
@@ -157,6 +159,54 @@ const refusePublicOnly = {
 } satisfies BetterAuthPlugin;
 
 /**
+ * Better Auth awaits a sign-in code's email but only logs a send that throws, and answers 200 with the code stored
+ * (`runInBackgroundOrAwait`, 1.7.25). So a failed send is noted here, on this request's instance (`createAuth` builds one
+ * per request), and the after hook deletes the stored code and answers 503: the member is told, and no code outlives
+ * an email that was never sent.
+ */
+function codeSendFailures() {
+  let unsent: string | undefined;
+  return {
+    /** Note that the code stored under `identifier` was not emailed. */
+    failed: (identifier: string) => {
+      unsent = identifier;
+    },
+    plugin: {
+      id: 'code-send-failures',
+      hooks: {
+        after: [
+          {
+            matcher: (ctx: { path?: string }) => ctx.path === '/email-otp/send-verification-otp',
+            handler: createAuthMiddleware(async (ctx) => {
+              if (unsent === undefined) return;
+              await ctx.context.internalAdapter.deleteVerificationByIdentifier(unsent);
+              unsent = undefined;
+              throw new APIError('SERVICE_UNAVAILABLE', { code: 'CODE_NOT_SENT', message: 'We could not email a code just now. Try again in a few minutes.' });
+            }),
+          },
+        ],
+      },
+    } satisfies BetterAuthPlugin,
+  };
+}
+
+/** Longest an org's name is shown in an invitation email. */
+const INVITE_ORG_NAME_MAX = 60;
+
+/** An org's name as an invitation shows it: cut short, and left out if it breaks today's rule (./org-names.ts), as a name stored before the rule may. */
+function invitedOrgLine(name: string): string {
+  if (orgNameRefusal(name)) return '';
+  const short = name.length > INVITE_ORG_NAME_MAX ? `${name.slice(0, INVITE_ORG_NAME_MAX - 1)}…` : name;
+  return `Organization: ${short}\n\n`;
+}
+
+/** Refuse an org name an invitation email could not show safely. */
+async function plainOrgName({ organization }: { organization: { name?: string } }) {
+  const refused = organization.name === undefined ? undefined : orgNameRefusal(organization.name);
+  if (refused) throw new APIError('BAD_REQUEST', { code: 'ORGANIZATION_NAME_REFUSED', message: refused });
+}
+
+/**
  * Better Auth always accepts its built-in `admin` and `member` names and comma-joined roles.
  * SignForge has exactly one of owner, editor or viewer per member.
  */
@@ -178,12 +228,15 @@ export interface AuthDeps {
   grants: GrantDeps;
   /** This instance's consent link (./agent-grants.ts); `createAuth` completes it. */
   consent: ConsentLink;
+  /** Invitations sent, per org, inviter and recipient (./invite-limits.ts). */
+  inviteCounts: TakeCount;
 }
 
 const HOUR_S = 60 * 60;
 const DAY_S = 24 * HOUR_S;
 
-export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, grants, consent }: AuthDeps) {
+export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, grants, consent, inviteCounts }: AuthDeps) {
+  const codeSends = codeSendFailures();
   return {
     basePath: '/api/auth',
     // The provider's routes that would go around the grant, none of which the CMS uses. Its own consent
@@ -238,12 +291,19 @@ export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, gr
         otpLength: 6,
         expiresIn: 10 * 60,
         storeOTP: 'hashed',
-        async sendVerificationOTP({ email: to, otp }) {
-          await email.send({
-            to,
-            subject: `Your SignForge code: ${otp}`,
-            text: `Your SignForge sign-in code is ${otp}. It expires in 10 minutes.\n\nIf you did not ask for it, ignore this email.`,
-          });
+        async sendVerificationOTP({ email: to, otp, type }) {
+          try {
+            await email.send({
+              to,
+              subject: `Your SignForge code: ${otp}`,
+              text: `Your SignForge sign-in code is ${otp}. It expires in 10 minutes.\n\nIf you did not ask for it, ignore this email.`,
+              signInCode: true,
+            });
+          } catch (err) {
+            // Better Auth's identifier for the stored code (`toOTPIdentifier`, 1.7.25).
+            codeSends.failed(`${type}-otp-${to.toLowerCase()}`);
+            throw err;
+          }
         },
       }),
       organization({
@@ -258,16 +318,21 @@ export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, gr
           beforeCreateInvitation: ({ invitation }) => oneOfOurRoles(invitation.role),
           beforeAddMember: ({ member }) => oneOfOurRoles(member.role),
           beforeUpdateMemberRole: ({ newRole }) => oneOfOurRoles(newRole),
+          beforeCreateOrganization: plainOrgName,
+          beforeUpdateOrganization: plainOrgName,
         },
+        // The subject holds nothing a member typed; the org's name comes after who sent it (./org-names.ts).
         async sendInvitationEmail({ id, email: to, role, organization: org, inviter }) {
           const link = `${appUrl}/accept-invitation/${id}`;
           await email.send({
             to,
-            subject: `Join ${org.name} on SignForge`,
-            text: `${inviter.user.email} invited you to ${org.name} as ${role}.\n\nAccept: ${link}\n\nInvitation id: ${id}`,
+            subject: 'You were invited to an organization on SignForge',
+            text: `${inviter.user.email} invited you to join an organization on SignForge as ${role}.\n\n${invitedOrgLine(org.name)}Accept: ${link}\n\nIf you did not expect this, ignore this email.\n\nInvitation id: ${id}`,
           });
         },
       }),
+      codeSends.plugin,
+      inviteLimits(inviteCounts),
       membershipAudit(audit),
       // Agents' OAuth (M4-04; spike/m4-oauth/RESULTS.md). The issuer is `<appUrl>/api/auth`, the one resource `/mcp`.
       oauthProvider({

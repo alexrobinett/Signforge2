@@ -10,6 +10,8 @@ interface AuthSettings {
   GITHUB_CLIENT_SECRET?: string;
   /** The CMS's origin, if it differs from the API's: trusted for auth, and where invitation links point. */
   CMS_ORIGIN?: string;
+  /** Messages the API may send a UTC day, all mail together (src/email `BudgetedEmailSender`), 100 when unset. Not used in dev. */
+  EMAIL_DAILY_LIMIT?: string;
 }
 /** Direct uploads to R2 by presigned PUT (src/uploads.ts). Unset in dev, which uses the local bucket's S3 API. */
 interface UploadSettings {

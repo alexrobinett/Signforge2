@@ -98,6 +98,7 @@ The built-in agent has no server-side model key: each org saves its own in the C
 | `PLAYER_RELEASE_PUBLIC_KEY` | Your release key, base64 SPKI DER (the `.pub` PEM's body on one line). Empty in prod: no releases. |
 | `FEED_PHOTOS_ORG_DAILY`, `FEED_PHOTOS_SOURCE_DAILY`, `FEED_PHOTOS_QUEUE_DAILY`, `IMAGES_MONTHLY_TRANSFORMS` | Optional budgets; the defaults are in `env.d.ts`. |
 | `ANALYTICS_ACCOUNT_ID` | Your account id, with `ANALYTICS_TOKEN`. |
+| `EMAIL_DAILY_LIMIT` | Optional: messages the API sends a UTC day, all mail together (100 when unset). Set it at or under your account's Email Sending daily limit, which Cloudflare raises over time. Past 80% only sign-in codes go, and the API logs a warning; past 100% nothing goes, and a code request answers 503. |
 
 **Template check:** the var `MAX_CONTAINERS` (10), how many orgs' containers run at once. No secrets.
 

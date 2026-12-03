@@ -85,6 +85,7 @@ describe("packages/db's migrations", () => {
           offers: async () => [],
         },
         consent: { complete: async () => ({ redirect: false, url: '' }) },
+        inviteCounts: async () => true,
       }),
       database: env.DB,
     });

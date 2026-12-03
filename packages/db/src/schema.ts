@@ -1659,8 +1659,9 @@ export const feedPhotoQueueUsage = sqliteTable('feed_photo_queue_usage', {
 
 /**
  * Counts by key, each in a window that starts at the key's first count, for limits that must hold across isolates and
- * locations: sign-in codes sent and tried for an email (apps/api/src/auth/code-limits.ts). Holds no org's data. Read
- * and written through ./limit-counts.ts; rows whose windows ended are deleted at 01:00 UTC (apps/api/src/index.ts).
+ * locations: sign-in codes sent and tried for an email, invitations sent, and the day's outgoing mail (apps/api/src/auth,
+ * apps/api/src/email). Holds no org's data. Read and written through ./limit-counts.ts; rows whose windows ended are
+ * deleted at 01:00 UTC (apps/api/src/index.ts).
  */
 export const limitCounts = sqliteTable(
   'limit_counts',

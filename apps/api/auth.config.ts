@@ -20,6 +20,7 @@ export const auth = betterAuth({
       offers: async () => [],
     },
     consent: { complete: async () => ({ redirect: false, url: '' }) },
+    inviteCounts: async () => true,
   }),
   database: new DatabaseSync(':memory:'),
 });
