@@ -40,8 +40,8 @@
       "size": 81862,
       "type": "text/html"
     },
-    "40157049e581fef1b0c5991c0db4b61bcc3630b5f0aeeb93b995e3527d281777": {
-      "size": 125760,
+    "5bb87ec2ae821914218bd6d1b76819bdfe110d8b5f078127f836484bb124ab41": {
+      "size": 126165,
       "type": "text/html"
     },
     "462f1fee741850bbb6c3655d8b86d2cb0c9e4f63b0fa4d9cce4078eb79127816": {
@@ -116,10 +116,10 @@
     }
   },
   "templates": {
-    "base/alert@1.3.2": {
+    "base/alert@1.4.0": {
       "manifest": {
         "id": "alert",
-        "version": "1.3.2",
+        "version": "1.4.0",
         "name": "Alert",
         "description": "A takeover for emergencies and notices: the severity in a band, a headline, what to do, who issued it, when it ends and a QR code for updates.",
         "fields": {
@@ -204,7 +204,7 @@
         "background": "#111827",
         "protocol": 2
       },
-      "html": "40157049e581fef1b0c5991c0db4b61bcc3630b5f0aeeb93b995e3527d281777"
+      "html": "5bb87ec2ae821914218bd6d1b76819bdfe110d8b5f078127f836484bb124ab41"
     },
     "base/announcement@1.2.1": {
       "manifest": {
@@ -1511,7 +1511,7 @@
       "id": "alert",
       "name": "Evacuation alert",
       "kind": "template",
-      "template": "base/alert@1.3.2",
+      "template": "base/alert@1.4.0",
       "data": {
         "severity": "emergency",
         "headline": "Evacuate the building now",
@@ -2238,5 +2238,5 @@
   },
   "schedule": [],
   "defaultPlaylist": "stress",
-  "id": "847ab841bb739bc7b209b8215f853d00c9905a85e65fcc88e1dc10dd39b55c44"
+  "id": "e78e2b3569b0f635d057ce999ae04351b96a00d2cfc7d31c9b6be7783bdd873c"
 }

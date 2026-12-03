@@ -1,4 +1,5 @@
 import { defineTemplate } from '@signforge/template-sdk';
+import { reportFit } from '@signforge/template-sdk/fit-report';
 import { qrSvg } from '@signforge/template-sdk/qr';
 
 /**
@@ -164,5 +165,23 @@ defineTemplate({
     if (caption) scales.push(['--cap-fit', [[[caption, 'top']]]]);
     fitScales(root, scales);
     delete root.dataset.measuring;
+  },
+  // What prepare fitted, so the editor can say copy is shrunk (#456): each text field at its region's scale, a field
+  // not drawn at 1, which also clears what an earlier play said of it. Sent from play, after ready, as the SDK asks.
+  play({ root }) {
+    const scale = (name: string) => Number(root.style.getPropertyValue(name));
+    const shown = (mark: string) => root.getAttribute(`data-${mark}`) === 'on';
+    const fit = scale('--fit');
+    const fields: Record<string, number> = {
+      headline: fit,
+      instructions: fit,
+      issuedBy: shown('issued-by') ? fit : 1,
+      endsAt: shown('ends-at') ? fit : 1,
+      qrLabel: shown('qr') ? scale('--cap-fit') : 1,
+    };
+    for (const at of new Set(Object.values(fields))) {
+      const named = Object.keys(fields).filter((f) => fields[f] === at);
+      reportFit(named, at);
+    }
   },
 });

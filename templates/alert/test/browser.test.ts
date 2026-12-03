@@ -527,6 +527,24 @@ describe('alert (#200)', () => {
     expect(await size(worstCopy('W'))).toBeLessThan(await size({}));
   });
 
+  // The editor warns on a field reported below 0.6 (#456): each text field at its region's scale, those not drawn at 1.
+  it('reports on play the scale each text field is drawn at, below 0.6 for instructions too wide to fit, and 1 once they fit', async () => {
+    const k = await alertFrame('landscape');
+    const reported = async (data: Data) => {
+      const before = (await k.hst.fits('fresh')).length;
+      await k.play(data);
+      await k.hst.post('fresh', 'play');
+      await expect.poll(async () => (await k.hst.fits('fresh')).length).toBeGreaterThan(before);
+      // Alert sends one report for each scale it drew at; the last of them is in once every field is named.
+      await expect.poll(async () => (await k.hst.fits('fresh')).slice(before).flatMap((f) => f.fields).length).toBe(5);
+      return Object.fromEntries((await k.hst.fits('fresh')).slice(before).flatMap((f) => f.fields.map((field) => [field, f.scale])));
+    };
+    const wide = await reported({ showIssuedBy: false, instructions: '﷽'.repeat(240) });
+    expect(wide.instructions).toBeLessThan(0.6);
+    expect(wide).toEqual({ headline: wide.instructions, instructions: wide.instructions, issuedBy: 1, endsAt: wide.instructions, qrLabel: 1 });
+    expect(await reported({})).toEqual({ headline: 1, instructions: 1, issuedBy: 1, endsAt: 1, qrLabel: 1 });
+  });
+
   it('emergency and warning drop in hard, advisory and notice fade, and only emergency pulses, at most once every 2 s', async () => {
     const k = await alertFrame();
     // Not the default 60 s: the outros must follow the play's own length.
