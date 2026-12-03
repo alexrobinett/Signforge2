@@ -101,6 +101,7 @@ describe('schema', () => {
       'storage_sweeps',
       'stored_manifests',
       'sync_epochs',
+      'template_submissions',
       'template_versions',
       'templates',
     ]);

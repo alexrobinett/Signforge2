@@ -51,6 +51,21 @@ export async function agentGrantForToken(d1: D1Database, tokenHash: string, reso
 }
 
 /**
+ * The org's grant `grantId` at `now`, with its member's role in the org now, or undefined unless it is live: unrevoked,
+ * unexpired, and its user still a member. For work a grant's call started that finishes later (the template build
+ * queue, M4-14): it stops when the grant does, as the grant's tokens do.
+ */
+export async function liveAgentGrant(d1: D1Database, orgId: string, grantId: string, now: number) {
+  const g = agentGrants;
+  return drizzle(d1)
+    .select({ grantId: g.id, userId: g.userId, clientId: g.clientId, scopesJson: g.scopesJson, role: member.role })
+    .from(g)
+    .innerJoin(member, and(eq(member.organizationId, g.orgId), eq(member.userId, g.userId)))
+    .where(and(eq(g.orgId, orgId), eq(g.id, grantId), isNull(g.revokedAt), gt(g.expiresAt, now)))
+    .get();
+}
+
+/**
  * Deletes clients registered over a day before `now` that nobody consented to, but the first-party
  * ones (registration abuse, owner default on #109). One statement, for the daily run. Returns how many.
  */

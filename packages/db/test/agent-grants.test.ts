@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   AGENT_GRANT_IDLE_MS,
   agentGrantForToken,
+  liveAgentGrant,
   NotInOrgError,
   pruneUnconsentedClients,
   scoped,
@@ -265,6 +266,22 @@ describe('the token check', () => {
     await tokens(revoked.id, clientId, a.userId, 'h-grant-revoked');
     await env.DB.prepare('UPDATE agent_grants SET revoked_at = ? WHERE id = ?').bind(NOW, revoked.id).run();
     expect(await agentGrantForToken(env.DB, 'h-grant-revoked', RESOURCE, NOW)).toBeUndefined();
+  });
+
+  it('finds a live grant by its id in its own org, with its role, and nothing once it is revoked', async () => {
+    const clientId = await client();
+    const g = await grant('grants-a', a.userId, clientId);
+    expect(await liveAgentGrant(env.DB, 'grants-a', g.id, NOW)).toEqual({
+      grantId: g.id,
+      userId: a.userId,
+      clientId,
+      scopesJson: '["content:read"]',
+      role: 'owner',
+    });
+    expect(await liveAgentGrant(env.DB, 'grants-b', g.id, NOW)).toBeUndefined();
+    expect(await liveAgentGrant(env.DB, 'grants-a', g.id, NOW + AGENT_GRANT_IDLE_MS)).toBeUndefined();
+    await env.DB.prepare('UPDATE agent_grants SET revoked_at = ? WHERE id = ?').bind(NOW, g.id).run();
+    expect(await liveAgentGrant(env.DB, 'grants-a', g.id, NOW)).toBeUndefined();
   });
 
   it('finds nothing once the member has left the org, and a token with no grant row is not live', async () => {
