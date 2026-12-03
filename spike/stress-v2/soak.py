@@ -218,6 +218,54 @@ def summary(rows):
     return lines
 
 
+def load(page, url):
+    """Load url, if there is one, and read and zero the counters, so the next sample counts from here: the read."""
+    if url:
+        page.call("Page.navigate", url=url)
+        time.sleep(10)
+    return json.loads(page.ev(PLAYER))
+
+
+def read_page(p, up, url, connect, first):
+    """One sample of the page: (the page, its uptime, the row's fields). `p` is None after a lost page, and `connect`
+    makes a new one; `up` is the uptime the last read saw, so a page whose uptime fell is a new page."""
+    row = {}
+    try:
+        if p is None:
+            # A new connection: its counters ran from before this run, or the page is new, so this sample reads
+            # none and the next reads the interval from here.
+            p = connect()
+            row["event"] = "connected" if first else "page back"
+            up = load(p, url)["up"]
+            if url:
+                row["event"] += f", loaded {url}"
+            return p, up, row
+        s = json.loads(p.ev(PLAYER))
+        if up is not None and s["up"] < up:
+            # A new page in the same tab: the kiosk restarted (its supervisor, a crash) and plays its own URL.
+            row["event"] = f"kiosk restarted, page up {s['up']} s"
+            if url:
+                # The counters now run from the load: this sample counts none, and the load's uptime is the baseline,
+                # so a restart right after it is caught too.
+                up = load(p, url)["up"]
+                row["event"] += f", loaded {url}"
+                return p, up, row
+        up = s["up"]
+        f = s["frames"]
+        row.update(spot=s["spot"], played=s["played"], skipped=s["skipped"], frames=f["count"], dropped=f["dropped"],
+                   droppedPct=round(100 * f["dropped"] / max(1, f["count"] + f["dropped"]), 2), worstMs=f["maxMs"],
+                   stalls=s["stalls"], heapMb=s["heap"], lastError=s["err"], screen=s["screen"],
+                   byPhase={k: round(100 * v["dropped"] / max(1, v["count"] + v["dropped"]), 2) for k, v in s["byPhase"].items()})
+    except RuntimeError as e:
+        # The page is there but the player is not up yet (__sf undefined while it loads): try again next sample.
+        row["event"] = f"player not ready: {e}"
+    except (ConnectionError, OSError, StopIteration, ValueError) as e:
+        # The page went away (a kiosk restart) or is not there yet: an event, then connect again next sample.
+        row["event"] = f"page lost: {e}"
+        p, up = None, None
+    return p, up, row
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--hours", type=float, default=2)
@@ -230,53 +278,14 @@ def main():
     if running:
         sys.exit(f"soak.py: {', '.join(running)} running; hold them off for the run as root: {HOLD_OFF}")
 
-    def load(page):
-        """Load --url and zero the counters, so the next sample counts the playlist alone."""
-        page.call("Page.navigate", url=args.url)
-        time.sleep(10)
-        page.ev(PLAYER)
-
     p, rows, prev, up = None, [], {}, None
     stop = []
     signal.signal(signal.SIGINT, lambda *_: stop.append(1))
     end = time.time() + args.hours * 3600
     while time.time() < end and not stop:
         row = {"t": round(time.time(), 1), "time": time.strftime("%Y-%m-%dT%H:%M:%S")}
-        try:
-            if p is None:
-                # A new connection: its counters ran from before this run, or the page is new, so this sample reads
-                # none and the next reads the interval from here.
-                p = Page(":8090/")
-                row["event"] = "page back" if rows else "connected"
-                if args.url:
-                    load(p)
-                    row["event"] += f", loaded {args.url}"
-                else:
-                    p.ev(PLAYER)
-                up = None
-            else:
-                s = json.loads(p.ev(PLAYER))
-                if up is not None and s["up"] < up:
-                    # A new page in the same tab: the kiosk restarted (its supervisor, a crash) and plays its own URL.
-                    row["event"] = f"kiosk restarted, page up {s['up']} s"
-                    if args.url:
-                        load(p)
-                        row["event"] += f", loaded {args.url}"
-                        up, s = None, None
-                if s:
-                    up = s["up"]
-                    f = s["frames"]
-                    row.update(spot=s["spot"], played=s["played"], skipped=s["skipped"], frames=f["count"], dropped=f["dropped"],
-                               droppedPct=round(100 * f["dropped"] / max(1, f["count"] + f["dropped"]), 2), worstMs=f["maxMs"],
-                               stalls=s["stalls"], heapMb=s["heap"], lastError=s["err"], screen=s["screen"],
-                               byPhase={k: round(100 * v["dropped"] / max(1, v["count"] + v["dropped"]), 2) for k, v in s["byPhase"].items()})
-        except RuntimeError as e:
-            # The page is there but the player is not up yet (__sf undefined while it loads): try again next sample.
-            row["event"] = f"player not ready: {e}"
-        except (ConnectionError, OSError, StopIteration, ValueError) as e:
-            # The page went away (a kiosk restart) or is not there yet: an event, then connect again next sample.
-            row["event"] = f"page lost: {e}"
-            p, up = None, None
+        p, up, fields = read_page(p, up, args.url, lambda: Page(":8090/"), not rows)
+        row.update(fields)
         out, err = run_sh(SENSORS, args.ssh)
         if err:
             row["sensorError"] = err
