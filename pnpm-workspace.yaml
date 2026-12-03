@@ -26,3 +26,11 @@ minimumReleaseAgeExclude:
 # value is the selected value, the test Item uses for aria-selected. Drop it once a release fixes #413.
 patchedDependencies:
   cmdk@1.1.1: patches/cmdk@1.1.1.patch
+# Security overrides: no released parent admits the patched version yet. Drop each once its parent does.
+# GHSA-37g9-w4hg-h9qr (ws < 8.23.0, high): miniflare 5.20261117.0-beta pins ws 8.21.0, @cloudflare/vite-plugin 1.70.2 pins 8.22.0.
+# GHSA-67mh-4wv8-2f99 (esbuild <= 0.24.2, moderate): drizzle-kit 0.31.11 loads its config through the deprecated
+# @esbuild-kit/core-utils, which pins esbuild ~0.18.20. drizzle-kit 1.0 drops it but is only a release candidate.
+overrides:
+  miniflare>ws: ^8.23.0
+  "@cloudflare/vite-plugin>ws": ^8.23.0
+  "@esbuild-kit/core-utils>esbuild": ^0.25.0
