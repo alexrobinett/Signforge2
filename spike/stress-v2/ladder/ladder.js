@@ -161,14 +161,15 @@ tracks.photo = async () => {
 };
 
 tracks.video = async () => {
-  // Each reel's codec string (its profile and level) and bitrate, as scripts/stress-v2-media.sh encodes it.
+  // Each reel's codec string (its profile and level, as the file's own avcC or hvcC has it; reels.test.mjs checks the
+  // HEVC ones) and bitrate, as scripts/stress-v2-media.sh encodes it.
   const reels = {
     'h264-1080p30': ['avc1.640029', 10e6],
     'h264-1080p60': ['avc1.64002a', 15e6],
     'h264-2160p30': ['avc1.640033', 25e6],
     'h264-2160p60': ['avc1.640034', 40e6],
-    'hevc-2160p30': ['hvc1.1.6.L153.B0', 15e6],
-    'hevc-2160p60': ['hvc1.1.6.L156.B0', 25e6],
+    'hevc-2160p30': ['hvc1.1.6.L150.90', 15e6],
+    'hevc-2160p60': ['hvc1.1.6.L153.90', 25e6],
     'av1-2160p30': ['av01.0.12M.08', 12e6],
     'av1-2160p60': ['av01.0.13M.08', 20e6],
   };
