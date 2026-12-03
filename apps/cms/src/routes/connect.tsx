@@ -16,7 +16,7 @@ import { Logo } from '~/components/logo';
 import { Alert, AlertDescription } from '~/components/ui/alert';
 import { Button } from '~/components/ui/button';
 import { Select } from '~/components/ui/select';
-import { CONNECT_SCOPES, type ConnectRequest, type ConnectScope, NOT_FRAMED, SCOPE_WORDS, startsOn } from '~/lib/connect';
+import { CONNECT_SCOPES, type ConnectRequest, type ConnectScope, notFramed, SCOPE_WORDS, startsOn } from '~/lib/connect';
 import { getConnectRequest, getSignedQuery } from '~/server/connect.functions';
 import { useAppStore } from '~/state/provider';
 
@@ -38,7 +38,7 @@ export const Route = createFileRoute('/connect')({
     if (!read.ok && read.signedOut) throw redirect({ to: '/sign-in', search: { redirect: location.href } });
     return { oauthQuery: deps.q, read };
   },
-  headers: () => NOT_FRAMED,
+  headers: notFramed,
   head: () => ({ meta: [{ title: 'Connect an agent · SignForge' }] }),
   component: ConnectPage,
 });

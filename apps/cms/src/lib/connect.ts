@@ -3,6 +3,8 @@
  * in the board's words. The API's `/api/auth/agent-grants/request` and `/consent` are the source;
  * docs/backend-plan.md (Agents, Grants) says how a grant is made.
  */
+import { getGlobalStartContext } from '@tanstack/react-start';
+import { pageHeaders } from './page-policy';
 
 /** The tool scopes a grant can hold, in the order the page lists them. */
 export const CONNECT_SCOPES = ['content:read', 'content:draft', 'content:publish', 'screens:manage', 'org:manage'] as const;
@@ -47,4 +49,7 @@ export const startsOn = (scope: ConnectScope) => scope === 'content:read' || sco
  * The response headers of the pages in an agent's sign-in and consent (`/connect`, `/sign-in`): no
  * other site may frame them, so none can lay its own page over Allow (OAuth's clickjacking advice).
  */
-export const NOT_FRAMED = { 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "frame-ancestors 'none'" };
+export function notFramed() {
+  const policy = getGlobalStartContext()?.policy;
+  return policy && { ...pageHeaders(policy, "'none'"), 'X-Frame-Options': 'DENY' };
+}
