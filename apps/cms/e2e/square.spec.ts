@@ -29,8 +29,8 @@ test('a Square location feeds a Menu Board, and a screen marks what Square has s
   const at = Date.now();
   const connection = `con_e2e_sq_${at}`;
   await d1(
-    'INSERT INTO connections (id, org_id, provider, account, scopes_json, status, created_by, external_id, created_at, updated_at) ' +
-      `VALUES ('${connection}', '${orgId}', 'square', 'Corner Café', '[]', 'active', 'e2e', 'MERCHANT1', ${at}, ${at})`,
+    'INSERT INTO connections (id, org_id, provider, nickname, account, scopes_json, status, created_by, external_id, created_at, updated_at) ' +
+      `VALUES ('${connection}', '${orgId}', 'square', 'Square 1', 'Corner Café', '[]', 'active', 'e2e', 'MERCHANT1', ${at}, ${at})`,
   );
   await page.route('**/api/tools/find_connection_resources', (route) =>
     route.fulfill({
@@ -46,9 +46,9 @@ test('a Square location feeds a Menu Board, and a screen marks what Square has s
   await page.goto('/integrations');
   await hydrated(page);
   const accounts = page.getByRole('region', { name: 'Connected accounts' });
-  await expect(accounts.getByText('Square · Corner Café')).toBeVisible();
-  await accounts.getByRole('button', { name: 'Add a location from Corner Café' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Add a location from Corner Café' });
+  await expect(accounts.getByText('Square · Square 1 · Corner Café')).toBeVisible();
+  await accounts.getByRole('button', { name: 'Add a location from Square 1' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a location from Square 1' });
   await expect(dialog.getByRole('button', { name: 'Uptown' })).toBeVisible();
   await axe(page);
   await shots(page, '89-square-locations');

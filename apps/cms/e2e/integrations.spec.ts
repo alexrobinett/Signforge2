@@ -309,28 +309,43 @@ test('connected accounts: reconnect and disconnect, a failing read, and what the
   // An account at a provider this run does not offer (it offers Google Calendar and Square), put in the run's D1.
   const at = Date.now();
   await d1(
-    `INSERT INTO connections (id, org_id, provider, account, scopes_json, status, created_by, created_at, updated_at) ` +
-      `VALUES ('con_e2e_${at}', '${orgId}', 'google', 'facilities@example.com', '[]', 'needs_reconnect', 'e2e', ${at}, ${at})`,
+    `INSERT INTO connections (id, org_id, provider, nickname, account, scopes_json, status, created_by, created_at, updated_at) ` +
+      `VALUES ('con_e2e_${at}', '${orgId}', 'google', 'Front desk', 'facilities@example.com', '[]', 'needs_reconnect', 'e2e', ${at}, ${at})`,
   );
   await owner.reload();
   await hydrated(owner);
   const accounts = owner.getByRole('region', { name: 'Connected accounts' });
-  await expect(accounts.getByText('Google · facilities@example.com')).toBeVisible();
+  // Its nickname, and for an owner, who may connect accounts, its address too (#726).
+  await expect(accounts.getByText('Google · Front desk · facilities@example.com')).toBeVisible();
   await expect(accounts.getByText('Needs reconnecting')).toBeVisible();
   await axe(owner);
   await shots(owner, '63-integrations-accounts');
+  // Renamed from its row; focus goes back to Rename.
+  await accounts.getByRole('button', { name: 'Rename Front desk' }).click();
+  const naming = owner.getByRole('dialog', { name: 'Rename Front desk' });
+  await naming.getByLabel('Name').fill('Lobby rooms');
+  await axe(owner);
+  await shots(owner, '726-rename-connection');
+  const size = owner.viewportSize();
+  await owner.setViewportSize({ width: 390, height: 844 });
+  await shots(owner, '726-rename-connection-phone');
+  if (size) await owner.setViewportSize(size);
+  await naming.getByRole('button', { name: 'Save' }).click();
+  await expect(naming).toBeHidden();
+  await expect(accounts.getByText('Google · Lobby rooms · facilities@example.com')).toBeVisible();
+  await expect(accounts.getByRole('button', { name: 'Rename Lobby rooms' })).toBeFocused();
   // Reconnect asks the API for the provider's page (held here until the button is seen, as a slow
   // answer would be), saying so on its own button; this deployment connects none, and says so.
   const starting = await holdFirst(owner, '/api/tools/start_connection');
-  await accounts.getByRole('button', { name: 'Reconnect facilities@example.com' }).click();
-  await expect(accounts.getByRole('button', { name: 'Reconnect facilities@example.com' })).toHaveText('Opening…');
-  await expect(accounts.getByRole('button', { name: 'Disconnect facilities@example.com' })).toHaveText('Disconnect');
+  await accounts.getByRole('button', { name: 'Reconnect Lobby rooms' }).click();
+  await expect(accounts.getByRole('button', { name: 'Reconnect Lobby rooms' })).toHaveText('Opening…');
+  await expect(accounts.getByRole('button', { name: 'Disconnect Lobby rooms' })).toHaveText('Disconnect');
   await (await starting.arrived).continue();
   await expect(accounts.getByRole('alert')).toContainText('cannot be connected here');
   await owner.unroute('**/api/tools/start_connection');
   // Disconnect asks first, saying what stops working; a refusal is said once, in the confirm.
-  await accounts.getByRole('button', { name: 'Disconnect facilities@example.com' }).click();
-  const confirm = owner.getByRole('alertdialog', { name: 'Disconnect facilities@example.com?' });
+  await accounts.getByRole('button', { name: 'Disconnect Lobby rooms' }).click();
+  const confirm = owner.getByRole('alertdialog', { name: 'Disconnect Lobby rooms?' });
   await expect(confirm).toContainText('Sources that read through it stop updating');
   await owner.route('**/api/tools/disconnect', (route) =>
     route.fulfill({ status: 503, json: { error: 'unavailable', message: 'The provider did not answer. Try again.' } }),
@@ -341,8 +356,8 @@ test('connected accounts: reconnect and disconnect, a failing read, and what the
   await owner.unroute('**/api/tools/disconnect');
   // Escape gives focus back to Disconnect.
   await owner.keyboard.press('Escape');
-  await expect(accounts.getByRole('button', { name: 'Disconnect facilities@example.com' })).toBeFocused();
-  await accounts.getByRole('button', { name: 'Disconnect facilities@example.com' }).click();
+  await expect(accounts.getByRole('button', { name: 'Disconnect Lobby rooms' })).toBeFocused();
+  await accounts.getByRole('button', { name: 'Disconnect Lobby rooms' }).click();
   // Done when the API says so. Not when the card leaves: while the confirm is open the page behind it
   // is aria-hidden, so `accounts` counted 0 at once, before the disconnect landed.
   const disconnected = owner.waitForResponse((r) => r.url().endsWith('/api/tools/disconnect'));
