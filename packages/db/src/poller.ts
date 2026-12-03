@@ -4,7 +4,7 @@
  * sealed credentials, which only its own org's key and id open), and nothing else; the rest goes
  * through `scoped(db, orgId)` with the org this returns.
  */
-import { and, eq, isNotNull, ne, or, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import * as s from './schema';
 

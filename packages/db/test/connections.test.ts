@@ -160,7 +160,16 @@ describe('a connection', () => {
     const lease = { leaseMs: 180_000, backoffMaxMs: 3_600_000 };
     const due = (at: number) => claimDueDataSources(env.DB, at, { limit: 100, ...lease }).then((c) => c.map((r) => r.id));
     // Failed once: its next failure backs it off 300 s doubled twice, 20 minutes, past the 3-minute lease.
-    await ds.insert({ id: 'menu-dead', name: 'Menu', format: 'json-table', urlEncrypted: 'sealed', refreshS: 300, nextPollAt: 0, failures: 1, connectionId: conn.id });
+    await ds.insert({
+      id: 'menu-dead',
+      name: 'Menu',
+      format: 'json-table',
+      urlEncrypted: 'sealed',
+      refreshS: 300,
+      nextPollAt: 0,
+      failures: 1,
+      connectionId: conn.id,
+    });
     // The cron claims it, and its run dies before saving. A webhook within the run's lease makes it due.
     expect(await due(NOW)).toContain('menu-dead');
     expect(await ds.claimForConnection(conn.id, NOW + 60_000, lease)).toEqual([]);

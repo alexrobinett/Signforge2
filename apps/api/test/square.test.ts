@@ -441,7 +441,7 @@ describe('two connections to one Square seller disconnecting at once (#733)', ()
     return new URL(res.headers.get('location') ?? '', 'https://x').searchParams.get('connected') ?? '';
   };
 
-  it("leaves no authorization at Square that no connection holds", async () => {
+  it('leaves no authorization at Square that no connection holds', async () => {
     const c = new Client(testApp({ connectors: raceConnectors }));
     const d = new Client(testApp({ connectors: raceConnectors }));
     const [cc, cd] = [await connect(c, 'square-race-c'), await connect(d, 'square-race-d')];

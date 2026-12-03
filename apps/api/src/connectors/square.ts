@@ -79,7 +79,10 @@ export function squareAdapter(client: { id: string; secret: string }): ProviderA
     if (!res.ok) {
       const refused = (isObj(answer) && Array.isArray(answer.errors) ? answer.errors : []).some(
         (e) =>
-          isObj(e) && e.category === 'AUTHENTICATION_ERROR' && typeof e.code === 'string' && (REFUSED_GRANT.has(e.code) || (revoked && e.code === 'UNAUTHORIZED')),
+          isObj(e) &&
+          e.category === 'AUTHENTICATION_ERROR' &&
+          typeof e.code === 'string' &&
+          (REFUSED_GRANT.has(e.code) || (revoked && e.code === 'UNAUTHORIZED')),
       );
       if (refused && (res.status === 400 || res.status === 401)) throw new ProviderError('invalid_grant', 'Square refused the grant');
       throw new ProviderError('http-status', `Square's token endpoint answered ${res.status}`);

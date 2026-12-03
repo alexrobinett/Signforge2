@@ -193,7 +193,7 @@ const storyCopyDiffers = (index: SQL, file: SQLiteColumn | string | null, thumb:
  * statement that leaves a reread due when the save does not stand or a copy changed during the poll. That one also
  * ends the claim's hold at the poll's gap (`leasedUntil`, #733), which the save sets when it stands: the poll has ended.
  */
-export function pollSave(db: Db, orgId: string, dataSourceId: string, { read, stories, hold }: PollPhotos, leasedUntil: number | null | undefined) {
+export function pollSave(db: Db, orgId: string, dataSourceId: string, { read, stories, hold }: PollPhotos, leasedUntil?: number | null) {
   const mine = and(eq(ds.orgId, orgId), eq(ds.id, dataSourceId));
   const mineSnap = and(eq(snap.orgId, orgId), eq(snap.dataSourceId, dataSourceId));
   // The version moves on even when two edits restore the original Photos setting.
