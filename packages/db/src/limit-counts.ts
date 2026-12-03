@@ -18,17 +18,30 @@ export interface CountWindow {
 
 /**
  * Counts one against `key` at `now` if its window has room, in one statement, so callers racing in any isolate cannot
- * take more than `limit` between them. Whether it was counted; a refused take counts nothing.
+ * take more than `limit` between them. When the window it was counted in ends, for `giveBackCount`; undefined when
+ * refused, which counts nothing.
  */
-export async function takeCount(d1: D1Database, key: string, { limit, ms }: CountWindow, now: number): Promise<boolean> {
+export async function takeCount(d1: D1Database, key: string, { limit, ms }: CountWindow, now: number): Promise<number | undefined> {
   // SQLite's SET reads the row as it was, so `count`'s CASE sees the old `resets_at`.
-  const rows = await drizzle(d1).all<{ count: number }>(sql`INSERT INTO ${lc} (key, count, resets_at) VALUES (${key}, 1, ${now + ms})
+  const rows = await drizzle(d1).all<{ resetsAt: number }>(sql`INSERT INTO ${lc} (key, count, resets_at) VALUES (${key}, 1, ${now + ms})
     ON CONFLICT (key) DO UPDATE SET
       count = CASE WHEN resets_at <= ${now} THEN 1 ELSE count + 1 END,
       resets_at = CASE WHEN resets_at <= ${now} THEN ${now + ms} ELSE resets_at END
     WHERE resets_at <= ${now} OR count < ${limit}
-    RETURNING count`);
-  return rows.length > 0;
+    RETURNING resets_at AS resetsAt`);
+  return rows[0]?.resetsAt;
+}
+
+/**
+ * Gives back one count taken against `key` in the window ending `resetsAt`, so a caller can take before an outcome is
+ * known and return the count once it is one that should not count. Only to that window: a count taken just before a
+ * window ended never frees room in the next.
+ */
+export async function giveBackCount(d1: D1Database, key: string, resetsAt: number): Promise<void> {
+  await drizzle(d1)
+    .update(lc)
+    .set({ count: sql`${lc.count} - 1` })
+    .where(sql`${lc.key} = ${key} AND ${lc.resetsAt} = ${resetsAt} AND ${lc.count} > 0`);
 }
 
 /** Whether `key`'s window at `now` already holds `limit` counts. */

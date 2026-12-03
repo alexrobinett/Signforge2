@@ -2,6 +2,8 @@
 declare namespace Cloudflare {
   interface Env {
     TEST_MIGRATIONS: import('cloudflare:test').D1Migration[];
+    /** The default pairing server's database in test/pair-handoff.test.ts, apart from DB (vitest.config.ts). */
+    DIRECTORY_DB: D1Database;
     /** JSON: every template in templates/, built by `buildTemplate` (vitest.config.ts). */
     TEMPLATE_BUILDS: string;
     /** JSON: the font catalogue's files, repo path to base64 bytes (vitest.config.ts). */

@@ -92,6 +92,7 @@ jobs:
       D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
       CMS_HOSTNAME: ${{ vars.CMS_HOSTNAME }}
       EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+      PAIR_DIRECTORY: ${{ vars.PAIR_DIRECTORY }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
