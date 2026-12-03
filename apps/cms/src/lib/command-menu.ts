@@ -36,14 +36,14 @@ const ASKING =
 
 /**
  * Whether what was typed reads as a question or a request for the agent rather than a page, record or
- * tool to find (#270): two words or more ending with a question mark, or three or more starting as a
- * question or a request ("why are two screens behind", "show me what plays"). A short command ("pair a
- * screen", "take over Bayside now") does not, however long.
+ * tool to find (#270): three words or more, ending with a question mark or starting as a question or a
+ * request ("why are two screens behind", "show me what plays"). One or two words never do, "why broken?"
+ * included (#270, owner's decision 2026-12-03); nor does a short command ("pair a screen", "take over
+ * Bayside now"), however long.
  */
 export function readsAsSentence(query: string): boolean {
   const q = query.trim();
-  const words = q.split(/\s+/).filter(Boolean).length;
-  return (words >= 2 && q.endsWith('?')) || (words >= 3 && ASKING.test(q));
+  return q.split(/\s+/).filter(Boolean).length >= 3 && (q.endsWith('?') || ASKING.test(q));
 }
 
 /**

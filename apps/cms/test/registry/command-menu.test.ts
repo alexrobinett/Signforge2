@@ -163,9 +163,20 @@ describe("what counts as the member moving ⌘K's selection (#180)", () => {
 
 describe('Ask agent in ⌘K (#270)', () => {
   it('reads a question or a request as a sentence for the agent; one or two words, and a command however long, still find pages, records and tools first', () => {
-    for (const q of ['screens', 'bayside door', '  rename   ', 'publish now', 'pair a screen', 'take over Bayside now', 'Bayside closes at 2 for the storm'])
+    for (const q of [
+      'screens',
+      'bayside door',
+      '  rename   ',
+      'publish now',
+      'pair a screen',
+      'take over Bayside now',
+      'Bayside closes at 2 for the storm',
+      'why broken?',
+      'behind screens?',
+    ])
       expect(readsAsSentence(q), q).toBe(false);
-    for (const q of ['why are screens behind', 'Which screens need me?', 'behind screens?', 'show me what plays now']) expect(readsAsSentence(q), q).toBe(true);
+    for (const q of ['why are screens behind', 'Which screens need me?', 'screens behind again?', 'show me what plays now'])
+      expect(readsAsSentence(q), q).toBe(true);
     expect(askEntry('  why are screens behind ', true)).toMatchObject({
       kind: 'ask',
       id: 'ask:typed',
