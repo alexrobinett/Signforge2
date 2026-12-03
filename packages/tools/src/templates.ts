@@ -192,6 +192,9 @@ async function readTemplateFile(scope: DataScope, blobs: R2Bucket, sha256: strin
 /** Sources as uploaded: a JSON object of file name to text. */
 const sourcesSchema = z.record(z.string(), z.string());
 
+/** D1's error for a template insert that lost to another of the same key: an org's (`templates_org_key_uq`) or a base one's. */
+const TEMPLATE_KEY_TAKEN = /UNIQUE constraint failed: templates\.(org_id, templates\.)?key\b/;
+
 const registerTemplateVersion = defineSharedTool({
   name: 'register_template_version',
   description:
@@ -364,18 +367,26 @@ const registerTemplateVersion = defineSharedTool({
     );
     return { template: templateView(template, [version]), version: versionView(version), changed: true };
   },
-  // Another register of the same version committed first: its template or version insert failed this batch (#774).
-  refuseFailedCommit: async ({ org, input }) => {
+  // Another register committed first: of the same version, whose template or version insert failed this batch, or of
+  // another first version of a template this call found missing, whose template insert did (#774).
+  refuseFailedCommit: async ({ org, input, err }) => {
     // Parsed by the handler, or there would be no batch.
     const parsed = parseTemplateManifest(input.manifest);
     if (!parsed.ok) return undefined;
     const manifest = parsed.value;
     const existing = await org.templates.ownByKey(manifest.id);
-    const prior = existing && (await org.templates.versions.ownVersion(existing.id, manifest.version));
-    if (!prior) return undefined;
-    return new ToolError('conflict', `${templateKey(manifest, org.orgId ?? 'base')} was registered by another call meanwhile; read it before trying again`, {
-      versionId: prior.id,
-      bundleSha256: prior.bundleSha256,
+    if (!existing) return undefined;
+    const prior = await org.templates.versions.ownVersion(existing.id, manifest.version);
+    if (prior) {
+      return new ToolError('conflict', `${templateKey(manifest, org.orgId ?? 'base')} was registered by another call meanwhile; read it before trying again`, {
+        versionId: prior.id,
+        bundleSha256: prior.bundleSha256,
+      });
+    }
+    // The template being there now does not say this batch inserted it: only the index it failed on does.
+    if (!TEMPLATE_KEY_TAKEN.test(String(err))) return undefined;
+    return new ToolError('conflict', `template ${manifest.id} was created by another call meanwhile; read it, then register ${manifest.version} again`, {
+      templateId: existing.id,
     });
   },
 });

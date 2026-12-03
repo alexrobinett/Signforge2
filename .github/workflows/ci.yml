@@ -25,10 +25,13 @@ on:
     - cron: "30 7 * * *" # nightly, after the evening's merges (UTC)
   workflow_dispatch:
 
-# By event as well as ref, so a push to master never cancels the nightly or a manual full run.
+# By event as well as ref, so a push to master never cancels the nightly or a manual full run. A pull request's new
+# push cancels its older run. A push to master never cancels the run in progress: the demo deploys only after a
+# master run passes, and with merges minutes apart a cancelling group let none finish. GitHub keeps one run waiting
+# behind it, the newest, and cancels older waiting ones.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

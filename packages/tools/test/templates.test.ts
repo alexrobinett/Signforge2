@@ -5,7 +5,7 @@ import { claimFileForSweep, seedOrg, seedOrganization, type SeededOrg, tombstone
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { baseBlobKey, dispatch, orgBlobKey, platformRegistry, registry, templateUploadKey, type Caller, type TemplateChecker } from '../src';
-import type { PlatformScope } from '@signforge/db';
+import type { OrgScope, PlatformScope } from '@signforge/db';
 import type { TemplateRuntimeReport } from '@signforge/contract';
 import { fakeServices } from './services';
 import { racing } from './calls';
@@ -179,6 +179,54 @@ describe('register_template_version', () => {
     const won = template && (await org.templates.versions.ownVersion(template.id, '1.0.0'));
     expect(results.filter((r) => r.ok)).toHaveLength(1);
     expect(results.find((r) => !r.ok)).toMatchObject({ ok: false, error: 'conflict', details: { versionId: won?.id } });
+  });
+
+  it('answers the loser of two registers of different first versions of a new template with conflict; its retry adds its version (#774)', async () => {
+    // Both find no template and wait at the runtime check until both are there: each stages the template's insert.
+    let arrived = 0;
+    let release = () => {};
+    const both = new Promise<void>((r) => {
+      release = r;
+    });
+    const gated: TemplateChecker = async () => {
+      if (++arrived === 2) release();
+      await both;
+      return runtimeReport();
+    };
+    const as = memberOf(scoped(env.DB, o.orgId), 'owner', { templateCheck: gated });
+    const inputs = await Promise.all(
+      ['1.0.0', '1.1.0'].map(async (version) => ({
+        manifest: manifest({ id: 'first-raced', version }),
+        ...(await orgUpload(html(`h1{color:${version === '1.0.0' ? 'thistle' : 'peachpuff'}}`))),
+      })),
+    );
+    const results = await Promise.all(inputs.map((input) => dispatch(registry, 'register_template_version', input, as)));
+    const template = await scoped(env.DB, o.orgId).templates.ownByKey('first-raced');
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.find((r) => !r.ok)).toMatchObject({ ok: false, error: 'conflict', details: { templateId: template?.id } });
+    // Read again, the template is there: the loser's version joins it.
+    const lost = inputs[results.findIndex((r) => !r.ok)]!;
+    expect((await call('register_template_version', lost)).template.id).toBe(template?.id);
+  });
+
+  it('leaves a batch that failed for another reason a fault, though the template it would insert now exists (#774)', async () => {
+    const ids = await orgUpload(html('h1{color:gainsboro}'));
+    const org = owner.org as OrgScope;
+    const failing: Caller = {
+      ...owner,
+      org: new Proxy(org, {
+        get: (t, k) =>
+          k === 'commit'
+            ? async () => {
+                await call('register_template_version', { manifest: manifest({ id: 'first-failed' }), ...(await orgUpload(html('h1{color:mintcream}'))) });
+                throw new Error('D1_ERROR: Network connection lost.');
+              }
+            : Reflect.get(t, k),
+      }),
+    };
+    await expect(
+      dispatch(registry, 'register_template_version', { manifest: manifest({ id: 'first-failed', version: '1.1.0' }), ...ids }, failing),
+    ).rejects.toThrow('Network connection lost');
   });
 
   it('refuses a breaking change without a new major, against the nearest lower version on that major by semver (#451)', async () => {
