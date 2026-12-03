@@ -42,8 +42,8 @@ check "every unit with a User= runs as kiosk" test "$(users_of_units)" = "User=k
 rule=$root/etc/polkit-1/rules.d/50-signforge-supervisor.rules
 check "the polkit rule names kiosk" grep -q 'subject.user === "kiosk"' "$rule"
 
-# Everywhere stage-signforge writes, and the account files.
-alex=$(cd "$root" && grep -rlIw alex etc home boot usr/share/plymouth/themes/signforge usr/lib/systemd/system var/lib || true)
+# Everywhere stage-signforge writes, and the account files. Not apt's lists: Debian's package descriptions name people.
+alex=$(cd "$root" && grep -rlIw --exclude-dir=lists alex etc home boot usr/share/plymouth/themes/signforge usr/lib/systemd/system var/lib || true)
 echo "files naming alex: ${alex:-none}"
 check "no file names alex" test -z "$alex"
 check "no /home/alex" test ! -e "$root/home/alex"
