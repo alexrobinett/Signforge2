@@ -77,7 +77,7 @@ export function toolServices<E extends { Bindings: Env }>(c: Context<E>, scope: 
     notify: screenNotifier(env),
     cursors: cursorSealer(env),
     cmsOrigin: env.CMS_ORIGIN,
-    pairDirectory: pairDirectory(env),
+    pairDirectory: orgId === null ? undefined : pairDirectory(env, orgId),
     deliverNow:
       orgId === null
         ? undefined

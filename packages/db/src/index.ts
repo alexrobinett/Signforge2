@@ -6,7 +6,18 @@
  */
 import type * as s from './schema';
 
-export { brandStateOf, scoped, LABEL_LIMITS, NotInOrgError, type OrgScope, type NewRow, type PlaceSource, type RowPatch, type RolloutCount } from './scoped';
+export {
+  brandStateOf,
+  handedInPollKey,
+  scoped,
+  LABEL_LIMITS,
+  NotInOrgError,
+  type OrgScope,
+  type NewRow,
+  type PlaceSource,
+  type RowPatch,
+  type RolloutCount,
+} from './scoped';
 export { imagesMonth, imagesTransformsUsed, takeImagesTransforms } from './images-usage';
 export { countReached, type CountWindow, expireLimitCounts, giveBackCount, takeCount } from './limit-counts';
 export { platform, PlayerReleaseRefused, releaseRow, type PlatformScope } from './platform';
@@ -16,7 +27,7 @@ export { published, draftChanged, contentJson, type DraftRow, type PublishedPlay
 export { findDeviceScreen, type DeviceScreen, type ScreenRelease } from './device';
 export { claimDueDataSources, findConnections, findPushSources, othersHoldGrant } from './poller';
 export { PUSH_FORMATS } from './schema';
-export { collectPairing, handOffPairing, startPairing, PAIRING_TTL_MS, type PairingCollected } from './pairing';
+export { collectPairing, handOffPairing, openHandoffCodes, startPairing, PAIRING_TTL_MS, type PairingCollected } from './pairing';
 export { findMembership, isLastOwnerRefusal, memberOrgNames, memberships, organizationExists, orgMembers, startingOrg } from './members';
 export {
   AGENT_GRANT_IDLE_MS,
