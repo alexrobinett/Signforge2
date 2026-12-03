@@ -40,19 +40,12 @@ jobs:
     runs-on: ubuntu-24.04
     # A master run with cold caches spends about 16 min on typecheck, test and lint; the CMS e2e takes about 6 beside them since #283 (it took 20, and runs 44896506918, 44908695033 timed out at 30).
     timeout-minutes: 60
-    # Turbo's remote cache (docs/ci.md, "Remote cache"). The token goes out only with TURBO_API, so it
-    # never reaches Turbo's default server, Vercel's.
-    env:
-      TURBO_API: ${{ vars.TURBO_API }}
-      TURBO_TEAM: ${{ vars.TURBO_TEAM }}
-      TURBO_TOKEN: ${{ vars.TURBO_API != '' && secrets.TURBO_TOKEN || '' }}
-      TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0 # --affected, the format check and the contract check diff against the base
-      - uses: pnpm/action-setup@v4 # version from package.json's packageManager
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0, version from package.json's packageManager
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 26
 
@@ -63,7 +56,7 @@ jobs:
         run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
       - name: Restore pnpm store
         id: pnpm-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -72,7 +65,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Save pnpm store
         if: github.event_name == 'push' && steps.pnpm-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: ${{ steps.pnpm-cache.outputs.cache-primary-key }}
@@ -185,7 +178,7 @@ jobs:
       - name: Restore Playwright
         id: browser-cache
         if: steps.plan.outputs.browsers == 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.plan.outputs.playwright }}
@@ -198,7 +191,7 @@ jobs:
           fi
       - name: Save Playwright
         if: steps.plan.outputs.browsers == 'true' && steps.browser-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/ms-playwright
           key: ${{ steps.browser-cache.outputs.cache-primary-key }}
@@ -216,7 +209,7 @@ jobs:
       - name: Restore stress media
         id: stress-media-cache
         if: steps.plan.outputs.stress_media == 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: examples/stress/media
           key: stress-media-${{ hashFiles('examples/stress/media.sha256') }}
@@ -227,7 +220,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - name: Save stress media
         if: steps.plan.outputs.stress_media == 'true' && steps.stress-media-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: examples/stress/media
           key: ${{ steps.stress-media-cache.outputs.cache-primary-key }}
@@ -237,12 +230,19 @@ jobs:
         # One task per core: Turbo's default of 10 starts that many Chromiums on the runner's four cores
         # (two while the repository was private), and browser tests then miss their waits (#277).
         run: pnpm exec turbo run ${{ steps.plan.outputs.tasks }} ${{ steps.plan.outputs.affected }} --summarize --concurrency=100%
+        # Turbo's remote cache (docs/ci.md, "Remote cache"), on this step alone: the plan's dry run needs no cache. The
+        # token goes out only with TURBO_API, so it never reaches Turbo's default server, Vercel's. Turbo hands TURBO_*
+        # on to every task it runs, so the tests in this step can read them.
         env:
           TURBO_SCM_BASE: ${{ steps.plan.outputs.base }} # what --affected compares against
+          TURBO_API: ${{ vars.TURBO_API }}
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+          TURBO_TOKEN: ${{ vars.TURBO_API != '' && secrets.TURBO_TOKEN || '' }}
+          TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
 
       - name: Upload e2e results
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cms-e2e
           path: |

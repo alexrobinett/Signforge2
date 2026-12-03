@@ -22,7 +22,8 @@ UtmpIdentifier=tty1
 UtmpMode=user
 Environment=XDG_SESSION_TYPE=wayland
 EnvironmentFile=-/home/kiosk/signforge/kiosk.env
-ExecStart=/usr/bin/cage -s -- /home/kiosk/signforge/kiosk.sh
+# No -s on cage: a keyboard plugged into a public screen must not switch to a login console.
+ExecStart=/usr/bin/cage -- /home/kiosk/signforge/kiosk.sh
 Restart=always
 RestartSec=3
 

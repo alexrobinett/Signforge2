@@ -33,11 +33,13 @@ cp -a "$here/stage-signforge" "$pigen/"
 sub=$pigen/stage-signforge/00-signforge
 cp "$repo/device/pi/packages" "$sub/00-packages"
 files=$sub/files
-mkdir -p "$files/signforge" "$files/units" "$files/player" "$files/bootc"
-# What scripts/deploy-pi.sh copies to ~/signforge, the tests left out, and the units and rule it installs.
+mkdir -p "$files/signforge" "$files/lib" "$files/units" "$files/player" "$files/bootc"
+# What scripts/deploy-pi.sh copies to ~/signforge, the tests left out, and the units and rule it installs. What root
+# runs, tune.sh and wifi_setup.py, goes in lib, for /usr/lib/signforge: the kiosk user owns ~/signforge.
 pi=$repo/device/pi
-cp "$pi/kiosk.sh" "$pi/tune.sh" "$pi/bench.sh" "$pi/player-release.pub" "$pi/player-release.floor" "$files/signforge/"
-find "$pi" -maxdepth 1 -name '*.py' ! -name 'test_*' -exec cp {} "$files/signforge/" \;
+cp "$pi/kiosk.sh" "$pi/bench.sh" "$pi/player-release.pub" "$pi/player-release.floor" "$files/signforge/"
+cp "$pi/tune.sh" "$pi/wifi_setup.py" "$files/lib/"
+find "$pi" -maxdepth 1 -name '*.py' ! -name 'test_*' ! -name wifi_setup.py -exec cp {} "$files/signforge/" \;
 cp "$pi"/*.service "$pi"/*.rules "$files/units/"
 # printf, not sed: a SignForge URL carries ? and &. No secret in it: a template frame can read its parent's address.
 printf 'KIOSK_URL=%s\n' "$kiosk_url" > "$files/signforge/kiosk.env"

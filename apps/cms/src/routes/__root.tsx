@@ -1,8 +1,10 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { PendingBar } from '~/components/pending';
-import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from '@tanstack/react-router';
+import { createRootRouteWithContext, HeadContent, Outlet, Scripts, useRouter } from '@tanstack/react-router';
+import { getGlobalStartContext } from '@tanstack/react-start';
 import type { ReactNode } from 'react';
 import { useHydrated } from '~/lib/hydrated';
+import { pageHeaders } from '~/lib/page-policy';
 import { themeScript } from '~/lib/theme';
 import styles from '~/styles.css?url';
 
@@ -20,6 +22,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
     ],
   }),
+  headers: () => {
+    const policy = getGlobalStartContext()?.policy;
+    return policy && pageHeaders(policy, "'self'");
+  },
   component: () => (
     <RootDocument>
       <Outlet />
@@ -32,12 +38,13 @@ function RootDocument({ children }: { children: ReactNode }) {
   // `data-hydrated` tells tests (and anything else) when clicks reach React: before it, the page is
   // the server's HTML and a menu button does nothing.
   const hydrated = useHydrated();
+  const nonce = useRouter().options.ssr?.nonce;
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
         {/* Before first paint, so the page never flashes the wrong theme. */}
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: themeScript is a constant in this file, not user input. */}
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeScript }} />
         <HeadContent />
       </head>
       <body className="min-h-dvh" data-hydrated={hydrated ? '' : undefined}>

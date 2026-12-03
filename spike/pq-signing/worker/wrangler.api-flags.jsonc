@@ -1,0 +1,7 @@
+// The API's compatibility date and flags as they are today (apps/api/wrangler.jsonc): no webcrypto_modern_algorithms.
+{
+  "name": "pq-signing-spike",
+  "main": "index.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"]
+}

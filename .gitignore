@@ -17,3 +17,4 @@ spike/stress-v2/ladder/media/
 # The deployment's own values (.env.example lists them) and the Wrangler configs rendered from them (scripts/render-wrangler.ts).
 .env
 wrangler.deploy.jsonc
+spike/pq-signing/**/.wrangler
