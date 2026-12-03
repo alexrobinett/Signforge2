@@ -32,10 +32,11 @@ const WRITERS: Record<string, string> = {
   'PUT /admin/screens/:screen/blobs/:sha256': 'sf push: content-addressed bytes in R2, inert until a publish names them',
   'PUT /admin/base/blobs/:sha256': 'sf push: content-addressed bytes in R2, inert until a publish names them',
   'PUT /admin/screens/:screen/manifest': 'sf push: stores the manifest file, then publishes through the dispatcher (admin.test.ts checks the audit row)',
-  'PUT /admin/orgs/:org/blobs/:sha256': 'sf template push: content-addressed bytes in R2, inert until a template version names them',
+  'PUT /admin/orgs/:org/blobs/:sha256':
+    'templates.test.ts only (sf template push --org uses /mcp): content-addressed bytes in R2, inert until a template version names them',
   'PUT /admin/base/templates': 'sf template push: registers a base template version through the dispatcher, audited in platform_audit_log (templates.test.ts)',
   'PUT /admin/orgs/:org/templates':
-    "sf template push: registers an org's template version through the dispatcher, audited in its audit_log (templates.test.ts)",
+    "templates.test.ts only (sf template push --org uses /mcp): registers an org's template version through the dispatcher, audited in its audit_log",
   'POST /v1/device/pair/start': 'an unpaired screen asking for a code: a pairing_codes row, which belongs to no org (not audited: no actor yet)',
   'POST /v1/device/pair/poll':
     "an unpaired screen collecting its credential: once a member's audited claim_screen bound the code, its first screen_credentials row (packages/db/src/pairing.ts)",

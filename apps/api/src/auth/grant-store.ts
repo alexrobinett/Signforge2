@@ -2,7 +2,7 @@
  * Where agent grants are written and ended (./agent-grants.ts's `GrantDeps`), through packages/db's
  * scoped repository, each change with its audit row in one batch, the person as the actor.
  */
-import { AGENT_GRANT_IDLE_MS, findMembership, memberships, scoped, StaleVersionError } from '@signforge/db';
+import { AGENT_GRANT_IDLE_MS, findMembership, grantOfToken, memberships, scoped, StaleVersionError } from '@signforge/db';
 import { effectiveScopes, grantOf, ROLES, type Role, shownClient } from '@signforge/tools';
 import type { GrantDeps } from './agent-grants';
 
@@ -80,6 +80,28 @@ export function grantStore(d1: D1Database): GrantDeps {
           isRole(role) ? [grantOf({ org: scoped(d1, orgId), role, scopes: requested }).then((g) => ({ orgId, name, role, scopes: effectiveScopes(g) }))] : [],
         ),
       );
+    },
+    orgOfToken: async (accessTokenHash, clientId) => {
+      const found = await grantOfToken(d1, { kind: 'access_token', hash: accessTokenHash, clientId });
+      return found && { id: found.orgId, name: found.orgName };
+    },
+    revokeByClient: async (refreshTokenHash, clientId) => {
+      const found = await grantOfToken(d1, { kind: 'refresh_token', hash: refreshTokenHash, clientId });
+      if (!found) return;
+      const org = scoped(d1, found.orgId);
+      const grant = await org.agentGrants.get(found.grantId);
+      if (!grant || grant.revokedAt !== null) return;
+      // The client ended it itself (`sf logout`): the agent is the actor, as on its calls.
+      const audit = org.auditLog.stage({
+        actorKind: 'agent',
+        actorId: grant.id,
+        clientId,
+        action: 'revoke_agent_grant',
+        targetKind: 'agent_grant',
+        targetId: grant.id,
+        detailJson: JSON.stringify({ reason: 'client_revoked' }),
+      });
+      await org.commit([...org.agentGrants.stage.revoke(grant, grant.id, Date.now()).writes, ...audit.writes]);
     },
     revokeUnissued: async (orgId, grantId, by) => {
       const org = scoped(d1, orgId);
