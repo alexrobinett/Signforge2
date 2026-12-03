@@ -74,7 +74,12 @@ describe('a runner with no network', () => {
 
   it('refuses a build of anything but the four starter files as text', async () => {
     const files = Object.fromEntries(TEMPLATE_SOURCE.files.map((f) => [f, '']));
-    for (const wrong of [{}, { files: { ...files, 'extra.ts': '' } }, { files: { ...files, 'main.ts': 1 } }, { files: { ...files, 'main.ts': 'x'.repeat(TEMPLATE_SOURCE.maxBytes + 1) } }]) {
+    for (const wrong of [
+      {},
+      { files: { ...files, 'extra.ts': '' } },
+      { files: { ...files, 'main.ts': 1 } },
+      { files: { ...files, 'main.ts': 'x'.repeat(TEMPLATE_SOURCE.maxBytes + 1) } },
+    ]) {
       const res = await fetch(`${url}/build`, { method: 'POST', body: JSON.stringify(wrong) });
       expect(res.status).toBe(400);
     }

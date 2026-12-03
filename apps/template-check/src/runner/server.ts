@@ -42,7 +42,8 @@ function sourceFiles(body: unknown): Record<string, string> | undefined {
   if (typeof files !== 'object' || files === null) return undefined;
   const entries = Object.entries(files);
   const texts = entries.filter((e): e is [string, string] => typeof e[1] === 'string');
-  if (texts.length !== TEMPLATE_SOURCE.files.length || !TEMPLATE_SOURCE.files.every((f) => Object.hasOwn(files, f)) || texts.length !== entries.length) return undefined;
+  if (texts.length !== TEMPLATE_SOURCE.files.length || !TEMPLATE_SOURCE.files.every((f) => Object.hasOwn(files, f)) || texts.length !== entries.length)
+    return undefined;
   return texts.reduce((n, [, t]) => n + Buffer.byteLength(t), 0) <= TEMPLATE_SOURCE.maxBytes ? Object.fromEntries(texts) : undefined;
 }
 

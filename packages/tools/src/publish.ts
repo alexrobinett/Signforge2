@@ -397,7 +397,7 @@ const takeover = defineTool({
 const rollBackPublish = defineTool({
   name: 'roll_back_publish',
   description:
-    "Put screens back to the manifests an earlier publish gave them, with nothing compiled again, recorded as a new publish. To undo a publish, pass it as ifLatest. describe(publish) has the rules. Returns { publish }, null when every screen already had it.",
+    'Put screens back to the manifests an earlier publish gave them, with nothing compiled again, recorded as a new publish. To undo a publish, pass it as ifLatest. describe(publish) has the rules. Returns { publish }, null when every screen already had it.',
   scope: 'content:publish',
   minRole: 'editor',
   mutates: true,

@@ -28,7 +28,10 @@ const bindings = { ...env, TEMPLATE_SUBMISSIONS: { send: async (job: TemplateSub
 async function deliver(job: TemplateSubmissionJob, attempts = 1) {
   const seen = { acked: false, retried: false };
   const message = { id: 'm', timestamp: new Date(), attempts, body: job, ack: () => void (seen.acked = true), retry: () => void (seen.retried = true) };
-  await buildSubmissions({ queue: 'signforge-template-submissions', messages: [message], ackAll() {}, retryAll() {} } as unknown as MessageBatch<TemplateSubmissionJob>, env);
+  await buildSubmissions(
+    { queue: 'signforge-template-submissions', messages: [message], ackAll() {}, retryAll() {} } as unknown as MessageBatch<TemplateSubmissionJob>,
+    env,
+  );
   return seen;
 }
 
@@ -48,7 +51,7 @@ const readSubmission = async (token: string, id: string) =>
   (await mcpTool(token, 'read', { type: 'template_submission', ids: [id] }, bindings)).structuredContent.items[0];
 
 describe('an agent submitting template source over /mcp', () => {
-  it("gets templates/clock built, checked and registered as a draft, which only a person approves", async () => {
+  it('gets templates/clock built, checked and registered as a draft, which only a person approves', async () => {
     const { t, owner, org, token, job } = await submitted(clockFiles());
     expect(await deliver(job)).toEqual({ acked: true, retried: false });
     const submission = await readSubmission(token, job.submissionId);
@@ -84,7 +87,9 @@ describe('an agent submitting template source over /mcp', () => {
     expect(await deliver(job)).toEqual({ acked: true, retried: false });
     expect(await readSubmission(token, job.submissionId)).toMatchObject({
       status: 'refused',
-      problems: ['main.ts:1: @signforge/template-looks is not allowed: a submitted template imports only @signforge/template-sdk and @signforge/contract/frame'],
+      problems: [
+        'main.ts:1: @signforge/template-looks is not allowed: a submitted template imports only @signforge/template-sdk and @signforge/contract/frame',
+      ],
       templateVersionId: null,
     });
   });

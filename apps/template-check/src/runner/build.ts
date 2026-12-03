@@ -46,7 +46,8 @@ export async function buildSource(files: Readonly<Record<string, string>>, toolc
     const { manifest, html, sources, problems } = await buildTemplate(dir, { plugins: [onlyAllowed(dir)] });
     return problems.length ? { problems, built: null } : { problems, built: { manifest, html, sources } };
   } catch (e) {
-    if (isBuildFailure(e)) return { problems: e.errors.map((m) => (m.location ? `${basename(m.location.file)}:${m.location.line}: ${m.text}` : m.text)), built: null };
+    if (isBuildFailure(e))
+      return { problems: e.errors.map((m) => (m.location ? `${basename(m.location.file)}:${m.location.line}: ${m.text}` : m.text)), built: null };
     if (e instanceof SyntaxError) return { problems: [`template.json is not JSON: ${e.message}`], built: null };
     throw e;
   } finally {

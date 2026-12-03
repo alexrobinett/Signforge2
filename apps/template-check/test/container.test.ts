@@ -149,7 +149,9 @@ describe('each container', () => {
 
 describe("an org's submitted source", () => {
   const sourcesOf = (dir: string, template = (t: string) => t) =>
-    Object.fromEntries(TEMPLATE_SOURCE.files.map((f) => [f, f === 'template.json' ? template(readFileSync(join(dir, f), 'utf8')) : readFileSync(join(dir, f), 'utf8')]));
+    Object.fromEntries(
+      TEMPLATE_SOURCE.files.map((f) => [f, f === 'template.json' ? template(readFileSync(join(dir, f), 'utf8')) : readFileSync(join(dir, f), 'utf8')]),
+    );
   const hostileIn = (mode: string) =>
     sourcesOf(new URL('fixtures/hostile/', import.meta.url).pathname, (t) => {
       const manifest = JSON.parse(t);

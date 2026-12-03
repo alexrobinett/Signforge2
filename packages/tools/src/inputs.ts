@@ -6,7 +6,17 @@
  */
 import { fontById, HEX_COLOR } from '@signforge/compiler';
 import { PLACE_SOURCE_PREFIX } from '@signforge/compiler/weather';
-import { BINDING_PATH, ID_PATTERN, imageSizeProblem, SCREEN_BOX, safeUrl, TABLE_ROWS_PATH, TEMPLATE_BUDGET, TEMPLATE_SOURCE, VIDEO_SPEC } from '@signforge/contract';
+import {
+  BINDING_PATH,
+  ID_PATTERN,
+  imageSizeProblem,
+  SCREEN_BOX,
+  safeUrl,
+  TABLE_ROWS_PATH,
+  TEMPLATE_BUDGET,
+  TEMPLATE_SOURCE,
+  VIDEO_SPEC,
+} from '@signforge/contract';
 import { FEED_URL_PROBLEMS, type FeedUrlProblem, feedUrlProblem } from '@signforge/feeds';
 import { RENDITION_TYPES } from '@signforge/media/image-info';
 import { z } from 'zod';

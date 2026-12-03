@@ -432,10 +432,7 @@ const submissionOutput = z.object({
   status: z.enum(TEMPLATE_SUBMISSION_STATUSES),
   problems: z.array(z.string()).describe('Why it was refused'),
   templateVersionId: z.string().nullable().describe('The draft version it registered'),
-  cost: z
-    .object({ startMs: z.number(), buildMs: z.number(), checkMs: z.number().nullable() })
-    .nullable()
-    .describe('ms: container start, build, check'),
+  cost: z.object({ startMs: z.number(), buildMs: z.number(), checkMs: z.number().nullable() }).nullable().describe('ms: container start, build, check'),
   createdAt: z.number(),
   updatedAt: z.number(),
 });

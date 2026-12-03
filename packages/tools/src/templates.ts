@@ -425,7 +425,12 @@ const submitTemplateSource = defineTool({
       });
     }
     const submission = write(
-      org.templateSubmissions.stage.insert({ actorKind: actor.kind, actorId: actor.id, clientId: actor.clientId ?? null, sourcesJson: JSON.stringify(input.files) }),
+      org.templateSubmissions.stage.insert({
+        actorKind: actor.kind,
+        actorId: actor.id,
+        clientId: actor.clientId ?? null,
+        sourcesJson: JSON.stringify(input.files),
+      }),
     );
     onCommit(() => templateBuilds({ orgId: org.orgId, submissionId: submission.id }));
     return { submission: submissionView(submission) };

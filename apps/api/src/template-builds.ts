@@ -151,7 +151,11 @@ export async function buildSubmissions(batch: MessageBatch<TemplateSubmissionJob
         continue;
       }
       // Never left building: its sender reads it until it ends.
-      await scoped(env.DB, message.body.orgId).templateSubmissions.settle(message.body.submissionId, { status: 'refused', problems: ['the build failed; submit it again'] }, null);
+      await scoped(env.DB, message.body.orgId).templateSubmissions.settle(
+        message.body.submissionId,
+        { status: 'refused', problems: ['the build failed; submit it again'] },
+        null,
+      );
       message.ack();
     }
   }

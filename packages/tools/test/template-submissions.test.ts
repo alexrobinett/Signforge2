@@ -41,7 +41,15 @@ describe('submit_template_source', () => {
     if (!r.ok) throw new Error(r.message);
     const { submission } = r.output as { submission: { id: string } };
     expect(r.output).toEqual({
-      submission: { id: submission.id, status: 'building', problems: [], templateVersionId: null, cost: null, createdAt: expect.any(Number), updatedAt: expect.any(Number) },
+      submission: {
+        id: submission.id,
+        status: 'building',
+        problems: [],
+        templateVersionId: null,
+        cost: null,
+        createdAt: expect.any(Number),
+        updatedAt: expect.any(Number),
+      },
     });
     expect(queued.at(-1)).toEqual({ orgId: a.orgId, submissionId: submission.id });
     expect(await scoped(env.DB, a.orgId).templateSubmissions.get(submission.id)).toMatchObject({
@@ -81,7 +89,7 @@ describe('submit_template_source', () => {
 });
 
 describe('a template submission', () => {
-  it("is read by its org, with get_template_submission or read, and by no other", async () => {
+  it('is read by its org, with get_template_submission or read, and by no other', async () => {
     const r = await dispatch(registry, 'submit_template_source', { files }, agentOf(a.orgId));
     if (!r.ok) throw new Error(r.message);
     const { id } = (r.output as { submission: { id: string } }).submission;
