@@ -1,9 +1,9 @@
 # CI
 
-One job, `check`, in `.github/workflows/ci.yml`, on pull requests that are ready for review, on pushes to `master`, nightly and by hand. (The player release workflows, run by hand only, are in [Player releases](#player-releases), the signage OS image's and its weekly scan in [Device OS image](#device-os-image), the Pi image's in [Pi image](#pi-image), and the dependency scan in [CVE scan](#cve-scan).) It runs Turbo's tasks (typecheck, test, the CMS end-to-end run and the CMS ESLint) and the repo-wide checks.
+Two jobs in `.github/workflows/ci.yml`, `check` and `e2e`, on pull requests that are ready for review, on pushes to `master`, nightly and by hand. (The player release workflows, run by hand only, are in [Player releases](#player-releases), the signage OS image's and its weekly scan in [Device OS image](#device-os-image), the Pi image's in [Pi image](#pi-image), and the dependency scan in [CVE scan](#cve-scan).) `check` runs Turbo's tasks (typecheck, test and the CMS ESLint) and the repo-wide checks. `e2e` is the CMS end-to-end run, split across five runners that start beside `check` ([The CMS e2e's shards](#the-cms-e2es-shards)).
 
 - **A pull request** runs typecheck, test and lint for the packages its diff affects. It does not run the CMS end-to-end run (`test:e2e`): run that locally before marking the pull request ready or pushing to it, on your own ports (`E2E_API_PORT=... E2E_CMS_PORT=... pnpm --filter @signforge/cms test:e2e`), and say in the pull request that it passed.
-- **A draft pull request** runs nothing: the job is skipped. Marking it ready (`gh pr ready <n>`) starts the run.
+- **A draft pull request** runs nothing: the jobs are skipped. Marking it ready (`gh pr ready <n>`) starts the run.
 - **A push to `master`** runs every task, the CMS end-to-end run included, of the packages affected since the newest `master` commit whose CI passed. Each green run vouches for the one before it, so what a red or cancelled run did not get through runs again on the next push. When none of the 20 newest green non-PR runs is on a commit HEAD contains, or the Actions API cannot be read (the log says why), it runs everything, and so it does when the root `package.json` or the lockfile's root importer changed since that commit (see [What "affected" means](#what-affected-means)). A red `master` run is fixed first, before more merges.
 - **The nightly run** (07:30 UTC) and **a manual run** (Actions, CI, "Run workflow", or `gh workflow run ci.yml`) run every task, so nothing an affected run leaves out goes untested for long. Tasks whose inputs did not change replay from the Turbo cache; the e2e always runs. The nightly run does nothing when the last nightly run passed on the same commit.
 - **A change to docs and Markdown only** (`docs/**`, `**/*.md`, but not `fonts/README.md`, which the compiler's fonts test checks) starts no run on `master`. On a pull request it runs the install and the repo-wide checks, about a minute, with no package's tasks: `master` requires `check` ([Required status check](#required-status-check)), and a pull request that started no run would wait for it forever.
@@ -13,11 +13,12 @@ One job, `check`, in `.github/workflows/ci.yml`, on pull requests that are ready
 ## What runs
 
 1. Install, with the pnpm store restored from the cache.
-2. The repo-wide checks, a few seconds each, on every run: Biome lint, the format check on changed files, knip, jscpd, `turbo boundaries`, the contract-commit check, the template-dependency check, packages/db's import-boundary scan and the Pi supervisor's Python tests (`device/pi/test_supervisor.py`).
-3. The plan picks the base `--affected` compares against (a pull request's base; on `master`, the newest commit whose CI passed, found with the Actions API; none on a nightly or manual run), then `turbo run … --dry=json` lists the tasks that will run (no `test:e2e` on a pull request). Chromium is installed only if one of them is the test of a package that declares a Playwright dependency or the template harness (today the player, the CMS, media, tools, template-check, the look kit and every template).
+2. The repo-wide checks, a few seconds each, on every run: Biome lint, the format check on changed files, knip, jscpd, `turbo boundaries`, the contract-commit check, the template-dependency check, packages/db's import-boundary scan and the Pi's Python tests (`device/pi/test_*.py`).
+3. The plan (`scripts/ci-plan.sh`, which every `e2e` job runs too, so they plan by the same rules) picks the base `--affected` compares against (a pull request's base; on `master`, the newest commit whose CI passed, found with the Actions API; none on a nightly or manual run), then `turbo run … --dry=json` lists the tasks that will run (no `test:e2e` on a pull request). `check` runs them all but `test:e2e`; the `e2e` jobs run the CMS e2e only when the plan has it. Chromium is installed only if one of them is the test of a package that declares a Playwright dependency or the template harness (today the player, the CMS, media, tools, template-check, the look kit and every template).
 4. The stress media, only if the cli's or the tools' tests run (see [Stress media](#stress-media)).
-5. `turbo run typecheck test lint --affected --summarize` on a pull request, `turbo run typecheck test test:e2e lint --affected --summarize` on a push to `master`, and the same without `--affected` on a nightly or manual run, with Turbo's cache restored from earlier runs. The job may run 60 minutes: a run that covers everything took about 30 with cold caches before #283 (2026-11-21: the player's tests about 18 minutes, the CMS e2e about 20, side by side). Since #283 the CMS e2e takes about 6 minutes beside the other tasks, and a run of every task took 11 m 51 s with the remote cache warm (45147984299, [The CMS e2e's workers](#the-cms-e2es-workers)).
-6. The timing summary on the run's page: each step's time, then each Turbo task's time and whether it came from the cache (`scripts/ci-summary.sh`).
+5. `turbo run typecheck test lint --affected --summarize`, without `--affected` on a nightly or manual run, with Turbo's cache restored from earlier runs. The job may run 40 minutes: with cold caches, typecheck, test and lint took 15–21 (#254, #201). Before RUN_PR the job ran the CMS e2e too, which took 12.2 of a `master` run's 14 minutes (47045243363).
+6. `check`'s timing summary on the run's page: each step's time, then each Turbo task's time and whether it came from the cache (`scripts/ci-summary.sh`). The `e2e` jobs write none: each one's time is on the run's page, and Playwright's list of tests is in its log.
+7. Beside `check`, each `e2e` job installs, runs the plan, and runs its part of the CMS e2e: see [The CMS e2e's shards](#the-cms-e2es-shards).
 
 ## What "affected" means
 
@@ -58,8 +59,8 @@ A new version (new photos, a re-encoded video) is a new release and a regenerate
 
 ## Caches
 
-- **pnpm store**: restored on every run, keyed by the lockfile, falling back to the newest store. It is saved only from `master`: an upload took up to a minute, and a pull request would pay that again on each new lockfile.
-- **Playwright**: the headless shell (`playwright install --only-shell chromium`, which every browser test uses), keyed by the Playwright version in the lockfile. System packages are installed only when the shell links a library the runner lacks. On GitHub's Ubuntu 24.04 image none is missing, which saves the 15 s apt run.
+- **pnpm store**: restored on every run, keyed by the lockfile, falling back to the newest store. It is saved only from `check` on `master`: an upload took up to a minute, and a pull request would pay that again on each new lockfile.
+- **Playwright**: the headless shell (`playwright install --only-shell chromium`, which every browser test uses), keyed by the Playwright version in the lockfile. Saved by `check`, restored by the `e2e` jobs. System packages are installed only when the shell links a library the runner lacks. On GitHub's Ubuntu 24.04 image none is missing, which saves the 15 s apt run.
 - **Script fonts** (#230): when the Alert's browser tests run, `fonts-thai-tlwg` and `fonts-noto-core` are installed with apt, not cached. Its tests check that the clipping takes no ink from real scripts' marks (Thai tone marks, Arabic and Hebrew points), and need fonts that draw those scripts: without them the glyphs are empty boxes and the check passes on nothing. The runner's image may have none, and the shell's own system packages are not installed when nothing is missing (above). CJK is not needed: its cases check regions, not ink. Other tasks do not pay for it.
 - **Stress media**: `examples/stress/media`, keyed by the hash of `examples/stress/media.sha256`.
 - **Turbo**: the remote cache below. Pull requests, `master` and the nightly run read and write the same entries, so the push that merges a pull request replays what the pull request ran, and a rerun replays the tasks that passed. Turbo caches every task but the e2e run (`cache: false`).
@@ -133,7 +134,7 @@ GitHub's `ubuntu-24.04` runner has 4 cores for this repository since it went pub
 | Built CMS (run 45125869629) | 15.2, 16.5 | 8.1, 7.8 | 6.6, 7.2 | |
 | Built CMS, cheaper `axe`, orgs through the API (runs 45146239608, 45147142350) | | | 5.9, 6.0, 7.5, 5.9, 6.0, 5.9, 7.4, 7.7 | 5.3, 5.4, 6.1, 5.3 |
 
-In a full run of every task with the remote cache warm (45147984299, on this branch), the e2e took 6.2 min beside the others and the job 11 m 51 s. CI keeps 3 workers: 8 runs of 8 passed at 3. Four saved under a minute, and leave the API, the CMS and Chromium's GPU process no core of their own. Sharding does not pay: Playwright shards by spec when tests are not fully parallel, so two shards split the run 69 tests to 1 (6.9 min against 0.5), and each shard job repeats the install and the setup. On an 18-core Mac, 3 workers take 3.8–4.6 min (5.6 under `vite dev`).
+In a full run of every task with the remote cache warm (45147984299, on this branch), the e2e took 6.2 min beside the others and the job 11 m 51 s. CI keeps 3 workers: 8 runs of 8 passed at 3. Four saved under a minute, and leave the API, the CMS and Chromium's GPU process no core of their own. That was one runner; the run is now split across five ([below](#the-cms-e2es-shards)). On an 18-core Mac, 3 workers take 3.8–4.6 min (5.6 under `vite dev`).
 
 What #283 changed beside the build, and why:
 - `axe()` reads the CMS's own document once in each theme with the players' frames left out, and the frames alone, in the light theme, inside the fade guard. The guard used to cover the whole page, and on CI that one analysis outlasted a 4 s spot, so a fade began during each of its 5 tries (`playlists.spec.ts`, 2 runs of 7).
@@ -143,6 +144,17 @@ What #283 changed beside the build, and why:
 - The setup refuses an API or CMS port something already holds, found by binding it on 127.0.0.1 and ::1 (`portTaken`): an HTTP probe of 127.0.0.1 missed a CMS on ::1. Teardown kills each server's process group after SIGTERM.
 
 On a 2-core runner (#249, 2026-11-22, runs 45107471407 and 45109633670), 2 or 3 workers failed 7 runs of 8, on timeouts and fades, and 1 worker took 22–26 min: Chromium drawing the real player on the stages used most of the CPU.
+
+## The CMS e2e's shards
+
+The `e2e` jobs split the CMS e2e across five runners, each a matrix entry of the `e2e` job, started beside `check`. Each installs, runs the plan (`scripts/ci-plan.sh`) and, when the plan has `@signforge/cms#test:e2e`, restores Playwright and runs `pnpm --filter @signforge/cms test:e2e` with its own arguments. Its setup builds the player and the CMS, starts its own API with a fresh database and seeds the templates, as on a laptop, so the job builds nothing first. Turbo's `test:e2e` depends on its dependencies' `typecheck`, which leaves no files: `check` runs those, and a failure there fails the run.
+
+- `e2e 1` to `e2e 4`: `--project=desktop --project=phone --shard=i/4`. Playwright shards whole spec files when tests are not fully parallel, so the four get 41–49 tests each.
+- `e2e poller`: `--project=poller --no-deps`, `table-sources.spec.ts` alone. The `poller` project depends on `desktop` because the real poller polls every org's due sources while other specs write their polls by hand. Playwright 1.65 runs a project's dependencies whole in any shard that holds one of its tests, so `--shard` over every project put all 176 `desktop` tests and the 4 `poller` tests in shard 1 and left two shards empty (`playwright test --list --shard=i/4`). On its own runner the spec still runs alone, with a database no other spec touched, which is what the dependency was for.
+
+On a failure each job uploads its results as `cms-e2e-<shard>`. A failed shard does not cancel the others (`fail-fast: false`), and a newer push cancels them all with `check`: the workflow's concurrency group covers the run.
+
+SHARD_MEASURE
 
 ## Measured
 
@@ -219,7 +231,7 @@ T3 holds a request that arrives while that machine is offline and runs it when i
 
 `master` has a ruleset, named `master` (Settings › Rules): no force push, no deletion, and every change through a pull request, with no approval required and no bypass, the owner's included. The player releases depend on it: their environment trusts `master` only (see [Player releases](#player-releases)).
 
-It requires `check`, the CI workflow's job, to have passed on the pull request's head; not that the branch is up to date with `master`. So the workflow has no `paths:` filter on pull requests: a required check that never starts sits pending forever. A draft's skipped job counts as passed, and a draft cannot be merged anyway.
+It requires `check`, the CI workflow's job, to have passed (the `e2e` jobs never run on a pull request, so they are not required) on the pull request's head; not that the branch is up to date with `master`. So the workflow has no `paths:` filter on pull requests: a required check that never starts sits pending forever. A draft's skipped job counts as passed, and a draft cannot be merged anyway.
 
 ## Player releases
 
