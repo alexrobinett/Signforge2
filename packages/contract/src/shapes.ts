@@ -880,7 +880,9 @@ export type TargetLevel = 'org' | 'group' | 'screen';
 /**
  * Where entries that apply overlap, the highest `priority` plays; of equal priority the more
  * specific target; then the later `startsAt` (an entry without one counts as earliest), so the
- * newest of two takeovers wins; then the one later in the manifest's `schedule`.
+ * newest of two takeovers wins; then the one later in the manifest's `schedule`. An entry whose
+ * playlist the manifest lacks never applies: a stored manifest is played even when this release's
+ * validator would refuse it (docs/architecture.md, Last known good).
  */
 export interface ScheduleEntry {
   id: string;
@@ -892,7 +894,15 @@ export interface ScheduleEntry {
   endDate?: string;
   /** 0 = Sunday. Omitted means every day. */
   days?: number[];
-  /** Local `HH:MM`. `from` is inclusive, `to` exclusive. A window may cross midnight. */
+  /**
+   * Local `HH:MM`. `from` is inclusive, `to` exclusive; a missing `from` is 00:00 and a missing `to`
+   * 24:00. A window with both, whose `to` is at or before its `from`, crosses midnight, and its part
+   * after midnight belongs to the day and date it started on; so `from` equal to `to` is 24 hours
+   * from `from` (owner, 2026-12-03). Only a window with both crosses midnight: one with only
+   * `to: '00:00'`, or only `from: '24:00'`, never plays. `from: '24:00'` is the end of its day, so with
+   * a `to` its window is only the next morning's part, before `to`: Monday's 24:00–02:00 plays from
+   * 00:00 to 02:00 on Tuesday, as Monday's.
+   */
   from?: string;
   to?: string;
   /**
@@ -904,9 +914,11 @@ export interface ScheduleEntry {
    * takeover forever, except a takeover whose playlist plays only base `alert` spots (owner, #200):
    * an alert that is live is not held back. It plays while the earliest the real time can be (the
    * player's build or its last sync, plus the time the screen has run since) is at or after its
-   * `startsAt` and before its `endsAt`. So one published to start at once plays, one scheduled for
-   * later waits until it has surely started, and one surely over stops, offline too; the first sync
-   * that makes the clock trusted again ends it on time.
+   * `startsAt` and before its `endsAt`, whatever its local window, days and dates say, since the
+   * local time is unknown and an alert is safety content (owner, 2026-12-03). So one published to
+   * start at once plays, one scheduled for later waits until it has surely started, and one surely
+   * over stops, offline too; the first sync that makes the clock trusted again ends it on time. An
+   * entry without bounds follows its window on that clock as on a trusted one.
    */
   startsAt?: string;
   endsAt?: string;
@@ -932,7 +944,10 @@ export interface ManifestFile {
 }
 
 /** Everything one screen needs. Immutable; a change produces a new manifest with a new id. */
-/** A daily window in the screen's time zone. A `to` at or before `from` crosses midnight and belongs to the day it starts on. `24:00` is end of day. */
+/**
+ * A daily window in the screen's time zone. A `to` at or before `from` crosses midnight and belongs to the day it starts on,
+ * so `from` equal to `to` is 24 hours (owner, 2026-12-03). `24:00` is end of day.
+ */
 export interface TimeWindow {
   from: string;
   to: string;
