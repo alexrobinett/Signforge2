@@ -298,6 +298,23 @@ describe('Settings save on change (#366)', () => {
     ]);
   });
 
+  it('a choice made on the version the first save made, while the second saves, follows the second: not a conflict (#756)', async () => {
+    const first = held<Reply>();
+    const second = held<Reply>();
+    const provider = (version: number): Reply => ({ status: 200, body: { provider: { version } } });
+    replies.push(first.promise, second.promise, provider(4));
+    const store = settingsStore();
+    const one = store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: '', dailyTurnCeiling: '' }, 1);
+    const two = store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: 'big-1', dailyTurnCeiling: '' }, 1);
+    first.resolve(provider(2));
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    // The first save's reload has drawn the page on version 2; the ceiling is left there while the second saves.
+    const three = store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: 'big-1', dailyTurnCeiling: '300' }, 2);
+    second.resolve(provider(3));
+    await Promise.all([one, two, three]);
+    expect(calls.map((c) => c.input)).toMatchObject([{ ifVersion: 1 }, { ifVersion: 2 }, { dailyTurnCeiling: 300, ifVersion: 3 }]);
+  });
+
   it('a choice made while an action runs on its page waits for that action, then saves: it is not dropped', async () => {
     const removal = held<Reply>();
     replies.push(removal.promise, saved(2));

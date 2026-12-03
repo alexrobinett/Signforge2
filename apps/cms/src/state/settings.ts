@@ -365,11 +365,12 @@ export const createSettingsSlice: SliceCreator<SettingsSlice> = (set, get, { rou
   }
 
   /**
-   * The AI settings' version each org's last choices save from this tab made (`to`), and the version the page showed
-   * when the first of them was made (`from`): a choice made on `from` while they saved is not a change made since. Any
-   * other version is someone's, and the key's save or removal starts the provider over (review of #466).
+   * The AI settings' version each org's last choices save from this tab made (`to`), and every version the page could
+   * have shown while they saved (`ours`): the one it showed when the first was made, and each one they made since, which
+   * the page shows once a save's reload has drawn it while the next saves (#756). A choice made on one of those is not a
+   * change made since. Any other version is someone's, and the key's save or removal starts the provider over (review of #466).
    */
-  const aiSaved = new Map<string, { from: number; to: number }>();
+  const aiSaved = new Map<string, { ours: Set<number>; to: number }>();
 
   /**
    * Runs one action as `run` does, once no action runs in `scope`, rather than being dropped: a change saved as it is
@@ -560,7 +561,8 @@ export const createSettingsSlice: SliceCreator<SettingsSlice> = (set, get, { rou
         ai(orgId),
         'choices',
         async () => {
-          const known = aiSaved.get(orgId);
+          const last = aiSaved.get(orgId);
+          const known = last?.ours.has(ifVersion) ? last : undefined;
           const out = await callTool(
             'save_ai_provider',
             {
@@ -568,11 +570,11 @@ export const createSettingsSlice: SliceCreator<SettingsSlice> = (set, get, { rou
               fastModel: fastModel || null,
               capableModel: capableModel || null,
               dailyTurnCeiling: dailyTurnCeiling.trim() ? Number(dailyTurnCeiling) : null,
-              ifVersion: known?.from === ifVersion ? known.to : ifVersion,
+              ifVersion: known?.to ?? ifVersion,
             },
             orgId,
           );
-          aiSaved.set(orgId, { from: known?.from === ifVersion ? known.from : ifVersion, to: out.provider.version });
+          aiSaved.set(orgId, { ours: new Set([...(known?.ours ?? [ifVersion]), out.provider.version]), to: out.provider.version });
         },
         // Saved as each is chosen, quietly (#366).
         null,
