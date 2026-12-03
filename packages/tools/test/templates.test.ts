@@ -334,6 +334,31 @@ describe('create_template_upload (M4-12)', () => {
     expect(await scoped(env.DB, o.orgId).storage.deleted([f.ids.bundleId], Date.now())).toEqual([]);
   });
 
+  it('records each grant of upload URLs in the audit log, and a retry with its key gets the first response without a second row', async () => {
+    const f = await files(html('h1{color:teal}'));
+    const audited = async () => (await owner.org.auditLog.list({ limit: 1000 })).filter((r) => r.action === 'create_template_upload');
+    const before = (await audited()).length;
+    const keyed = { ...f.input, idempotencyKey: 'tpl-upload-teal' };
+    const first = await call('create_template_upload', keyed);
+    expect(first.uploads).toHaveLength(2);
+    expect(await audited()).toHaveLength(before + 1);
+    // Held now, so a fresh call would sign only the sources: the retry gets the first response, both URLs.
+    await env.BLOBS.put(orgBlobKey(o.orgId, f.ids.bundleId), f.bytes[f.ids.bundleId]!);
+    expect(await call('create_template_upload', keyed)).toEqual(first);
+    expect(await audited()).toHaveLength(before + 1);
+    expect((await call('create_template_upload', f.input)).uploads.map((u: { sha256: string }) => u.sha256)).toEqual([f.ids.sourcesId]);
+  });
+
+  it('refuses a key reused with other files as a conflict', async () => {
+    const [a, b] = await Promise.all([files(html('h1{color:coral}')), files(html('h1{color:khaki}'))]);
+    await call('create_template_upload', { ...a.input, idempotencyKey: 'tpl-upload-reused' });
+    expect(await dispatch(registry, 'create_template_upload', { ...b.input, idempotencyKey: 'tpl-upload-reused' }, owner)).toMatchObject({
+      ok: false,
+      error: 'conflict',
+      details: { idempotencyKey: true },
+    });
+  });
+
   it('is for editors', async () => {
     const f = await files(html());
     expect(await dispatch(registry, 'create_template_upload', f.input, memberOf(scoped(env.DB, o.orgId), 'viewer'))).toMatchObject({

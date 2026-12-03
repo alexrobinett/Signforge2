@@ -478,7 +478,8 @@ async function dispatchCall<D extends DataScope>(
     }
 
     checkOutput(tool, output);
-    if (keyed && writes.length) writes.push(...(await keyed.record(output)));
+    // A tool audited though it stages nothing records its key too, so a retry replays it without a second row.
+    if (keyed && (writes.length || tool.alwaysAudited)) writes.push(...(await keyed.record(output)));
     try {
       // Under its own key, redacted: it cannot stand for the input or a refusal, nor carry a secret.
       const more = tool.auditDetail?.(output);

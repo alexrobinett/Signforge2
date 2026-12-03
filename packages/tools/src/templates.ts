@@ -117,6 +117,8 @@ const createTemplateUpload = defineTool({
   scope: 'content:draft',
   minRole: 'editor',
   mutates: true,
+  // A grant to write the org's storage, outside the database: audited though it stages nothing.
+  alwaysAudited: true,
   idempotent: true,
   needs: ['uploads'],
   input: inputs.create_template_upload,
