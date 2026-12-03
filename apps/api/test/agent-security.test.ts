@@ -198,6 +198,7 @@ describe('what a person keeps, over /mcp (review of #419)', () => {
       'remove_ai_provider',
       'start_connection',
       'finish_connection',
+      'rename_connection',
       'set_template_version_status',
     ])
       expect(names, name).not.toContain(name);

@@ -58,6 +58,10 @@ interface IntegrationsState {
   disconnecting: ConnectionView | null;
   /** What is happening to which connection (a provider's name for a new one). */
   connecting: { id: string; doing: 'connect' | 'disconnect' } | null;
+  /** What to call the next account connected, typed before the provider's consent; blank for its provider and a number (#726). */
+  nickname: string;
+  /** The connection being renamed, and the nickname typed; null while closed. */
+  renaming: { connection: ConnectionView; nickname: string } | null;
   connectError: string | null;
   /** The connection a source is being added from, and what it can read (null while that is read); null while closed. */
   picking: { connection: ConnectionView; resources: ConnectionResource[] | null } | null;
@@ -91,6 +95,12 @@ export interface IntegrationsSlice {
   deleteSource: (orgId: string) => Promise<void>;
   /** Sends the browser to the provider's consent page; it comes back to this page through the API's callback. */
   connect: (provider: string, connectionId?: string) => Promise<void>;
+  typeNickname: (nickname: string) => void;
+  /** Opens the dialog that renames one connection; null closes it. */
+  askToRename: (connection: ConnectionView | null) => void;
+  typeRename: (nickname: string) => void;
+  /** Gives the connection being renamed the nickname typed. */
+  rename: (orgId: string) => Promise<void>;
   /** Opens the confirmation for one connection; null closes it. */
   askToDisconnect: (connection: ConnectionView | null) => void;
   /** Disconnects the connection being confirmed. */
@@ -108,7 +118,7 @@ export interface IntegrationsSlice {
   focusBack: (dialog: OpenedDialog, e: Event) => void;
 }
 
-type OpenedDialog = 'sources' | 'delete' | 'disconnect' | 'pick';
+type OpenedDialog = 'sources' | 'delete' | 'disconnect' | 'pick' | 'rename';
 
 /** The Sources dialog's element id: where focus goes from a confirm over it once its opener is gone. */
 export const SOURCES_DIALOG = 'sources-dialog';
@@ -139,6 +149,8 @@ const initial: IntegrationsState = {
   deleting: null,
   disconnecting: null,
   connecting: null,
+  nickname: '',
+  renaming: null,
   connectError: null,
   picking: null,
 };
@@ -283,10 +295,32 @@ export const createIntegrationsSlice: SliceCreator<IntegrationsSlice> = (set, ge
     async connect(provider, connectionId) {
       integrations((s) => ({ ...s, connecting: { id: connectionId ?? provider, doing: 'connect' }, connectError: null }));
       try {
-        window.location.assign((await callTool('start_connection', { provider, ...(connectionId ? { connectionId } : {}) })).authorizeUrl);
+        const nickname = get().integrations.nickname.trim();
+        window.location.assign(
+          (await callTool('start_connection', { provider, ...(connectionId ? { connectionId } : nickname ? { nickname } : {}) })).authorizeUrl,
+        );
       } catch (err) {
         integrations((s) => ({ ...s, connecting: null, connectError: toolMessage(err) }));
       }
+    },
+
+    typeNickname: (nickname) => integrations((s) => ({ ...s, nickname })),
+
+    askToRename: (connection) => {
+      opened('rename', connection !== null);
+      integrations((s) => ({ ...s, renaming: connection && { connection, nickname: connection.nickname }, pending: false, error: null }));
+    },
+
+    typeRename: (nickname) => integrations((s) => ({ ...s, renaming: s.renaming && { ...s.renaming, nickname }, error: null })),
+
+    async rename(orgId) {
+      const renaming = get().integrations.renaming;
+      if (!renaming) return;
+      await attempt(async () => {
+        await callTool('rename_connection', { connectionId: renaming.connection.id, nickname: renaming.nickname });
+        await queryClient.invalidateQueries({ queryKey: connectionKeys.all(orgId), exact: true });
+        integrations((s) => ({ ...s, renaming: null, pending: false }));
+      });
     },
 
     askToDisconnect: (disconnecting) => {

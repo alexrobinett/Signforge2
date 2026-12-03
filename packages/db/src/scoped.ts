@@ -38,6 +38,7 @@ import { contentJson, published } from './drafts';
 import { type AttemptResult, settleStatement } from './deliveries';
 import { AGENT_GRANT_IDLE_MS } from './agent-grants';
 import { feedPhotos, type PollPhotos, pollSave, sourceEdited } from './feed-photos';
+import { claimHeldUntil } from './poller';
 import { storage } from './storage';
 import { commit, fullRow, StaleVersionError, staged, staleGuard, strip, updateSet, type Staged, type Write } from './writes';
 
@@ -2284,12 +2285,12 @@ export function scoped(d1: D1Database, orgId: string) {
       },
       /**
        * Claim the sources reading through `connectionId` for a poll now (a webhook's, #89), as `claimDueDataSources`
-       * does: their next poll moved `leaseMs` on and leased, so a run that overlaps does not fetch them too. A source
+       * does: held for their backoff (`claimHeldUntil`), so a run that overlaps does not fetch them too. A source
        * whose lease or gap (`leasedUntil`) has not ended is not claimed: it is made due now instead, so the cron polls it
        * once that ends, and the poll in progress keeps it due when it saves (`savePoll`'s `claimedNextPollAt`). The
        * claimed ids.
        */
-      claimForConnection: async (connectionId: string, now: number, leaseMs: number) => {
+      claimForConnection: async (connectionId: string, now: number, hold: { leaseMs: number; backoffMaxMs: number }) => {
         const ds = s.dataSources;
         const mine = and(eq(ds.orgId, orgId), eq(ds.connectionId, connectionId));
         const [, claimed] = await db.batch([
@@ -2299,7 +2300,7 @@ export function scoped(d1: D1Database, orgId: string) {
             .where(and(mine, gt(ds.leasedUntil, now))),
           db
             .update(ds)
-            .set({ nextPollAt: now + leaseMs, leasedUntil: now + leaseMs })
+            .set({ nextPollAt: claimHeldUntil(now, hold), leasedUntil: claimHeldUntil(now, hold) })
             .where(and(mine, or(isNull(ds.leasedUntil), lte(ds.leasedUntil, now))))
             .returning({ id: ds.id }),
         ]);
@@ -2409,7 +2410,7 @@ export function scoped(d1: D1Database, orgId: string) {
         const ds = s.dataSources;
         const mine = and(eq(ds.orgId, orgId), eq(ds.id, dataSourceId));
         const mineSnap = and(eq(snap.orgId, orgId), eq(snap.dataSourceId, dataSourceId));
-        const photos = poll.photos && pollSave(db, orgId, dataSourceId, poll.photos);
+        const photos = poll.photos && pollSave(db, orgId, dataSourceId, poll.photos, poll.source.leasedUntil);
         const stillClaimed =
           poll.claimed === undefined
             ? undefined

@@ -1,0 +1,17 @@
+[Unit]
+Description=SignForge: device/pi/tune.sh on the first boot, then a reboot into it
+# tune.sh turns cloud-init off, so it runs after cloud-init has applied what Raspberry Pi Imager set, and after a Wi-Fi
+# setup from a phone has finished, so the reboot does not cut one short. cloud-final runs after multi-user.target, so
+# this belongs to cloud-init.target: wanted by multi-user.target, it would make an ordering cycle, which systemd breaks
+# by dropping cloud-final (seen with systemd-analyze verify).
+After=cloud-final.service signforge-wifi-setup.service
+ConditionPathExists=!/var/lib/signforge/tuned
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /home/kiosk/signforge/tune.sh
+ExecStart=/usr/bin/install -D -m 644 /dev/null /var/lib/signforge/tuned
+ExecStart=/usr/bin/systemctl reboot
+
+[Install]
+WantedBy=cloud-init.target

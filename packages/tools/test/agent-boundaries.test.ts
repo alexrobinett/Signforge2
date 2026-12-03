@@ -47,6 +47,7 @@ const REFUSED: Record<string, Record<string, unknown>> = {
   // Connections: an account at a provider is a person's choice.
   start_connection: { provider: 'fake' },
   finish_connection: { oauthState: 'state', code: 'code' },
+  rename_connection: { connectionId: 'con_boundaries', nickname: 'Renamed' },
   // Who publishes, how long the trail is kept, and who hears an agent was refused.
   update_org_settings: { auditRetentionDays: 30 },
   // Where alerts go: an agent could silence or redirect every one (review of #419).
@@ -99,6 +100,22 @@ describe("an agent, even an owner's with every scope", () => {
     });
   });
 
+  it("sees a connection by its nickname, never its account's address, though its member sees both (#726)", async () => {
+    for (const [via, caller] of Object.entries(agents())) {
+      const r = await dispatch(registry, 'list_connections', {}, caller);
+      expect(r, via).toMatchObject({ ok: true, output: { connections: [{ nickname: 'Facilities', account: null }] } });
+      expect(JSON.stringify(r), via).not.toContain('facilities@');
+      // On /mcp, read serves list_connections: its default summary names the connection too.
+      const read = await dispatch(registry, 'read', { type: 'connection' }, caller);
+      expect(read, `read via ${via}`).toMatchObject({ ok: true, output: { items: [{ nickname: 'Facilities' }] } });
+      expect(JSON.stringify(read), `read via ${via}`).not.toContain('facilities@');
+    }
+    expect(await dispatch(registry, 'list_connections', {}, owner())).toMatchObject({
+      ok: true,
+      output: { connections: [{ nickname: 'Facilities', account: `facilities@${o.orgId}.test` }] },
+    });
+  });
+
   it('finds no tool that invites, changes a role or removes a member: a person does, in the CMS (#321, #345; agent-security.test.ts in apps/api checks Better Auth refuses its token)', async () => {
     for (const name of ['invite_member', 'update_member_role', 'remove_member'])
       for (const [via, caller] of Object.entries(agents()))
@@ -126,7 +143,7 @@ describe("an agent, even an owner's with every scope", () => {
     }
     // A backstop, not the rule: a handler that names a check of agents (or a helper that makes one) must declare it.
     // A check in a helper not named here escapes it, so the declaration, read by people, is what holds.
-    const AGENT_CHECKS = /isAgent|peopleAllowSample|keptFor/;
+    const AGENT_CHECKS = /isAgent|peopleAllowSample|keptFor|seesAccount/;
     for (const tool of tools) if (AGENT_CHECKS.test(String(tool.handler))) expect(tool.people || tool.partialAgents !== undefined, tool.name).toBe(true);
     // And every declaration is borne out by its handler, so none is left once the rule goes.
     for (const tool of tools) if (tool.partialAgents !== undefined) expect(AGENT_CHECKS.test(String(tool.handler)), tool.name).toBe(true);

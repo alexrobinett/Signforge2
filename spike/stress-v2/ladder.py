@@ -13,9 +13,9 @@ Hold signforge-supervisor and signforge-soak off for the run (README, How to run
 run: the ladder page does not beat the supervisor's /alive, so it restarts the kiosk 30 s into a run, and the soak
 logger zeroes the counters.
 
-SF_CDP is where DevTools listens (127.0.0.1:9222). From a Mac: `ssh -L 9222:127.0.0.1:9222 <device>` first, and pass
---ssh <device> so each step records the output's mode as the compositor has it (wlr-randr): a supervisor or a hotplug
-that changes the mode mid-run shows there. One run measures one output mode: run it again after changing it.
+SF_CDP is where DevTools listens (127.0.0.1:9222). Each step records the output's mode as the compositor has it
+(wlr-randr), read on the device itself or, from a Mac, over --ssh <device> after `ssh -L 9222:127.0.0.1:9222 <device>`:
+a supervisor or a hotplug that changes the mode mid-run shows there. One run measures one output mode: run it again after changing it.
 On a desktop, --size draws the page at that size at a device pixel ratio of 1, whatever the window, for a reference run;
 the display's own refresh rate still sets the frame budget.
 """
@@ -38,20 +38,44 @@ def score_text(r):
     if r["state"] in ("unsupported", "error"):
         return r["state"]
     results = r.get("results", [])
-    if r["track"] == "hdr" or r.get("options", {}).get("all"):
-        return f"{sum(x['pass'] for x in results)}/{len(results)} held" + (f", score {short(r['score'])}" if r["track"] != "hdr" and r.get("score") is not None else "")
+    # A throttled step held at its videos' rate, not the display's: the score says so.
+    slow = [x for x in results if x["pass"] and x.get("throttled")]
+    if r["track"] == "hdr":
+        held = f"{sum(x['pass'] for x in results)}/{len(results)} held"
+        return held + (" (" + ", ".join(f"{x['step']} throttled to {x['throttled']['fps']} fps" for x in slow) + ")" if slow else "")
+    rate = f" (throttled to {slow[0]['throttled']['fps']} fps from {short(slow[0]['step'])})" if slow else ""
+    if r.get("options", {}).get("all"):
+        return f"{sum(x['pass'] for x in results)}/{len(results)} held" + (f", score {short(r['score'])}{rate}" if r.get("score") is not None else "")
     if r.get("score") is None:
         return "0"
     # Held every step up to the top: the box's capacity is at least that, not that.
     top = r.get("steps", [None])[-1]
-    return f"≥{short(r['score'])}" if r["score"] == top and all(x["pass"] for x in results) else short(r["score"])
+    text = f"≥{short(r['score'])}" if r["score"] == top and all(x["pass"] for x in results) else short(r["score"])
+    return text + rate
+
+
+def step_text(r):
+    """A step's verdict as the summary prints it: a page Chromium ran at its videos' rate is throttled, not dropped."""
+    if not r["pass"]:
+        return "FAIL: " + "; ".join(r["reasons"])
+    if r.get("throttled"):
+        t = r["throttled"]
+        return f"throttled: the page ran at {t['fps']} fps ({t['displayDroppedPct']:g}% dropped at the display's rate), every decoded frame delivered"
+    return "pass"
 
 
 def decoders(events):
-    """The decoder each media player in these events used: [{decoder, platform}] (platform: hardware, through the OS)."""
-    by = {}
+    """The decoder each media player these events created used: [{decoder, platform, codec}] (platform: hardware,
+    through the OS). The codec tells the HDR track's players apart, whose decoders may share one name. A player the
+    events did not create is the last track's, reporting late. Chrome 158 announces each player alone
+    (Media.playerCreated); older Chromes announce a list (Media.playersCreated)."""
+    by, ours = {}, set()
     for e in events:
-        if e["method"] != "Media.playerPropertiesChanged":
+        if e["method"] == "Media.playerCreated":
+            ours.add(e["params"]["player"]["playerId"])
+        if e["method"] == "Media.playersCreated":
+            ours.update(e["params"]["players"])
+        if e["method"] != "Media.playerPropertiesChanged" or e["params"]["playerId"] not in ours:
             continue
         props = {x["name"]: x["value"] for x in e["params"]["properties"]}
         d = by.setdefault(e["params"]["playerId"], {})
@@ -59,14 +83,18 @@ def decoders(events):
             d["decoder"] = props["kVideoDecoderName"]
         if "kIsPlatformVideoDecoder" in props:
             d["platform"] = props["kIsPlatformVideoDecoder"] in (True, "true")
+        if "kVideoTracks" in props:
+            # A JSON list of the player's video tracks: [{"codec": "hevc", "profile": "hevc main 10", ...}].
+            d["codec"] = ", ".join(t.get("codec", "?") for t in json.loads(props["kVideoTracks"]))
     return [d for d in by.values() if "decoder" in d]
 
 
 def climb(p, url, track, timeout, ssh):
-    """The page's __ladder once it has finished, with the decoders it used and, given ssh, the output mode per step."""
+    """The page's __ladder once it has finished, with the decoders it used and the output mode per step."""
     # A blank page between tracks, so the last track's GPU context is gone before this one measures.
     p.call("Page.navigate", url="about:blank")
     time.sleep(3)
+    # The last track's players report their teardown here and later; decoders() keeps only the players this track creates.
     p.drain()
     p.call("Page.navigate", url=url)
     time.sleep(2)
@@ -79,7 +107,8 @@ def climb(p, url, track, timeout, ssh):
             s = None
         events += p.drain()
         if s:
-            while ssh and len(modes) < len(s["results"]):
+            # Over ssh from a Mac, or here on the device; on a desktop there is no wlr-randr and the mode stays None.
+            while len(modes) < len(s["results"]):
                 out, err = run_sh(MODE_SH, ssh, timeout=15)
                 modes.append(parse_mode(out) or err)
             last = s
@@ -114,7 +143,10 @@ def main():
     if running:
         sys.exit(f"ladder.py: {', '.join(running)} running; hold them off for the run as root: {HOLD_OFF}")
 
-    p = Page(":8090/")
+    try:
+        p = Page(":8090/")
+    except StopIteration:
+        sys.exit("ladder.py: no page on :8090 in DevTools: is the kiosk up (a run that died may have left it on about:blank)?")
     back = p.ev("location.href")
     p.call("Media.enable")
     if args.size:
@@ -138,11 +170,14 @@ def main():
                       f"  frame {s.get('info', {}).get('frameIntervalMs')} ms", flush=True)
                 for r in s.get("results", []):
                     video = f"  decoders {r['videoDropped']}/{r['videoDecoded']} dropped" if "videoDecoded" in r else ""
-                    print(f"  {short(r['step']):>14}  frames {r['frames']:5d}  {r['droppedPct']:6.2f}%  worst {r['worstMs']:4d} ms"
+                    median = r["windows"][0].get("medianMs")
+                    print(f"  {short(r['step']):>14}  frames {r['frames']:5d}  {r['droppedPct']:6.2f}%  worst {r['worstMs']:4d} ms  median {median} ms"
+                          f"  entering {r['enterDroppedPct']:.2f}%"
                           f"  windows {len(r['windows'])}  {r['screen']}{' ' + str(r['outputMode']) if r.get('outputMode') else ''}{video}"
-                          f"  {'pass' if r['pass'] else 'FAIL: ' + '; '.join(r['reasons'])}", flush=True)
+                          f"  {step_text(r)}", flush=True)
                 if s.get("decoders"):
-                    print("  decoders: " + ", ".join(sorted({f"{d['decoder']} ({'platform' if d.get('platform') else 'software'})" for d in s["decoders"]})), flush=True)
+                    print("  decoders: " + ", ".join(sorted({f"{d.get('codec', '?')} on {d['decoder']} ({'platform' if d.get('platform') else 'software'})"
+                                                             for d in s["decoders"]})), flush=True)
                 if s.get("reason", "").startswith("lost the page"):
                     raise ConnectionError(s["reason"])
     except LOST:

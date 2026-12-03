@@ -207,6 +207,45 @@ describe('connecting an account', () => {
   });
 });
 
+describe("a connection's nickname, in place of its account's address (#726)", () => {
+  it('is the one given when it was linked, else its provider and the lowest free number, never the address', async () => {
+    const fresh = callerOf(await seedOrg(env.DB, 'connect-nicknames'), 'owner', 'user-owner');
+    const { authorizeUrl } = await call('start_connection', { provider: 'fake', nickname: '  Front desk calendar ' }, fresh);
+    const named = (await call('finish_connection', { oauthState: stateOf(authorizeUrl), code: 'c' }, fresh)).connection;
+    expect(named).toMatchObject({ nickname: 'Front desk calendar', account: 'facilities@example.test' });
+    // The seeded connection is Facilities; the defaults count up past each other.
+    const first = await connect(fresh);
+    const second = await connect(fresh);
+    expect([first.nickname, second.nickname]).toEqual(['Fake 1', 'Fake 2']);
+    await call('disconnect', { connectionId: first.id }, fresh);
+    expect((await connect(fresh)).nickname).toBe('Fake 1');
+    const { connections } = await call('list_connections', {}, fresh);
+    expect(connections.map((c: { nickname: string }) => c.nickname)).toEqual(expect.arrayContaining(['Front desk calendar', 'Fake 1', 'Fake 2']));
+    // Reconnecting keeps it.
+    expect((await connect(fresh, { connectionId: named.id })).nickname).toBe('Front desk calendar');
+  });
+
+  it('is all a viewer sees; an editor and an owner see the address too', async () => {
+    const shown = async (caller: Caller) => (await call('list_connections', {}, caller)).connections.find((c: { id: string }) => c.id === o.connection);
+    expect(await shown(viewer)).toMatchObject({ nickname: 'Facilities', account: null });
+    expect(JSON.stringify((await call('list_connections', {}, viewer)).connections)).not.toContain('@');
+    expect(await shown(editor)).toMatchObject({ nickname: 'Facilities', account: `facilities@${o.orgId}.test` });
+    expect(await shown(owner)).toMatchObject({ nickname: 'Facilities', account: `facilities@${o.orgId}.test` });
+  });
+
+  it('is renamed by an editor, audited, and refused to a viewer', async () => {
+    const { id } = await connect(editor);
+    expect(await result('rename_connection', { connectionId: id, nickname: 'Lobby rooms' }, viewer)).toMatchObject({ ok: false, error: 'forbidden' });
+    expect(await call('rename_connection', { connectionId: id, nickname: 'Lobby rooms' }, editor)).toMatchObject({
+      connection: { id, nickname: 'Lobby rooms', account: 'facilities@example.test' },
+    });
+    expect(await result('rename_connection', { connectionId: id, nickname: '   ' }, editor)).toMatchObject({ ok: false, error: 'invalid_input' });
+    expect(await result('rename_connection', { connectionId: o.connection, nickname: 'Theirs' }, stranger)).toMatchObject({ ok: false, error: 'not_found' });
+    const audit = await owner.org.auditLog.list({ limit: 100 });
+    expect(audit.find((a) => a.action === 'rename_connection')).toMatchObject({ targetKind: 'connection', targetId: id });
+  });
+});
+
 describe('disconnecting', () => {
   it("revokes the account's grant and deletes a connection no source reads through", async () => {
     const c = await connect();

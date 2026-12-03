@@ -5,7 +5,9 @@ Description=SignForge kiosk (cage + Chromium)
 # pam_nologin lets users in; a service's PAM session runs no auth stack, so pam_nologin never
 # applies here. It needs logind (pam_systemd) and seatd (cage). Measured in
 # spike/pi-perf/RESULTS.md, "Linux tuning".
-After=systemd-logind.service seatd.service signforge-player-web.service signforge-supervisor.service
+# After the boot splash lets go of the display, on a Pi that has one (the image, device/pi/image); cage cannot take it
+# while Plymouth holds it.
+After=systemd-logind.service seatd.service plymouth-quit.service signforge-player-web.service signforge-supervisor.service
 Wants=signforge-player-web.service signforge-supervisor.service
 Conflicts=getty@tty1.service
 

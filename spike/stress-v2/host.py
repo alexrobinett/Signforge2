@@ -3,13 +3,14 @@ import subprocess
 
 # The output's mode as the compositor has it, the way the supervisor reads it (device/pi/supervisor.py, wayland()):
 # the kiosk's Wayland socket in its runtime directory (the N100 rig's is /tmp/signforge-runtime), then wlr-randr's
-# current mode. Root reaches the kiosk user's socket too, as on the MeLE.
+# current mode. Root reaches the kiosk user's socket too, as on the MeLE. A socket left by a compositor that has gone
+# answers nothing, so the first socket that answers wins.
 MODE_SH = r"""
 for rd in /tmp/signforge-runtime /run/user/*; do
   for s in "$rd"/wayland-[0-9]; do
     [ -S "$s" ] || continue
-    XDG_RUNTIME_DIR=$rd WAYLAND_DISPLAY=${s##*/} wlr-randr 2>/dev/null | awk '/current/ {print "mode", $1 "@" $3; exit}'
-    exit 0
+    m=$(XDG_RUNTIME_DIR=$rd WAYLAND_DISPLAY=${s##*/} wlr-randr 2>/dev/null | awk '/current/ {print "mode", $1 "@" $3; exit}')
+    [ -n "$m" ] && echo "$m" && exit 0
   done
 done
 """

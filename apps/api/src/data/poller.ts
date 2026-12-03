@@ -21,7 +21,7 @@
  *
  * A provider's webhook (#89, ../connectors/square-webhook.ts) polls the sources it names at once (`pollNow`), and nudges
  * the screens of each whose snapshot changed, as a push does (./ingest.ts). A source is never polled by two at once:
- * each poll leases it (`leased_until`), and once saved holds it for POLL_GAP_MS from its start, so a burst of webhooks
+ * each poll holds it (`leased_until`) for its backoff, and once saved for POLL_GAP_MS from its start, so a burst of webhooks
  * reads it once. A webhook for a source that is leased or within its gap makes it due instead: the cron polls it once
  * that ends, and the poll in progress, when it saves, leaves it due.
  *
@@ -80,7 +80,7 @@ export const POLLS_PER_RUN = 60;
 /**
  * How long a claimed source is held for its run at least: PER_HOST at a time, a host's sources go in turns of one fetch's
  * 5 seconds, so even a run whose every source is on one host (POLLS_PER_RUN / PER_HOST * 5 s = 150 s) ends within it. The
- * claim holds it for its next backoff when that is longer.
+ * claim, the cron's or a webhook's, holds it for its next backoff when that is longer (`claimHeldUntil`, #733).
  */
 const LEASE_MS = 3 * 60_000;
 /** The least time between the starts of two polls of a source, however many webhooks ask (#89). */
@@ -146,19 +146,20 @@ export async function pollDataSources(env: Env, deps: Deps = {}): Promise<void> 
 /**
  * Poll `orgId`'s sources reading through `connectionId` now, for a webhook that says its account changed (#89), and nudge
  * the screens of each whose snapshot changed. They are leased first, as the cron's claim leases them; one leased or
- * within its gap is made due instead (`claimForConnection`).
+ * within its gap is made due instead (`claimForConnection`). Claimed before it returns: how many were, and their polls.
  */
-export async function pollNow(env: Env, orgId: string, connectionId: string, deps: Deps = {}): Promise<void> {
+export async function pollNow(env: Env, orgId: string, connectionId: string, deps: Deps = {}): Promise<{ claimed: number; done: Promise<void> }> {
   const now = deps.now ?? Date.now();
   const budget = photoBudget(env);
-  const ids = await scoped(env.DB, orgId).dataSources.claimForConnection(connectionId, now, LEASE_MS);
-  await pollClaimed(
+  const ids = await scoped(env.DB, orgId).dataSources.claimForConnection(connectionId, now, { leaseMs: LEASE_MS, backoffMaxMs: BACKOFF_MAX_MS });
+  const done = pollClaimed(
     env,
     ids.map((id) => ({ orgId, id })),
     { ...deps, now },
     budget,
     true,
   );
+  return { claimed: ids.length, done };
 }
 
 async function pollClaimed(

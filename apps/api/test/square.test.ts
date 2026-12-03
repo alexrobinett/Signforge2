@@ -9,6 +9,7 @@ import { env, exports } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import menuBoard from '@signforge/template-menu-board/template.json';
 import { ProviderError, providerFetch } from '../src/connectors/adapter';
+import { REFRESH_MARGIN_MS } from '../src/connectors/grants';
 import { squareAdapter } from '../src/connectors/square';
 import { squareWebhook } from '../src/connectors/square-webhook';
 import { openGrant, sealGrant } from '../src/connectors/vault';
@@ -179,6 +180,7 @@ describe("a Menu board fed by a Square location, kept fresh by Square's webhooks
     );
     const row = await o.scope.connections.insert({
       provider: 'square',
+      nickname: 'Square 1',
       account: 'Corner Café',
       scopesJson: '[]',
       status: 'active',
@@ -297,7 +299,8 @@ describe("a Menu board fed by a Square location, kept fresh by Square's webhooks
     expect(searches() - before).toBe(3);
     clock += 10_000;
     square.setCount('SCONE-R', 4);
-    expect(await hook(await signedEvent(HOOK_URL, KEY, event('inventory.count.updated', clock - 1_000)))).toEqual({ status: 200, body: { polled: 1 } });
+    // Within the gap: the source is made due, and polled by no one now.
+    expect(await hook(await signedEvent(HOOK_URL, KEY, event('inventory.count.updated', clock - 1_000)))).toEqual({ status: 200, body: { polled: 0 } });
     expect(searches() - before).toBe(3);
     expect(await board()).toEqual([expect.objectContaining({ name: 'Croissant' }), expect.objectContaining({ name: 'Scone', soldOut: true })]);
     // Due, so the cron's run once the gap ends reads the change.
@@ -332,7 +335,7 @@ describe("a Menu board fed by a Square location, kept fresh by Square's webhooks
     await searching;
     expect(await hook(await signedEvent(HOOK_URL, KEY, event('inventory.count.updated', clock)), clock + 1_000)).toEqual({
       status: 200,
-      body: { polled: 1 },
+      body: { polled: 0 },
     });
     release();
     await cron;
@@ -409,17 +412,102 @@ describe('two orgs connected to the same Square seller (#89)', () => {
     expect(square.takes(aToken)).toBe(false);
     expect(square.takes(await tokenOf(cb))).toBe(true);
 
-    await pollNow(env, cb.orgId, cb.connectionId, { now: clock, connectors });
+    await (await pollNow(env, cb.orgId, cb.connectionId, { now: clock, connectors })).done;
     const org = testScope(env.DB, cb.orgId);
     expect(await org.connections.get(cb.connectionId)).toMatchObject({ status: 'active', lastError: null });
     expect(await org.dataSources.get('menu')).toMatchObject({ failures: 0, lastError: null });
   });
 });
 
+describe('two connections to one Square seller disconnecting at once (#733)', () => {
+  const seller = fakeSquare({ now: () => clock, merchant: 'MERCHANT-RACE' });
+  let revokes = 0;
+  const both = Promise.withResolvers<void>();
+  // Each revoke waits for the other's, so the two disconnects overlap however their requests interleave.
+  const held: typeof fetch = async (input, init) => {
+    const req = new Request(input, init);
+    if (new URL(req.url).pathname === '/oauth2/revoke') {
+      if (++revokes === 2) both.resolve();
+      await both.promise;
+    }
+    return seller.fetch(req);
+  };
+  const raceConnectors = { adapters: [adapter], fetch: held };
+
+  const connect = async (who: Client, name: string) => {
+    await who.signIn(email(name));
+    await who.createOrg(name);
+    const { authorizeUrl } = await json(await who.tool('start_connection', { provider: 'square' }));
+    const back = seller.consent(authorizeUrl, CALLBACK);
+    const res = await who.get(`${back.pathname}${back.search}`);
+    return new URL(res.headers.get('location') ?? '', 'https://x').searchParams.get('connected') ?? '';
+  };
+
+  it('leaves no authorization at Square that no connection holds', async () => {
+    const c = new Client(testApp({ connectors: raceConnectors }));
+    const d = new Client(testApp({ connectors: raceConnectors }));
+    const [cc, cd] = [await connect(c, 'square-race-c'), await connect(d, 'square-race-d')];
+    expect(seller.liveTokens()).toBe(4);
+    const answers = await Promise.all([c.tool('disconnect', { connectionId: cc }), d.tool('disconnect', { connectionId: cd })]);
+    for (const res of answers) expect(await json(res)).toEqual({ deleted: true, dataSourceIds: [] });
+    // The last to disconnect saw no other holder, and revoked the seller's whole authorization.
+    expect(seller.requests.filter((r) => r.path === '/oauth2/revoke')).toContainEqual({ path: '/oauth2/revoke', onlyToken: false });
+    expect(seller.liveTokens()).toBe(0);
+  });
+});
+
+describe('a seller who removes SignForge in Square (#733)', () => {
+  const seller = fakeSquare({ now: () => clock, merchant: 'MERCHANT-GONE' });
+  const goneConnectors = { adapters: [adapter], fetch: seller.fetch };
+
+  const connect = async (name: string) => {
+    const who = new Client(testApp({ connectors: goneConnectors }));
+    await who.signIn(email(name));
+    const orgId = (await who.createOrg(name)).id;
+    const { authorizeUrl } = await json(await who.tool('start_connection', { provider: 'square' }));
+    const back = seller.consent(authorizeUrl, CALLBACK);
+    const res = await who.get(`${back.pathname}${back.search}`);
+    const connectionId = new URL(res.headers.get('location') ?? '', 'https://x').searchParams.get('connected') ?? '';
+    await json(await who.tool('save_data_source', { id: 'menu', name: 'Menu', format: 'json-table', connectionId, resource: 'L1MAIN' }));
+    const org = testScope(env.DB, orgId);
+    const weekUp = ((await org.connections.get(connectionId))?.expiresAt ?? 0) - REFRESH_MARGIN_MS;
+    return { orgId, connectionId, org, weekUp };
+  };
+
+  it('asks for the connection to be reconnected though Square refuses the refresh as UNAUTHORIZED', async () => {
+    const { orgId, connectionId } = await connect('square-gone');
+    // Square's general refusal, as a wrong application's credentials get too: what Square answers a revoked refresh
+    // token is not documented. The API's ACCESS_TOKEN_REVOKED before it is what says the grant is gone.
+    seller.removeApp();
+    seller.refusesRevokedRefreshWith('UNAUTHORIZED');
+    await (await pollNow(env, orgId, connectionId, { now: clock, connectors: goneConnectors })).done;
+    const org = testScope(env.DB, orgId);
+    expect(await org.connections.get(connectionId)).toMatchObject({ status: 'needs_reconnect', lastError: 'invalid_grant' });
+    expect(await org.dataSources.get('menu')).toMatchObject({ lastError: 'needs-reconnect' });
+  });
+
+  it('asks for reconnecting when the week is up and the refresh before any API call is refused as UNAUTHORIZED', async () => {
+    const { orgId, connectionId, org, weekUp } = await connect('square-gone-week');
+    seller.removeApp();
+    seller.refusesRevokedRefreshWith('UNAUTHORIZED');
+    await (await pollNow(env, orgId, connectionId, { now: weekUp, connectors: goneConnectors })).done;
+    expect(await org.connections.get(connectionId)).toMatchObject({ status: 'needs_reconnect', lastError: 'invalid_grant' });
+    expect(await org.dataSources.get('menu')).toMatchObject({ lastError: 'needs-reconnect' });
+  });
+
+  it("keeps connections active when the week is up and Square refuses SignForge's own client as UNAUTHORIZED", async () => {
+    const { orgId, connectionId, org, weekUp } = await connect('square-wrong-secret');
+    const wrong = { adapters: [squareAdapter({ ...SQUARE_CLIENT, secret: 'not-the-secret' })], fetch: seller.fetch };
+    await (await pollNow(env, orgId, connectionId, { now: weekUp, connectors: wrong })).done;
+    expect(await org.connections.get(connectionId)).toMatchObject({ status: 'active', lastError: null });
+    expect(await org.dataSources.get('menu')).toMatchObject({ lastError: 'http-status' });
+  });
+});
+
 describe("Square's token endpoint refusals (#89)", () => {
-  const answering = (status: number, body: unknown) => {
+  const answering = (status: number, body: unknown, after?: ProviderError) => {
     const http = providerFetch(adapter, async () => new Response(JSON.stringify(body), { status }));
-    return adapter.refresh({ accessToken: 'a', refreshToken: 'r', expiresAt: NOW }, http, NOW);
+    return adapter.refresh({ accessToken: 'a', refreshToken: 'r', expiresAt: NOW }, http, NOW, after);
   };
 
   it('reads only a refused token as invalid_grant, never a refused client or request', async () => {
@@ -438,5 +526,18 @@ describe("Square's token endpoint refusals (#89)", () => {
       expect(e, JSON.stringify(body)).toBeInstanceOf(ProviderError);
       expect(e, JSON.stringify(body)).toMatchObject({ code });
     }
+  });
+
+  it('reads UNAUTHORIZED as invalid_grant only after the API said the access token was revoked (#733)', async () => {
+    const refused = (code: string) => ({ errors: [{ category: 'AUTHENTICATION_ERROR', code, detail: 'x' }] });
+    const revoked = new ProviderError('unauthorized', 'refused', { revoked: true });
+    const expired = new ProviderError('unauthorized', 'refused');
+    const cases: [ProviderError | undefined, unknown, string][] = [
+      [revoked, refused('UNAUTHORIZED'), 'invalid_grant'],
+      [expired, refused('UNAUTHORIZED'), 'http-status'],
+      [undefined, refused('UNAUTHORIZED'), 'http-status'],
+      [revoked, refused('CLIENT_DISABLED'), 'http-status'],
+    ];
+    for (const [after, body, code] of cases) expect(await answering(401, body, after).catch((x: unknown) => x), `${after?.revoked}`).toMatchObject({ code });
   });
 });

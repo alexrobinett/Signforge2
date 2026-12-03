@@ -20,7 +20,8 @@
  *      (a command to a screen). A refusal (`ToolError`) commits nothing,
  *      unless it says it `changed` something: then what was staged is committed, audited with
  *      the refusal. A call that does not succeed runs the undos its handler registered
- *      with `ctx.onDiscard`. Any other error commits nothing. An update given `ifVersion` whose row has
+ *      with `ctx.onDiscard`; one that does runs what it registered with `ctx.onCommit` after the commit. Any other error
+ *      commits nothing. An update given `ifVersion` whose row has
  *      changed since (checked when staged, and again inside the batch) is refused with
  *      `conflict` and `{ id, version }`, the version now.
  *   6. A tool that `publishes` runs one call at a time per org (`Caller.publishLock`), and a call
@@ -364,6 +365,12 @@ async function dispatchCall<D extends DataScope>(
   const onDiscard = (undo: () => Promise<void>) => {
     discards.push(undo);
   };
+  /** What the handler asked to do once a call that succeeds has committed (`onCommit`). A failure is logged: the change is made. */
+  const commits: (() => Promise<void>)[] = [];
+  const onCommit = (then: () => Promise<void>) => {
+    if (!tool.mutates) throw new Error(`${tool.name} is a read and commits nothing`);
+    commits.push(then);
+  };
   /** A commit that failed: a refusal, the tool's own words for it first, then a guard's. */
   const refusedCommit = async (err: unknown): Promise<DispatchResult | undefined> => {
     const refusal = await tool.refuseFailedCommit?.({ org: caller.org, input: parsed.data, actor: caller.actor });
@@ -422,6 +429,7 @@ async function dispatchCall<D extends DataScope>(
       notify,
       deliverNow,
       onDiscard,
+      onCommit,
       publishRight,
       run: runRead,
       memo,
@@ -448,6 +456,7 @@ async function dispatchCall<D extends DataScope>(
         notify,
         deliverNow,
         onDiscard,
+        onCommit,
         publishRight,
         run: runRead,
         memo,
@@ -495,6 +504,7 @@ async function dispatchCall<D extends DataScope>(
     }
     await tell();
     if (writes.length) for (const id of soon) services.deliverNow?.(id);
+    await Promise.all(commits.map((then) => then().catch((err: unknown) => console.warn(`[tools] ${tool.name}: could not finish after the commit`, err))));
     return { ok: true, output };
   };
 
@@ -503,6 +513,7 @@ async function dispatchCall<D extends DataScope>(
     for (let attempt = 1; ; attempt++) {
       writes.length = 0;
       notices.length = 0;
+      commits.length = 0;
       // Under the lock and on every attempt: a role or a setting changed while it waited or lost a race takes effect.
       const role = caller.member && 'members' in caller.org ? await caller.org.members.roleOf(caller.member) : caller.role;
       if (!isRole(role)) return fail('forbidden', 'you are no longer a member of this organization');
