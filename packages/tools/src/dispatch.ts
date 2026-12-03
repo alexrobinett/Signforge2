@@ -373,7 +373,7 @@ async function dispatchCall<D extends DataScope>(
   };
   /** A commit that failed: a refusal, the tool's own words for it first, then a guard's. */
   const refusedCommit = async (err: unknown): Promise<DispatchResult | undefined> => {
-    const refusal = await tool.refuseFailedCommit?.({ org: caller.org, input: parsed.data, actor: caller.actor });
+    const refusal = await tool.refuseFailedCommit?.({ org: caller.org, input: parsed.data, actor: caller.actor, err });
     // A role guard (`stillMay`, first in its batch): the member lost the right between the read and the batch, whatever
     // else changed meanwhile (#417). Said in the tool's own words when it has them, else as the role and setting are now.
     if (err instanceof StaleVersionError && err.id === 'member') {
