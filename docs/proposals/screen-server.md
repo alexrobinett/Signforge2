@@ -32,7 +32,7 @@ The image stops carrying the server. The supervisor answers one question, "which
 2. **The setup server**, if one was set at install: `/etc/signage/server` on the signage OS, `signforge-server.txt` on the Pi card's FAT boot partition. One line, a device API base, checked as `device_api` checks one today.
 3. **The image's default pairing server**: the owner's API, from a CI variable that replaces `SIGNFORGE_KIOSK_URL`.
 
-The supervisor serves the answer at `GET /server` under the rule `GET /credential` follows: the player's origin, loopback Host, the token. The player opened without `content=` asks for it, and uses that base. `KIOSK_URL` keeps only player options, such as `rotate=90`. A kiosk URL that still names `content=` behaves as today, so an edited `/etc/signage/config.env` that bootc keeps across updates breaks nothing.
+The supervisor serves the answer at `GET /server` under the rule `GET /credential` follows: the player's origin and a loopback Host, no token. The player opened without `content=` asks for it, and uses that base. `KIOSK_URL` keeps only player options, such as `rotate=90`. A kiosk URL that still names `content=` behaves as today, so an edited `/etc/signage/config.env` that bootc keeps across updates breaks nothing.
 
 The `elsewhere` rule goes for a device player opened without `content=`: the URL no longer names the server, so it cannot disagree with the credential. The credential still goes only to the API it is bound to.
 
@@ -129,6 +129,7 @@ Each one leaves the screens working.
    - Pairing follows `handed-off` with the screen's own secret.
    - The code card shows `pairUrl` as a QR code.
    - `adopt` stores the new API.
+   - A `releaseKey` from a paired poll goes to `POST /credential` only with an https API. The supervisor refuses a key with an http API, as the contract does, so the player drops it there (the dev stack serves over http with its own key).
 
    Verified by the player's unit tests and its Playwright tests against a stub supervisor and two stub APIs. The CMS's test screen keeps its `content=` and its `connect-src 'self'` (#645). Touches rendering only on the code card, so no Pi measurement unless the owner wants one.
 6. **Updater: keys.** A pinned key beside the image's. State per key. Dropping the key, and its players, when the credential goes. Verified by `device/pi/test_updater.py` on fixed clocks:
@@ -139,7 +140,7 @@ Each one leaves the screens working.
 7. **Images.**
    - `KIOSK_URL` loses `content=`, and the CI variable becomes the default pairing server.
    - `build-iso.sh` takes `SIGNFORGE_SERVER`.
-   - The images set `SF_DEFAULT_SERVER` in the supervisor's environment. The supervisor reads `signforge-server.txt` on the Pi's boot partition (`/boot/firmware`) itself, so nothing copies it.
+   - The images set `SF_DEFAULT_SERVER` in the supervisor's environment. The supervisor reads `signforge-server.txt` on the Pi's boot partition (`/boot/firmware`) itself, so nothing copies it. The Pi's docs say what goes in it: plain text, one line, the device API base with no trailing slash, such as `https://api.example.com/v1/device`.
 
    Verified by `device/pi/image/check.sh` in CI with new assertions, the signage OS build, and a VM boot (`device/bootc/README.md`, "Testing in a VM") that pairs through a local default server and a local claimant.
 8. **CMS.** The pair form takes `?code=` from the QR code's page. A code handed to another server says so, and says where. Verified by the CMS's e2e run locally, since PR CI skips it.

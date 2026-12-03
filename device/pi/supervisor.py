@@ -49,9 +49,9 @@ for a development API, with no user, query or fragment.
 
 The release key: a server whose player release key is not the image's names it at pairing (`releaseKey`, an Ed25519 key
 as base64 SPKI DER), and the player passes it on with the credential. It is kept on the credential file's third line, so
-it goes with the credential: a new pairing replaces it, DELETE /credential forgets it. Only from an https API: over http
-anyone on the path could put their own there, so a key sent with an http API is dropped and the credential kept (the
-development stack serves over http with its own key). Nothing uses it yet: the updater will.
+it goes with the credential: a new pairing replaces it, DELETE /credential forgets it. Only from an https API, as the
+contract's SupervisorCredential says: over http anyone on the path could put their own there, so a key with an http API
+is refused, credential and all (the player leaves out a key from an http API). Nothing uses it yet: the updater will.
 
 Which server (docs/proposals/screen-server.md): GET /server answers {"api", "source"} under the rule GET /credential
 follows, with the first of:
@@ -198,10 +198,11 @@ def server():
     if held and held[1]:
         return {"api": held[1], "source": "credential"}
     for path in SETUP_FILES:
+        # Bytes, bounded: any editor may write the FAT partition's file, a BOM or another encoding included.
         try:
-            with open(path) as f:
-                line = f.read().strip()
-        except OSError:
+            with open(path, "rb") as f:
+                line = f.read(4096).decode("utf-8-sig").strip()
+        except (OSError, UnicodeDecodeError):
             continue
         if api := device_api(line):
             return {"api": api, "source": "setup"}
@@ -724,17 +725,18 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/credential":
             try:
                 body = self.body(4096)
-                cred, api, key = body.get("credential"), device_api(body.get("api")), body.get("releaseKey")
+                cred, api = body.get("credential"), device_api(body.get("api"))
+                # As the contract's supervisorCredentialShape: absent is none; anything else, null included, must be a key.
+                key, sent_key = body.get("releaseKey"), "releaseKey" in body
             except (ValueError, AttributeError):
                 cred = api = key = None
+                sent_key = False
             if not isinstance(cred, str) or not CREDENTIAL.match(cred) or not api:
                 return self.reply(400, {"error": "send {\"credential\": \"sfd_<screen>.<secret>\", \"api\": \"https://<api>/v1/device\"}"})
-            if key is not None and not api.startswith("https://"):
-                store_credential(cred, api, None)
-                print("credential stored; its release key dropped: the API is not https", flush=True)
-                return self.reply(200, {})
-            if key is not None and not (isinstance(key, str) and RELEASE_KEY.match(key)):
-                return self.reply(400, {"error": "releaseKey must be an Ed25519 public key as base64 SPKI DER"})
+            if sent_key and not (isinstance(key, str) and RELEASE_KEY.match(key)):
+                return self.reply(400, {"error": "releaseKey must be an Ed25519 public key as base64 SPKI DER, 60 characters"})
+            if sent_key and not api.startswith("https://"):
+                return self.reply(400, {"error": "releaseKey needs an https api"})
             store_credential(cred, api, key)
             print("credential stored" + (" with its server's release key" if key else ""), flush=True)
             self.reply(200, {})

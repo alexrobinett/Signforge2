@@ -675,6 +675,16 @@ class Server(unittest.TestCase):
             self.assertEqual(self.get_server(), (200, {"api": self.DEFAULT, "source": "default"}), text)
         self.assertIn(f"{self.setup_os} is not a device API base", self.log.getvalue())
 
+    def test_a_setup_file_that_is_not_utf_8_is_passed_over(self):
+        with open(self.setup_pi, "wb") as f:
+            f.write(b"https://setup.example/v1/device\xff\xfe")
+        self.assertEqual(self.get_server(), (200, {"api": self.DEFAULT, "source": "default"}))
+
+    def test_a_setup_file_with_a_byte_order_mark_is_read(self):
+        with open(self.setup_pi, "wb") as f:
+            f.write(b"\xef\xbb\xbf" + self.SETUP.encode() + b"\r\n")
+        self.assertEqual(self.get_server(), (200, {"api": self.SETUP, "source": "setup"}))
+
     def test_the_paired_credential_outranks_a_setup_file(self):
         self.write(self.setup_os, self.SETUP)
         self.assertEqual(self.post_credential({"credential": self.CREDENTIAL, "api": self.PAIRED}), (200, {}))
@@ -703,17 +713,19 @@ class Server(unittest.TestCase):
         self.assertEqual(self.post_credential({"credential": self.CREDENTIAL, "api": self.SETUP}), (200, {}))
         self.assertEqual(supervisor.load_credential(), (self.CREDENTIAL, self.SETUP, None))
 
-    def test_drops_a_release_key_from_an_http_api_and_keeps_the_credential(self):
+    def test_refuses_a_release_key_from_an_http_api_as_the_contract_does(self):
         dev = "http://localhost:8787/v1/device"
-        self.assertEqual(self.post_credential({"credential": self.CREDENTIAL, "api": dev, "releaseKey": self.KEY}), (200, {}))
-        self.assertEqual(supervisor.load_credential(), (self.CREDENTIAL, dev, None))
-        self.assertIn("release key dropped", self.log.getvalue())
-        # Nor is one written there by hand taken.
+        self.assertEqual(
+            self.post_credential({"credential": self.CREDENTIAL, "api": dev, "releaseKey": self.KEY}), (400, {"error": "releaseKey needs an https api"})
+        )
+        self.assertFalse(os.path.exists(self.credential))
+        # Without one, the development API's credential is stored; nor is a key written there by hand taken.
+        self.assertEqual(self.post_credential({"credential": self.CREDENTIAL, "api": dev}), (200, {}))
         self.write(self.credential, f"{self.CREDENTIAL}\n{dev}\n{self.KEY}\n")
         self.assertEqual(supervisor.load_credential(), (self.CREDENTIAL, dev, None))
 
     def test_refuses_a_release_key_that_is_not_one_and_stores_nothing(self):
-        for key in ("MCowBQYDK2VwAyEA", self.KEY[:-1], 42, ""):
+        for key in ("MCowBQYDK2VwAyEA", self.KEY[:-1], 42, "", None):
             self.assertEqual(self.post_credential({"credential": self.CREDENTIAL, "api": self.PAIRED, "releaseKey": key})[0], 400, key)
         self.assertFalse(os.path.exists(self.credential))
 
