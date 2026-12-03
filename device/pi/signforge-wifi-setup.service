@@ -9,14 +9,15 @@ Before=signforge-supervisor.service signforge-kiosk.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 /home/kiosk/signforge/wifi_setup.py
+# Root's program is root's: under /usr/lib, where the kiosk user cannot rewrite it, as on device/bootc.
+ExecStart=/usr/bin/python3 /usr/lib/signforge/wifi_setup.py
 # It waits for a person.
 TimeoutStartSec=infinity
 # Root, for NetworkManager's profiles and port 80, and it reads what a phone sends: nothing else of root's. As
-# device/bootc's, but its program is under /home here, so home is read only rather than hidden.
+# device/bootc's.
 NoNewPrivileges=yes
 PrivateTmp=yes
-ProtectHome=read-only
+ProtectHome=yes
 # After a crash too: no hotspot is left up, and the setup screen lets go of the panel.
 ExecStopPost=-/usr/bin/nmcli connection delete signforge-setup
 ExecStopPost=-/usr/bin/systemctl stop signforge-wifi-setup-screen.service
