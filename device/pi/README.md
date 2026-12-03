@@ -36,13 +36,15 @@ None of them waits for the network. The player is offline-first and plays its ca
 
 ## The Pi image
 
-A screen is set up by writing the Pi image to a card: `signforge-pi-<n>.img.xz`, from the GitHub release `device-os-<n>` (the newest full release is stable, prereleases are canaries; docs/ci.md, "Device OS images"). It is Raspberry Pi OS Lite 64-bit (Trixie) as Raspberry Pi builds it, so Raspberry Pi's kernel, firmware, GPU stack and Chromium, with one stage on top, `image/stage-signforge`, that does what the steps by hand below do:
+A screen can be set up by writing the Pi image to a card: `signforge-pi-<version>.img.xz`. It is Raspberry Pi OS Lite 64-bit (Trixie) as Raspberry Pi builds it, so Raspberry Pi's kernel, firmware, GPU stack and Chromium, with one stage on top, `image/stage-signforge`, that does what the steps by hand below do:
 - installs `packages`, and the image's own: Plymouth, and the Wi-Fi setup's `python3-qrcode` and `dnsmasq-base`;
 - lays out `~/signforge` as `scripts/deploy-pi.sh` does, for the user `kiosk` (UID 1000): the same programs and units (named for `kiosk`, not `alex`), the polkit rule, the player build as `players/0`, the release key and floor, and `kiosk.env` with the kiosk URL;
 - enables the three services, the Wi-Fi setup and `signforge-first-boot`;
 - adds the signage OS image's boot splash, the same files from `device/bootc/rootfs`, with `quiet splash plymouth.ignore-serial-consoles` in `cmdline.txt`.
 
 `kiosk` has a locked password and is not in `sudo`. pi-gen's first-boot rename, which asks for a user name on the screen, is off: a screen boots unattended.
+
+**Getting it.** The `Pi image` workflow (`.github/workflows/pi-image.yml`, docs/ci.md, "Pi image") builds it on every pull request that changes `device/pi/`, and by hand from Actions, "Pi image", "Run workflow" (or `gh workflow run pi-image.yml --ref <branch>`). Each run keeps the image as its artifact `signforge-pi-ci-<run number>` for 3 days: download it from the run's page, or with `gh run download <run id>`. It is not released anywhere. Its kiosk URL is the repository variable `SIGNFORGE_KIOSK_URL`, or else the placeholder, whose API is `api.example.com` and pairs with none.
 
 **Writing a card.** In Raspberry Pi Imager, choose "Use custom" and the `.img.xz`. Its OS customisation is the site's own: a user with an SSH key for access, the Wi-Fi network and country, the host name (`signforge` otherwise) and the time zone (UTC otherwise). The image holds none of them, nor any secret, so one file serves every site. With no customisation the screen still pairs and plays, and sets its Wi-Fi up from a phone, but nobody can log in to it.
 
@@ -57,19 +59,17 @@ pnpm install && pnpm build:player
 KIOSK_URL='http://127.0.0.1:8090/index.html?content=https://<api-host>/v1/device' ./device/pi/image/build.sh dev
 ```
 
-It fetches pi-gen at the commit pinned in `image/build.sh` and prints the image's path. A new pi-gen commit is a new Raspberry Pi OS base, so it changes only there. The packages come from Raspberry Pi's and Debian's archives as they are on the day, so two builds of one commit can differ. That is why promotion copies a canary's file and never rebuilds it.
+It fetches pi-gen at the commit pinned in `image/build.sh` and prints the image's path. A new pi-gen commit is a new Raspberry Pi OS base, so it changes only there. The packages come from Raspberry Pi's and Debian's archives as they are on the day, so two builds of one commit can differ. `sudo ./device/pi/image/check.sh <image>` then checks it loop-mounted on Linux, without booting it: the units run as `kiosk`, the polkit rule names `kiosk`, nothing names `alex`, the services are enabled, `kiosk`'s password is locked and it has no sudo, and the boot settings and player build are in place. CI runs the same check.
 
-**Before it is called ready**, it must be measured on the rig, since it is not the Pi everything here was measured on. What differs from the rig, set up by hand:
+**Not yet tested on a Pi.** No image has booted on real hardware yet: it is checked only loop-mounted (above). Before it is called ready it must be booted and measured on the rig, since it is not the Pi everything here was measured on. What differs from the rig, set up by hand:
 - **Chromium and the kernel** are the archive's on the day of the build: in a build on 2026-11-28, Chromium 156.0.8078.114 and kernel 6.18.60. The rig runs Chromium 156 too, its exact version and kernel not recorded here. Run the stress playlist (`bench.sh`) and the transitions (`isolate.py`) on it.
 - **The boot**: Plymouth in the initramfs, `quiet splash plymouth.ignore-serial-consoles`, and the kiosk ordered after `plymouth-quit.service`. Measure kernel start to first spot (`bench.py boot`) against the rig's 21 to 22 s, and see that the splash hands over to cage with no text and no hang.
 - **The Wi-Fi setup** is enabled. On a paired screen its unit is skipped; on an unpaired one with no network it holds the kiosk for 20 s first. Not yet run on a Pi's radio or with a phone.
 - **The first boot** reboots once, after `tune.sh`. Not yet tried with and without Imager's customisation.
 - **The user** is `kiosk`, with no sudo, not `alex`.
-- **The defaults** are pi-gen's with SignForge's config: `en_US.UTF-8`, a US keyboard, UTC, Wi-Fi country `US` (`SIGNFORGE_WIFI_COUNTRY`), until Imager sets them.
+- **The defaults** are pi-gen's with SignForge's config: `en_US.UTF-8`, a US keyboard, UTC, Wi-Fi country `US` (`WPA_COUNTRY` to `build.sh`), until Imager sets them.
 - **`hdmi_enable_4kp60=1`** is added to `config.txt`, as on the rig; Raspberry Pi OS's own leaves it out. Check `vcgencmd measure_clock v3d` reads 550 MHz.
 - **Not in it**: the soak logger and the boot probe are installed, as by `deploy-pi.sh`, but not enabled; the opt-in ARM overclock is not applied.
-
-**What the security scan sees** (docs/ci.md, "Security scans"). grype matches the image's packages against Debian 13, Chromium included, as Debian's version of the same build. It sees nothing of Raspberry Pi's kernel and firmware, which Debian's data does not cover.
 
 ## Setting up a Pi by hand
 
