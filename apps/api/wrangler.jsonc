@@ -5,6 +5,8 @@
   // so a bare `wrangler deploy` (or `wrangler dev`) fails with "Missing entry-point" instead of
   // shipping dev settings (the known dev auth secret, sign-in codes in the log) or an empty Worker.
   // Local work opts in with `--env dev`; the package scripts and vitest.config.ts do.
+  // demo and prod hold the deployment's own values as "${...}" placeholders, which Wrangler does not read: a deploy
+  // renders this file with them first (scripts/render-wrangler.ts, docs/self-hosting.md) and passes it with --config.
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
@@ -111,9 +113,9 @@
         "PLAYER_RELEASE_PUBLIC_KEY": "MCowBQYDK2VwAyEAwCkrMWF7x/CTowuvNj/Nf1gY+pzpogvDKvv1JMlgfks=",
         "ENVIRONMENT": "demo",
         "BUILD_VERSION": "dev",
-        "EMAIL_FROM": "SignForge <no-reply@alexrobinett.dev>",
-        "CMS_ORIGIN": "https://demo.signforge.alexrobinett.dev",
-        "R2_S3_ENDPOINT": "https://30e327dbb4fcf68bf6605f549d9b6198.r2.cloudflarestorage.com",
+        "EMAIL_FROM": "${EMAIL_FROM}",
+        "CMS_ORIGIN": "https://${CMS_HOSTNAME}",
+        "R2_S3_ENDPOINT": "https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com",
         "R2_BUCKET_NAME": "signforge-demo",
         "AGENT_CALLS_DATASET": "signforge_agent_calls_demo",
         // The demo's real-feed test: every shown story gets its photo. Past what six feeds polling hourly can bring in a
@@ -178,7 +180,7 @@
         {
           "binding": "DB",
           "database_name": "signforge-demo",
-          "database_id": "ba1469f4-9efc-4bea-bb76-9c53c0ae6238",
+          "database_id": "${D1_DATABASE_ID}",
           "migrations_dir": "../../packages/db/migrations"
         }
       ],
@@ -191,7 +193,10 @@
       "vars": {
         "ENVIRONMENT": "prod",
         "BUILD_VERSION": "dev",
-        "EMAIL_FROM": "SignForge <no-reply@signforge.invalid>",
+        "EMAIL_FROM": "${EMAIL_FROM}",
+        "CMS_ORIGIN": "https://${CMS_HOSTNAME}",
+        "R2_S3_ENDPOINT": "https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com",
+        "R2_BUCKET_NAME": "signforge-prod",
         "AGENT_CALLS_DATASET": "signforge_agent_calls_prod",
         // No release key yet: prod takes no player release until it has one (`/v1/player-releases` answers 404).
         "PLAYER_RELEASE_PUBLIC_KEY": "",
@@ -249,12 +254,11 @@
       },
       "images": { "binding": "IMAGES" },
       "triggers": { "crons": ["* * * * *", "*/5 * * * *"] },
-      // Placeholder id until the database exists: `pnpm --filter @signforge/api check:deploy prod` refuses a deploy while it is.
       "d1_databases": [
         {
           "binding": "DB",
           "database_name": "signforge-prod",
-          "database_id": "00000000-0000-0000-0000-000000000000",
+          "database_id": "${D1_DATABASE_ID}",
           "migrations_dir": "../../packages/db/migrations"
         }
       ],

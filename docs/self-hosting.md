@@ -1,6 +1,6 @@
 # Hosting your own SignForge
 
-What it takes to run SignForge on your own Cloudflare account, with your own screens, as the code stands on 2026-12-02. It is written from the code, and it marks the places that are tied to the owner's deployment and must be edited by hand ([Not ready yet](#not-ready-yet)). [#758](https://github.com/alexrobinett/Signforge2/issues/758) tracks closing those gaps.
+What it takes to run SignForge on your own Cloudflare account, with your own screens, as the code stands on 2026-12-02. It is written from the code. A deployment's own values (account, database, hostname, sender) are not in the repository: you set them as variables, in a `.env` locally or as repository variables and secrets in CI, and nothing tracked is edited ([Your values](#your-values)). What is still tied to the owner's deployment is in [Not ready yet](#not-ready-yet); [#758](https://github.com/alexrobinett/Signforge2/issues/758) tracks closing it.
 
 **Self-hosting means your own Cloudflare account.** That is the supported way to host SignForge; there is no other target.
 
@@ -16,7 +16,7 @@ What it takes to run SignForge on your own Cloudflare account, with your own scr
 
 ## The pieces
 
-Three Workers, each with its Wrangler config. The API and CMS have three environments: `dev` (local only, never deployed), `demo` (the owner's public demo) and `prod` (not yet deployed; it holds placeholders). A new deployment fits `prod` best: give it your own values, as below.
+Three Workers, each with its Wrangler config. The API and CMS have three environments: `dev` (local only, never deployed), `demo` (the owner's public demo) and `prod` (not yet deployed). A new deployment fits `prod` best: it takes your values as below, and its resource names and budgets are for an account of its own.
 
 | Worker (prod name) | Config | What it is |
 | --- | --- | --- |
@@ -28,20 +28,20 @@ The API's bindings, in `env.prod` of `apps/api/wrangler.jsonc`:
 
 | Binding | Kind | Resource to create |
 | --- | --- | --- |
-| `DB` | D1 | `signforge-prod`; its id goes in `database_id` (a placeholder today). Migrations in `packages/db/migrations`. |
+| `DB` | D1 | `signforge-prod`; its id is the variable `D1_DATABASE_ID`. Migrations in `packages/db/migrations`. |
 | `BLOBS` | R2 | `signforge-prod`: assets, template bundles, manifests, feed photos. Needs a CORS rule and a lifecycle rule (below). |
 | `PLAYER_RELEASES` | R2 | `signforge-releases-prod`: signed player releases. |
 | `SCREENS`, `AGENT_GRANTS`, `ORGS` | Durable Objects | None to create: the classes are in the Worker, with their migrations (`v1` to `v3`). |
 | `PUBLISH_NOTICES`, `FEED_IMAGES` | Queues (producer and consumer) | `signforge-publish-notices-prod`, `signforge-feed-images-prod`. |
 | `IMAGES` | Images | None to create. Transformations count against the account's monthly allowance ([Images budget](#images-and-queues-budgets)). |
-| `EMAIL` | Email Sending | A sending domain on the account that matches `EMAIL_FROM`. |
+| `EMAIL` | Email Sending | A sending domain on the account that matches the variable `EMAIL_FROM`. |
 | `AGENT_CALLS` | Analytics Engine | Dataset `signforge_agent_calls_prod`; Cloudflare creates it on the first write. |
 | `PAIR_START_LIMIT` and ten more `*_LIMIT` | Rate limiting | None to create: each has its own `namespace_id` in the config. |
 | `TEMPLATE_CHECK` | Service binding | The `signforge-template-check` Worker, deployed first. |
 
 It also has two Cron Triggers (`* * * * *` and `*/5 * * * *`: the data-source poller, cleanup, offline alerts).
 
-The CMS binds only `API`, the API Worker of the same environment.
+The CMS binds only `API`, the API Worker of the same environment, and has one route: your `CMS_HOSTNAME` as a custom domain.
 
 ### R2 rules
 
@@ -84,16 +84,16 @@ Make each with `openssl rand -base64 32`.
 
 The built-in agent has no server-side model key: each org saves its own in the CMS. `ANTHROPIC_BASE_URL`, `GEOCODING_URL`, `FEED_STUB_URL` and `LOCAL_S3_ORIGIN` are for dev and tests only.
 
-**API vars** (in `env.prod.vars`):
+**API vars** (in `env.prod.vars`; four are rendered from [your values](#your-values)):
 
 | Name | Value |
 | --- | --- |
 | `ENVIRONMENT` | `prod` (anything but `dev` requires the secrets above). |
 | `BUILD_VERSION` | Set at deploy to the commit (`--var "BUILD_VERSION:$(git rev-parse --short HEAD)"`). |
-| `EMAIL_FROM` | Your sender, `SignForge <no-reply@your-domain>`. Prod's is `signforge.invalid` today. |
-| `CMS_ORIGIN` | `https://<your CMS hostname>`: trusted for sign-in, and where invitation links point. Not in prod yet: add it. |
-| `R2_S3_ENDPOINT` | `https://<your account id>.r2.cloudflarestorage.com`. Not in prod yet: add it. |
-| `R2_BUCKET_NAME` | The bucket bound as `BLOBS`. Not in prod yet: add it. |
+| `EMAIL_FROM` | The variable `EMAIL_FROM`: your sender, `SignForge <no-reply@your-domain>`. |
+| `CMS_ORIGIN` | `https://` and the variable `CMS_HOSTNAME`: trusted for sign-in, and where invitation links point. |
+| `R2_S3_ENDPOINT` | `https://<CLOUDFLARE_ACCOUNT_ID>.r2.cloudflarestorage.com`. |
+| `R2_BUCKET_NAME` | `signforge-prod`, the bucket bound as `BLOBS`. Bucket names are per account, so it stays. |
 | `AGENT_CALLS_DATASET` | The Analytics Engine dataset's name. |
 | `PLAYER_RELEASE_PUBLIC_KEY` | Your release key, base64 SPKI DER (the `.pub` PEM's body on one line). Empty in prod: no releases. |
 | `FEED_PHOTOS_ORG_DAILY`, `FEED_PHOTOS_SOURCE_DAILY`, `FEED_PHOTOS_QUEUE_DAILY`, `IMAGES_MONTHLY_TRANSFORMS` | Optional budgets; the defaults are in `env.d.ts`. |
@@ -103,17 +103,34 @@ The built-in agent has no server-side model key: each org saves its own in the C
 
 **CMS:** the var `ENVIRONMENT` only. No secrets.
 
-**GitHub Actions**, if you deploy from your fork as `.github/workflows/deploy-demo.yml` does ([docs/ci.md](ci.md#deploying)): the repository secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts, Containers, D1, R2 and Queues edit), `CLOUDFLARE_ACCOUNT_ID`, and optionally the API's `ADMIN_TOKEN` as `SF_DEMO_ADMIN_TOKEN` to seed templates. Player releases need the `player-release` environment ([docs/ci.md](ci.md#player-releases)). Images use the variable `SIGNFORGE_KIOSK_URL`.
+**GitHub Actions**, if you deploy from your fork with `.github/workflows/deploy-demo.yml` ([docs/ci.md](ci.md#deploying)): [your values](#your-values) as repository secrets (`CLOUDFLARE_API_TOKEN` with Workers Scripts, Containers, D1, R2 and Queues edit; `CLOUDFLARE_ACCOUNT_ID`) and repository variables (`D1_DATABASE_ID`, `CMS_HOSTNAME`, `EMAIL_FROM`, `WORKERS_DEV_SUBDOMAIN`), and optionally the API's `ADMIN_TOKEN` as the secret `SF_DEMO_ADMIN_TOKEN` to seed templates. The workflow deploys the `demo` environment. Player releases need the `player-release` environment ([docs/ci.md](ci.md#player-releases)). Images use the variable `SIGNFORGE_KIOSK_URL`.
+
+## Your values
+
+Wrangler reads no variables inside its config, so the tracked configs hold `"${NAME}"` placeholders where a deployment's own values go, in the API's and CMS's `demo` and `prod` environments. Before a deploy, `pnpm render:wrangler <config> <output>` (`scripts/render-wrangler.ts`) writes a copy with each placeholder replaced by that environment variable, and Wrangler is given the copy with `--config`. It refuses while any is unset. `dev` has none, so local work needs no setup.
+
+`.env.example` lists the variables with what each is. Copy it to `.env` (git ignores it), fill it in, and export it in the shell you deploy from: `set -a; . ./.env; set +a`.
+
+| Variable | Goes into |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | The account Wrangler deploys to, and the API's `R2_S3_ENDPOINT`. |
+| `CLOUDFLARE_API_TOKEN` | Wrangler's credential; locally `wrangler login` does instead. |
+| `D1_DATABASE_ID` | The API's `DB` binding. |
+| `CMS_HOSTNAME` | The CMS's custom-domain route, and the API's `CMS_ORIGIN`. |
+| `EMAIL_FROM` | The API's `EMAIL_FROM`. |
+| `WORKERS_DEV_SUBDOMAIN` | The address templates are seeded through, `signforge-api-<env>.<it>.workers.dev`. |
+
+The rendered API config is `apps/api/wrangler.deploy.jsonc`, written beside the tracked one so its paths resolve, and gitignored. The CMS's build writes its own config, `apps/cms/dist/server/wrangler.json`, from `apps/cms/wrangler.jsonc` with the placeholder still in it, so that file is rendered in place after the build.
 
 ## Order of setup
 
-`deploy-demo.yml` is the reference: template check, migrations, API, player and CMS, then templates. Nothing below has been run against a fresh account; it is the workflow's order with the resources it assumes already exist. Run from the repository root after `pnpm install`, with `CLOUDFLARE_ACCOUNT_ID` set or Wrangler logged in.
+`deploy-demo.yml` is the reference: template check, migrations, API, player and CMS, then templates. Nothing below has been run against a fresh account; it is the workflow's order with the resources it assumes already exist. Run from the repository root after `pnpm install`.
 
-1. **Edit the configs** for your account ([Not ready yet](#not-ready-yet)): in `apps/api/wrangler.jsonc` `env.prod`, the vars above; in `apps/cms/wrangler.jsonc` `env.prod`, a route for your hostname, as demo's: `"routes": [{ "pattern": "<your hostname>", "custom_domain": true }]`.
+1. **Set your values:** `cp .env.example .env`, fill in all but `D1_DATABASE_ID`, and `set -a; . ./.env; set +a` ([Your values](#your-values)).
 2. **Create the resources**, from `apps/api`:
 
    ```sh
-   pnpm exec wrangler d1 create signforge-prod          # put its id in env.prod's d1_databases
+   pnpm exec wrangler d1 create signforge-prod          # its id is D1_DATABASE_ID: put it in .env and export again
    pnpm exec wrangler r2 bucket create signforge-prod
    pnpm exec wrangler r2 bucket create signforge-releases-prod
    pnpm exec wrangler queues create signforge-publish-notices-prod
@@ -121,22 +138,23 @@ The built-in agent has no server-side model key: each org saves its own in the C
    ```
 
    Then the bucket's CORS and lifecycle rules and the R2 API token ([R2 rules](#r2-rules)), and Email Sending for your domain.
-3. **Check the config:** `pnpm --filter @signforge/api check:deploy prod` refuses while `database_id` is the placeholder.
+3. **Render the API's config:** `pnpm render:wrangler apps/api/wrangler.jsonc apps/api/wrangler.deploy.jsonc`.
 4. **Deploy the template check**, with Docker running (it builds and pushes the linux/amd64 image): `pnpm --filter @signforge/template-check exec wrangler deploy --env=""`.
-5. **Apply the migrations:** `pnpm --filter @signforge/api exec wrangler d1 migrations apply DB --remote --env prod`.
-6. **Deploy the API:** `pnpm --filter @signforge/api exec wrangler deploy --env prod --var "BUILD_VERSION:$(git rev-parse --short HEAD)"`. Then put its secrets ([Secrets](#secrets-and-variables)) before anyone uses it.
+5. **Apply the migrations:** `pnpm --filter @signforge/api exec wrangler d1 migrations apply DB --remote --config wrangler.deploy.jsonc --env prod`.
+6. **Deploy the API:** `pnpm --filter @signforge/api exec wrangler deploy --config wrangler.deploy.jsonc --env prod --var "BUILD_VERSION:$(git rev-parse --short HEAD)"`. Then put its secrets ([Secrets](#secrets-and-variables)) before anyone uses it.
 7. **Build the player and deploy the CMS** (the CMS serves the player build as its test screen):
 
    ```sh
    pnpm build:player
    CLOUDFLARE_ENV=prod pnpm --filter @signforge/cms build
+   pnpm render:wrangler apps/cms/dist/server/wrangler.json apps/cms/dist/server/wrangler.json
    pnpm --filter @signforge/cms exec wrangler deploy --config dist/server/wrangler.json
    ```
 
-8. **Seed the base templates and brand fonts** through the API's own `workers.dev` address (the CMS does not forward `/admin`): `SF_ADMIN_TOKEN=<ADMIN_TOKEN> pnpm seed:templates --api https://signforge-api-prod.<your subdomain>.workers.dev`.
+8. **Seed the base templates and brand fonts** through the API's own `workers.dev` address (the CMS does not forward `/admin`): `SF_ADMIN_TOKEN=<ADMIN_TOKEN> pnpm seed:templates --api "https://signforge-api-prod.$WORKERS_DEV_SUBDOMAIN.workers.dev"`.
 9. **Sign in** at your hostname with an emailed code, create an org, and open a test screen from the Screens page. Anyone who can reach the hostname can sign up: there is no invite-only switch.
 
-Later deploys repeat steps 4 to 8; migrations are applied before the API that needs them.
+Later deploys repeat steps 3 to 8; migrations are applied before the API that needs them.
 
 ## Screens
 
@@ -148,7 +166,7 @@ A screen opens its player at `http://127.0.0.1:8090/index.html?content=https://<
 - Pi image (`device/pi/image/build.sh`): `KIOSK_URL` at build time, or in CI the repository variable `SIGNFORGE_KIOSK_URL` (`.github/workflows/pi-image.yml`). Unset, it is the placeholder `https://api.example.com/v1/device`, which pairs with nothing. It is written to `~/signforge/kiosk.env` on the card.
 - Signage OS (`device/bootc`): the build argument `KIOSK_URL` (`Containerfile`), from `SIGNFORGE_KIOSK_URL` in CI (`device-os.yml`), with the same placeholder. It lands in `/etc/signage/config.env`, which can also be edited on one device over SSH ([device/bootc/README.md](../device/bootc/README.md#the-url-and-the-pairing)).
 
-**The OS update channel** (signage OS only). Devices update nightly from the image tag they were installed from (`bootc-fetch-apply-updates.timer`). `device/bootc/build-iso.sh` installs `ghcr.io/alexrobinett/signforge-os:stable` unless given another image. A device installed from the owner's tag runs the owner's builds from then on: the owner's OS and player build, the owner's release key, and the owner's kiosk URL unless you edited `/etc/signage/config.env` on it, an edit bootc keeps across updates. To have your own channel, run `device-os.yml` in your fork: it pushes to `ghcr.io/<your account>/signforge-os` (`:canary`, then `:stable` when promoted), which must be public or each device needs a pull secret. Then pass that image to `build-iso.sh`. A Pi has no OS channel: it stays on the image it was written with ([device/pi/README.md](../device/pi/README.md#the-pi-image)).
+**The OS update channel** (signage OS only). Devices update nightly from the image tag they were installed from (`bootc-fetch-apply-updates.timer`). `device/bootc/build-iso.sh` installs `IMAGE`, by default `ghcr.io/<owner>/signforge-os:stable` with `<owner>` the owner of the checkout's GitHub `origin`: a clone of the owner's repository installs the owner's channel. A device installed from the owner's tag runs the owner's builds from then on: the owner's OS and player build, the owner's release key, and the owner's kiosk URL unless you edited `/etc/signage/config.env` on it, an edit bootc keeps across updates. To have your own channel, run `device-os.yml` in your fork: it pushes to `ghcr.io/<your account>/signforge-os` (`:canary`, then `:stable` when promoted), which must be public or each device needs a pull secret. Then build the installer from your fork's checkout, or pass your image as `IMAGE`. A Pi has no OS channel: it stays on the image it was written with ([device/pi/README.md](../device/pi/README.md#the-pi-image)).
 
 **The player release key.** Between OS images, the supervisor updates the player itself: it polls `/v1/device/player-release` on the API it is paired with, and installs a release only if its manifest verifies against the key the screen shipped with, `device/pi/player-release.pub` (both images copy it in), and its number is above `device/pi/player-release.floor` (now 3). The API takes a release only if it verifies against its `PLAYER_RELEASE_PUBLIC_KEY`. So:
 - **Keep the owner's key** and your screens never take a player update: your API cannot hold releases signed by a key you do not have (leave `PLAYER_RELEASE_PUBLIC_KEY` empty and it serves none). The player is whatever the image carried, until you write a new image.
@@ -158,22 +176,17 @@ A Pi set up by hand with `scripts/deploy-pi.sh` takes the `.pub` and floor from 
 
 ## Not ready yet
 
-Every place tied to the owner's deployment that a self-hoster edits by hand today:
+What is still the owner's, or still needs a self-hoster's hand:
 
-- **CMS hostname:** `demo.signforge.alexrobinett.dev`, the `demo` route in `apps/cms/wrangler.jsonc`; prod has no route.
-- **API `demo` vars** in `apps/api/wrangler.jsonc`: `CMS_ORIGIN` (that hostname), `R2_S3_ENDPOINT` (the owner's account id), `EMAIL_FROM` (the owner's domain), `R2_BUCKET_NAME`. Prod lacks the first three and four and has `EMAIL_FROM` on `signforge.invalid`.
-- **Resource names and ids:** the D1 database ids (demo's is the owner's; prod's a placeholder), and the D1, R2, Queues and Analytics Engine names with `-demo` and `-prod` suffixes. The names can stay as they are on a new account; the ids cannot.
-- **Worker names:** `signforge-api-*`, `signforge-cms-*` and `signforge-template-check`, which the service bindings name. They can stay on a new account.
-- **`.github/workflows/deploy-demo.yml`:** deploys `demo` only, and seeds through `https://signforge-api-demo.signforge-spike-m3-platform.workers.dev`, the owner's `workers.dev` subdomain. A fork's copy must name its own environment and address.
-- **Player release key:** `device/pi/player-release.pub` and the `demo` `PLAYER_RELEASE_PUBLIC_KEY` are the owner's; `player-release.floor` follows the owner's release numbers.
-- **Signage OS channel:** `ghcr.io/alexrobinett/signforge-os` is the default image in `device/bootc/build-iso.sh` and the tag in `device/bootc/README.md`. The workflows already use the repository's owner (`ghcr.io/<owner>/signforge-os`).
+- **The deploy workflow deploys `demo`:** `.github/workflows/deploy-demo.yml` names the environment, so a fork's run makes `signforge-*-demo` Workers on its account, with demo's budgets and release key. Deploying `prod` from CI needs a copy of the workflow.
+- **Resource and Worker names:** the D1, R2, Queues and Analytics Engine names with `-demo` and `-prod` suffixes, and `signforge-api-*`, `signforge-cms-*` and `signforge-template-check`, which the service bindings name. All are per account, so they can stay as they are on a new one.
+- **Player release key:** `device/pi/player-release.pub` and the `demo` `PLAYER_RELEASE_PUBLIC_KEY` are the owner's; `player-release.floor` follows the owner's release numbers ([Screens](#screens)).
 - **Kiosk URL:** the images are built with one server address; there is no setup step that asks for it, and no per-org server setting, so each self-hoster builds their own images (#762).
 - **Images and Queues budgets:** demo's and prod's shares of one account's allowances, set for the owner's account.
-- **Docs** name the owner's demo host and buckets as the examples: `docs/ci.md`, `apps/cms/README.md`.
 
 ## Not verified
 
-- That these steps bring up a working deployment on a fresh account: they follow `deploy-demo.yml` and the configs, and nothing was deployed for this page.
+- That these steps bring up a working deployment on a fresh account: they follow `deploy-demo.yml` and the configs, and nothing was deployed for this page. Rendering with the owner's values was checked to give the same `demo` configs as before the values moved out, and `wrangler deploy --dry-run` to take them.
 - Whether `wrangler deploy` of the API fails when `signforge-template-check` does not exist yet; the workflow deploys it first.
 - Which Cloudflare plan the owner's account is on: parts of [docs/backend-plan.md](backend-plan.md) say Free, while the Container needs Workers Paid.
 - What Email Sending needs set up for a domain: that is Cloudflare's process, not in this repository.

@@ -24,9 +24,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     # No `environment:`: environments in a private repository need GitHub Pro (see "Required status check"); the secrets are repository secrets.
+    # The deployment's own values are repository variables and secrets (.env.example says what each is), rendered into the configs.
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+      CMS_HOSTNAME: ${{ vars.CMS_HOSTNAME }}
+      EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+      WORKERS_DEV_SUBDOMAIN: ${{ vars.WORKERS_DEV_SUBDOMAIN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,14 +53,17 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      - name: Render the API's deploy config
+        run: pnpm render:wrangler apps/api/wrangler.jsonc apps/api/wrangler.deploy.jsonc
+
       - name: Deploy template-check
         run: pnpm --filter @signforge/template-check exec wrangler deploy --env=""
 
       - name: Apply D1 migrations (demo)
-        run: pnpm --filter @signforge/api exec wrangler d1 migrations apply DB --remote --env demo
+        run: pnpm --filter @signforge/api exec wrangler d1 migrations apply DB --remote --config wrangler.deploy.jsonc --env demo
 
       - name: Deploy API (demo)
-        run: pnpm --filter @signforge/api exec wrangler deploy --env demo --var "BUILD_VERSION:$(git rev-parse --short HEAD)"
+        run: pnpm --filter @signforge/api exec wrangler deploy --config wrangler.deploy.jsonc --env demo --var "BUILD_VERSION:$(git rev-parse --short HEAD)"
 
       - name: Build player
         run: pnpm build:player
@@ -65,15 +73,18 @@ jobs:
           CLOUDFLARE_ENV: demo
         run: pnpm --filter @signforge/cms build
 
+      # The build's config carries the route's placeholder; rendered in place.
       - name: Deploy CMS (demo)
-        run: pnpm --filter @signforge/cms exec wrangler deploy --config dist/server/wrangler.json
+        run: |
+          pnpm render:wrangler apps/cms/dist/server/wrangler.json apps/cms/dist/server/wrangler.json
+          pnpm --filter @signforge/cms exec wrangler deploy --config dist/server/wrangler.json
 
       - name: Seed base templates (demo)
         env:
           SF_ADMIN_TOKEN: ${{ secrets.SF_DEMO_ADMIN_TOKEN }}
         run: |
           if [ -n "$SF_ADMIN_TOKEN" ]; then
-            pnpm seed:templates --api https://signforge-api-demo.signforge-spike-m3-platform.workers.dev
+            pnpm seed:templates --api "https://signforge-api-demo.$WORKERS_DEV_SUBDOMAIN.workers.dev"
           else
             echo "SF_DEMO_ADMIN_TOKEN not set; skipping template seed."
           fi
