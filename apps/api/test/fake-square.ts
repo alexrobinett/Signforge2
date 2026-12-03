@@ -8,7 +8,7 @@
  * Square signs it.
  *
  * Square does not document the error code its token endpoint gives a revoked refresh token: this one answers
- * `ACCESS_TOKEN_REVOKED`, and the live sandbox run checks it.
+ * `ACCESS_TOKEN_REVOKED` unless told another (`refusesRevokedRefreshWith`), and the live sandbox run checks it.
  */
 import { SQUARE_VERSION } from '../src/connectors/square';
 
@@ -35,6 +35,7 @@ export function fakeSquare({ now }: { now: () => number }) {
   const failing = new Set<string>();
   /** Every request Square got: its path, for the token endpoint its grant type, for a revoke whether one token only. */
   const requests: { path: string; grantType?: string; onlyToken?: boolean }[] = [];
+  let revokedRefresh = 'ACCESS_TOKEN_REVOKED';
   const catalog = [
     {
       type: 'ITEM',
@@ -78,6 +79,12 @@ export function fakeSquare({ now }: { now: () => number }) {
     return json({ access_token: access, token_type: 'bearer', expires_at: new Date(expiresAt).toISOString(), merchant_id: MERCHANT, refresh_token: refresh });
   };
 
+  /** Every token the seller granted this application. */
+  const revokeAll = () => {
+    for (const t of accessTokens.values()) t.live = false;
+    for (const t of refreshTokens.keys()) refreshTokens.set(t, false);
+  };
+
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const req = new Request(input, init);
     const url = new URL(req.url);
@@ -98,7 +105,7 @@ export function fakeSquare({ now }: { now: () => number }) {
         return issue();
       }
       if (body.grant_type === 'refresh_token') {
-        if (!refreshTokens.get(String(body.refresh_token))) return refused(401, 'ACCESS_TOKEN_REVOKED');
+        if (!refreshTokens.get(String(body.refresh_token))) return refused(401, revokedRefresh);
         // The code flow's refresh token is reusable: the same one comes back.
         return issue(String(body.refresh_token));
       }
@@ -111,13 +118,13 @@ export function fakeSquare({ now }: { now: () => number }) {
         if (named) named.live = false;
         return json({ success: true });
       }
-      // Every token the seller granted this application.
-      for (const t of accessTokens.values()) t.live = false;
-      for (const t of refreshTokens.keys()) refreshTokens.set(t, false);
+      revokeAll();
       return json({ success: true });
     }
     const token = accessTokens.get(req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '');
-    if (!token?.live || token.expiresAt <= now()) return refused(401, 'ACCESS_TOKEN_EXPIRED');
+    if (!token) return refused(401, 'UNAUTHORIZED');
+    if (!token.live) return refused(401, 'ACCESS_TOKEN_REVOKED');
+    if (token.expiresAt <= now()) return refused(401, 'ACCESS_TOKEN_EXPIRED');
     if (url.pathname === '/v2/merchants/me') return json({ merchant: { id: MERCHANT, business_name: 'Corner Café', main_location_id: 'L1MAIN' } });
     if (url.pathname === '/v2/locations') return json({ locations });
     const location = locations.find((l) => url.pathname === `/v2/locations/${l.id}`);
@@ -165,6 +172,12 @@ export function fakeSquare({ now }: { now: () => number }) {
     },
     heal(path: string) {
       failing.delete(path);
+    },
+    /** The seller removes SignForge in Square's dashboard: every token it granted is revoked. */
+    removeApp: revokeAll,
+    /** The error code the token endpoint answers a revoked refresh token with. */
+    refusesRevokedRefreshWith(code: string) {
+      revokedRefresh = code;
     },
     /** Whether Square still takes `accessToken`. */
     takes: (accessToken: string) => accessTokens.get(accessToken)?.live === true,

@@ -146,19 +146,20 @@ export async function pollDataSources(env: Env, deps: Deps = {}): Promise<void> 
 /**
  * Poll `orgId`'s sources reading through `connectionId` now, for a webhook that says its account changed (#89), and nudge
  * the screens of each whose snapshot changed. They are leased first, as the cron's claim leases them; one leased or
- * within its gap is made due instead (`claimForConnection`).
+ * within its gap is made due instead (`claimForConnection`). Claimed before it returns: how many were, and their polls.
  */
-export async function pollNow(env: Env, orgId: string, connectionId: string, deps: Deps = {}): Promise<void> {
+export async function pollNow(env: Env, orgId: string, connectionId: string, deps: Deps = {}): Promise<{ claimed: number; done: Promise<void> }> {
   const now = deps.now ?? Date.now();
   const budget = photoBudget(env);
   const ids = await scoped(env.DB, orgId).dataSources.claimForConnection(connectionId, now, LEASE_MS);
-  await pollClaimed(
+  const done = pollClaimed(
     env,
     ids.map((id) => ({ orgId, id })),
     { ...deps, now },
     budget,
     true,
   );
+  return { claimed: ids.length, done };
 }
 
 async function pollClaimed(

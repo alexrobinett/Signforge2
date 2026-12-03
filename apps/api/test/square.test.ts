@@ -297,7 +297,8 @@ describe("a Menu board fed by a Square location, kept fresh by Square's webhooks
     expect(searches() - before).toBe(3);
     clock += 10_000;
     square.setCount('SCONE-R', 4);
-    expect(await hook(await signedEvent(HOOK_URL, KEY, event('inventory.count.updated', clock - 1_000)))).toEqual({ status: 200, body: { polled: 1 } });
+    // Within the gap: the source is made due, and polled by no one now.
+    expect(await hook(await signedEvent(HOOK_URL, KEY, event('inventory.count.updated', clock - 1_000)))).toEqual({ status: 200, body: { polled: 0 } });
     expect(searches() - before).toBe(3);
     expect(await board()).toEqual([expect.objectContaining({ name: 'Croissant' }), expect.objectContaining({ name: 'Scone', soldOut: true })]);
     // Due, so the cron's run once the gap ends reads the change.
@@ -332,7 +333,7 @@ describe("a Menu board fed by a Square location, kept fresh by Square's webhooks
     await searching;
     expect(await hook(await signedEvent(HOOK_URL, KEY, event('inventory.count.updated', clock)), clock + 1_000)).toEqual({
       status: 200,
-      body: { polled: 1 },
+      body: { polled: 0 },
     });
     release();
     await cron;
@@ -409,7 +410,7 @@ describe('two orgs connected to the same Square seller (#89)', () => {
     expect(square.takes(aToken)).toBe(false);
     expect(square.takes(await tokenOf(cb))).toBe(true);
 
-    await pollNow(env, cb.orgId, cb.connectionId, { now: clock, connectors });
+    await (await pollNow(env, cb.orgId, cb.connectionId, { now: clock, connectors })).done;
     const org = testScope(env.DB, cb.orgId);
     expect(await org.connections.get(cb.connectionId)).toMatchObject({ status: 'active', lastError: null });
     expect(await org.dataSources.get('menu')).toMatchObject({ failures: 0, lastError: null });
