@@ -105,11 +105,16 @@ describe('an import’s plan', () => {
       expect.arrayContaining([
         "Column orientation: a system label, set by the screen's settings.",
         'Column region: two columns are this key once lowercased. Keep one.',
-        'Column id: name, id and status are not labels.',
+        'Column id: name, id, status and screen_id are not labels.',
         expect.stringMatching(/^Column bad key: a label key is 1 to 63 lowercase/),
       ]),
     );
     expect(plan(`screen_id,region\nscr_1,${'x'.repeat(64)}\n`).problems).toEqual(['Row 2, region: a label value is at most 63 characters.']);
+  });
+
+  it('refuses a second screen_id column, whatever its case (#802), and says a refused column once, not its cells too', () => {
+    expect(plan('screen_id,SCREEN_ID,region\nscr_1,scr_1,north\n').problems).toEqual(['Column screen_id: name, id, status and screen_id are not labels.']);
+    expect(plan(`screen_id,sf.x\nscr_1,${'x'.repeat(64)}\nscr_2,a\n`).problems).toEqual(['Column sf.x: keys starting sf. are reserved.']);
   });
 
   it('needs a column that finds the screen', () => {

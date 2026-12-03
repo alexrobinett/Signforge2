@@ -71,6 +71,8 @@ describe('matching', () => {
   it('turns a typed key=value into a chip, and searches names, label values and group names', () => {
     expect(typedTerm(' Region = north ')).toEqual({ key: 'region', values: ['north'] });
     expect(typedTerm('north')).toBeUndefined();
+    // Only a key a label may have is a chip; any other is searched as typed (owner's decision, 2026-12-03).
+    for (const q of ['a.=north', 'a-=north', 'name=north', 'Screen_ID=scr_1', 'sf.x=1', 'bad key=x']) expect(typedTerm(q), q).toBeUndefined();
     expect(searchFinds(north, 'NORTH', [])).toBe(true);
     expect(searchFinds(kiosk, 'front', ['Front of house'])).toBe(true);
     expect(searchFinds(kiosk, 'north', [])).toBe(false);
