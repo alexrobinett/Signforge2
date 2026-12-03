@@ -230,11 +230,12 @@ const disconnect = defineTool({
   output: outputs.disconnect,
   example: { connectionId: 'con_example' },
   target: (input) => ({ kind: 'connection', id: input.connectionId }),
-  handler: async ({ org, input, write, services: { connectors } }) => {
+  handler: async ({ org, input, write, onCommit, services: { connectors } }) => {
     const row = await requireConnection(org, input.connectionId);
-    // Before the batch: a failed batch leaves the grant revoked, and the next poll marks it needs_reconnect.
-    if (row.credentialsSealed)
-      await connectors.revoke(row.provider, { orgId: org.orgId, id: row.id, externalId: row.externalId }, row.credentialsSealed, 'account');
+    // After the batch, once its credentials are deleted: of two connections to one account disconnecting at once, the
+    // later sees no other holder and revokes the whole authorization (#733). A failed batch revokes nothing.
+    const sealed = row.credentialsSealed;
+    if (sealed) onCommit(() => connectors.revoke(row.provider, { orgId: org.orgId, id: row.id, externalId: row.externalId }, sealed, 'account'));
     const dataSourceIds = (await org.dataSources.usingConnection(row.id)).map((d) => d.id);
     if (dataSourceIds.length) write(org.connections.stage.update(row, { status: 'disconnected', credentialsSealed: null, expiresAt: null, lastError: null }));
     else write(org.connections.stage.delete(row.id));

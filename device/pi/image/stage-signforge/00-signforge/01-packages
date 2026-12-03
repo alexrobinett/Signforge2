@@ -1,0 +1,4 @@
+# The image's own, beyond device/pi/packages (00-packages, which build.sh copies in): the boot splash, and the Wi-Fi
+# setup's QR code and the DHCP and DNS NetworkManager runs on its hotspot.
+plymouth
+python3-qrcode dnsmasq-base
