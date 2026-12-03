@@ -12,9 +12,9 @@
  *   one only says "read again", so one that is older than the newest taken has nothing to add: its change was made
  *   before that one's, which read after it. Square retries what is not answered 2xx for 24 hours, so a refused event is
  *   still answered 200 (`ignored`) and acts on nothing: the poll is the safety net.
- * - Then every active connection to the seller it names (`merchant_id`), in any org, polls its sources now, after the
- *   answer (Square wants one within 10 seconds), and the screens of each whose snapshot changed are nudged
- *   (../data/poller.ts `pollNow`).
+ * - Then every active connection to the seller it names (`merchant_id`), in any org, claims its sources before the
+ *   answer, which says how many (`polled`), and polls them after it (Square wants one within 10 seconds); the screens of
+ *   each whose snapshot changed are nudged (../data/poller.ts `pollNow`).
  */
 import { findConnections, scoped } from '@signforge/db';
 import { boundedBytes } from '../body';
@@ -44,8 +44,8 @@ interface Hooks {
   now: number;
   /** Runs after the answer: the Worker's `waitUntil`. */
   later: (work: Promise<unknown>) => void;
-  /** Poll `orgId`'s sources reading through `connectionId` now (`pollNow`). */
-  poll: (orgId: string, connectionId: string) => Promise<void>;
+  /** Claim `orgId`'s sources reading through `connectionId` and poll them (`pollNow`): how many it claimed, and the polls. */
+  poll: (orgId: string, connectionId: string) => Promise<{ claimed: number; done: Promise<void> }>;
 }
 
 export async function squareWebhook(env: Pick<Env, 'DB' | 'SQUARE_WEBHOOK_SIGNATURE_KEY'>, request: Request, { now, later, poll }: Hooks): Promise<Response> {
@@ -68,12 +68,15 @@ export async function squareWebhook(env: Pick<Env, 'DB' | 'SQUARE_WEBHOOK_SIGNAT
   if (!READ_AGAIN.has(type)) return answer(200, { ignored: 'type' });
   if (Math.abs(now - sentAt) > REPLAY_WINDOW_MS) return answer(200, { ignored: 'stale' });
 
-  const taken: { orgId: string; id: string }[] = [];
-  for (const c of await findConnections(env.DB, 'square', merchant_id)) if (await scoped(env.DB, c.orgId).connections.claimEvent(c.id, sentAt)) taken.push(c);
-  later(
-    Promise.allSettled(taken.map((c) => poll(c.orgId, c.id))).then((polls) => {
-      for (const p of polls) if (p.status === 'rejected') console.error("[square-webhook] a connection's sources could not be polled", p.reason);
-    }),
-  );
-  return answer(200, taken.length ? { polled: taken.length } : { ignored: 'replayed or unknown' });
+  let taken = 0;
+  let polled = 0;
+  for (const c of await findConnections(env.DB, 'square', merchant_id)) {
+    if (!(await scoped(env.DB, c.orgId).connections.claimEvent(c.id, sentAt))) continue;
+    taken++;
+    const { claimed, done } = await poll(c.orgId, c.id);
+    polled += claimed;
+    later(done.catch((e: unknown) => console.error("[square-webhook] a connection's sources could not be polled", e)));
+  }
+  // `polled` counts the sources claimed: one leased or within its gap is made due instead, and counts none.
+  return answer(200, taken ? { polled } : { ignored: 'replayed or unknown' });
 }

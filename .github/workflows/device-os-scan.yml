@@ -1,0 +1,103 @@
+# Scans the signage OS image's :canary and :stable weekly, since new CVEs land against images already published. When
+# one has a critical or high with a fix in Fedora's packages, it opens or updates that tag's issue labelled `security`.
+# The fix is a rebuild, which ships to screens: this workflow never starts one. docs/ci.md, "Device OS image".
+name: Device OS image scan
+
+on:
+  schedule:
+    - cron: "0 7 * * 1" # Mondays (UTC), after the daily CVE scan
+  workflow_dispatch:
+
+concurrency:
+  group: device-os-scan
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [canary, stable]
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/signforge-os
+      TAG: ${{ matrix.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # A tag never pushed (:stable before the first promotion) is skipped; any other failure fails the job.
+      - name: Resolve
+        id: resolve
+        run: |
+          image=${IMAGE,,}
+          if ! skopeo inspect --raw "docker://$image:$TAG" > manifest 2> err; then
+            if grep -q 'manifest unknown' err; then
+              echo "::notice::$image:$TAG does not exist yet"
+              exit 0
+            fi
+            cat err >&2
+            exit 1
+          fi
+          echo "digest=sha256:$(sha256sum manifest | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Install syft and grype
+        if: steps.resolve.outputs.digest != ''
+        run: |
+          ./device/release/tools.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Scan
+        if: steps.resolve.outputs.digest != ''
+        env:
+          DIGEST: ${{ steps.resolve.outputs.digest }}
+        run: ./device/release/scan.sh report "${IMAGE,,}@$DIGEST" scan >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.resolve.outputs.digest != ''
+        with:
+          name: signforge-os-${{ matrix.tag }}-scan
+          path: scan/
+      # One open issue per tag, found by its exact title: updated while findings remain, closed once a scan finds none.
+      - name: Issue
+        if: steps.resolve.outputs.digest != ''
+        env:
+          DIGEST: ${{ steps.resolve.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Signage OS image :$TAG has vulnerabilities a rebuild fixes"
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --label security --state open --limit 200 --json number,title \
+            | jq -r --arg title "$title" '[.[] | select(.title == $title)][0].number // empty')
+          ./device/release/scan.sh fixable scan/signforge-os.vulns.json > fixable.txt
+          count=$(wc -l < fixable.txt)
+          if [ "$count" -eq 0 ]; then
+            if [ -n "$number" ]; then
+              gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "The scan of \`$DIGEST\` on $(date -u +%F) found none: $RUN_URL"
+            fi
+            exit 0
+          fi
+          # An issue body holds at most 65,536 characters; the run's artifact has the whole report.
+          {
+            echo "The weekly scan of \`${IMAGE,,}:$TAG\` (\`$DIGEST\`) on $(date -u +%F) found $count critical or high vulnerabilities in Fedora's packages with a fix released. The run, with the full report and the SBOM as artifacts: $RUN_URL"
+            echo
+            echo "The fix is a rebuild of the image, which picks up Fedora's updated packages: a push to \`master\` that touches \`device/bootc/\`, or a manual run of \`device-os.yml\`. **A rebuild ships to screens**: those on \`:canary\` take it in their next nightly window, and \`:stable\` moves only when a canary is promoted. This scan starts no build. docs/ci.md, \"Device OS image\"."
+            echo
+            echo '```'
+            head -n 300 fixable.txt
+            if [ "$count" -gt 300 ]; then echo "… and $((count - 300)) more"; fi
+            echo '```'
+          } > body.md
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --repo "$GITHUB_REPOSITORY" --body-file body.md
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label security --body-file body.md
+          fi

@@ -1,0 +1,72 @@
+# Builds the Raspberry Pi 4 image (device/pi/image), checks it loop-mounted (device/pi/image/check.sh) and keeps it as
+# this run's artifact for a few days. It publishes nothing: no release, no registry. docs/ci.md, "Pi image".
+name: Pi image
+
+on:
+  pull_request:
+    paths:
+      - "device/pi/**"
+      - ".github/workflows/pi-image.yml"
+  workflow_dispatch:
+
+# A new push to a pull request makes the older build moot.
+concurrency:
+  group: pi-image-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    # pi-gen builds an arm64 root natively only.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      # No credential left in .git/config: the build runs the player's dependencies' install scripts and pi-gen's apt.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # As player-release.yml's build job.
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0, version from package.json's packageManager
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+      - run: pnpm install --frozen-lockfile
+      - name: Build the player
+        run: pnpm build:player
+      # pi-gen's work peaked at 12.4 GB in a local build.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Build the image
+        env:
+          # Unset, the placeholder in build.sh, whose API is api.example.com.
+          KIOSK_URL: ${{ vars.SIGNFORGE_KIOSK_URL }}
+        run: |
+          start=$SECONDS
+          img=$(./device/pi/image/build.sh "ci-$GITHUB_RUN_NUMBER" | tail -n 1)
+          echo "IMG=$img" >> "$GITHUB_ENV"
+          echo "Built $(basename "$img"), $(du -h "$img" | cut -f1), in $(((SECONDS - start) / 60)) min $(((SECONDS - start) % 60)) s" | tee -a "$GITHUB_STEP_SUMMARY"
+          sudo rm -rf device/pi/image/work
+          df -h /
+      - name: Check the image
+        run: |
+          {
+            echo '```'
+            sudo ./device/pi/image/check.sh "$IMG"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: signforge-pi-ci-${{ github.run_number }}
+          path: ${{ env.IMG }}
+          if-no-files-found: error
+          # Already xz.
+          compression-level: 0
+          retention-days: 3

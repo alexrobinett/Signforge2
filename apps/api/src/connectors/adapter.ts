@@ -35,13 +35,16 @@ export type ProviderErrorCode =
 
 /** A provider's refusal or failure. Its message is fixed text: never a token, never the provider's body. */
 export class ProviderError extends Error {
+  /** For `unauthorized`: the provider said the access token was revoked, not only refused (Square's `ACCESS_TOKEN_REVOKED`, #733). */
+  readonly revoked: boolean;
   constructor(
     readonly code: ProviderErrorCode,
     message: string,
-    options?: ErrorOptions,
+    options?: ErrorOptions & { revoked?: boolean },
   ) {
     super(message, options);
     this.name = 'ProviderError';
+    this.revoked = options?.revoked ?? false;
   }
 }
 
@@ -81,8 +84,11 @@ export interface ProviderAdapter {
     http: ProviderFetch,
     now: number,
   ): Promise<{ grant: Grant; account: string; externalId: string | null; scopes: string[] }>;
-  /** A fresh access token. A grant the provider refuses is `invalid_grant`. */
-  refresh(grant: Grant, http: ProviderFetch, now: number): Promise<Grant>;
+  /**
+   * A fresh access token. A grant the provider refuses is `invalid_grant`. `after`: the refusal of the access token
+   * that led to this refresh, when one did.
+   */
+  refresh(grant: Grant, http: ProviderFetch, now: number, after?: ProviderError): Promise<Grant>;
   /**
    * Revoke the grant at the provider. `token`: its access token only, where the provider can tell that from the
    * account's whole authorization (Square, #89), as another connection holds a grant from it; `account`: all of it.

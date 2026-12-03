@@ -105,7 +105,7 @@ export function connectorsFor(env: Env, deps: ConnectorDeps, redirectUri: string
       const adapter = deps.adapters.find((a) => a.provider === provider);
       const grant = await openGrant(env, connection, credentialsSealed);
       if (!adapter?.revoke || !grant) return;
-      const shared = reach === 'token' || (connection.externalId !== null && (await othersHoldGrant(env.DB, provider, connection.externalId, connection)));
+      const shared = reach === 'token' || (connection.externalId !== null && (await othersHoldGrant(env.DB, provider, connection.externalId)));
       try {
         await adapter.revoke(grant, providerFetch(adapter, deps.fetch), shared ? 'token' : 'account');
       } catch (e) {

@@ -72,9 +72,9 @@ export function reader(
     }
     return held;
   };
-  const refreshed = async (from: Held): Promise<Held> => {
+  const refreshed = async (from: Held, after?: ProviderError): Promise<Held> => {
     try {
-      const grant = await adapter.refresh(from.grant, http, now);
+      const grant = await adapter.refresh(from.grant, http, now, after);
       const resealed = await sealGrant(env, conn, grant);
       await org.connections.saveGrant(conn.id, from.sealed, { credentialsSealed: resealed, expiresAt: grant.expiresAt });
       return { grant, sealed: resealed };
@@ -106,7 +106,7 @@ export function reader(
       } catch (e) {
         if (!(e instanceof ProviderError && e.code === 'unauthorized')) throw e;
         // Refused before its time (revoked, or expired early): refresh once, over what was stored, and try once more.
-        const fresh = await share(`${conn.id}!`, () => refreshed(held));
+        const fresh = await share(`${conn.id}!`, () => refreshed(held, e));
         return use(fresh.grant);
       }
     },

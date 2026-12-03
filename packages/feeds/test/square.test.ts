@@ -5,15 +5,15 @@ import { FeedError, squareMenu } from '../src/index';
 // BatchRetrieveInventoryCounts answers.
 import cafe from './fixtures/square-cafe.json';
 
-// Menu board 1.6.0's items field (templates/menu-board/template.json), which this package may not import; the API's
+// Menu board 1.7.0's items field (templates/menu-board/template.json), which this package may not import; the API's
 // square.test.ts reads the real template end to end.
 const items: Extract<FieldDef, { type: 'list' }> = {
   type: 'list',
   label: 'Items',
   maxItems: 12,
   item: {
-    name: { type: 'text', label: 'Name', maxLength: 36 },
-    description: { type: 'text', label: 'Description', default: '', maxLength: 70 },
+    name: { type: 'text', label: 'Name', maxLength: 36, cut: true },
+    description: { type: 'text', label: 'Description', default: '', maxLength: 70, cut: true },
     price: { type: 'text', label: 'Price', maxLength: 10 },
     tag: { type: 'select', label: 'Tag', options: ['', 'New', 'Popular', 'Vegan', 'Spicy', 'Limited'], default: '' },
     soldOut: { type: 'boolean', label: 'Sold out', default: false },

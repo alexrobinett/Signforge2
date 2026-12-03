@@ -39,6 +39,7 @@ The programs and the player build are in the image, under `/usr`, and change onl
 
 ```
 /usr/lib/signforge/          supervisor.py, updater.py, player_web.py, wifi_setup.py, player-release.pub, player-release.floor
+/usr/libexec/signforge/cage  the kiosk's compositor, cage with cage-hdr.patch
 /usr/share/signforge/player/ the player build the image was made with; its content is a link to ~/signforge/content
 ```
 
@@ -91,7 +92,7 @@ A Pi holds its output at 1920x1080 60 Hz. A mini PC meets panels of any size, so
 The kiosk can drive a panel in HDR10: set `CAGE_HDR=1` in `/etc/signage/config.env` and `systemctl restart signforge-kiosk`. Off by default.
 
 Stock cage drives every output in SDR: it never turns on wlroots' colour management, so Chromium sees an SDR screen and tone-maps HDR video down. `cage-hdr.patch` adds what sway 1.12 does for HDR10:
-- it offers the Wayland colour-management protocol (`wp_color_manager_v1`), through which Chromium describes its surfaces' colour;
+- on wlroots' Vulkan renderer, it offers the Wayland colour-management protocol (`wp_color_manager_v1`), through which Chromium describes its surfaces' colour (the default renderer cannot convert colour, so cage offers it only with `CAGE_HDR=1`);
 - with `CAGE_HDR=1`, on an output whose EDID takes BT.2020 and PQ, it renders 10-bit and sets the output's image description to HDR10, which sends the panel the HDR metadata and the BT.2020 colorimetry;
 - HDR needs wlroots' Vulkan renderer, so `CAGE_HDR=1` selects it; a machine without Vulkan stays SDR on the default renderer, and a panel without HDR10 stays SDR.
 
@@ -130,7 +131,7 @@ Everything under `rootfs/` is copied into the image at the same path.
 ```
 device/bootc/
   Containerfile          the image
-  cage-hdr.patch         cage's HDR10 output and colour management, applied to its 0.3.1 release ([HDR](#hdr))
+  cage-hdr.patch         cage's HDR10 output and colour management, applied to its 0.3.1 release (see HDR)
   config.toml            the installer's kickstart (build-iso.sh fills in the SSH key, time zone and Wi-Fi)
   build-iso.sh           builds the USB installer
   rootfs/
@@ -206,7 +207,7 @@ An update applied while the site's network is down fails the check and rolls bac
 
 ## Channels
 
-CI pushes every build to `ghcr.io/alexrobinett/signforge-os:canary` and promotes a tested one to `:stable`. Move a device between them with:
+CI pushes every build to `ghcr.io/alexrobinett/signforge-os:canary` and promotes a tested one to `:stable`. Each build is scanned for vulnerabilities, a promotion fails while the image has a critical with a fix in a Fedora package, and both tags are scanned weekly (docs/ci.md, "Image scan"). Move a device between them with:
 
 ```sh
 sudo bootc switch ghcr.io/alexrobinett/signforge-os:canary   # or :stable
