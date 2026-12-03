@@ -5,5 +5,5 @@ import { defineConfig } from 'vitest/config';
 // over vitest.config.ts: it appends to `include`, so the unit tests would run here too.
 export default defineConfig({
   resolve: { alias: { '~': fileURLToPath(new URL('./src', import.meta.url)) } },
-  test: { include: ['oracles/**/*.oracle.ts'] },
+  test: { include: ['oracles/**/*.oracle.ts'], setupFiles: ['test/store-mocks.ts'] },
 });
