@@ -58,11 +58,11 @@ pnpm exec wrangler dev --ip 0.0.0.0 --port 8787 &
 cd ../..
 SF_ADMIN_TOKEN=$(sed -n 's/^ADMIN_TOKEN=//p' apps/api/.dev.vars) \
   pnpm exec tsx packages/cli/src/sf.ts push dist/content --screen scr_dqgym2fa5qkvfytqb5yyfzum --api http://127.0.0.1:8787
-ssh alex@signforge-pi.local 'umask 077; cat > ~/signforge/device.credential' < "$TMPDIR/cred.txt"
+ssh "$PI" 'umask 077; cat > ~/signforge/device.credential' < "$TMPDIR/cred.txt"
 pnpm build:player && sh scripts/deploy-pi.sh
 ```
 
-**Switching the Pi between local content and the API.** The Pi is left on local static content, so it does not break when the Mac sleeps. `~/signforge/kiosk.env.api` holds the API URL (`KIOSK_URL=http://127.0.0.1:8090/index.html?debug=1&poll=10&content=http://<the API's LAN address>:8787/v1/device`). To switch: `cp ~/signforge/kiosk.env ~/signforge/kiosk.env.static && cp ~/signforge/kiosk.env.api ~/signforge/kiosk.env && sudo systemctl restart signforge-kiosk`; back: copy `kiosk.env.static` over `kiosk.env` and restart. The credential is still installed.
+**Switching the Pi between local content and the API.** The Pi is left on local static content, so it does not break when the development machine sleeps. `~/signforge/kiosk.env.api` holds the API URL (`KIOSK_URL=http://127.0.0.1:8090/index.html?debug=1&poll=10&content=http://<the API's LAN address>:8787/v1/device`). To switch: `cp ~/signforge/kiosk.env ~/signforge/kiosk.env.static && cp ~/signforge/kiosk.env.api ~/signforge/kiosk.env && sudo systemctl restart signforge-kiosk`; back: copy `kiosk.env.static` over `kiosk.env` and restart. The credential is still installed.
 
 What happened, read from `__sf` (`sfstate.py`) and the wrangler log:
 - **Cold start from the API.** Player caches cleared, page reloaded: 18 of 18 files fetched from `/v1/device/blobs`, manifest `99d4ba31063fe3cd` active, the three data snapshots served by the API, 0 skipped. Every later poll (10 s) is `304`, preceded by a CORS preflight.

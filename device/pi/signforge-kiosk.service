@@ -12,7 +12,7 @@ Wants=signforge-player-web.service signforge-supervisor.service
 Conflicts=getty@tty1.service
 
 [Service]
-User=alex
+User=kiosk
 PAMName=login
 TTYPath=/dev/tty1
 TTYReset=yes
@@ -21,8 +21,8 @@ StandardInput=tty-fail
 UtmpIdentifier=tty1
 UtmpMode=user
 Environment=XDG_SESSION_TYPE=wayland
-EnvironmentFile=-/home/alex/signforge/kiosk.env
-ExecStart=/usr/bin/cage -s -- /home/alex/signforge/kiosk.sh
+EnvironmentFile=-/home/kiosk/signforge/kiosk.env
+ExecStart=/usr/bin/cage -s -- /home/kiosk/signforge/kiosk.sh
 Restart=always
 RestartSec=3
 

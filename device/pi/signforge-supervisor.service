@@ -4,8 +4,8 @@ Description=SignForge device supervisor (display power)
 Before=signforge-kiosk.service
 
 [Service]
-User=alex
-ExecStart=/usr/bin/python3 /home/alex/signforge/supervisor.py
+User=kiosk
+ExecStart=/usr/bin/python3 /home/kiosk/signforge/supervisor.py
 Restart=always
 RestartSec=10
 

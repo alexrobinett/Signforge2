@@ -1,6 +1,6 @@
 #!/bin/sh
 # Copy the built player, content, the supervisor and measuring tools to the N100 test rig and restart its kiosk.
-#   N100=signforge-n100 sh scripts/deploy-n100.sh [--content-only]
+#   N100=<user>@<host> sh scripts/deploy-n100.sh [--content-only]
 # The rig keeps its own kiosk unit and kiosk.sh (cage on the iGPU, device/n100/README.md). It runs the Pi's supervisor
 # and player-web with units of its own (device/n100/*.service), for its user, runtime directory and 4K60 mode.
 #
@@ -9,7 +9,7 @@
 # content is ~/signforge/content, linked inside each version. The first full run moves the old www/ there; running it
 # again changes nothing more. `--content-only` needs the new layout.
 set -e
-N100="${N100:-signforge-n100}"
+N100="${N100:?set N100 to the rig, as <user>@<host>}"
 cd "$(dirname "$0")/.."
 floor=$(cat device/pi/player-release.floor)
 case "$floor" in '' | *[!0-9]*) echo "device/pi/player-release.floor must be a whole number" >&2; exit 1 ;; esac

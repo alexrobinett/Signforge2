@@ -1,7 +1,7 @@
 [Unit]
 Description=SignForge Wi-Fi setup, for a screen with no network that was never paired
 # As device/bootc's. A paired screen plays what it holds while its network is down, and never shows a setup page over it.
-ConditionPathExists=!/home/alex/signforge/device.credential
+ConditionPathExists=!/home/kiosk/signforge/device.credential
 After=NetworkManager.service
 # The supervisor and the kiosk wait for it: the setup screen has the panel until the screen is online. When this
 # fails they start all the same.
@@ -9,7 +9,7 @@ Before=signforge-supervisor.service signforge-kiosk.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 /home/alex/signforge/wifi_setup.py
+ExecStart=/usr/bin/python3 /home/kiosk/signforge/wifi_setup.py
 # It waits for a person.
 TimeoutStartSec=infinity
 # Root, for NetworkManager's profiles and port 80, and it reads what a phone sends: nothing else of root's. As

@@ -3,8 +3,8 @@ Description=SignForge soak (development stand-in)
 After=network-online.target signforge-kiosk.service
 
 [Service]
-User=alex
-ExecStart=/usr/bin/python3 /home/alex/signforge/soak.py
+User=kiosk
+ExecStart=/usr/bin/python3 /home/kiosk/signforge/soak.py
 Restart=always
 RestartSec=10
 

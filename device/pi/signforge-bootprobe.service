@@ -5,8 +5,8 @@ After=local-fs.target
 
 [Service]
 Type=exec
-User=alex
-ExecStart=/usr/bin/python3 /home/alex/signforge/bench.py boot probe
+User=kiosk
+ExecStart=/usr/bin/python3 /home/kiosk/signforge/bench.py boot probe
 RemainAfterExit=no
 
 [Install]

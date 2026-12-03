@@ -5,7 +5,7 @@ Wants=signforge-spike-web.service
 Conflicts=getty@tty1.service
 
 [Service]
-User=alex
+User=kiosk
 PAMName=login
 TTYPath=/dev/tty1
 TTYReset=yes
@@ -14,8 +14,8 @@ StandardInput=tty-fail
 UtmpIdentifier=tty1
 UtmpMode=user
 Environment=XDG_SESSION_TYPE=wayland
-EnvironmentFile=-/home/alex/spike/kiosk.env
-ExecStart=/usr/bin/cage -s -- /home/alex/spike/kiosk.sh
+EnvironmentFile=-/home/kiosk/spike/kiosk.env
+ExecStart=/usr/bin/cage -s -- /home/kiosk/spike/kiosk.sh
 Restart=on-failure
 RestartSec=3
 

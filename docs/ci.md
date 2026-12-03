@@ -197,13 +197,13 @@ Required repository variables: `D1_DATABASE_ID`, `CMS_HOSTNAME`, `EMAIL_FROM` an
 
 `.github/workflows/cve-scan.yml` runs `pnpm audit --audit-level moderate` on the lockfile (no install), daily at 06:00 UTC, on every push to `master` that changes `pnpm-lock.yaml`, and by hand (`gh workflow run cve-scan.yml`). The run's page lists what it found. A report that does not parse fails the job, so a broken scan never reads as clean; findings do not fail it.
 
-When it finds advisories at moderate or above, it posts them to a T3 Code webhook task on the owner's Mac (secret `T3_CVE_WEBHOOK_URL`; whoever holds the URL can start the task). That task checks the run and the open pull requests labelled `security`, and if they do not already cover the findings it hands the fix to an agent on the agent devbox. The agent:
+When it finds advisories at moderate or above, it posts them to a T3 Code webhook task on a maintainer's machine (secret `T3_CVE_WEBHOOK_URL`; whoever holds the URL can start the task). That task checks the run and the open pull requests labelled `security`, and if they do not already cover the findings it hands the fix to an agent on the agent devbox. The agent:
 - updates within range first, then raises the parent, then adds a `pnpm.overrides` entry only if neither works;
 - runs lint, typecheck, knip, jscpd and the unit tests;
 - opens one pull request labelled `security`. It never merges and never deploys;
 - turns a fix that needs a breaking major version into an issue labelled `security` and `needs-triage`.
 
-T3 holds a request that arrives while the Mac is offline and runs it when the Mac is back, unless it is more than a day old; the next day's scan sends it again. This scan does not cover the signage OS image, whose Fedora packages are updated only when the image is rebuilt: it has its own scan ([Image scan](#image-scan)).
+T3 holds a request that arrives while that machine is offline and runs it when it is back, unless it is more than a day old; the next day's scan sends it again. This scan does not cover the signage OS image, whose Fedora packages are updated only when the image is rebuilt: it has its own scan ([Image scan](#image-scan)).
 
 ## Required status check
 
@@ -279,4 +279,4 @@ A scan step that fails, a registry or database download say, fails its job: a br
 
 `pi-image.yml` builds the Raspberry Pi 4 image ([device/pi/image](../device/pi/README.md#the-pi-image)) on an `ubuntu-24.04-arm` runner, since pi-gen builds an arm64 root natively only. It runs on a pull request that changes `device/pi/` or the workflow, and by hand (Actions, "Pi image", "Run workflow"). A newer push to the same pull request cancels the older run.
 
-It runs `pnpm build:player`, then `device/pi/image/build.sh ci-<run number>`, with the kiosk URL from the repository variable `SIGNFORGE_KIOSK_URL` when set, then `device/pi/image/check.sh` on the image, loop-mounted read only: the units run as `kiosk`, the polkit rule names `kiosk`, nothing names `alex`, the services are enabled, `kiosk`'s password is locked and it has no sudo. The build's time and size and the checks' lines are on the run's summary page. The image is kept as the run's artifact `signforge-pi-ci-<run number>` for 3 days. It publishes nothing and holds only a read token.
+It runs `pnpm build:player`, then `device/pi/image/build.sh ci-<run number>`, with the kiosk URL from the repository variable `SIGNFORGE_KIOSK_URL` when set, then `device/pi/image/check.sh` on the image, loop-mounted read only: the units run as `kiosk`, the polkit rule names `kiosk`, the services are enabled, `kiosk`'s password is locked and it has no sudo. The build's time and size and the checks' lines are on the run's summary page. The image is kept as the run's artifact `signforge-pi-ci-<run number>` for 3 days. It publishes nothing and holds only a read token.
