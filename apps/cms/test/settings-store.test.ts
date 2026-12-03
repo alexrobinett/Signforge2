@@ -284,11 +284,15 @@ describe('Settings save on change (#366)', () => {
     const provider = (version: number): Reply => ({ status: 200, body: { provider: { version } } });
     replies.push(first.promise, provider(3), provider(4));
     const store = settingsStore();
-    const one = store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: '', dailyTurnCeiling: '' }, 1);
+    const one = store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: '', dailyTurnCeiling: '' }, { version: 1, keySavedAt: 1 });
     // Chosen from the page as it was drawn, on version 1, while the first is on its way; and a third meanwhile: the
     // two waiting go one after the other, neither dropped.
-    const two = store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: 'big-1', dailyTurnCeiling: '' }, 1);
-    const three = store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: 'big-1', dailyTurnCeiling: '300' }, 1);
+    const two = store
+      .getState()
+      .saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: 'big-1', dailyTurnCeiling: '' }, { version: 1, keySavedAt: 1 });
+    const three = store
+      .getState()
+      .saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: 'big-1', dailyTurnCeiling: '300' }, { version: 1, keySavedAt: 1 });
     first.resolve(provider(2));
     await Promise.all([one, two, three]);
     expect(calls.map((c) => c.input)).toMatchObject([
@@ -296,6 +300,40 @@ describe('Settings save on change (#366)', () => {
       { capableModel: 'big-1', ifVersion: 2 },
       { dailyTurnCeiling: 300, ifVersion: 3 },
     ]);
+  });
+
+  it('a choice made on the version the first save made, while the second saves, follows the second: not a conflict (#756)', async () => {
+    const first = held<Reply>();
+    const second = held<Reply>();
+    const provider = (version: number): Reply => ({ status: 200, body: { provider: { version } } });
+    replies.push(first.promise, second.promise, provider(4));
+    const store = settingsStore();
+    const one = store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: '', dailyTurnCeiling: '' }, { version: 1, keySavedAt: 1 });
+    const two = store
+      .getState()
+      .saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: 'big-1', dailyTurnCeiling: '' }, { version: 1, keySavedAt: 1 });
+    first.resolve(provider(2));
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    // The first save's reload has drawn the page on version 2; the ceiling is left there while the second saves.
+    const three = store
+      .getState()
+      .saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: 'big-1', dailyTurnCeiling: '300' }, { version: 2, keySavedAt: 1 });
+    second.resolve(provider(3));
+    await Promise.all([one, two, three]);
+    expect(calls.map((c) => c.input)).toMatchObject([{ ifVersion: 1 }, { ifVersion: 2 }, { dailyTurnCeiling: 300, ifVersion: 3 }]);
+  });
+
+  it("a version another owner's new key reached is theirs, though this tab once made the same number (review of #757)", async () => {
+    const provider = (version: number): Reply => ({ status: 200, body: { provider: { version } } });
+    replies.push(provider(2), provider(3), provider(3));
+    const store = settingsStore();
+    // This tab saves twice on the key saved at 1, making 2 and 3.
+    await store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: '', dailyTurnCeiling: '' }, { version: 1, keySavedAt: 1 });
+    await store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: 'big-1', dailyTurnCeiling: '' }, { version: 2, keySavedAt: 1 });
+    // Another owner removes the key and saves a new one, which starts over at 1, and makes choices up to 3. This page
+    // last read their 2: a choice made on it is sent on 2, so the server refuses it, never rewritten to this tab's 3.
+    await store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-2', capableModel: '', dailyTurnCeiling: '' }, { version: 2, keySavedAt: 9 });
+    expect(calls.map((c) => c.input)).toMatchObject([{ ifVersion: 1 }, { ifVersion: 2 }, { fastModel: 'fast-2', ifVersion: 2 }]);
   });
 
   it('a choice made while an action runs on its page waits for that action, then saves: it is not dropped', async () => {
@@ -523,12 +561,12 @@ describe('AI model (#261)', () => {
 
   it('saves the choices as the tool takes them: empty is none, the ceiling a number, with the version read', async () => {
     const store = settingsStore();
-    await store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'm-fast', capableModel: '', dailyTurnCeiling: ' 300 ' }, 2);
+    await store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'm-fast', capableModel: '', dailyTurnCeiling: ' 300 ' }, { version: 2, keySavedAt: 1 });
     expect(lastCall()).toEqual({
       name: 'save_ai_provider',
       input: { provider: 'anthropic', fastModel: 'm-fast', capableModel: null, dailyTurnCeiling: 300, ifVersion: 2 },
     });
-    await store.getState().saveAiChoices(A, 'anthropic', { fastModel: '', capableModel: '', dailyTurnCeiling: '' }, 3);
+    await store.getState().saveAiChoices(A, 'anthropic', { fastModel: '', capableModel: '', dailyTurnCeiling: '' }, { version: 3, keySavedAt: 1 });
     expect(lastCall()?.input).toMatchObject({ fastModel: null, dailyTurnCeiling: null });
   });
 
@@ -667,8 +705,10 @@ describe('a save made in one org never writes to another (review of #466)', () =
     const first = held<Reply>();
     replies.push(first.promise, { status: 200, body: { provider: { version: 5 } } });
     const store = settingsStore();
-    const one = store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: '', dailyTurnCeiling: '' }, 3);
-    const two = store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: 'big-1', dailyTurnCeiling: '' }, 3);
+    const one = store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: '', dailyTurnCeiling: '' }, { version: 3, keySavedAt: 1 });
+    const two = store
+      .getState()
+      .saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: 'big-1', dailyTurnCeiling: '' }, { version: 3, keySavedAt: 1 });
     showOrg(B);
     store.getState().forgetOrgSettings();
     first.resolve({ status: 200, body: { provider: { version: 4 } } });
@@ -754,10 +794,10 @@ describe('the org name and the AI version, saved on change (review of #466)', ()
       },
     );
     const store = settingsStore();
-    await store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: '', dailyTurnCeiling: '' }, 4);
+    await store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: '', dailyTurnCeiling: '' }, { version: 4, keySavedAt: 1 });
     await store.getState().removeAiKey(A);
     await store.getState().saveAiKey(A, { provider: 'anthropic', apiKey: 'sk-new', baseUrl: '', acceptsImages: false, jsonSchemaOutput: false });
-    await store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-2', capableModel: '', dailyTurnCeiling: '' }, 1);
+    await store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-2', capableModel: '', dailyTurnCeiling: '' }, { version: 1, keySavedAt: 1 });
     expect(calls.at(-1)).toMatchObject({ name: 'save_ai_provider', input: { fastModel: 'fast-2', ifVersion: 1 } });
   });
 
@@ -768,17 +808,17 @@ describe('the org name and the AI version, saved on change (review of #466)', ()
       { status: 200, body: { provider: { version: 6 } } },
     );
     const store = settingsStore();
-    await store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: '', dailyTurnCeiling: '' }, 4);
+    await store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: '', dailyTurnCeiling: '' }, { version: 4, keySavedAt: 1 });
     await store.getState().saveAiKey(A, { provider: 'anthropic', apiKey: 'sk-bad', baseUrl: '', acceptsImages: false, jsonSchemaOutput: false });
     // The page still shows version 4, which this tab's own choice moved to 5: the next choice sends 5.
-    await store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-2', capableModel: '', dailyTurnCeiling: '' }, 4);
+    await store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-2', capableModel: '', dailyTurnCeiling: '' }, { version: 4, keySavedAt: 1 });
     expect(calls.at(-1)).toMatchObject({ name: 'save_ai_provider', input: { fastModel: 'fast-2', ifVersion: 5 } });
   });
 
   it("forgets an org's quiet Saved times when the tab leaves it, and keeps the account's own (#479)", async () => {
     replies.push({ status: 200, body: { provider: { version: 5 } } });
     const store = settingsStore();
-    await store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: '', dailyTurnCeiling: '' }, 4);
+    await store.getState().saveAiChoices(A, 'anthropic', { fastModel: 'fast-1', capableModel: '', dailyTurnCeiling: '' }, { version: 4, keySavedAt: 1 });
     store.setState((s) => ({ settings: { ...s.settings, savedAt: { ...s.settings.savedAt, profile: 1 } } }));
     expect(store.getState().settings.savedAt).toEqual({ choices: expect.any(Number), profile: 1 });
     store.getState().forgetOrgSettings();
