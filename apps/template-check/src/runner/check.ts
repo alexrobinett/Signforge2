@@ -154,6 +154,8 @@ async function renderInHost(a: RenderArgs): Promise<{ readyMs: number | null; er
     signal: new AbortController().signal,
     // A navigation once ready is seen by the check itself (`framenavigated`).
     onNavigatedAway: () => {},
+    // A fit report is the editor's (#456): the check judges playback, which it never changes.
+    onFit: () => {},
   });
   Reflect.set(window, '__sfPlay', () => host.play());
   return new Promise((resolve) => {

@@ -17,7 +17,7 @@ const h = useHarness();
 const CMS = inject('cmsOrigin');
 const EVIL = 'http://evil.test';
 
-type Message = { sfPreview: number; type: string; manifest?: string; spot?: string; message?: string };
+type Message = { sfPreview: number; type: string; manifest?: string; spot?: string; message?: string; fields?: string[]; scale?: number };
 
 interface Preview {
   page: Page;
@@ -195,6 +195,16 @@ describe('preview content source', () => {
     // No sync, no data loop, no supervisor: the player asked its own origin for nothing but itself.
     expect(p.server.requestsTo(/^\/(content|supervisor)\//)).toEqual([]);
     expect(blobRequests).toEqual([]);
+  });
+
+  it("relays the template's fit report to the CMS page with the spot, and drops one that does not read (#456)", async () => {
+    const p = await openPreview(CMS);
+    await expect.poll(p.messages).toContainEqual({ sfPreview: 1, type: 'listening' });
+    await p.post(draft({ mode: 'fit' }));
+    await expect.poll(p.messages).toContainEqual({ sfPreview: 1, type: 'fit', spot: 'draft', fields: ['label'], scale: 0.42 });
+    // The fixture sends its two bad reports first: what reached the page by the good one is all it will get of them.
+    expect((await p.messages()).filter((m) => m.type === 'fit')).toEqual([{ sfPreview: 1, type: 'fit', spot: 'draft', fields: ['label'], scale: 0.42 }]);
+    await expect.poll(p.onScreen).toMatchObject({ label: 'draft' });
   });
 
   it('keeps no contained bundle: a preview stores nothing (#232)', async () => {

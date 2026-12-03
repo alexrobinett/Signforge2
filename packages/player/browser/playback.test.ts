@@ -27,6 +27,25 @@ describe('playback loop', () => {
       .toBe(true);
   });
 
+  // A fit report is the editor's: a screen plays the spot as it would have (#456).
+  it('plays a spot whose template reports its fit as any other, and loops', async () => {
+    const content = h.content([
+      { id: 'fit', mode: 'fit', durationMs: 800 },
+      { id: 'b', durationMs: 800 },
+    ]);
+    const p = await h.openPlayer((s) => s.publish(content));
+    const s = await p.until((s) => s.log.length >= 5);
+    expect(spotsPlayed(s).slice(0, 5)).toEqual(['fit', 'b', 'fit', 'b', 'fit']);
+    expect(s.skipped).toBe(0);
+    expect(s.lastError).toBe('');
+    await expect
+      .poll(async () => {
+        const shown = await p.onScreen();
+        return shown?.playing && shown.label === 'fit';
+      })
+      .toBe(true);
+  });
+
   // The skipped page's load was left pending, and the slot's next play waited on it for good (#515).
   it('plays on after a URL spot whose page never answers', async () => {
     const content = h.content([

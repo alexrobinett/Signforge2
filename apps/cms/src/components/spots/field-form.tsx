@@ -8,12 +8,13 @@
  * Values a spot leaves out show the template's default. A spot the agent just filled (#263) shows
  * its marks (./fill-marks.tsx) until each field is edited. A text or list still holding its
  * template's sample (#360: the server's `sampleFields`, from New spot until a saved edit) says so,
- * a list row by row; a sample text is selected when focused, so typing replaces it.
+ * a list row by row; a sample text is selected when focused, so typing replaces it. A field the stage's template reports
+ * drawing below FIT_FLOOR of its size to fit (#456) says how small, and to shorten it; the spot still publishes.
  */
 import type { FieldMark } from '@signforge/api/agent-inline';
 import { BRAND_COLORS, type BrandColor, type FieldDef, type SampleFields, type ScalarFieldDef, sessionBlobPath } from '@signforge/contract';
 import { startValue } from '@signforge/compiler/draft';
-import { PlusIcon, Trash2Icon } from 'lucide-react';
+import { PlusIcon, Trash2Icon, TriangleAlertIcon } from 'lucide-react';
 import { AssetPicker } from '~/components/assets/asset-picker';
 import { MarkNote, MarkPill } from '~/components/spots/fill-marks';
 import { Badge } from '~/components/ui/badge';
@@ -22,6 +23,7 @@ import { Input } from '~/components/ui/input';
 import { Select } from '~/components/ui/select';
 import type { AssetView } from '~/lib/assets';
 import { isEmptyProblem, optionLabel, problemCell, problemWords } from '~/lib/field-words';
+import { FIT_FLOOR } from '~/lib/preview';
 import { fieldProblems, type SpotDraft } from '~/lib/spots';
 import { cn } from '~/lib/utils';
 import { useAppStore } from '~/state/provider';
@@ -56,6 +58,16 @@ function SampleNote({ id, rows }: { id: string; rows?: boolean }) {
   return (
     <p id={id} className="text-sm text-muted-foreground">
       {rows ? 'Sample rows. Replace them before you publish.' : 'Sample text. Replace it before you publish.'}
+    </p>
+  );
+}
+
+/** The warning on a field its template drew at `scale` of its size to fit, below FIT_FLOOR. */
+function FitNote({ id, scale }: { id: string; scale: number }) {
+  return (
+    <p id={id} className="flex gap-1.5 text-sm font-medium text-status-updating-foreground">
+      <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+      {`This copy is shrunk to ${Math.round(scale * 100)}% to fit. Shorten it.`}
     </p>
   );
 }
@@ -392,6 +404,7 @@ export function FieldForm({
   onEdited?: (name: string) => void;
 }) {
   const checks = useAppStore((s) => s.spotEditor.checks[spotId]);
+  const fits = useAppStore((s) => s.spotEditor.fits[spotId]);
   const touch = useAppStore((s) => s.touchField);
   // In words; an empty field's problem only once touched or Publish was pressed.
   const raw = new Map(
@@ -450,7 +463,9 @@ export function FieldForm({
         const markId = `${id}-mark`;
         const sampleId = `${id}-sample`;
         const sample = sampleFields?.texts.includes(name) === true;
-        const describedBy = [p && errorId, mark && markId, sample && sampleId].filter(Boolean).join(' ') || undefined;
+        const fitId = `${id}-fit`;
+        const shrunk = fits?.[name] !== undefined && fits[name] < FIT_FLOOR ? fits[name] : undefined;
+        const describedBy = [p && errorId, mark && markId, sample && sampleId, shrunk !== undefined && fitId].filter(Boolean).join(' ') || undefined;
         const set = (v: unknown) => edit((d) => ({ ...d, data: { ...d.data, [name]: v } }));
         return (
           <div key={name} className={def.type === 'boolean' ? 'flex flex-wrap items-center gap-x-3 gap-y-1.5' : fieldClass}>
@@ -479,6 +494,7 @@ export function FieldForm({
             />
             {mark && <MarkNote id={markId} mark={mark} />}
             {sample && <SampleNote id={sampleId} />}
+            {shrunk !== undefined && <FitNote id={fitId} scale={shrunk} />}
             <Problems id={errorId} problems={p} />
           </div>
         );

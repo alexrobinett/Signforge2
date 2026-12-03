@@ -47,6 +47,7 @@ import {
   type ScreenKind,
   type ScreenManifest,
   type SyncRequest,
+  type TemplateFit,
   type Transition,
 } from '@signforge/contract';
 import { displayOn, localTime, manifestSnapshotFiles, spotSnapshotFiles } from '@signforge/player-core';
@@ -333,7 +334,9 @@ function renderHud(): void {
 
 // ------------------------------------------------------------------ playback
 // `playback` is made below; a slot reports a death only once its spot has loaded.
-const slots = [new Slot((why) => playback.died(0, why)), new Slot((why) => playback.died(1, why))] as const;
+// A template's fit report reaches only the editor's preview: a screen plays on as it was (#456).
+const fitTo = (spot: string, fit: TemplateFit) => preview?.fitted(spot, fit);
+const slots = [new Slot((why) => playback.died(0, why), fitTo), new Slot((why) => playback.died(1, why), fitTo)] as const;
 let lastProgress = performance.now();
 
 /**

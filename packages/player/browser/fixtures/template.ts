@@ -3,6 +3,7 @@
  *   ok     report ready (the default)
  *   throw  throw in `prepare`, so the SDK reports an error
  *   hang   never resolve `prepare`, so it never reports ready
+ *   fit    on play, report `label` drawn at 0.42 to fit, after two reports that do not read (#456)
  * Hostile modes try to reach the spot's `target` URL (see `attacks` below). Those that navigate
  * then wait forever, so only the player can end the spot; the others throw once the attempt is
  * refused, as a template that does not handle a failed load would.
@@ -13,6 +14,7 @@
  */
 import { Sha256 } from '@signforge/player-core/sha256';
 import { defineTemplate } from '@signforge/template-sdk';
+import { reportFit } from '@signforge/template-sdk/fit-report';
 import { sampleAsset } from '@signforge/template-sdk/backdrop';
 import { bindRow } from '@signforge/template-sdk/rows';
 import { attribute, childPage, childScript } from './child';
@@ -169,8 +171,13 @@ defineTemplate({
       document.body.appendChild(ul);
     }
   },
-  play() {
+  play(ctx) {
     document.body.dataset.playing = '1';
+    if (ctx.data.mode === 'fit') {
+      parent.postMessage({ sf: 2, type: 'fit', fields: [], scale: 0.1 }, '*');
+      parent.postMessage({ sf: 2, type: 'fit', fields: ['label'], scale: 7 }, '*');
+      reportFit(['label'], 0.42);
+    }
     const target = (window as unknown as { sfTarget?: string }).sfTarget;
     if (target) location.href = target;
   },

@@ -57,6 +57,7 @@ async function hostPage(templateHtml = h.templateHtml, opts: { clock?: boolean }
         label: 'fixture',
         signal: w.sfAbort.signal,
         onNavigatedAway: () => w.sfNavigated++,
+        onFit: () => {},
       });
     },
     { frames: containedFrames(templateHtml), init: firstInit() },

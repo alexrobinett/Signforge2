@@ -2,6 +2,10 @@
 
 A takeover for emergencies and notices. What it draws and why are in `docs/template-spec.md` (Alert).
 
+## Moving a spot to 1.4.0 (#456)
+
+1.4.0 tells the spot editor how small it drew each text field to fit, so the editor warns on copy shrunk below 60% of its size before it is published. It draws exactly as 1.3.2, and the fields are the same, so any 1.3.x spot moves with a Version move (`save_spot` with 1.4.0's `templateVersionId`, or **Use version** in the spot editor) and a publish. A spot on 1.3.x plays as before and gets no warning.
+
 ## Moving a spot to 1.3.2 (#465)
 
 1.3.2 gives a headline in Thai, Burmese, Arabic, Hebrew or Vietnamese the line height its fonts need, so a wrapped headline's marks no longer paint into its other lines. English and other Latin headlines look exactly as on 1.3.1, and the fields are the same, so any 1.3.x spot moves with a Version move (`save_spot` with 1.3.2's `templateVersionId`, or **Use version** in the spot editor) and a publish.

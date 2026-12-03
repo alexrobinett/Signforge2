@@ -250,7 +250,8 @@ export const createBrandKitsSlice: SliceCreator<BrandKitsSlice> = (set, get, { r
     if (e.origin !== location.origin) return;
     const link = [...links.values()].find((l) => l.target.frame === e.source);
     const msg = link && playerMessage(e.data);
-    if (!link || !msg) return;
+    // A fit report is the spot editor's to warn on (#456), not a kit preview's.
+    if (!link || !msg || msg.type === 'fit') return;
     const spotId = link.target.spotId;
     if (msg.type === 'listening') {
       heard.add(link.target.frame);

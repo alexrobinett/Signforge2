@@ -21,6 +21,7 @@ import {
   type PreviewDraftMessage,
   type PreviewPlayerMessage,
   type ScreenManifest,
+  type TemplateFit,
 } from '@signforge/contract';
 import { manifestSnapshotFiles } from '@signforge/player-core';
 import { Sha256 } from '@signforge/player-core/sha256';
@@ -52,13 +53,15 @@ export interface Preview {
   played(manifest: string, spot: string): void;
   /** A spot could not be shown. */
   failed(message: string): void;
+  /** A spot's template reported how it fitted its text (#456). */
+  fitted(spot: string, fit: TemplateFit): void;
 }
 
 /** Start listening for drafts. Returns what the playback loop reports back through. */
 export function startPreview(hooks: PreviewHooks): Preview {
   if (!framedByCms()) {
     hooks.status('SignForge preview\nOpen this from the editor.');
-    return { played: () => {}, failed: () => {} };
+    return { played: () => {}, failed: () => {}, fitted: () => {} };
   }
   const send = (m: PreviewPlayerMessage) => window.parent.postMessage(m, CMS_ORIGIN);
   /** Files of the latest two drafts: the playback loop may still be loading a spot of the one before. */
@@ -132,5 +135,6 @@ export function startPreview(hooks: PreviewHooks): Preview {
   return {
     played: (manifest, spot) => send({ sfPreview: PREVIEW_PROTOCOL, type: 'playing', manifest, spot }),
     failed: (message) => send({ sfPreview: PREVIEW_PROTOCOL, type: 'error', message }),
+    fitted: (spot, fit) => send({ sfPreview: PREVIEW_PROTOCOL, type: 'fit', spot, ...fit }),
   };
 }

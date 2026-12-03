@@ -227,6 +227,7 @@ describe('brand in the SDK', () => {
           label: 'brand',
           signal: new AbortController().signal,
           onNavigatedAway: () => {},
+          onFit: () => {},
         });
         // What the template says, in order: its `parent` is the wrapper the host wrote, so it arrives there.
         const wrapper = document.querySelector('iframe')!.contentWindow!;

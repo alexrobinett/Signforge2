@@ -590,7 +590,21 @@ export type HostMessage =
   /** Protocol 2: stop, restore the document as loaded, and answer `loaded`. */
   | { sf: number; type: 'reset' };
 
-export type TemplateMessage = { sf: number; type: 'loaded' } | { sf: number; type: 'ready' } | { sf: number; type: 'error'; message: string };
+/**
+ * A template drew these fields' text at `scale` of its size, 0 to 1, to fit them (#456). Sent after `ready`, and again
+ * whenever the fit changes; a field's latest report wins, and 1 says it fits at full size. Not an error: playback never
+ * changes for it. The editor's preview relays it, and the spot editor warns on a field reported below 0.6.
+ */
+export interface TemplateFit {
+  fields: string[];
+  scale: number;
+}
+
+export type TemplateMessage =
+  | { sf: number; type: 'loaded' }
+  | { sf: number; type: 'ready' }
+  | { sf: number; type: 'error'; message: string }
+  | ({ sf: number; type: 'fit' } & TemplateFit);
 
 // ---------------------------------------------------------------------- brand
 // A brand kit is the org's look, chosen per screen and frozen into the manifest at publish.
@@ -1300,4 +1314,6 @@ export type PreviewPlayerMessage =
   /** A spot of the draft is on screen. */
   | { sfPreview: number; type: 'playing'; manifest: string; spot: string }
   /** The draft was refused or a spot could not be shown. */
-  | { sfPreview: number; type: 'error'; message: string };
+  | { sfPreview: number; type: 'error'; message: string }
+  /** A spot's template reported how it fitted fields' text (`TemplateFit`). */
+  | ({ sfPreview: number; type: 'fit'; spot: string } & TemplateFit);

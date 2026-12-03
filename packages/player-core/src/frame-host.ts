@@ -1,7 +1,7 @@
 /**
  * The Frame host: the screen's side of the template frame protocol (#331). Given a bundle's contained
  * frames (`containedFrames`), it builds the wrapper frame and the sandboxed template frame inside it,
- * answers the template's `loaded` with `init`, waits for `ready` or `error`, sends `play` and `reset`,
+ * answers the template's `loaded` with `init`, waits for `ready` or `error`, sends `play` and `reset`, passes on `fit`,
  * and guards against a template that navigates its own frame. What goes in `init`, and when a spot is
  * shown, is the caller's (the player's `Slot`).
  *
@@ -16,7 +16,7 @@
  * DOM only, and nothing runs at import. Its own entry (`@signforge/player-core/frame-host`), so packages
  * that read the rest of player-core without the DOM's types (the tools, the API) never compile it.
  */
-import type { HostMessage, InitPayload, TemplateMessage } from '@signforge/contract';
+import { parseTemplateFit, type HostMessage, type InitPayload, type TemplateFit, type TemplateMessage } from '@signforge/contract';
 import { alive, READY_TIMEOUT_MS, TEMPLATE_SANDBOX } from './frame';
 
 export interface FrameHostOptions {
@@ -38,6 +38,8 @@ export interface FrameHostOptions {
   signal: AbortSignal;
   /** The template navigated away once it was loaded, with no wait in progress: its frames are removed. */
   onNavigatedAway: () => void;
+  /** The template reported how it fitted its text (#456), checked. Never part of playback: only the preview relays it. */
+  onFit: (fit: TemplateFit) => void;
 }
 
 export interface FrameHost {
@@ -136,6 +138,11 @@ export async function openFrameHost(o: FrameHostOptions): Promise<FrameHost> {
         post({ sf: protocol, type: 'init', ...o.init() });
       } else if (e.data.type === 'ready') waiter?.resolve();
       else if (e.data.type === 'error') waiter?.reject(new Error(`template error: ${e.data.message}`));
+      else if (e.data.type === 'fit') {
+        // The frame is untrusted: a report that does not read is dropped, as it changes nothing on screen.
+        const fit = parseTemplateFit(e.data);
+        if (fit.ok) o.onFit(fit.value);
+      }
     },
     { signal },
   );

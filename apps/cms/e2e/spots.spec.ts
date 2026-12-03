@@ -473,6 +473,47 @@ test('make an Announcement in a look, with a QR code, and see both on the real p
   await expect(page.locator('[data-sonner-toast]').filter({ hasText: /Published|No screen|Not published/ })).toBeVisible();
 });
 
+// Alert on the real player reports how small it drew its copy; the editor warns, and Publish warns but publishes (#456).
+test('copy the template shrinks below 60% to fit is warned on by its field until shortened, and a publish warns and still publishes (#456)', async ({
+  page,
+}) => {
+  await signInAs(page, `e2e-spots-fit-${Date.now()}@example.com`, ADDRESS);
+  await createOrg(page, 'Harbour Hall', ADDRESS);
+  const { templates } = await tool(page, 'list_templates', { status: 'approved' });
+  const alert = templates.find((t: { key: string }) => t.key === 'alert' || t.key.endsWith('/alert'));
+  const { spot } = await tool(page, 'save_spot', { name: 'Fire drill', kind: 'template', templateVersionId: alert.versions.at(-1).id });
+  await page.goto(`/spots/${spot.id}`);
+  await hydrated(page);
+  await expect(page.getByRole('region', { name: 'Live preview' }).getByRole('status')).toHaveText('Preview ready', { timeout: 30_000 });
+  const instructions = page.getByLabel('Instructions');
+  const warning = page.locator('#field-instructions-fit');
+  // U+FDFD, the widest glyph there is: 240 of them draw at well under 60% (docs/template-spec.md, Alert).
+  await instructions.fill('\uFDFD'.repeat(240));
+  await expect(warning).toHaveText(/^This copy is shrunk to [1-5]?\d% to fit\. Shorten it\.$/, { timeout: 30_000 });
+  await expect(instructions).toHaveAttribute('aria-describedby', /field-instructions-fit/);
+  await expect(page.getByText(/Saved \d/)).toBeVisible();
+  await axe(page);
+  await warning.scrollIntoViewIfNeeded();
+  await shots(page, '36-spot-editor-fit');
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await warning.scrollIntoViewIfNeeded();
+  await shots(page, '36-spot-editor-fit-phone');
+  // Back where the stage is in view: a player out of view draws nothing, so reports nothing (#342).
+  await page.setViewportSize(desktop);
+
+  await instructions.fill('Use the nearest stairway and gather at the north car park.');
+  await expect(warning).toHaveCount(0, { timeout: 30_000 });
+  await instructions.fill('\uFDFD'.repeat(240));
+  await expect(warning).toBeVisible({ timeout: 30_000 });
+
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Fire drill has copy shrunk to fit' })).toContainText(
+    /Instructions at \d+%.*It is published as it is/,
+  );
+  await expect.poll(async () => (await tool(page, 'get_spot', { spotId: spot.id })).spot.draftChanged, { timeout: 15_000 }).toBe(false);
+});
+
 test('an Announcement with its photo off draws once the stage is in view, and the player is not asked to draw it out of view (#342)', async () => {
   // On a phone the stage follows the form; beside it, on a wide screen, it stays in view (#363).
   await page.setViewportSize({ width: 390, height: 844 });
