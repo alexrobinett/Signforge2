@@ -9,8 +9,9 @@ the supervisor only does *how*, over a local HTTP API:
   POST /display/off   put the TV in standby over CEC, then turn the video signal off
   GET  /display       last state, which methods worked, and the output's mode (see below)
   GET  /credential    the screen's API credential and the API it is for, for the player's own origin (see below)
-  POST /credential    {"credential": "sfd_...", "api": "https://<api>/v1/device"}: store what pairing gave the player
+  POST /credential    {"credential": "sfd_...", "api": "https://<api>/v1/device", "releaseKey"?: "MCow..."}: store what pairing gave the player
   DELETE /credential  forget it: the server revoked it
+  GET  /server        the device API base this screen uses and where it came from, for the player's own origin (see below)
   POST /alive         the player's beat, every 5 s, with its version and release (see below); answers with a release rolled back (updater.py)
 
 Two methods, because panels differ:
@@ -45,6 +46,19 @@ The API base is what keeps the credential at home: the kiosk URL names the API t
 so the player sends the credential only to the API it is bound to (`"api": null` for a file with no
 second line, which the player does not use). It must be https, or http to this LAN or this machine
 for a development API, with no user, query or fragment.
+
+The release key: a server whose player release key is not the image's names it at pairing (`releaseKey`, an Ed25519 key
+as base64 SPKI DER), and the player passes it on with the credential. It is kept on the credential file's third line, so
+it goes with the credential: a new pairing replaces it, DELETE /credential forgets it. Only from an https API: over http
+anyone on the path could put their own there, so a key sent with an http API is dropped and the credential kept (the
+development stack serves over http with its own key). Nothing uses it yet: the updater will.
+
+Which server (docs/proposals/screen-server.md): GET /server answers {"api", "source"} under the rule GET /credential
+follows, with the first of:
+  credential  the API the credential is bound to: a paired screen's server is the one it paired with
+  setup       the setup file written at install, one line, a device API base (SETUP_FILES), read on each request
+  default     the image's default pairing server, SF_DEFAULT_SERVER in the supervisor's environment
+and 404 when there is none of the three.
 
 The player's own watchdog runs in the renderer it watches, so a wedged renderer would leave a
 frozen panel. The player beats POST /alive with the token instead; with no beat for STALE_S the
@@ -98,6 +112,9 @@ REQUEST_TIMEOUT_S = 10
 # cec-ctl answers in under a second; one stuck on the bus must not hold a display switch for long.
 CEC_TIMEOUT_S = 5
 CREDENTIAL_FILE = os.path.expanduser("~/signforge/device.credential")
+# The setup server's file: the signage OS's, written by its installer; then the Pi card's FAT boot partition, which any
+# computer can edit once the card is written.
+SETUP_FILES = ("/etc/signage/server", "/boot/firmware/signforge-server.txt")
 MODE_CHECK_S = 60
 # Sets in a row that leave the panel off MODE before the supervisor stops setting it every check: a panel that
 # refuses it would otherwise be set and logged every minute, 1,440 times a day (#558).
@@ -124,7 +141,8 @@ TOKEN = load_token()
 
 
 def load_credential():
-    """The screen's credential and its API base (None without one), or None. Tightens the file to 0600 if it was left readable."""
+    """The screen's credential, its API base (None without one) and its server's release key (None without one, or with an
+    API that is not https), or None. Tightens the file to 0600 if it was left readable."""
     try:
         st = os.stat(CREDENTIAL_FILE)
         if st.st_mode & 0o077:
@@ -133,9 +151,15 @@ def load_credential():
             lines = f.read().split()
     except OSError:
         return None
-    return (lines[0], device_api(lines[1]) if len(lines) > 1 else None) if lines else None
+    if not lines:
+        return None
+    api = device_api(lines[1]) if len(lines) > 1 else None
+    key = lines[2] if len(lines) > 2 and api and api.startswith("https://") and RELEASE_KEY.match(lines[2]) else None
+    return lines[0], api, key
 CREDENTIAL = re.compile(r"^sfd_[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9_-]{43}$")
 API_BASE = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*$")
+# An Ed25519 public key as base64 SPKI DER: the contract's RELEASE_PUBLIC_KEY.
+RELEASE_KEY = re.compile(r"^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$")
 
 
 def device_api(api):
@@ -152,15 +176,37 @@ def device_api(api):
     return api
 
 
-def store_credential(cred, api):
-    """Write the credential and its API base atomically, 0600 from the start."""
+def store_credential(cred, api, key):
+    """Write the credential, its API base and its server's release key (None for none) atomically, 0600 from the start."""
     tmp = CREDENTIAL_FILE + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
-        f.write(f"{cred}\n{api}\n")
+        f.write(f"{cred}\n{api}\n" + (f"{key}\n" if key else ""))
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, CREDENTIAL_FILE)
+
+
+DEFAULT_SERVER = device_api(os.environ.get("SF_DEFAULT_SERVER"))
+if os.environ.get("SF_DEFAULT_SERVER") and not DEFAULT_SERVER:
+    print(f"SF_DEFAULT_SERVER is not a device API base: {os.environ['SF_DEFAULT_SERVER'][:120]!r}", flush=True)
+
+
+def server():
+    """The device API base this screen uses and its source, or None: see "Which server" above."""
+    held = load_credential()
+    if held and held[1]:
+        return {"api": held[1], "source": "credential"}
+    for path in SETUP_FILES:
+        try:
+            with open(path) as f:
+                line = f.read().strip()
+        except OSError:
+            continue
+        if api := device_api(line):
+            return {"api": api, "source": "setup"}
+        print(f"{path} is not a device API base: {line[:120]!r}", flush=True)
+    return {"api": DEFAULT_SERVER, "source": "default"} if DEFAULT_SERVER else None
 
 
 def delete_credential():
@@ -642,6 +688,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(403, {"error": "forbidden"})
             held = load_credential()
             return self.reply(200, {"credential": held[0], "api": held[1]}) if held else self.reply(404, {"error": "no credential"})
+        if self.path == "/server":
+            if not (self.origin_ok() and self.host_ok()):
+                return self.reply(403, {"error": "forbidden"})
+            found = server()
+            return self.reply(200, found) if found else self.reply(404, {"error": "no server"})
         if not self.authorised():
             return self.reply(403, {"error": "forbidden"})
         self.reply(200, state) if self.path == "/display" else self.reply(404, {"error": "not found"})
@@ -673,13 +724,19 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/credential":
             try:
                 body = self.body(4096)
-                cred, api = body.get("credential"), device_api(body.get("api"))
+                cred, api, key = body.get("credential"), device_api(body.get("api")), body.get("releaseKey")
             except (ValueError, AttributeError):
-                cred = api = None
+                cred = api = key = None
             if not isinstance(cred, str) or not CREDENTIAL.match(cred) or not api:
                 return self.reply(400, {"error": "send {\"credential\": \"sfd_<screen>.<secret>\", \"api\": \"https://<api>/v1/device\"}"})
-            store_credential(cred, api)
-            print("credential stored", flush=True)
+            if key is not None and not api.startswith("https://"):
+                store_credential(cred, api, None)
+                print("credential stored; its release key dropped: the API is not https", flush=True)
+                return self.reply(200, {})
+            if key is not None and not (isinstance(key, str) and RELEASE_KEY.match(key)):
+                return self.reply(400, {"error": "releaseKey must be an Ed25519 public key as base64 SPKI DER"})
+            store_credential(cred, api, key)
+            print("credential stored" + (" with its server's release key" if key else ""), flush=True)
             self.reply(200, {})
         else:
             self.reply(404, {"error": "not found"})

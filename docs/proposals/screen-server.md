@@ -139,7 +139,7 @@ Each one leaves the screens working.
 7. **Images.**
    - `KIOSK_URL` loses `content=`, and the CI variable becomes the default pairing server.
    - `build-iso.sh` takes `SIGNFORGE_SERVER`.
-   - The Pi stage copies `signforge-server.txt` from the boot partition at first boot.
+   - The images set `SF_DEFAULT_SERVER` in the supervisor's environment. The supervisor reads `signforge-server.txt` on the Pi's boot partition (`/boot/firmware`) itself, so nothing copies it.
 
    Verified by `device/pi/image/check.sh` in CI with new assertions, the signage OS build, and a VM boot (`device/bootc/README.md`, "Testing in a VM") that pairs through a local default server and a local claimant.
 8. **CMS.** The pair form takes `?code=` from the QR code's page. A code handed to another server says so, and says where. Verified by the CMS's e2e run locally, since PR CI skips it.

@@ -47,7 +47,7 @@ The screen's state is in the kiosk user's home, `/var/home/kiosk`, which bootc n
 
 ```
 ~/signforge/
-  device.credential      the screen's credential and the API it is bound to (mode 0600), written at pairing
+  device.credential      the screen's credential, the API it is bound to and that server's release key if it named one (mode 0600), written at pairing
   supervisor.token       the token the player must send the supervisor, made on its first start
   www -> players/<n>     the build player-web serves; made only when missing, then switched by the updater
   players/
