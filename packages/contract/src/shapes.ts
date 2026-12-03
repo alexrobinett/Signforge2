@@ -62,9 +62,12 @@ export type Sha256 = string;
 export type ScalarFieldDef =
   /**
    * Text. `maxMarks` bounds the combining marks (accents, vowel signs, tone marks) on any one character, a grapheme
-   * cluster: Zalgo text stacks dozens, whose ink stands far past its line, over whatever is near (#230).
+   * cluster: Zalgo text stacks dozens, whose ink stands far past its line, over whatever is near (#230). `cut`, on a
+   * list row's text with a `maxLength`, says a table row's longer text is cut to fit at a word, with an ellipsis,
+   * rather than the row left out (`tableItems`, #732): for text a cut leaves meaning the same, such as a name or a
+   * description, never a price, allergens, hours or a code.
    */
-  | { type: 'text'; label: string; default?: string; maxLength?: number; maxMarks?: number }
+  | { type: 'text'; label: string; default?: string; maxLength?: number; maxMarks?: number; cut?: boolean }
   | { type: 'number'; label: string; default?: number; min?: number; max?: number /** Counted from `min`, or from 0 without one. */; step?: number }
   | { type: 'boolean'; label: string; default?: boolean }
   | { type: 'color'; label: string; default?: string }

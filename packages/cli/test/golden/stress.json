@@ -985,10 +985,10 @@
       },
       "html": "fb212e5d07825051ca185a49e65aa979503628144fada2caa9c44b12cc282e68"
     },
-    "base/menu-board@1.6.0": {
+    "base/menu-board@1.7.0": {
       "manifest": {
         "id": "menu-board",
-        "version": "1.6.0",
+        "version": "1.7.0",
         "name": "Menu Board",
         "description": "A priced list in one or two columns with optional tags. For menus, service lists and price lists.",
         "fields": {
@@ -1011,13 +1011,15 @@
               "name": {
                 "type": "text",
                 "label": "Name",
-                "maxLength": 36
+                "maxLength": 36,
+                "cut": true
               },
               "description": {
                 "type": "text",
                 "label": "Description",
                 "default": "",
-                "maxLength": 70
+                "maxLength": 70,
+                "cut": true
               },
               "price": {
                 "type": "text",
@@ -1821,7 +1823,7 @@
       "id": "menu",
       "name": "Coffee menu",
       "kind": "template",
-      "template": "base/menu-board@1.6.0",
+      "template": "base/menu-board@1.7.0",
       "data": {
         "title": "Coffee bar",
         "subtitle": "Made to order, all day",
@@ -2238,5 +2240,5 @@
   },
   "schedule": [],
   "defaultPlaylist": "stress",
-  "id": "847ab841bb739bc7b209b8215f853d00c9905a85e65fcc88e1dc10dd39b55c44"
+  "id": "1827c69ce0ca35f2e4c394de81603fe6d64337d02b15e73cd7d8a48a058ab870"
 }
