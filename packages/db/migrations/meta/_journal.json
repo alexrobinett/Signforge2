@@ -428,6 +428,13 @@
       "when": 1796266253920,
       "tag": "0060_connection_nickname",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "6",
+      "when": 1796273641538,
+      "tag": "0061_limit_counts",
+      "breakpoints": true
     }
   ]
 }

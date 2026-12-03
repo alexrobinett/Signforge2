@@ -12,7 +12,7 @@
  * Two Cron Triggers: the data-source poller (src/data) and the offline alert check (src/alerts.ts) with the
  * alert deliveries it queues (src/deliveries.ts), whose first run each UTC day also expires old idempotency
  * keys, audit rows and alert deliveries (packages/db retention.ts), and prunes OAuth clients nobody consented to. The poller's run at half
- * past each hour sweeps unneeded feed photos (src/data/feed-photos.ts), and at 02:00 UTC what an org stores that nothing needs (src/storage.ts).
+ * past each hour sweeps unneeded feed photos (src/data/feed-photos.ts), at 01:00 UTC ended limit counts, and at 02:00 UTC what an org stores that nothing needs (src/storage.ts).
  *
  * Each tree is its own Hono app with its own authentication middleware, mounted here. Nothing
  * authenticates at this level, so a tree accepts only what its own middleware checks.
@@ -29,6 +29,7 @@ import {
   expireAlertDeliveries,
   expireAuditRows,
   expireIdempotencyKeys,
+  expireLimitCounts,
   expirePublishRequests,
   pruneUnconsentedClients,
 } from '@signforge/db';
@@ -77,6 +78,8 @@ const HOUR_MS = 60 * 60_000;
 const FEED_IMAGE_CLEANUP_MS = 30 * 60_000;
 /** The storage sweep's minute (#235): 02:00 UTC, its own invocation as the feed photos' is. */
 const STORAGE_SWEEP_MS = 2 * 60 * 60_000;
+/** 01:00 UTC: the limit counts whose windows ended go (packages/db limit-counts.ts), one statement in its own invocation. */
+const LIMIT_COUNTS_MS = 60 * 60_000;
 
 /** Each Cron Trigger's job, by its schedule as written in wrangler.jsonc `triggers`. */
 const CRON_JOBS: Record<string, (env: Env, now: number) => Promise<unknown>> = {
@@ -86,7 +89,9 @@ const CRON_JOBS: Record<string, (env: Env, now: number) => Promise<unknown>> = {
       ? sweepFeedPhotos(env.DB, r2PhotoBlobs(env.BLOBS), now)
       : now % DAY_MS === STORAGE_SWEEP_MS
         ? sweepStorage(env.DB, env.BLOBS, () => Date.now())
-        : pollDataSources(env, { now }),
+        : now % DAY_MS === LIMIT_COUNTS_MS
+          ? expireLimitCounts(env.DB, now)
+          : pollDataSources(env, { now }),
   // The offline alert check and the finished rollouts (src/alerts.ts), every 5 minutes: screens sync that
   // often, so a shorter period finds nothing new. Then the alert deliveries to Slack and webhooks (src/deliveries.ts), the new ones and the retries due,
   // started once the check has queued its alerts and whether or not it failed, so neither holds up the other.
