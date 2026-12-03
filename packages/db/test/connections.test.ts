@@ -195,7 +195,14 @@ describe('a connection', () => {
 
   it('holds a source whose run died for its backoff, whichever claim took it and whatever webhooks came (#733)', async () => {
     const ds = s.a.scope.dataSources;
-    const conn = await s.a.scope.connections.insert({ provider: 'square', nickname: 'Square 1', account: 'Café', scopesJson: '[]', status: 'active', createdBy: 'user-a' });
+    const conn = await s.a.scope.connections.insert({
+      provider: 'square',
+      nickname: 'Square 1',
+      account: 'Café',
+      scopesJson: '[]',
+      status: 'active',
+      createdBy: 'user-a',
+    });
     const lease = { leaseMs: 180_000, backoffMaxMs: 3_600_000 };
     const due = (at: number) => claimDueDataSources(env.DB, at, { limit: 100, ...lease }).then((c) => c.map((r) => r.id));
     // Failed once: its next failure backs it off 300 s doubled twice, 20 minutes, past the 3-minute lease.
@@ -224,7 +231,15 @@ describe('a connection', () => {
   });
 
   it('says whether a connection, in any org, holds a live grant from an account, and nothing else (#89, #733)', async () => {
-    const conn = { provider: 'square', nickname: 'Square 1', account: 'Café', scopesJson: '[]', status: 'active' as const, createdBy: 'user-a', externalId: 'M-HOLD' };
+    const conn = {
+      provider: 'square',
+      nickname: 'Square 1',
+      account: 'Café',
+      scopesJson: '[]',
+      status: 'active' as const,
+      createdBy: 'user-a',
+      externalId: 'M-HOLD',
+    };
     expect(await othersHoldGrant(env.DB, 'square', 'M-HOLD')).toBe(false);
     // Disconnected, its credentials gone: it holds none.
     await s.b.scope.connections.insert({ ...conn, status: 'disconnected' });
