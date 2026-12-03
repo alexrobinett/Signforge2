@@ -38,15 +38,20 @@ def score_text(r):
     if r["state"] in ("unsupported", "error"):
         return r["state"]
     results = r.get("results", [])
-    if r["track"] == "hdr" or r.get("options", {}).get("all"):
-        return f"{sum(x['pass'] for x in results)}/{len(results)} held" + (f", score {short(r['score'])}" if r["track"] != "hdr" and r.get("score") is not None else "")
+    # A throttled step held at its videos' rate, not the display's: the score says so.
+    slow = [x for x in results if x["pass"] and x.get("throttled")]
+    if r["track"] == "hdr":
+        held = f"{sum(x['pass'] for x in results)}/{len(results)} held"
+        return held + (" (" + ", ".join(f"{x['step']} throttled to {x['throttled']['fps']} fps" for x in slow) + ")" if slow else "")
+    rate = f" (throttled to {slow[0]['throttled']['fps']} fps from {short(slow[0]['step'])})" if slow else ""
+    if r.get("options", {}).get("all"):
+        return f"{sum(x['pass'] for x in results)}/{len(results)} held" + (f", score {short(r['score'])}{rate}" if r.get("score") is not None else "")
     if r.get("score") is None:
         return "0"
     # Held every step up to the top: the box's capacity is at least that, not that.
     top = r.get("steps", [None])[-1]
     text = f"≥{short(r['score'])}" if r["score"] == top and all(x["pass"] for x in results) else short(r["score"])
-    slow = next((x for x in results if x.get("throttled")), None)
-    return text + (f" (throttled to {slow['throttled']['fps']} fps from {short(slow['step'])})" if slow else "")
+    return text + rate
 
 
 def step_text(r):
@@ -62,9 +67,12 @@ def step_text(r):
 def decoders(events):
     """The decoder each media player these events created used: [{decoder, platform, codec}] (platform: hardware,
     through the OS). The codec tells the HDR track's players apart, whose decoders may share one name. A player the
-    events did not create is the last track's, reporting late."""
+    events did not create is the last track's, reporting late. Chrome 158 announces each player alone
+    (Media.playerCreated); older Chromes announce a list (Media.playersCreated)."""
     by, ours = {}, set()
     for e in events:
+        if e["method"] == "Media.playerCreated":
+            ours.add(e["params"]["player"]["playerId"])
         if e["method"] == "Media.playersCreated":
             ours.update(e["params"]["players"])
         if e["method"] != "Media.playerPropertiesChanged" or e["params"]["playerId"] not in ours:
