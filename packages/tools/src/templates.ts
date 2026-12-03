@@ -118,8 +118,6 @@ const createTemplateUpload = defineTool({
   scope: 'content:draft',
   minRole: 'editor',
   mutates: true,
-  // A grant to write the org's storage, outside the database: audited though it stages nothing.
-  alwaysAudited: true,
   idempotent: true,
   needs: ['uploads'],
   input: inputs.create_template_upload,
@@ -130,7 +128,8 @@ const createTemplateUpload = defineTool({
       { ...input.bundle, type: FILE_TYPES.bundle },
       { ...input.sources, type: FILE_TYPES.sources },
     ];
-    // Said now, not after the PUTs at register_template_version, which checks again.
+    // Said now, not after the PUTs at register_template_version, which checks again. The guard it stages is a write, so
+    // each grant is audited and its idempotency key recorded, with no `alwaysAudited` (#766).
     await clearOfSweep(
       org,
       write,
