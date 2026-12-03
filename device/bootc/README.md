@@ -14,7 +14,7 @@ The first target is the MeLE PCG02 Pro stick (Celeron N5100, 8 GB, 128 GB eMMC).
 | --- | --- |
 | `signforge-player-web` | `player_web.py`: serves `~/signforge/www`, the player build in use, on 127.0.0.1:8090, every reply `no-store` |
 | `signforge-supervisor` | `supervisor.py`: the device supervisor on 127.0.0.1:8091 (device/pi/README.md): the credential, the watchdog that restarts the kiosk when the player stops beating (polkit lets it restart that unit and nothing else), display power (over CEC only, see [Display power](#display-power)), the output's mode, and player updates (`updater.py`) |
-| `signforge-kiosk` | cage and Chromium on tty1, opening `KIOSK_URL`: the player on 127.0.0.1:8090 |
+| `signforge-kiosk` | cage and Chromium on tty1, opening `KIOSK_URL`: the player on 127.0.0.1:8090. cage is built from its 0.3.1 release with `cage-hdr.patch`, for [HDR](#hdr) |
 | `signforge-wifi-setup` | `wifi_setup.py`, once at boot, before the supervisor and the kiosk, only on a screen that was never paired: [Wi-Fi setup from a phone](#setup-from-a-phone) |
 
 The first three run as the user `kiosk` (UID 1000); `signforge-wifi-setup` runs as root, for NetworkManager's profiles and port 80, and is the one root service that reads what another device sends. None of the three waits for the network: the player plays the content it has until the network comes back. Their logs: `journalctl -u signforge-supervisor` and so on.
@@ -86,6 +86,31 @@ systemctl restart signforge-kiosk
 
 A Pi holds its output at 1920x1080 60 Hz. A mini PC meets panels of any size, so this image sets `SF_MODE=preferred` in `/etc/signage/config.env`: the signal comes on at the panel's preferred mode, and the supervisor reads and reports the mode once a minute (`"output"` in `GET /display`, the screen's heartbeat) but never sets one. To hold a mode instead, set `SF_MODE=3840x2160@60` (4K60, say) and `systemctl restart signforge-supervisor`: the supervisor then sets it whenever the panel brings its own back, as on a Pi. cage still starts at the panel's preferred mode, so the mode held is set at the supervisor's first check, within a minute.
 
+## HDR
+
+The kiosk can drive a panel in HDR10: set `CAGE_HDR=1` in `/etc/signage/config.env` and `systemctl restart signforge-kiosk`. Off by default.
+
+Stock cage drives every output in SDR: it never turns on wlroots' colour management, so Chromium sees an SDR screen and tone-maps HDR video down. `cage-hdr.patch` adds what sway 1.12 does for HDR10:
+- it offers the Wayland colour-management protocol (`wp_color_manager_v1`), through which Chromium describes its surfaces' colour;
+- with `CAGE_HDR=1`, on an output whose EDID takes BT.2020 and PQ, it renders 10-bit and sets the output's image description to HDR10, which sends the panel the HDR metadata and the BT.2020 colorimetry;
+- HDR needs wlroots' Vulkan renderer, so `CAGE_HDR=1` selects it; a machine without Vulkan stays SDR on the default renderer, and a panel without HDR10 stays SDR.
+
+With it on, Chromium reports `(dynamic-range: high)`, 30-bit colour and the P3 gamut; with it off it reports an SDR screen and sRGB. On the MeLE (N5100) with an LG UltraGear+ 4K, the connector runs `BT2020_RGB`. At 4K60 HDMI 2.0 has no room for 10 bits, so the link is 8-bit PQ; at 1080p it is 10-bit.
+
+**It costs.** The Vulkan renderer composites in more work than the default one, and HDR adds the colour conversion. Capacity ladder (`spike/stress-v2`) on the MeLE, 2026-12-02:
+
+| Output | Photo cards | H.264 1080p60 tiles |
+| --- | --- | --- |
+| 4K, SDR (default renderer) | 16 | 6 |
+| 4K, Vulkan, SDR | 4 | 4 |
+| 4K, HDR | 2 | 0 |
+| 1080p, SDR (default renderer) | ≥64 | ≥9 |
+| 1080p, HDR | 16 | 6 |
+
+So on N100-class machines pair `CAGE_HDR=1` with `SF_MODE=1920x1080@60`: HDR at 1080p draws what SDR does at 4K. The mode the supervisor sets keeps the output in HDR.
+
+`(video-dynamic-range: high)` stays false in Chromium 158 with it on; whether HDR video then plays as HDR or is tone-mapped onto the HDR page is not checked yet. HDR content cannot be published today either: the video spec takes 8-bit H.264 only (`spike/stress-v2/README.md`, HDR).
+
 ## Display power
 
 Outside a screen's display hours the player stops drawing and asks the supervisor to power the panel down. On a Pi the supervisor does it two ways, over CEC and by turning the video signal off. This image sets `SF_SIGNAL=off` in `/etc/signage/config.env`, so it uses CEC alone: the panel goes to standby when it has CEC and the machine has a CEC device (`/dev/cec0`), and otherwise stays on, showing black.
@@ -105,10 +130,11 @@ Everything under `rootfs/` is copied into the image at the same path.
 ```
 device/bootc/
   Containerfile          the image
+  cage-hdr.patch         cage's HDR10 output and colour management, applied to its 0.3.1 release ([HDR](#hdr))
   config.toml            the installer's kickstart (build-iso.sh fills in the SSH key, time zone and Wi-Fi)
   build-iso.sh           builds the USB installer
   rootfs/
-    etc/signage/config.env                                       KIOSK_URL, SF_MODE, SF_SIGNAL and CHROMIUM_EXTRA_FLAGS
+    etc/signage/config.env                                       KIOSK_URL, SF_MODE, SF_SIGNAL, CAGE_HDR and CHROMIUM_EXTRA_FLAGS
     etc/pam.d/signforge-kiosk                                    the kiosk's session: a logind seat, no login stack
     etc/greenboot/check/required.d/50-signforge-kiosk.sh         the health check
     etc/ssh/sshd_config.d/10-signforge.conf                      keys only
