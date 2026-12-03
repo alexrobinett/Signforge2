@@ -1,10 +1,10 @@
 /**
- * The schedule rule as `ScheduleEntry` and docs/architecture.md (Schedule rules, Clock) state it,
+ * The schedule rule as `ScheduleEntry` and docs/architecture.md (Schedule rules, Player > Clock) state it,
  * written from those documents and not from `src/`. The oracles compare the player's answer with
  * this one. It reads only the instant it is given: no clock and no randomness.
  *
  * Local time is computed for fixed-offset zones only, from the table below, so the model needs no
- * time-zone database: a daylight-saving zone is outside what the oracles generate.
+ * time-zone database: a daylight-saving zone is outside what the oracles generate (#808).
  */
 import type { ScheduleEntry, ScreenManifest } from '@signforge/contract';
 
@@ -44,9 +44,9 @@ function dayBefore(day: LocalDay): LocalDay {
 
 /**
  * The local day whose window `t` is in, or undefined outside the window. `from` is inclusive and
- * `to` exclusive; a missing `from` is midnight and a missing `to` the end of the day. A window
- * whose `to` is at or before its `from` runs past midnight, and its morning part belongs to the
- * day it opened on.
+ * `to` exclusive; a missing `from` is 00:00 and a missing `to` 24:00. A window with both whose `to`
+ * is at or before its `from` runs past midnight, 24 hours when they are equal, and its morning part
+ * belongs to the day it opened on.
  */
 function windowDay(e: ScheduleEntry, t: LocalTime): LocalDay | undefined {
   const from = e.from === undefined ? 0 : hhmm(e.from);
@@ -58,7 +58,7 @@ function windowDay(e: ScheduleEntry, t: LocalTime): LocalDay | undefined {
 }
 
 /** The local part of the rule: the window, then the dates and days of the day it opened on. */
-function appliesLocally(e: ScheduleEntry, t: LocalTime): boolean {
+export function appliesLocally(e: ScheduleEntry, t: LocalTime): boolean {
   const day = windowDay(e, t);
   if (!day) return false;
   if (e.startDate !== undefined && day.date < e.startDate) return false;
@@ -81,17 +81,19 @@ function alertsOnly(manifest: ScreenManifest, playlistId: string): boolean {
 }
 
 /**
- * The absolute part of the rule. On a trusted clock: `startsAt` inclusive, `endsAt` exclusive. On an
- * untrusted one, an entry with a bound plays only when it is a takeover (it has `endsAt`) of alerts
- * alone, and `notBefore` is at or after its start and before its end.
+ * Whether an entry applies. Without bounds: its local part. On a trusted clock, its local part and
+ * its bounds, `startsAt` inclusive and `endsAt` exclusive. On an untrusted one, a bounded entry
+ * applies only when it is a takeover (it has `endsAt`) of alerts alone and `notBefore` is at or after
+ * its start and before its end, its local part unread: the local time is unknown.
  */
-function withinBounds(manifest: ScreenManifest, e: ScheduleEntry, now: number, trust: Trust): boolean {
+function applies(manifest: ScreenManifest, e: ScheduleEntry, now: number, trust: Trust): boolean {
+  const local = () => appliesLocally(e, localTime(now, manifest.screen.timezone));
   const start = e.startsAt === undefined ? undefined : Date.parse(e.startsAt);
   const end = e.endsAt === undefined ? undefined : Date.parse(e.endsAt);
-  if (start === undefined && end === undefined) return true;
-  const t = trust.kind === 'trusted' ? now : trust.notBefore;
-  if (trust.kind === 'untrusted' && (end === undefined || !alertsOnly(manifest, e.playlist))) return false;
-  return (start === undefined || start <= t) && (end === undefined || t < end);
+  if (start === undefined && end === undefined) return local();
+  if (trust.kind === 'untrusted')
+    return end !== undefined && alertsOnly(manifest, e.playlist) && (start ?? -Infinity) <= trust.notBefore && trust.notBefore < end;
+  return (start === undefined || start <= now) && (end === undefined || now < end) && local();
 }
 
 const LEVEL = { org: 0, group: 1, screen: 2 } as const;
@@ -115,10 +117,9 @@ function outranks(a: readonly number[], b: readonly number[]): boolean {
 
 /** The entries that apply at `now`, each with its place in the schedule. */
 export function applying(manifest: ScreenManifest, now: number, trust: Trust): { entry: ScheduleEntry; position: number }[] {
-  const t = localTime(now, manifest.screen.timezone);
   return manifest.schedule
     .map((entry, position) => ({ entry, position }))
-    .filter(({ entry }) => manifest.playlists[entry.playlist] !== undefined && appliesLocally(entry, t) && withinBounds(manifest, entry, now, trust));
+    .filter(({ entry }) => manifest.playlists[entry.playlist] !== undefined && applies(manifest, entry, now, trust));
 }
 
 /** The entry that plays: the highest ranked of those that apply, or undefined for the default playlist. */

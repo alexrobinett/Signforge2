@@ -10,7 +10,7 @@
  * playing(view, now).takeover           // → the winner's id when it has an endsAt
  * playing(view, early, { clockTrusted: false, notBefore })
  *                                       // → bounded entries skipped, but an alert takeover plays while
- *                                       //   startsAt <= notBefore < endsAt
+ *                                       //   startsAt <= notBefore < endsAt, whatever its local window says
  * ```
  *
  * Monday's 22:00–02:00 entry plays at 01:00 on Tuesday, and not at 01:00 on Monday: the morning
@@ -21,18 +21,21 @@
  * clock when it is trusted and on `notBefore`, the earliest the real time can be, when it is not.
  * The ranking among the entries that pass both.
  *
- * The laws, from `ScheduleEntry` in packages/contract/src/shapes.ts and docs/architecture.md
- * (Schedule rules; Player, Clock):
+ * The laws, from `ScheduleEntry` and `TimeWindow` in packages/contract/src/shapes.ts and
+ * docs/architecture.md (Schedule rules; Player > Clock):
  *
  * - For every schedule and instant on a trusted clock, the playlist is the highest-ranked entry's
  *   whose window holds the local time and whose bounds hold the instant, else the default.
  * - For every schedule on an untrusted clock, entries without bounds still follow their window on
  *   the clock's reading; an entry with a bound plays only when it is a takeover whose playlist plays
- *   base alerts alone, and `notBefore` is within its bounds.
+ *   base alerts alone and `notBefore` is within its bounds, and then whatever its local window,
+ *   days and dates say (owner, 2026-12-03).
  * - For every schedule, instant and trust, the takeover named is the winning entry's id when that
  *   entry has an `endsAt`, and none otherwise.
  *
- * An entry that names a playlist the manifest lacks never wins (`ScheduleView.has`).
+ * A window's edges are `TimeWindow`'s and `ScheduleEntry`'s (owner, 2026-12-03): a missing `from` is
+ * 00:00 and a missing `to` 24:00, `from` equal to `to` is 24 hours, and only a window with both
+ * crosses midnight. An entry that names a playlist the manifest lacks never applies.
  *
  * The model (`schedule-model.ts`) recomputes the answer from the manifest data, with no code from
  * `src/`. Histories draw up to six entries over nine days on a half-hour grid, in three fixed-offset
@@ -42,9 +45,8 @@
  * run. The driver builds the manifest, calls the production entry once and records its answer, or
  * the error it threw: every law says it returns.
  *
- * Limits. Zones are fixed-offset: a daylight-saving change is not generated. An entry whose `from`
- * equals its `to` is not generated: `ScheduleEntry` does not say whether it is a whole day or
- * nothing. Instants come from a half-hour grid, so other minutes are reached only by the nudges. A
+ * Limits. Zones are fixed-offset: a daylight-saving change is not generated, a documented limit
+ * (#808). Instants come from a half-hour grid, so other minutes are reached only by the nudges. A
  * manifest without its default playlist is not generated: the contract refuses one.
  */
 import type { ScheduleEntry, ScreenManifest, Spot, TargetLevel } from '@signforge/contract';
@@ -52,7 +54,7 @@ import { MANIFEST_SCHEMA } from '@signforge/contract';
 import { type ConstructedHistory, differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
 import fc from 'fast-check';
 import { playing, scheduleOf } from '../src/index';
-import { applying, expectedPlaying, localTime, type Trust, ZONE_OFFSET_MINUTES } from './schedule-model';
+import { applying, appliesLocally, expectedPlaying, localTime, type Trust, ZONE_OFFSET_MINUTES } from './schedule-model';
 
 /** 2026-11-15, a Sunday, at 00:00 UTC: slot 0 of the grid. */
 const BASE = Date.UTC(2026, 10, 15);
@@ -141,14 +143,13 @@ const date = (day: number) => new Date(Date.UTC(2026, 10, 14 + day)).toISOString
 const iso = (s: number) => new Date(BASE + s * SLOT_MS).toISOString();
 
 /**
- * One generated entry as a legal `ScheduleEntry`. Legality lives here: a `to` equal to its `from` is
- * dropped (a limit, above), and bounds out of order are swapped, one slot apart at least, since the
- * contract refuses an `endsAt` at or before `startsAt`.
+ * One generated entry as a legal `ScheduleEntry`. Legality lives here: bounds out of order are
+ * swapped, one slot apart at least, since the contract refuses an `endsAt` at or before `startsAt`.
  */
 function entry(h: EntryHistory, i: number): ScheduleEntry {
   const e: ScheduleEntry = { id: `e${i}`, playlist: PLAYLISTS[h.playlist] ?? 'gone', priority: h.priority, target: TARGETS[h.target] ?? 'org' };
   if (h.from !== null) e.from = clockTime(h.from);
-  if (h.to !== null && h.to !== h.from) e.to = clockTime(h.to);
+  if (h.to !== null) e.to = clockTime(h.to);
   if (h.days !== null) e.days = h.days;
   if (h.startDate !== null) e.startDate = date(h.startDate);
   if (h.endDate !== null) e.endDate = date(h.endDate);
@@ -251,6 +252,16 @@ const liveAlert = {
   name: 'an alert takeover plays on an untrusted clock while notBefore is within its bounds',
   history: { zone: 0, contents: [1, 0, 0], entries: [{ ...quiet, priority: 2, startsAt: 20, endsAt: 22 }], now: at(0), untrusted: at(21) },
 } satisfies { name: string; history: History };
+const alertOffDay = {
+  name: 'an alert takeover plays on an untrusted clock whatever its local days say',
+  history: {
+    zone: 0,
+    contents: [1, 0, 0],
+    entries: [{ ...quiet, priority: 2, days: [6], from: 6, to: 8, startsAt: 20, endsAt: 22 }],
+    now: at(0),
+    untrusted: at(21),
+  },
+} satisfies { name: string; history: History };
 const heldBack = {
   name: 'a takeover of an alert and a plain spot is held back on an untrusted clock',
   history: { zone: 0, contents: [2, 0, 0], entries: [{ ...quiet, priority: 2, startsAt: 20, endsAt: 22 }], now: at(21), untrusted: at(21) },
@@ -261,7 +272,18 @@ const heldBack = {
  * histories put them there, and `reached` names what each history entered, read off the plan by
  * the model's own parts.
  */
-const STATES = ['window edge', 'overnight edge', 'one weekday', 'bound edge', 'notBefore edge', 'tie: target', 'tie: startsAt', 'tie: order'] as const;
+const STATES = [
+  'window edge',
+  'overnight edge',
+  'whole-day window',
+  'one weekday',
+  'bound edge',
+  'notBefore edge',
+  'alert outside its window',
+  'tie: target',
+  'tie: startsAt',
+  'tie: order',
+] as const;
 type State = (typeof STATES)[number];
 
 const hhmmMinutes = (text: string | undefined) => (text === undefined ? undefined : Number(text.slice(0, 2)) * 60 + Number(text.slice(3, 5)));
@@ -276,11 +298,14 @@ function reached(plan: Plan): State[] {
     for (const edge of [from, to])
       if (edge !== undefined && [edge - minute, edge - minute - 1440, edge - minute + 1440].some((d) => Math.abs(d) <= 1))
         out.add(from !== undefined && to !== undefined && to < from ? 'overnight edge' : 'window edge');
+    if (e.from !== undefined && e.from === e.to) out.add('whole-day window');
     if (e.days?.length === 1) out.add('one weekday');
     if (plan.trust.kind === 'trusted' && nearBound(plan.now, e)) out.add('bound edge');
     if (plan.trust.kind === 'untrusted' && nearBound(plan.trust.notBefore, e)) out.add('notBefore edge');
   }
   const live = applying(plan.manifest, plan.now, plan.trust).map(({ entry: e }) => e);
+  const local = localTime(plan.now, screen.timezone);
+  if (plan.trust.kind === 'untrusted' && live.some((e) => e.endsAt !== undefined && !appliesLocally(e, local))) out.add('alert outside its window');
   const top = Math.max(...live.map((e) => e.priority));
   const tied = live.filter((e) => e.priority === top);
   if (new Set(tied.map((e) => e.target)).size > 1) out.add('tie: target');
@@ -333,6 +358,27 @@ const constructed: ConstructedHistory<History>[] = [
       const b = first.to ?? 4;
       const e = { ...always(first), from: Math.max(a, b, 1), to: a === b ? 0 : Math.min(a, b) };
       return { ...h, entries: [e, ...h.entries.slice(1)], now: onLocal(h, h.now.slot % 2 ? e.to : e.from) };
+    },
+  },
+  {
+    name: 'the instant on or just before a window whose from equals its to',
+    enters: ['whole-day window'],
+    build: (h): History => {
+      const edge = firstEntry(h).from ?? 18;
+      const now = onLocal(h, h.now.slot % 2 ? edge - 1 : edge);
+      // The weekday the instant is on: at `from` the window is that day's, a minute before it the day before's.
+      const e = { ...always(firstEntry(h)), from: edge, to: edge, days: [localTime(instant(now), ZONES[h.zone] ?? 'UTC').weekday] };
+      return { ...h, entries: [e, ...h.entries.slice(1)], now };
+    },
+  },
+  {
+    name: 'an alert takeover within its bounds on an untrusted clock, on a day its days leave out',
+    enters: ['alert outside its window'],
+    build: (h): History => {
+      const nb = { slot: Math.min(Math.max(h.untrusted?.slot ?? h.now.slot, -47), (DAYS + 1) * 48 - 1), nudge: 0 };
+      const weekday = localTime(instant(h.now), ZONES[h.zone] ?? 'UTC').weekday;
+      const e = { ...always(firstEntry(h)), playlist: 0, priority: 2, days: [(weekday + 1) % 7], startsAt: nb.slot - 1, endsAt: nb.slot + 1 };
+      return { ...h, contents: [ALERTS_ONLY, h.contents[1], h.contents[2]], entries: [e], untrusted: nb };
     },
   },
   // One per weekday: a fixed seed's few bases would otherwise miss some days.
@@ -410,23 +456,24 @@ const reach = (required: readonly State[]) => ({
   measured: STATES.filter((s) => !required.includes(s)),
   constructed: constructed.filter((c) => c.enters.every((s) => required.some((r) => r === s))),
 });
-const AUTHORITY = 'packages/contract/src/shapes.ts, ScheduleEntry; docs/architecture.md, Schedule rules and Player > Clock';
+const AUTHORITY =
+  'packages/contract/src/shapes.ts, ScheduleEntry and TimeWindow (owner, 2026-12-03); docs/architecture.md, Schedule rules and Player > Clock (#200)';
 const LIMITS =
-  'Fixed-offset zones only (no daylight-saving change); no entry whose from equals its to; instants on a half-hour grid with nudges of a millisecond and a minute.';
+  'Fixed-offset zones only: a daylight-saving change is a documented limit (#808); instants on a half-hour grid with nudges of a millisecond and a minute.';
 
 oracleProperty({
   id: 'schedule.trusted-winner',
   law: {
     statement:
       "For every schedule and instant on a trusted clock, the playlist that plays is the playlist of the highest-ranked entry whose window, days and dates hold the screen's local time (an overnight window's morning part belonging to the day it opened on), whose startsAt (inclusive) and endsAt (exclusive) hold the instant, and whose playlist the screen has; ranked by priority, then screen over group over org, then the later startsAt with none earliest, then the later in the schedule. With none, the default playlist.",
-    authority: `${AUTHORITY}; ScheduleView.has in src/index.ts for a playlist the screen lacks`,
+    authority: AUTHORITY,
     limits: LIMITS,
   },
   owns: ['src/index.ts#playing', 'src/index.ts#scheduleOf'],
   histories: {
     arbitrary: trustedArb,
     ...campaign,
-    ...reach(['window edge', 'overnight edge', 'one weekday', 'bound edge', 'tie: target', 'tie: startsAt', 'tie: order']),
+    ...reach(['window edge', 'overnight edge', 'whole-day window', 'one weekday', 'bound edge', 'tie: target', 'tie: startsAt', 'tie: order']),
     fixed: [overnight, newestTakeover],
   },
   resolve,
@@ -434,14 +481,14 @@ oracleProperty({
   reached,
   driver,
   check: (_plan, trace, expected: Expected) => differs('playing', 'trusted winner', field(trace, 'playlist'), expected.playlist) ?? pass,
-  calibrations: [{ name: 'another playlist', law: 'trusted winner', corrupt: otherPlaylist }],
+  calibrations: [{ name: 'another playlist', law: 'trusted winner', corrupt: otherPlaylist, history: { fixed: overnight.name } }],
 });
 
 oracleProperty({
   id: 'schedule.untrusted-clock',
   law: {
     statement:
-      "For every schedule on a clock the screen does not trust, an entry without startsAt or endsAt follows its window, days and dates on the clock's reading as on a trusted clock; an entry with either plays only when it has an endsAt, its playlist has at least one item and every item is a base alert template, and notBefore is at or after its startsAt (if any) and before its endsAt. The ranking and the default are as on a trusted clock.",
+      "For every schedule on a clock the screen does not trust, an entry without startsAt or endsAt follows its window, days and dates on the clock's reading as on a trusted clock; an entry with either plays only when it has an endsAt, its playlist has at least one item and every item is a base alert template, and notBefore is at or after its startsAt (if any) and before its endsAt, and then whatever its local window, days and dates say. The ranking and the default are as on a trusted clock.",
     authority: AUTHORITY,
     limits: LIMITS,
   },
@@ -449,15 +496,25 @@ oracleProperty({
   histories: {
     arbitrary: untrustedArb,
     ...campaign,
-    ...reach(['window edge', 'overnight edge', 'one weekday', 'notBefore edge', 'tie: target', 'tie: startsAt', 'tie: order']),
-    fixed: [liveAlert, heldBack],
+    ...reach([
+      'window edge',
+      'overnight edge',
+      'whole-day window',
+      'one weekday',
+      'notBefore edge',
+      'alert outside its window',
+      'tie: target',
+      'tie: startsAt',
+      'tie: order',
+    ]),
+    fixed: [liveAlert, alertOffDay, heldBack],
   },
   resolve,
   model,
   reached,
   driver,
   check: (_plan, trace, expected: Expected) => differs('playing', 'untrusted clock', field(trace, 'playlist'), expected.playlist) ?? pass,
-  calibrations: [{ name: 'another playlist', law: 'untrusted clock', corrupt: otherPlaylist }],
+  calibrations: [{ name: 'another playlist', law: 'untrusted clock', corrupt: otherPlaylist, history: { fixed: alertOffDay.name } }],
 });
 
 oracleProperty({
@@ -465,7 +522,7 @@ oracleProperty({
   law: {
     statement:
       'For every schedule, instant and clock trust, the takeover named is the id of the entry that plays when that entry has an endsAt, and none when it has none or the default plays.',
-    authority: `${AUTHORITY}; activeTakeover in src/index.ts (M3-19)`,
+    authority: `${AUTHORITY}; docs/architecture.md, Content delivery (M3-19)`,
     limits: LIMITS,
   },
   owns: ['src/index.ts#playing', 'src/index.ts#scheduleOf'],
@@ -479,6 +536,7 @@ oracleProperty({
     {
       name: 'no takeover named',
       law: 'takeover',
+      history: { fixed: newestTakeover.name },
       corrupt: (trace) =>
         field(trace, 'takeover') === undefined
           ? undefined
