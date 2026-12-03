@@ -496,7 +496,11 @@ const validators: [string, (v: unknown) => string[], (() => unknown)?][] = [
     () => ({ code: 'ABC234', api: 'https://signage.example.com/v1/device', token: 'A'.repeat(22), proof: 'a'.repeat(43) }),
   ],
   ['validatePairHandoffResponse', validatePairHandoffResponse, () => ({ kind: 'device', handoffKey: `B${'a'.repeat(86)}` })],
-  ['validatePairVouchRequest', validatePairVouchRequest, () => ({ code: 'ABC234', proof: 'a'.repeat(43), nonce: 'b'.repeat(43) })],
+  [
+    'validatePairVouchRequest',
+    validatePairVouchRequest,
+    () => ({ directory: 'https://pair.example.com/v1/device', code: 'ABC234', proof: 'a'.repeat(43), nonce: 'b'.repeat(43) }),
+  ],
   ['validatePairVouchResponse', validatePairVouchResponse, () => ({ answer: 'a'.repeat(43) })],
   ['validateSyncRequest', validateSyncRequest, validSyncRequest],
   ['validateSyncResponse', validateSyncResponse, validSyncResponse],
@@ -2348,9 +2352,11 @@ describe('pairing through the default pairing server', () => {
   });
 
   it('asks the claiming server to vouch for its handoff with a fresh nonce, and reads its answer', () => {
-    const vouch = { code: 'ABC234', proof: PROOF, nonce: 'n'.repeat(43) };
+    const vouch = { directory: 'https://pair.example.com/v1/device', code: 'ABC234', proof: PROOF, nonce: 'n'.repeat(43) };
     expect(parsePairVouchRequest(vouch)).toEqual({ ok: true, value: vouch });
     expect(validatePairVouchRequest({ ...vouch, nonce: 'short' })).toEqual(['nonce must be 43 base64url characters']);
+    // The asking server names itself, so a claimant vouches only to the default server it sent its proof to.
+    expect(validatePairVouchRequest({ ...vouch, directory: undefined })).toEqual(['directory must be an https device API base']);
     expect(parsePairVouchResponse({ answer: 'a'.repeat(43) })).toEqual({ ok: true, value: { answer: 'a'.repeat(43) } });
     // A poll's answer is not a vouch's.
     expect(validatePairVouchResponse({ status: 'expired' })).toEqual(['answer must be 43 base64url characters']);

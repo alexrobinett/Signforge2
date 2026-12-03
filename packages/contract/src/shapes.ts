@@ -1084,10 +1084,12 @@ export interface PairHandoffResponse {
 
 /**
  * `POST /v1/device/pair/vouch` on the server a handoff names as `api`, from the default pairing server: did you send
- * this handoff? `nonce` is 32 random bytes the default server made for this question (`PAIR_VOUCH_VALUE`). The
- * claiming server answers only for a `proof` it made for `code`, and refuses any other with 404.
+ * this handoff? `directory` is the asking server's device API base, as the handoff reached it. `nonce` is 32 random
+ * bytes it made for this question (`PAIR_VOUCH_VALUE`). The claiming server answers only for a `proof` it made for
+ * `code`, asked by the default server it sent that proof to, and refuses any other with 404.
  */
 export interface PairVouchRequest {
+  directory: string;
   code: string;
   proof: string;
   nonce: string;

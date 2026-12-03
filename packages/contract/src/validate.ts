@@ -1480,6 +1480,7 @@ export const validatePairHandoffResponse = (r: unknown) => problemsOf(pairHandof
 /** `POST /v1/device/pair/vouch`, as the claiming server receives it. */
 export const pairVouchRequestShape = object(
   {
+    directory: is(isDeviceApiBase, 'directory must be an https device API base'),
     code: is((v): v is string => typeof v === 'string' && PAIRING_CODE.test(v), `code must be ${PAIRING_CODE_LENGTH} of ${PAIRING_CODE_ALPHABET}`),
     proof: vouchValue('proof'),
     nonce: vouchValue('nonce'),
