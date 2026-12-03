@@ -336,7 +336,7 @@ describe('spot bindings', () => {
   it("maps a table's columns onto a list field, and refuses an unknown column, a source that is not a table and a field that is not a list", async () => {
     const { call, version, org } = await setup('spots-bind-table');
     await org.dataSources.insert({ id: 'menu', name: 'Menu', format: 'csv', urlEncrypted: 'enc:m', refreshS: 300 });
-    const items = { dataSourceId: 'menu', path: 'rows', table: { columns: { name: 'Item' }, filter: { column: 'Section', equals: 'Mains' }, cut: ['name'] } };
+    const items = { dataSourceId: 'menu', path: 'rows', table: { columns: { name: 'Item' }, filter: { column: 'Section', equals: 'Mains' } } };
     // Before its first poll the columns are not known: the poller checks them.
     const { spot } = await ok(call('save_spot', { name: 'Menu', kind: 'template', templateVersionId: version, bindings: { items } }));
     expect(spot).toMatchObject({ bindings: { items } });

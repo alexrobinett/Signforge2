@@ -317,7 +317,14 @@ export const TEMPLATE_STATUSES = ['draft', 'approved', 'retired'] as const;
 
 const fieldLabel = z.string().describe('Shown over its input in the editor');
 const scalarFields = [
-  z.object({ type: z.literal('text'), label: fieldLabel, default: z.string().optional(), maxLength: z.number().optional(), maxMarks: z.number().optional() }),
+  z.object({
+    type: z.literal('text'),
+    label: fieldLabel,
+    default: z.string().optional(),
+    maxLength: z.number().optional(),
+    maxMarks: z.number().optional(),
+    cut: z.boolean().optional().describe("A table row's longer text is cut to fit at a word, not left out"),
+  }),
   z.object({
     type: z.literal('number'),
     label: fieldLabel,
@@ -754,10 +761,6 @@ export const tableMapping = z
       .optional()
       .describe('Only rows whose cell in column is equals, ignoring case'),
     sort: z.object({ column, descending: z.boolean().optional() }).optional().describe("Rows in the order of a column; absent, the file's order"),
-    cut: z
-      .array(z.string().min(1).max(200))
-      .optional()
-      .describe('Text properties cut to their maxLength at a word, with an ellipsis, instead of leaving a long row out'),
   })
   .describe(
     `A list field filled from a csv or json-table source's rows (path ${TABLE_ROWS_PATH}): each row an item, at most the field's maxItems. Properties left out take their defaults`,
