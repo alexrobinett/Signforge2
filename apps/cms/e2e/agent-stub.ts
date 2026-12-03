@@ -69,15 +69,12 @@ export async function stubClient(name: string, address: string) {
 
 /** The URL the page sends the browser to at the stub's callback, answered by the stub. */
 export async function callbackOf(page: Page, act: () => Promise<void>): Promise<URL> {
-  let reached: URL | undefined;
-  await page.route(`${CALLBACK}**`, async (route) => {
-    reached = new URL(route.request().url());
-    await route.fulfill({ status: 200, contentType: 'text/plain', body: 'You can close this window.' });
-  });
+  await page.route(`${CALLBACK}**`, (route) => route.fulfill({ status: 200, contentType: 'text/plain', body: 'You can close this window.' }));
   await act();
-  await expect.poll(() => reached?.href).toBeTruthy();
+  // The callback page loaded, not only requested: a navigation started before then is interrupted by it.
+  await page.waitForURL(`${CALLBACK}**`);
   await page.unroute(`${CALLBACK}**`);
-  return reached!;
+  return new URL(page.url());
 }
 
 /**
