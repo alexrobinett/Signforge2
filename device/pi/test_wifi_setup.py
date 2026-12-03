@@ -1,5 +1,6 @@
 """wifi_setup.py's parsing and its handling of what a phone sends. Run: python3 -m unittest discover -s device/pi"""
 import http.client
+import threading
 import unittest
 from unittest import mock
 
@@ -105,7 +106,9 @@ class PortalRequests(unittest.TestCase):
 
     def setUp(self):
         w.set_state(phase="hotspot", networks=[{"ssid": "Shop Floor", "signal": 80, "key_mgmt": "wpa-psk"}], pending=None, token="T0K", open=True)
-        self.server = w.serve("127.0.0.1", 0, w.Portal)
+        # Not w.serve: its serve_forever polls every half second, which shutdown() waits out.
+        self.server = w.ThreadingHTTPServer(("127.0.0.1", 0), w.Portal)
+        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 

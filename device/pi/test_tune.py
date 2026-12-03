@@ -19,6 +19,8 @@ class Tune(unittest.TestCase):
         self.write("usr/lib/systemd/system/systemd-user-sessions.service", SESSIONS)
         self.fake("sudo", 'exec "$@"')
         self.fake("systemctl", "exit 0")
+        # A real sync flushes the whole machine's disks, up to a second a call; these files need none.
+        self.fake("sync", "exit 0")
 
     def write(self, path, text):
         with open(os.path.join(self.root, path), "w", newline="") as f:

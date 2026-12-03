@@ -5,6 +5,7 @@
 // at once race for its slug, so one fails (#249).
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import config from '../playwright.config';
 
 const dir = new URL('../e2e/', import.meta.url);
 
@@ -50,5 +51,16 @@ describe('e2e org names', () => {
     const specs = specsOf(/(?:createOrg|createOrgFromAccountMenu|newOrg)\(\w+, '([^']+)'|'Organization name', '([^']+)'/g);
     expect(specs.size).toBeGreaterThan(10);
     expect([...specs].filter(([, s]) => s.length > 1)).toEqual([]);
+  });
+});
+
+describe('e2e projects in CI (#796)', () => {
+  // ci.yml's `e2e` jobs name the projects they run, and Playwright passes a shard that matches no test: a project
+  // missing from the matrix would run locally and in no CI job, with every job green.
+  it("each run in one of ci.yml's e2e jobs", () => {
+    const ci = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+    const names = (config.projects ?? []).map((p) => p.name);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((name) => !ci.includes(`--project=${name} `) && !ci.includes(`--project=${name}\n`))).toEqual([]);
   });
 });
