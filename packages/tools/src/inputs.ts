@@ -6,7 +6,7 @@
  */
 import { fontById, HEX_COLOR } from '@signforge/compiler';
 import { PLACE_SOURCE_PREFIX } from '@signforge/compiler/weather';
-import { BINDING_PATH, ID_PATTERN, imageSizeProblem, SCREEN_BOX, safeUrl, TABLE_ROWS_PATH, VIDEO_SPEC } from '@signforge/contract';
+import { BINDING_PATH, ID_PATTERN, imageSizeProblem, SCREEN_BOX, safeUrl, TABLE_ROWS_PATH, TEMPLATE_BUDGET, VIDEO_SPEC } from '@signforge/contract';
 import { FEED_URL_PROBLEMS, type FeedUrlProblem, feedUrlProblem } from '@signforge/feeds';
 import { RENDITION_TYPES } from '@signforge/media/image-info';
 import { z } from 'zod';
@@ -387,6 +387,16 @@ const videoFileInput = {
     .positive()
     .max(VIDEO_SPEC.maxBytes, `a video may be at most ${VIDEO_SPEC.maxBytes / 1e6} MB`),
 };
+
+/** A template's bundle or sources as an upload claims it (`create_template_upload`): each within the bundle's budget. */
+const templateFileInput = z.strictObject({
+  sha256: videoFileInput.sha256,
+  size: z
+    .number()
+    .int()
+    .positive()
+    .max(TEMPLATE_BUDGET.maxBundleBytes, `a template file may be at most ${TEMPLATE_BUDGET.maxBundleBytes / 1000} kB`),
+});
 
 /** A multipart upload's parts, each with the ETag its PUT returned (`finalize_upload`). */
 export const videoParts = z
@@ -1028,8 +1038,13 @@ export const inputs = {
   get_template: z.object({ templateId: id('template') }),
   register_template_version: z.object({
     manifest: z.record(z.string(), z.unknown()).describe("The built template's template.json, with the protocol the build added"),
-    bundleId: sha('bundle').describe("SHA-256 of the built HTML file, uploaded to the owner's prefix"),
-    sourcesId: sha('sources').describe("SHA-256 of the author's sources, uploaded as a JSON object of file name to text"),
+    bundleId: sha('bundle').describe('SHA-256 of the built HTML file'),
+    sourcesId: sha('sources').describe("SHA-256 of the author's sources"),
+  }),
+  create_template_upload: z.strictObject({
+    bundle: templateFileInput,
+    sources: templateFileInput,
+    idempotencyKey,
   }),
   set_template_version_status: z.object({
     templateVersionId: id('template version'),

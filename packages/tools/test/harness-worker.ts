@@ -46,7 +46,23 @@ export default {
         role: 'owner',
         actor: { kind: 'user', id: 'user-e2e', clientId: 'cms' },
         blobs: env.BLOBS,
-        services: { uploads: r2Presigner({ endpoint: `${url.origin}/cdn-cgi/local/r2/s3`, ...s3 }) },
+        services: {
+          uploads: r2Presigner({ endpoint: `${url.origin}/cdn-cgi/local/r2/s3`, ...s3 }),
+          // A template's runtime check that passes: the container is not under test here.
+          templateCheck: async ({ manifest }) => ({
+            ok: true,
+            problems: [],
+            runner: { image: 'e2e', browser: 'none' },
+            renders: manifest.orientations.map((orientation) => ({
+              orientation,
+              viewport: { width: 1920, height: 1080 },
+              readyMs: 1,
+              frames: { count: 60, longestMs: 17 },
+            })),
+            cost: { startMs: 0, checkMs: 0 },
+          }),
+          rateLimit: async () => true,
+        },
       };
       const result = await dispatch(registry, tool[1]!, await request.json(), caller);
       return Response.json(result, { status: result.ok ? 200 : result.error === 'conflict' ? 409 : 400 });

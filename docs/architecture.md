@@ -267,7 +267,7 @@ Residual risks, each tested:
 Accepted: an agent with `content:draft` may disconnect a connection. That widens nothing: its data sources stop updating until a person reconnects, and it is audited.
 
 **Template code.**
-- An agent with `content:draft` can register an org template version today, through the same lint and per-org runtime check as `sf template push` (#90). Only a person approves one, so no agent's code reaches a screen without a person's review (fixed in this pass). M4-14 builds agent submission proper.
+- An agent with `content:draft` can upload (`create_template_upload`, #117) and register an org template version, through the same lint and per-org runtime check as `sf template push` (#90). Its files land in the org's upload area and are hashed before use. Only a person approves one, so no agent's code reaches a screen without a person's review (fixed in this pass). M4-14 builds agent submission proper.
 - Accepted: Chromium runs with `--no-sandbox` inside the check container (PR #90). Screens contain templates with the frame and its policy, WebRTC included (#91, PR #100).
 
 **Cost.** Accepted, and measured rather than tested as a guard: an agent call's D1 and Durable Object budget (the backend plan's cost table), and what an agent can fill within its write budget, which M3-24's quotas bound.

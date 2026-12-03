@@ -4,7 +4,7 @@ import { platform, scoped } from '@signforge/db';
 import { claimFileForSweep, seedOrg, type SeededOrg, tombstoneFile } from '@signforge/db/testing';
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { baseBlobKey, dispatch, orgBlobKey, platformRegistry, registry, type Caller, type TemplateChecker } from '../src';
+import { baseBlobKey, dispatch, orgBlobKey, platformRegistry, registry, templateUploadKey, type Caller, type TemplateChecker } from '../src';
 import type { PlatformScope } from '@signforge/db';
 import type { TemplateRuntimeReport } from '@signforge/contract';
 import { fakeServices } from './services';
@@ -253,6 +253,93 @@ describe('register_template_version', () => {
     expect(
       await dispatch(registry, 'register_template_version', { manifest: manifest(), bundleId: 'e'.repeat(64), sourcesId: 'e'.repeat(64) }, owner),
     ).toMatchObject({ ok: false, error: 'not_found' });
+  });
+});
+
+describe('create_template_upload (M4-12)', () => {
+  /** A bundle and sources as the tool claims them, with their bytes. */
+  const files = async (bundle: string, src = sources(`defineTemplate({});\n// ${bundle.length}${bundle.slice(30, 60)}\n`)) => {
+    const [b, s] = [encoder.encode(bundle), encoder.encode(src)];
+    const [bundleId, sourcesId] = await Promise.all([sha256(bundle), sha256(src)]);
+    return {
+      bytes: { [bundleId]: b, [sourcesId]: s },
+      ids: { bundleId, sourcesId },
+      input: { bundle: { sha256: bundleId, size: b.byteLength }, sources: { sha256: sourcesId, size: s.byteLength } },
+    };
+  };
+  /** What a client's PUT to each URL stores: `bytes` for the file the URL is for, unless `instead` replaces it. */
+  const put = async (uploads: { url: string; sha256: string }[], bytes: Record<string, Uint8Array>, instead: Record<string, Uint8Array> = {}) => {
+    for (const u of uploads) await env.BLOBS.put(decodeURIComponent(new URL(u.url).pathname.replace(/^\/blobs\//, '')), instead[u.sha256] ?? bytes[u.sha256]!);
+  };
+
+  it("signs a PUT of each file's size and type into the caller's upload area; registering checks and stores them as a draft with its runtime report", async () => {
+    const f = await files(html('h1{color:navy}'));
+    const { uploads } = await call('create_template_upload', f.input);
+    expect(uploads.map((u: { sha256: string }) => u.sha256)).toEqual([f.ids.bundleId, f.ids.sourcesId]);
+    for (const [u, type, size] of [
+      [uploads[0], 'text/html', f.input.bundle.size],
+      [uploads[1], 'application/json', f.input.sources.size],
+    ] as const) {
+      const url = new URL(u.url);
+      expect(url.pathname).toBe(`/blobs/${templateUploadKey(o.orgId, u.sha256)}`);
+      expect(url.searchParams.get('X-Amz-SignedHeaders')).toBe('content-length;content-type;host');
+      expect(u).toMatchObject({ method: 'PUT', headers: { 'content-type': type } });
+      expect(f.bytes[u.sha256]!.byteLength).toBe(size);
+    }
+    await put(uploads, f.bytes);
+
+    const out = await call('register_template_version', { manifest: manifest({ id: 'pushed' }), ...f.ids });
+    expect(out.version).toMatchObject({ status: 'draft', bundleSha256: f.ids.bundleId });
+    expect(out.version.checkReport.runtime).toEqual(runtimeReport());
+    // Moved to the content-addressed keys; nothing left in the upload area.
+    expect(await (await env.BLOBS.get(orgBlobKey(o.orgId, f.ids.bundleId)))?.text()).toBe(html('h1{color:navy}'));
+    expect(await env.BLOBS.head(orgBlobKey(o.orgId, f.ids.sourcesId))).not.toBeNull();
+    expect((await env.BLOBS.list({ prefix: `up/${o.orgId}/t/` })).objects).toEqual([]);
+    // Held now: no URL for either.
+    expect((await call('create_template_upload', f.input)).uploads).toEqual([]);
+  });
+
+  it('refuses a file whose bytes do not match its hash, deletes it, and registers nothing', async () => {
+    const f = await files(html('h1{color:olive}'));
+    const { uploads } = await call('create_template_upload', f.input);
+    // Same length and type, other bytes: the signature binds those, not the content.
+    await put(uploads, f.bytes, { [f.ids.bundleId]: new Uint8Array(f.input.bundle.size).fill(32) });
+    expect(await dispatch(registry, 'register_template_version', { manifest: manifest({ id: 'tampered' }), ...f.ids }, owner)).toMatchObject({
+      ok: false,
+      error: 'invalid_input',
+      details: [{ path: 'bundleId', message: 'does not match the uploaded file' }],
+    });
+    expect(await env.BLOBS.head(templateUploadKey(o.orgId, f.ids.bundleId))).toBeNull();
+    expect(await env.BLOBS.head(orgBlobKey(o.orgId, f.ids.bundleId))).toBeNull();
+    expect(await scoped(env.DB, o.orgId).templates.ownByKey('tampered')).toBeUndefined();
+  });
+
+  it('refuses a file over the 600 kB budget before signing anything', async () => {
+    const f = await files(html('h1{color:maroon}'));
+    expect(await dispatch(registry, 'create_template_upload', { ...f.input, bundle: { ...f.input.bundle, size: 600_001 } }, owner)).toMatchObject({
+      ok: false,
+      error: 'invalid_input',
+      details: [{ path: 'bundle.size', message: 'a template file may be at most 600 kB' }],
+    });
+  });
+
+  it('uploads again a file the storage sweep deleted, and registering it clears the tombstone (#235)', async () => {
+    const f = await files(html('h1{color:indigo}'));
+    await env.BLOBS.put(orgBlobKey(o.orgId, f.ids.bundleId), f.bytes[f.ids.bundleId]!);
+    await tombstoneFile(env.DB, o.orgId, f.ids.bundleId, Date.now() - 1000);
+    const { uploads } = await call('create_template_upload', f.input);
+    expect(uploads.map((u: { sha256: string }) => u.sha256)).toEqual([f.ids.bundleId, f.ids.sourcesId]);
+    await put(uploads, f.bytes);
+    expect((await call('register_template_version', { manifest: manifest({ id: 'swept-pushed' }), ...f.ids })).changed).toBe(true);
+    expect(await scoped(env.DB, o.orgId).storage.deleted([f.ids.bundleId], Date.now())).toEqual([]);
+  });
+
+  it('is for editors', async () => {
+    const f = await files(html());
+    expect(await dispatch(registry, 'create_template_upload', f.input, memberOf(scoped(env.DB, o.orgId), 'viewer'))).toMatchObject({
+      ok: false,
+      error: 'forbidden',
+    });
   });
 });
 

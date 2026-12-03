@@ -99,6 +99,7 @@ o/<org>/f/<sha256>                    feed photos (owned and collected by `feed_
 sys/b/<sha256>                        base templates
 o/<org>/m/<screen>/<manifestId>.json  manifests
 up/<org>/<asset>/<sha256>             asset uploads until finalize checks them
+up/<org>/t/<sha256>                   template uploads until register_template_version checks them
 ```
 
 Player release tarballs (#628) are in a bucket of their own, `signforge-releases-<env>` (binding `PLAYER_RELEASES`), at `sys/player/<sha256>`, apart from every org's data. Only `POST /v1/player-releases/register` writes them, and CI holds no R2 credential. Create `signforge-releases-prod` before prod's first deploy.

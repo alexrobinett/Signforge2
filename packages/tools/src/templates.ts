@@ -28,8 +28,8 @@ import { breakingChanges, compareVersions, majorOf } from '@signforge/compiler/v
 import type { Template, TemplateVersion } from '@signforge/db';
 import { z } from 'zod';
 import { page, type SortKey } from './paging';
-import { baseBlobKey, orgBlobKey } from './r2';
-import { clearOfSweep } from './assets';
+import { baseBlobKey, orgBlobKey, templateUploadKey } from './r2';
+import { clearOfSweep, UPLOAD_URL_SECONDS } from './assets';
 import { defineSharedTool, defineTool, notFound, ToolError, type DataScope } from './tool';
 import { outputs, type TemplateVersionView, type TemplateView } from './outputs';
 import { inputs } from './inputs';
@@ -107,13 +107,74 @@ const getTemplate = defineTool({
   },
 });
 
+/** The type each file is PUT and stored as. */
+const FILE_TYPES = { bundle: 'text/html', sources: 'application/json' } as const;
+
+const createTemplateUpload = defineTool({
+  name: 'create_template_upload',
+  description:
+    "Upload a built template's bundle and sources, by SHA-256 and size: PUT each, then call register_template_version. describe(template) has the rules. Returns { uploads }.",
+  scope: 'content:draft',
+  minRole: 'editor',
+  mutates: true,
+  idempotent: true,
+  needs: ['uploads'],
+  input: inputs.create_template_upload,
+  output: outputs.create_template_upload,
+  example: { bundle: { sha256: '0'.repeat(64), size: 412_000 }, sources: { sha256: '1'.repeat(64), size: 9_000 } },
+  handler: async ({ org, blobs, input, services: { uploads } }) => {
+    const files = [
+      { ...input.bundle, type: FILE_TYPES.bundle },
+      { ...input.sources, type: FILE_TYPES.sources },
+    ];
+    // A copy the sweep deleted is uploaded again; register_template_version refuses one it deletes from here on.
+    const deleted = await org.storage.deleted(
+      files.map((f) => f.sha256),
+      Date.now(),
+    );
+    const targets = [];
+    for (const f of files) {
+      if (!deleted.includes(f.sha256) && (await blobs.head(orgBlobKey(org.orgId, f.sha256)))) continue;
+      // Outside the content-addressed key: the PUT binds the size and type, not the bytes, which register checks.
+      const signed = await uploads.presignPut(templateUploadKey(org.orgId, f.sha256), {
+        contentType: f.type,
+        contentLength: f.size,
+        expiresInSeconds: UPLOAD_URL_SECONDS,
+      });
+      targets.push({ sha256: f.sha256, method: 'PUT' as const, url: signed.url, headers: { 'content-type': f.type }, expiresAt: signed.expiresAt });
+    }
+    return { uploads: targets };
+  },
+});
+
+/**
+ * A file a version names, as text: PUT through `create_template_upload` (`bytes` set), its hash checked here since the
+ * PUT does not bind the bytes, else stored already. Null when neither. One that does not match is deleted and refused.
+ */
+async function readTemplateFile(scope: DataScope, blobs: R2Bucket, sha256: string, path: 'bundleId' | 'sourcesId') {
+  const upload = scope.orgId === null ? null : await blobs.get(templateUploadKey(scope.orgId, sha256));
+  if (upload) {
+    const bytes = await upload.arrayBuffer();
+    const actual = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    if (actual !== sha256) {
+      await blobs.delete(upload.key);
+      throw new ToolError('invalid_input', `the uploaded file's SHA-256 is ${actual}, not ${path} ${sha256}; it was deleted: upload it again`, [
+        { path, message: 'does not match the uploaded file' },
+      ]);
+    }
+    return { text: new TextDecoder().decode(bytes), bytes };
+  }
+  const stored = await blobs.get(blobKey(scope, sha256));
+  return stored && { text: await stored.text(), bytes: null };
+}
+
 /** Sources as uploaded: a JSON object of file name to text. */
 const sourcesSchema = z.record(z.string(), z.string());
 
 const registerTemplateVersion = defineSharedTool({
   name: 'register_template_version',
   description:
-    "Register a built template version whose bundle and sources are already uploaded (`sf template push` does both). The server lints them as `sf build` does: the manifest, forbidden CSS (backdrop-filter), the 600 kB size budget and network references on the bundle, and forbidden code (fetch, navigation) on the author's sources. An org's new version is then rendered headless in the player's sandbox, with no network, in each orientation it supports (a few seconds): any request, navigation, uncaught error, failed prepare, no ready within 2 s, or no second of frames within 3 s of play refuses it. Colour literals in the CSS outside a var(--sf-*) fallback are reported as warnings in the check report and do not stop the version. A version that fails is refused with each problem and nothing is stored. Versions are immutable: registering an existing version with the same bundle and manifest changes nothing, and with different ones is refused; bump the version instead. A change that breaks a move to or from its neighbours on the same major is refused unless the major goes up. A new version is a draft. Returns { template, version, changed }.",
+    "Register a built template version from its uploaded bundle and sources. The server lints it and renders an org's version in the sandbox; one that fails is refused with each problem, nothing stored. describe(template) has the checks and version rules. A new version is a draft. Returns { template, version, changed }.",
   scope: 'content:draft',
   minRole: 'editor',
   mutates: true,
@@ -138,13 +199,18 @@ const registerTemplateVersion = defineSharedTool({
   },
   target: (_input, output) => (output ? { kind: 'template_version', id: output.version.id } : undefined),
   handler: async ({ org, blobs, input, write, services: { templateCheck, rateLimit } }) => {
-    const [bundle, sourcesObj] = await Promise.all([blobs.get(blobKey(org, input.bundleId)), blobs.get(blobKey(org, input.sourcesId))]);
+    // Before any file is read: what the sweep deletes from here on refuses storing an upload (review of #434).
+    const since = Date.now();
+    const [bundle, sourcesFile] = await Promise.all([
+      readTemplateFile(org, blobs, input.bundleId, 'bundleId'),
+      readTemplateFile(org, blobs, input.sourcesId, 'sourcesId'),
+    ]);
     if (!bundle) throw new ToolError('not_found', `bundle ${input.bundleId} has not been uploaded`);
-    if (!sourcesObj) throw new ToolError('not_found', `sources ${input.sourcesId} have not been uploaded`);
-    const html = await bundle.text();
+    if (!sourcesFile) throw new ToolError('not_found', `sources ${input.sourcesId} have not been uploaded`);
+    const html = bundle.text;
     let sources: Record<string, string>;
     try {
-      sources = sourcesSchema.parse(JSON.parse(await sourcesObj.text()));
+      sources = sourcesSchema.parse(JSON.parse(sourcesFile.text));
     } catch (e) {
       // biome-ignore lint/style/useErrorCause: the cause is passed, in the options argument; the rule reads only the second argument.
       throw new ToolError(
@@ -203,14 +269,20 @@ const registerTemplateVersion = defineSharedTool({
     }
     // An org's bundle and sources are content-addressed in its own prefix, as uploads are: not while a sweep deletes them.
     // After the version already registered returns, which writes nothing (review of #429, round 2).
+    // Uploads are stored once the version passes its checks; the files held already must still be there.
+    const uploaded = [
+      bundle.bytes && { sha256: input.bundleId, bytes: bundle.bytes, type: FILE_TYPES.bundle },
+      sourcesFile.bytes && { sha256: input.sourcesId, bytes: sourcesFile.bytes, type: FILE_TYPES.sources },
+    ].filter((f) => f !== null);
+    const held = [input.bundleId, input.sourcesId].filter((sha) => !uploaded.some((f) => f.sha256 === sha));
     if ('storage' in org) {
       await clearOfSweep(org, write, [input.bundleId, input.sourcesId]);
       // Read above, and held across the runtime check below, which takes seconds: refused if the sweep has deleted
       // either, from here or at the commit (review of #434, 2).
       const now = Date.now();
-      const deleted = await org.storage.deleted([input.bundleId, input.sourcesId], now);
+      const deleted = await org.storage.deleted(held, now);
       if (deleted.length) throw new ToolError('conflict', 'the storage clean-up deleted files this version names: upload them again', { deleted });
-      write({ row: undefined, writes: org.storage.stage.notDeleted([input.bundleId, input.sourcesId], now) });
+      write({ row: undefined, writes: org.storage.stage.notDeleted(held, now) });
     }
 
     let runtime: TemplateRuntimeReport | undefined;
@@ -227,6 +299,24 @@ const registerTemplateVersion = defineSharedTool({
           runtime.problems.map((message) => ({ path: 'runtime', message })),
         );
       }
+    }
+
+    if (uploaded.length && 'storage' in org) {
+      for (const f of uploaded) {
+        // R2 checks the hash again as it writes, so the content-addressed key never holds other bytes.
+        if (!(await blobs.head(orgBlobKey(org.orgId, f.sha256))))
+          await blobs.put(orgBlobKey(org.orgId, f.sha256), f.bytes, { httpMetadata: { contentType: f.type }, sha256: f.sha256 });
+      }
+      await blobs.delete(uploaded.map((f) => templateUploadKey(org.orgId, f.sha256)));
+      // Stored again since `since`: a tombstone from before goes (review of #434, 3).
+      write({
+        row: undefined,
+        writes: org.storage.stage.restored(
+          uploaded.map((f) => f.sha256),
+          Date.now(),
+          since,
+        ),
+      });
     }
 
     // A new template and its first version are written together.
@@ -271,7 +361,7 @@ const setTemplateVersionStatus = defineSharedTool({
   },
 });
 
-export const templateTools = [listTemplates, getTemplate, registerTemplateVersion, setTemplateVersionStatus];
+export const templateTools = [listTemplates, getTemplate, createTemplateUpload, registerTemplateVersion, setTemplateVersionStatus];
 
 /** The tools `/admin` runs with `platform(db)` on base templates. */
 export const platformTemplateTools = [registerTemplateVersion, setTemplateVersionStatus];
