@@ -16,7 +16,7 @@ interface SignInState {
 export interface SignInSlice {
   signIn: SignInState;
   editEmail: (email: string) => void;
-  /** Keeps digits only, at most six. */
+  /** Keeps digits only, at most eight. */
   editCode: (code: string) => void;
   /** Emails a code and moves to the code step. */
   startSignIn: () => Promise<void>;
@@ -47,7 +47,7 @@ export const createSignInSlice: SliceCreator<SignInSlice> = (set, get, { router 
   return {
     signIn: initialSignIn,
     editEmail: (email) => set((s) => ({ signIn: { ...s.signIn, email } })),
-    editCode: (code) => set((s) => ({ signIn: { ...s.signIn, code: code.replace(/\D/g, '').slice(0, 6) } })),
+    editCode: (code) => set((s) => ({ signIn: { ...s.signIn, code: code.replace(/\D/g, '').slice(0, 8) } })),
     startSignIn: sendCode,
     resendCode: sendCode,
     changeEmail: () => set((s) => ({ signIn: { ...s.signIn, step: 'email', error: null, notice: null } })),

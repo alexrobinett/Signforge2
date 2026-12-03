@@ -43,7 +43,7 @@ test('sign in with an email code, create two orgs and switch between them', asyn
   const code = await codeFor(email);
 
   // A wrong code is refused, and you can try again.
-  await page.getByLabel('Sign-in code').fill(code === '000000' ? '111111' : '000000');
+  await page.getByLabel('Sign-in code').fill(code === '00000000' ? '11111111' : '00000000');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText(/invalid|code/i);
   await expect(page).toHaveURL(/\/sign-in\?redirect=%2Fscreens$/);

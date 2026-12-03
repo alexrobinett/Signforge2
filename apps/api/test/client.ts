@@ -92,9 +92,9 @@ export class Client {
     return (text ? JSON.parse(text) : null) as T;
   }
 
-  /** The six-digit code in the newest email to `email`. */
+  /** The eight-digit code in the newest email to `email`. */
   codeFor(email: string) {
-    const m = this.t.outbox.last(email)?.text.match(/\b(\d{6})\b/);
+    const m = this.t.outbox.last(email)?.text.match(/\b(\d{8})\b/);
     if (!m) throw new Error(`no code emailed to ${email}`);
     return m[1]!;
   }

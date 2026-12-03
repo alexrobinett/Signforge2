@@ -11,7 +11,7 @@ describe('sign-up and sign-in by email code', () => {
     const signedUp = await first.signIn(addr);
     expect(signedUp.user.email).toBe(addr);
     expect(signedUp.user.id).toMatch(/^usr_[a-z2-7]{24}$/);
-    expect(t.outbox.last(addr)?.subject).toMatch(/^Your SignForge code: \d{6}$/);
+    expect(t.outbox.last(addr)?.subject).toMatch(/^Your SignForge code: \d{8}$/);
 
     const second = new Client(t);
     const again = await second.signIn(addr);
@@ -26,7 +26,7 @@ describe('sign-up and sign-in by email code', () => {
     const c = new Client(t);
     await c.ok('/api/auth/email-otp/send-verification-otp', { email: addr, type: 'sign-in' });
     const code = c.codeFor(addr);
-    const wrong = code === '000000' ? '111111' : '000000';
+    const wrong = code === '00000000' ? '11111111' : '00000000';
     const res = await c.post('/api/auth/sign-in/email-otp', { email: addr, otp: wrong });
     expect(res.status).toBe(400);
     expect((await c.session()).status).toBe(401);
