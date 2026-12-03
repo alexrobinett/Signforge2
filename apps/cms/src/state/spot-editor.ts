@@ -37,7 +37,7 @@ import { playerMessage } from '~/lib/preview';
 import { overviewKey } from '~/lib/overview';
 import { assetsQuery, dataSourceKeys, dataSourceQuery, spotKeys, spotPreviewQuery, spotQuery, templatesQuery } from '~/queries/spots';
 import { problemWords } from '~/lib/field-words';
-import { compilePreview, draftOf, fieldProblems, versionsById, type SpotDraft, type SpotKind, type SpotView } from '~/lib/spots';
+import { compilePreview, draftOf, fieldProblems, NAME_MAX, versionsById, type SpotDraft, type SpotKind, type SpotView } from '~/lib/spots';
 import { newSpotAsked, orgOnScreen } from '~/lib/live';
 import { madeBySpotEditor } from '@signforge/compiler/weather';
 import type { ToolInput } from '@signforge/tools/inputs';
@@ -258,8 +258,9 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
 
   /** Whether the server would refuse the draft (packages/tools `save_spot`), which checks it as `draftCheck` says. */
   const unsaveable = (spot: SpotView, d: SpotDraft, orgId: string) => {
-    if (!d.name.trim()) return true;
-    if (spot.kind === 'url') return !safeUrl(d.url);
+    const name = d.name.trim();
+    if (!name || name.length > NAME_MAX) return true;
+    if (spot.kind === 'url') return !safeUrl(d.url.trim());
     if (spot.kind !== 'template') return false;
     const v = versionsById(queryClient.getQueryData(templatesQuery(orgId).queryKey)?.templates ?? []).get(d.templateVersionId ?? '');
     if (!v) return false;
@@ -398,7 +399,7 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
               ...(d.templateVersionId && d.templateVersionId !== spot.templateVersionId && { templateVersionId: d.templateVersionId }),
             }
           : spot.kind === 'url'
-            ? { url: d.url }
+            ? { url: d.url.trim() }
             : { fit: d.fit, ...(d.assetId ? { assetId: d.assetId } : {}) };
       const saved = (await callTool('save_spot', { spotId, name: d.name.trim(), durationMs: d.durationMs, ...kindFields, ifVersion: version! })).spot;
       queryClient.setQueryData(spotKeys.one(orgId, spotId), saved);
