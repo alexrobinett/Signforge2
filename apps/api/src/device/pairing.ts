@@ -3,10 +3,10 @@
  * unpaired screen has no credential.
  *
  *   POST /v1/device/pair/start   { kind?, handoffKey? }                      -> PairStartResponse: a code to show, a poll token to keep, a QR code's page
- *   POST /v1/device/pair/poll    { pollToken } or { handoffKey, signature }  -> PairPollResponse: waiting, expired, paired with the credential
- *                                                                               (once), or handed off to another server
+ *   POST /v1/device/pair/poll    { pollToken } or { code, handoffKey, signature } -> PairPollResponse: waiting, expired, paired with the
+ *                                                                               credential (once), or handed off to another server
  *   POST /v1/device/pair/handoff { code, api, token?, proof }                -> PairHandoffResponse: server to server, below
- *   POST /v1/device/pair/vouch   { code, proof, nonce }                      -> PairVouchResponse: server to server, below
+ *   POST /v1/device/pair/vouch   { directory, code, proof, nonce }           -> PairVouchResponse: server to server, below
  *
  * A member claims the code with the `claim_screen` tool (packages/tools/src/pairing.ts). The screen's
  * calls are rate limited per address (`PAIR_START_LIMIT`, `PAIR_POLL_LIMIT`); 429 carries `retry-after`.
@@ -72,6 +72,12 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 
 const tooMany = () =>
   json({ error: 'rate_limited', message: 'too many pairing requests from this address; try again in a minute' }, 429, { 'retry-after': '60' });
+
+/**
+ * What `cf-connecting-ip` is on a request a Worker on another Cloudflare zone sent, whichever Worker it was
+ * (developers.cloudflare.com/fundamentals/reference/http-headers/, "CF-Connecting-IP in Worker subrequests").
+ */
+const WORKER_SUBREQUEST_IP = '2a06:98c0:3600::103';
 
 /** The caller's address as Cloudflare saw it. */
 export const clientIp = (c: Context) => c.req.header('cf-connecting-ip') ?? 'unknown';
@@ -220,7 +226,9 @@ const PROOF_CONTEXT = 'sf-pair-vouch.v1.';
 
 /**
  * The proof a claiming server at `api` sends the default pairing server at `directory` with its handoff of `code`,
- * which only a holder of its secret can make. It names the default server, so no other server can pass it on.
+ * which only a holder of its secret can make. It names the default server's host; what stops that server passing it
+ * on to another is the vouch, where the asking server names itself and the claimant answers only its own
+ * `PAIR_DIRECTORY`.
  */
 export const vouchProof = (env: Pick<Env, 'AUTH_SECRET' | 'ENVIRONMENT'>, directory: string, api: string, code: string) =>
   hmac(authSecret(env), `${PROOF_CONTEXT}${new URL(directory).host}.${api}.${code}`);
@@ -231,13 +239,13 @@ export const vouchProof = (env: Pick<Env, 'AUTH_SECRET' | 'ENVIRONMENT'>, direct
  * proof refuses, so a caller cannot name another server, and a fixed response cannot pass. It also shows `api` is a
  * SignForge device API, so a screen sent there can collect its credential.
  */
-async function vouches({ code, api, proof }: PairHandoffRequest): Promise<boolean> {
+async function vouches(directory: string, { code, api, proof }: PairHandoffRequest): Promise<boolean> {
   const nonce = randomToken(32);
   try {
     const res = await fetch(`${api}/pair/vouch`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ code, proof, nonce }),
+      body: JSON.stringify({ directory, code, proof, nonce }),
       redirect: 'manual',
       signal: AbortSignal.timeout(VOUCH_TIMEOUT_MS),
     });
@@ -262,14 +270,20 @@ export async function pairHandoff(c: Context<PairEnv>): Promise<Response> {
   const request = parsePairHandoffRequest(body);
   if (!request.ok) return json({ error: 'invalid_input', message: request.problems.join('; ') }, 400);
   const { code, api, token } = request.value;
-  // Each unproven handoff costs a request to the server it names, so callers get a generous limit before the vouch: by
-  // the Worker zone Cloudflare names for a Worker's request, since every Worker shares one address, else by address.
-  const caller = c.req.header('cf-worker') ?? clientIp(c);
+  // Each unproven handoff costs a request to the server it names, so callers get a generous limit before the vouch, by
+  // address. A Worker on another zone reaches this one from Cloudflare's one Worker address, so there its zone, from
+  // `cf-worker`, is the key; from any other address that header is the caller's own, and ignored. Workers on
+  // workers.dev may all name one zone, and share its count.
+  const ip = clientIp(c);
+  const caller = ip === WORKER_SUBREQUEST_IP ? `zone:${c.req.header('cf-worker') ?? ''}` : `ip:${ip}`;
   if (!(await c.env.PAIR_HANDOFF_CALLER_LIMIT.limit({ key: caller })).success)
     return json({ error: 'rate_limited', message: 'too many handoffs from this caller; try again in a minute' }, 429, { 'retry-after': '60' });
   // Proven next: every limit below is keyed by the server, which an unproven caller would only name. Nothing is
   // counted and no code is looked at for a caller that is not the server it names.
-  if (!(await vouches(request.value))) return json({ error: 'invalid_input', message: `${api} does not vouch for this handoff` }, 422);
+  // This server as the handoff reached it, which the claimant checks is the default server it sent its proof to.
+  const url = new URL(c.req.url);
+  const directory = `${url.origin}${url.pathname.slice(0, -'/pair/handoff'.length)}`;
+  if (!(await vouches(directory, request.value))) return json({ error: 'invalid_input', message: `${api} does not vouch for this handoff` }, 422);
   // By host name, without the port: one host is one server, whichever ports it answers on. Its subdomains are
   // distinct servers, as anyone who holds a domain can make many; the global budget below is what holds against that.
   const server = new URL(api).hostname;
@@ -319,9 +333,9 @@ export async function pairVouch(c: Context<PairEnv>): Promise<Response> {
   }
   const request = parsePairVouchRequest(body);
   if (!request.ok) return json({ error: 'invalid_input', message: request.problems.join('; ') }, 400);
-  const { code, proof, nonce } = request.value;
+  const { directory, code, proof, nonce } = request.value;
   const api = c.env.DEVICE_API;
-  if (!c.env.PAIR_DIRECTORY || !api || !sameText(proof, await vouchProof(c.env, c.env.PAIR_DIRECTORY, api, code)))
+  if (!c.env.PAIR_DIRECTORY || directory !== c.env.PAIR_DIRECTORY || !api || !sameText(proof, await vouchProof(c.env, c.env.PAIR_DIRECTORY, api, code)))
     return json({ error: 'not_found', message: 'this server sent no such handoff' }, 404);
   return json({ answer: await hmac(proof, nonce) } satisfies PairVouchResponse);
 }

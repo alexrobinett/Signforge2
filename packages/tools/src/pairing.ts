@@ -21,7 +21,7 @@ async function handOff(directory: PairDirectory, code: string, token: string | u
   if (answer === 'org-limited')
     throw new ToolError(
       'rate_limited',
-      "too many codes this organization typed were not open on the default pairing server; try again shortly, or use the link in the screen's QR code",
+      "too many codes this organization typed were not open on the default pairing server; use the link in the screen's QR code, or wait up to an hour",
     );
   if (answer === 'unavailable') throw new ToolError('unavailable', 'the default pairing server could not be reached; try again');
   return answer;
@@ -80,15 +80,15 @@ const claimScreen = defineTool({
     return { screen: await screenView(org, screen, blobs, Date.now(), [], undefined, labels) };
   },
   // A guard failed the batch: another change took the org past its label keys (no other change reaches the new screen),
-  // or another claim took the code (or it expired) since `open`. When this server holds no row for the code, it was
-  // handed in and the write lost to something else: the default server keeps it handed here, so a retry of the claim
-  // pairs the screen, which polls this server until its code expires.
+  // or another claim took the code (or it expired) since `open`. When this server has no row for the code at all, it
+  // was handed in and the write lost to something else: the default server keeps it handed here, so a retry of the
+  // claim pairs the screen, which polls this server until its code expires.
   refuseFailedCommit: async ({ org, input }) => {
     const over = input.labels && overLimit(await org.screens.labels.list(), [{ screenId: 'scr_claimed', set: input.labels, remove: [] }]);
     if (over) return over;
     const now = Date.now();
     if (await org.pairing.open(input.code, now)) return undefined;
-    if (await org.pairing.held(input.code, now)) return notOpen(input.code);
+    if (await org.pairing.stored(input.code)) return notOpen(input.code);
     return new ToolError('unavailable', 'the pairing did not complete; try the claim again');
   },
 });

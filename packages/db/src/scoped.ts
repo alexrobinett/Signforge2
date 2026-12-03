@@ -1142,6 +1142,8 @@ export function scoped(d1: D1Database, orgId: string) {
           // A column never set compares as NULL, so the sweep's condition is NULL, not false, for a row it keeps.
           .where(and(eq(pcodes.code, code), sql`coalesce(${sweptPairingCodes(now)}, 0) = 0`))
           .get()) !== undefined,
+      /** Whether this server has any row for `code`, swept or not: a code that was ever given out or handed in here. */
+      stored: async (code: string): Promise<boolean> => (await db.select({ id: pcodes.id }).from(pcodes).where(eq(pcodes.code, code)).get()) !== undefined,
       stage: {
         /**
          * Bind an open code to `screenId`, staged after the screen's insert (the code references

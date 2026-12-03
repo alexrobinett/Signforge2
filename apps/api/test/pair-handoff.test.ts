@@ -365,15 +365,34 @@ describe('a handoff', () => {
   });
 });
 
+describe('a proof passed on', () => {
+  it('to another default server gets no vouch there: the claimant answers only the one it sent it to', async () => {
+    servers['pair2.test'] = { ...directory };
+    try {
+      const s = await screenStarts();
+      const proof = await vouchProof(env, DIRECTORY, CLAIMANT, s.code);
+      const relayed = await post('https://pair2.test/v1/device', '/pair/handoff', { code: s.code, api: CLAIMANT, proof }, '198.51.100.90');
+      expect(relayed.status).toBe(422);
+      expect(await poll(s)).toEqual({ status: 'waiting' });
+      // The same proof, at the default server it was made for, goes through.
+      expect((await handoff({ code: s.code, api: CLAIMANT, proof })).status).toBe(200);
+    } finally {
+      delete servers['pair2.test'];
+    }
+  });
+});
+
 describe('a server vouching', () => {
   it('answers only for a proof it made, with an answer that changes with the nonce', async () => {
     const proof = await vouchProof(env, DIRECTORY, CLAIMANT, 'ABC234');
-    const ask = (nonce: string, p = proof) => post(CLAIMANT, '/pair/vouch', { code: 'ABC234', proof: p, nonce });
+    const ask = (nonce: string, p = proof, asking = DIRECTORY) => post(CLAIMANT, '/pair/vouch', { directory: asking, code: 'ABC234', proof: p, nonce });
     const one = await ask('a'.repeat(43));
     const two = await ask('b'.repeat(43));
     expect([one.status, two.status]).toEqual([200, 200]);
     expect((await one.json<{ answer: string }>()).answer).not.toBe((await two.json<{ answer: string }>()).answer);
     expect((await ask('a'.repeat(43), await vouchProof(env, DIRECTORY, CLAIMANT, 'ABC235'))).status).toBe(404);
+    // Its own proof, asked about by a default server it did not send it to.
+    expect((await ask('a'.repeat(43), proof, 'https://pair2.test/v1/device')).status).toBe(404);
     // A server with no default pairing server hands off nothing, so vouches for nothing.
     servers['api.test'] = { ...claimant, PAIR_DIRECTORY: undefined };
     try {
@@ -467,21 +486,26 @@ describe('limits', () => {
     expect((await handoff({ code: wrongCode(), api: 'https://portly.test:8443/v1/device' })).status).toBe(403);
   });
 
-  it('let one caller try 60 handoffs a minute before any is vouched for, by its Worker zone when it names one', async () => {
-    const statuses: number[] = [];
-    for (let i = 0; i < 61; i++) statuses.push((await handoff({ code: wrongCode(), api: NOT_SIGNFORGE }, '203.0.113.9')).status);
-    expect(statuses.slice(0, 60)).toEqual(Array(60).fill(422));
-    expect(statuses[60]).toBe(429);
-    // Workers share an address, and each is counted by its zone instead.
-    const fromZone = (zone: string) =>
+  it("let one caller try 60 handoffs a minute before any is vouched for: by address, or by Worker zone from Cloudflare's Worker address", async () => {
+    const junk = (headers: Record<string, string>) =>
       fetch(`${DIRECTORY}/pair/handoff`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'cf-connecting-ip': SERVER_IP, 'cf-worker': zone },
+        headers: { 'content-type': 'application/json', ...headers },
         body: JSON.stringify({ code: wrongCode(), api: NOT_SIGNFORGE, proof: 'A'.repeat(43) }),
       });
-    for (let i = 0; i < 60; i++) expect((await fromZone('noisy.example')).status).toBe(422);
-    expect((await fromZone('noisy.example')).status).toBe(429);
-    expect((await fromZone('quiet.example')).status).toBe(422);
+    // From an ordinary address, a cf-worker header is the caller's own: a new one on every request changes nothing.
+    const rotated: number[] = [];
+    for (let i = 0; i < 61; i++) rotated.push((await junk({ 'cf-connecting-ip': '203.0.113.9', 'cf-worker': `zone${i}.example` })).status);
+    expect(rotated.slice(0, 60)).toEqual(Array(60).fill(422));
+    expect(rotated[60]).toBe(429);
+    // Nor does naming a real server's zone from an ordinary address spend that zone's count.
+    for (let i = 0; i < 60; i++) await junk({ 'cf-connecting-ip': '203.0.113.10', 'cf-worker': 'api.test' });
+    expect((await junk({ 'cf-connecting-ip': SERVER_IP, 'cf-worker': 'api.test' })).status).toBe(422);
+    // Workers on other zones share Cloudflare's one address, and each is counted by its zone there.
+    for (let i = 0; i < 59; i++) expect((await junk({ 'cf-connecting-ip': SERVER_IP, 'cf-worker': 'noisy.example' })).status).toBe(422);
+    expect((await junk({ 'cf-connecting-ip': SERVER_IP, 'cf-worker': 'noisy.example' })).status).toBe(422);
+    expect((await junk({ 'cf-connecting-ip': SERVER_IP, 'cf-worker': 'noisy.example' })).status).toBe(429);
+    expect((await junk({ 'cf-connecting-ip': SERVER_IP, 'cf-worker': 'quiet.example' })).status).toBe(422);
   });
 
   it('let an org on the claiming server forward 5 codes an hour that the directory does not have, and other orgs theirs', async () => {
@@ -509,6 +533,12 @@ describe('a claim whose write fails', () => {
 
   it('asks for a retry when this server holds no row for the code, as when it was handed in', async () => {
     expect(await failed('HAND23')).toMatchObject({ code: 'unavailable', message: expect.stringContaining('try the claim again') });
+  });
+
+  it("says the code is not open when it was this server's own and ran out before the write", async () => {
+    const start = await (await post(CLAIMANT, '/pair/start', {})).json<PairStartResponse>();
+    vi.setSystemTime(T0 + 15 * 60_000);
+    expect(await failed(start.code)).toMatchObject({ code: 'not_found' });
   });
 
   it('says the code is not open when another claim here holds it', async () => {
