@@ -38,7 +38,7 @@ None of them waits for the network. The player is offline-first and plays its ca
 
 A screen can be set up by writing the Pi image to a card: `signforge-pi-<version>.img.xz`. It is Raspberry Pi OS Lite 64-bit (Trixie) as Raspberry Pi builds it, so Raspberry Pi's kernel, firmware, GPU stack and Chromium, with one stage on top, `image/stage-signforge`, that does what the steps by hand below do:
 - installs `packages`, and the image's own: Plymouth, and the Wi-Fi setup's `python3-qrcode` and `dnsmasq-base`;
-- lays out `~/signforge` as `scripts/deploy-pi.sh` does, for the user `kiosk` (UID 1000): the same programs and units (named for `kiosk`, not `alex`), the polkit rule, the player build as `players/0`, the release key and floor, and `kiosk.env` with the kiosk URL;
+- lays out `~/signforge` as `scripts/deploy-pi.sh` does, for the user `kiosk` (UID 1000): the same programs, units and polkit rule, the player build as `players/0`, the release key and floor, and `kiosk.env` with the kiosk URL;
 - enables the three services, the Wi-Fi setup and `signforge-first-boot`;
 - adds the signage OS image's boot splash, the same files from `device/bootc/rootfs`, with `quiet splash plymouth.ignore-serial-consoles` in `cmdline.txt`.
 
@@ -66,14 +66,14 @@ It fetches pi-gen at the commit pinned in `image/build.sh` and prints the image'
 - **The boot**: Plymouth in the initramfs, `quiet splash plymouth.ignore-serial-consoles`, and the kiosk ordered after `plymouth-quit.service`. Measure kernel start to first spot (`bench.py boot`) against the rig's 21 to 22 s, and see that the splash hands over to cage with no text and no hang.
 - **The Wi-Fi setup** is enabled. On a paired screen its unit is skipped; on an unpaired one with no network it holds the kiosk for 20 s first. Not yet run on a Pi's radio or with a phone.
 - **The first boot** reboots once, after `tune.sh`. Not yet tried with and without Imager's customisation.
-- **The user** is `kiosk`, with no sudo, not `alex`.
+- **The user** is `kiosk`, with no sudo.
 - **The defaults** are pi-gen's with SignForge's config: `en_US.UTF-8`, a US keyboard, UTC, Wi-Fi country `US` (`WPA_COUNTRY` to `build.sh`), until Imager sets them.
 - **`hdmi_enable_4kp60=1`** is added to `config.txt`, as on the rig; Raspberry Pi OS's own leaves it out. Check `vcgencmd measure_clock v3d` reads 550 MHz.
 - **Not in it**: the soak logger and the boot probe are installed, as by `deploy-pi.sh`, but not enabled; the opt-in ARM overclock is not applied.
 
 ## Setting up a Pi by hand
 
-The test rig was set up this way, before the image. A Pi set up by hand runs what the image runs, less the boot splash, the Wi-Fi setup and the first-boot unit, as the user `alex`, whom `device/pi`'s units name.
+The test rig was set up this way, before the image. A Pi set up by hand runs what the image runs, less the boot splash, the Wi-Fi setup and the first-boot unit, as the user in `PI`: `device/pi`'s units and polkit rule name `kiosk`, and `deploy-pi.sh` installs them for `PI`'s user.
 
 1. Flash Raspberry Pi OS Lite 64-bit with Raspberry Pi Imager (user, Wi-Fi and ssh set there) and boot it once.
 2. Install the packages in `packages`: from a checkout, `ssh <user>@<host> sudo apt install -y $(sed 's/#.*//' device/pi/packages)`.
@@ -102,4 +102,4 @@ Kept, each for a measured reason given in RESULTS.md: `hdmi_enable_4kp60=1` (it 
   - Clear the HTTP cache and bypass the service worker before measuring a new build (`bench.py` does both).
   - Stop `signforge-soak` while measuring, because it zeroes the frame counters every minute.
   - Measure portrait as a portrait screen runs: the output untransformed and `&rotate=90` on the spot spec. Portrait rows in RESULTS.md before #709 turned the output, so they include cage's pass.
-- One user at a time: `sh pi-lock.sh take|status|release`. The N100 test rig takes the same lock: `SF_PI=signforge-n100 sh pi-lock.sh …`. How to use it is in [`device/n100/README.md`](../n100/README.md).
+- One user at a time: `sh pi-lock.sh take|status|release`. It locks the rig named in `SF_PI` (`user@host`); the N100 test rig takes the same lock with its own `SF_PI`. How to use it is in [`device/n100/README.md`](../n100/README.md).

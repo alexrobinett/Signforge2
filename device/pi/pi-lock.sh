@@ -1,7 +1,7 @@
 #!/bin/sh
-# One agent (or person) on a test rig at a time: the Pi, or with SF_PI=signforge-n100 the N100.
+# One agent (or person) on a test rig at a time: the rig in SF_PI, as <user>@<host> (a Pi, or the N100 rig).
 #
-#   sh device/pi/pi-lock.sh take "<who>" "<what for>" [minutes, default 60]
+#   SF_PI=<user>@<host> sh device/pi/pi-lock.sh take "<who>" "<what for>" [minutes, default 60]
 #   sh device/pi/pi-lock.sh release "<who>"
 #   sh device/pi/pi-lock.sh status
 #
@@ -10,7 +10,7 @@
 # and the takeover is logged. A lock made by hand (`mkdir`, no expiry) is never taken over. Whoever holds the lock restores the rig when done: the original
 # player files, credential and `kiosk.env` = `kiosk.env.cloud`.
 set -eu
-PI="${SF_PI:-alex@signforge-pi.local}"
+PI="${SF_PI:?set SF_PI to the rig, as <user>@<host>}"
 # ssh joins its arguments into one remote command line, so each is quoted for the remote shell.
 q() { printf "'%s' " "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
 cmd="${1:-status}"

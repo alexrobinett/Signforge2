@@ -6,7 +6,7 @@ After=systemd-logind.service plymouth-quit.service
 Conflicts=getty@tty1.service
 
 [Service]
-User=alex
+User=kiosk
 PAMName=login
 TTYPath=/dev/tty1
 TTYReset=yes
