@@ -2,12 +2,12 @@
 //
 //   index.html?track=photo|video|canvas2d|webgl|webgpu|html|hdr [&codec=h264-2160p30] [&settle=4&measure=10] [&steps=1,2,4]
 //
-// Each step builds its scene, lets it settle (entrances play), then measures for `measure` seconds. A step passes with
-// at most 1% of frames dropped and no frame over 50 ms; a step that misses is measured once more and fails only when both
-// windows miss. A track stops at its first failure, and its score is the last step that passed. The HDR track measures
-// every step and stops at none. Frames are counted as the player counts them (packages/player/src/main.ts, the frame
-// monitor): the display's interval is the median of the first 120 frames, and a frame d ms after the one before misses
-// round(d / interval) - 1. Results are in window.__ladder for ladder.py.
+// Each step builds its scene, lets it settle (entrances play), then measures for `measure` seconds; verdict.js says
+// whether it held. A step that misses is measured once more and judged on both windows pooled. A track stops at its
+// first failure, and its score is the last step that held. The HDR track measures every step once and stops at none.
+// Frames are counted as the player counts them (packages/player/src/main.ts, the frame monitor): the display's interval
+// is the median of the first 120 frames, on the idle page before the track draws, and a frame d ms after the one before
+// misses round(d / interval) - 1. Results are in window.__ladder for ladder.py.
 const q = new URLSearchParams(location.search);
 const TRACK = q.get('track') || 'photo';
 const SETTLE = Number(q.get('settle') || 4) * 1000;
@@ -103,7 +103,16 @@ const show = (num, phase) => {
 const media = (name) => `media/${name}`;
 // A video as a blob, as the player plays one: seeking works whatever the server (player_web.py answers no Range
 // requests), and neither the disk nor HTTP is part of what is measured.
-const blobUrl = async (name) => URL.createObjectURL(await (await fetch(media(name))).blob());
+// One per file for the page's life: the HDR track plays each clip again at a later step.
+const blobs = {};
+const blobUrl = (name) => (blobs[name] ??= fetch(media(name)).then(async (r) => URL.createObjectURL(await r.blob())));
+// A removed <video> keeps its decoder until it is collected; emptying it frees the decoder now, before the next step.
+const unload = (v) => {
+  v.pause();
+  v.removeAttribute('src');
+  v.load();
+  v.remove();
+};
 const loadImg = async (name) => {
   const img = new Image();
   img.src = media(`${name}.jpg`);
@@ -152,12 +161,23 @@ tracks.photo = async () => {
 };
 
 tracks.video = async () => {
-  const codecs = { h264: 'avc1.640033', hevc: 'hvc1.1.6.L153.B0', av1: 'av01.0.12M.08' };
-  const [codec, size] = CODEC.split('-');
-  const [w, h, fps] = size === '1080p30' ? [1920, 1080, 30] : size === '1080p60' ? [1920, 1080, 60] : size === '2160p30' ? [3840, 2160, 30] : [3840, 2160, 60];
+  // Each reel's codec string (its profile and level) and bitrate, as scripts/stress-v2-media.sh encodes it.
+  const reels = {
+    'h264-1080p30': ['avc1.640029', 10e6],
+    'h264-1080p60': ['avc1.64002a', 15e6],
+    'h264-2160p30': ['avc1.640033', 25e6],
+    'h264-2160p60': ['avc1.640034', 40e6],
+    'hevc-2160p30': ['hvc1.1.6.L153.B0', 15e6],
+    'hevc-2160p60': ['hvc1.1.6.L156.B0', 25e6],
+    'av1-2160p30': ['av01.0.12M.08', 12e6],
+    'av1-2160p60': ['av01.0.13M.08', 20e6],
+  };
+  if (!reels[CODEC]) throw new Error(`no reel ${CODEC}`);
+  const [w, h] = CODEC.includes('1080p') ? [1920, 1080] : [3840, 2160];
+  const fps = CODEC.endsWith('60') ? 60 : 30;
   const info = await navigator.mediaCapabilities.decodingInfo({
     type: 'file',
-    video: { contentType: `video/mp4; codecs="${codecs[codec]}"`, width: w, height: h, bitrate: 25e6, framerate: fps },
+    video: { contentType: `video/mp4; codecs="${reels[CODEC][0]}"`, width: w, height: h, bitrate: reels[CODEC][1], framerate: fps },
   });
   const decode = { supported: info.supported, smooth: info.smooth, powerEfficient: info.powerEfficient };
   if (!info.supported) return { unsupported: `${CODEC} cannot be decoded here`, info: { decode } };
@@ -626,7 +646,7 @@ tracks.hdr = async () => {
     video: (step) => ({ streams: step.endsWith('crossfade') ? 2 : 1, fps: 30 }),
     async enter(step) {
       const [codec, mode] = step.split(' ');
-      videos.forEach((v) => v.remove());
+      videos.forEach(unload);
       videos = [await play(`hdr-ember-${codec}.mp4`)];
       if (mode === 'crossfade') videos.push(await play(`hdr-aurora-${codec}.mp4`, 'top'));
     },

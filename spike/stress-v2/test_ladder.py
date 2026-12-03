@@ -33,8 +33,10 @@ class Decoders(unittest.TestCase):
         ev = lambda pid, **props: {"method": "Media.playerPropertiesChanged",
                                    "params": {"playerId": pid, "properties": [{"name": k, "value": v} for k, v in props.items()]}}
         events = [ev("a", kFrameUrl="x"), ev("a", kVideoDecoderName="VaapiVideoDecoder", kIsPlatformVideoDecoder="true"),
+                  ev("a", kVideoTracks='[{"codec":"hevc","profile":"hevc main 10"}]'),
                   ev("b", kVideoDecoderName="Dav1dVideoDecoder", kIsPlatformVideoDecoder="false"), {"method": "Page.loadEventFired", "params": {}}]
-        self.assertEqual(decoders(events), [{"decoder": "VaapiVideoDecoder", "platform": True}, {"decoder": "Dav1dVideoDecoder", "platform": False}])
+        self.assertEqual(decoders(events), [{"decoder": "VaapiVideoDecoder", "platform": True, "codec": "hevc"},
+                                            {"decoder": "Dav1dVideoDecoder", "platform": False}])
 
 
 if __name__ == "__main__":

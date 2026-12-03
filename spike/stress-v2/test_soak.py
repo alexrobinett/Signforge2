@@ -35,6 +35,12 @@ class Sensors(unittest.TestCase):
     def test_a_box_with_no_sensors_reads_nothing(self):
         self.assertEqual(parse_sensors(""), {"outputMode": None})
 
+    def test_a_half_answered_sensor_is_left_out_not_fatal(self):
+        # vcgencmd without /dev/vchiq prints nothing after "pi"; a GPU with no maximum file prints a bare "gpumax".
+        s = parse_sensors("pi \ngpumax\ngpufreq 300\nzone cpu-thermal 50000\n")
+        self.assertEqual((s["cpuTempC"], s["gpuMhz"]), (50.0, 300))
+        self.assertNotIn("gpuMaxMhz", s)
+
 
 class Verdict(unittest.TestCase):
     def test_power_limit_counts_though_no_thermal_counter_moves(self):
@@ -59,6 +65,7 @@ class Verdict(unittest.TestCase):
         idle = x86(15.0, [800] * 4, [(0, 500)] * 4, 4900, gpu=300)
         idle.update(clocks(a, idle))
         self.assertIsNone(limited(idle))
+        self.assertNotIn("gpuClockPct", idle)  # an idle GPU's low clock is not a reading of its limit
 
     def test_thermal_events_apart(self):
         a = x86(10.0, [800] * 4, [(0, 0)] * 4, 0, pkg=12)
@@ -88,11 +95,23 @@ class Summary(unittest.TestCase):
         rows = [{"t": 0, "frames": 300, "dropped": 0, "worstMs": 10}]
         self.assertIn("Clock-limited (power or heat): not judged, no clock or load readings (pass --ssh <device> from a Mac)", summary(rows))
 
+    def test_a_sample_whose_mode_was_not_read_is_no_mode_change(self):
+        rows = [self.row(0, 0), self.row(60, 0, outputMode=None, screen="1920x1080@1", sensorError="ssh timed out"), self.row(120, 0)]
+        self.assertIn("Output mode: 1920x1080@60.000000", summary(rows))
+
+    def test_sensors_that_never_saw_load_are_not_judged(self):
+        rows = [{"t": 0, "frames": 300, "dropped": 0, "worstMs": 10, "cpuMaxMhz": 3400, "gpuMaxMhz": 750}]
+        self.assertIn("Clock-limited (power or heat): not judged, no core and no GPU was over 50% busy", summary(rows))
+
     def test_a_mode_change_and_a_kiosk_restart_are_said(self):
         rows = [self.row(0, 0), self.row(60, 0, outputMode="3840x2160@60.000000", event="kiosk restarted, page up 3 s")]
         lines = summary(rows)
         self.assertIn("Output mode: 1920x1080@60.000000, 3840x2160@60.000000  (CHANGED during the run)", lines)
         self.assertIn("Events: 1.0 min kiosk restarted, page up 3 s", lines)
+
+    def test_events_are_timed_from_the_start_of_the_run(self):
+        rows = [{"t": 0, "event": "connected"}, self.row(12, 0), self.row(72, 0)]
+        self.assertIn("Events: 0.0 min connected", summary(rows))
 
 
 if __name__ == "__main__":
