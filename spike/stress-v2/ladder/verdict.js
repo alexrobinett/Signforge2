@@ -29,9 +29,11 @@ globalThis.frameWindow = (deltas, intervalMs) => {
 // none, and none dropped is not a pass), at most 1% are dropped and none is over 50 ms; on a video step, when the
 // decoders drop at most 1% and decode at least 95% of the frames their streams hold.
 //
-// Throttled: with two or more videos slower than the display, Chromium runs the whole page at the videos' rate. When
-// every window's median frame is the content's interval and the decoders delivered their frames, the frames are counted
-// at the content's interval, and `throttled` keeps the rate and the display's own count.
+// Throttled: with two or more videos slower than the display, Chromium runs the whole page at the videos' rate. When at
+// most 1% of each window's frames come sooner than the content's interval (a page that sometimes draws at the display's
+// rate is dropping, not throttled), and the decoders delivered every frame (none dropped, at most one per video per
+// window short of the streams' frames, for the window's edges), the frames are counted at the content's interval, so a
+// frame missed at that rate is still a drop, and `throttled` keeps the rate and the display's own count.
 globalThis.ladderVerdict = ({ windows, intervalMs, measureMs, video, lost }) => {
   const sum = (ws, k) => ws.reduce((a, w) => a + (w[k] ?? 0), 0);
   const r = { reasons: [] };
@@ -46,10 +48,11 @@ globalThis.ladderVerdict = ({ windows, intervalMs, measureMs, video, lost }) => 
       videoDroppedPct: Number(((100 * decoderDropped) / Math.max(1, decoded)).toFixed(2)),
       videoCoveragePct: Number(((100 * decoded) / want).toFixed(1)),
     });
-    delivered = r.videoDroppedPct <= 1 && r.videoCoveragePct >= 95;
+    delivered = decoderDropped === 0 && decoded >= want - windows.length * video.streams;
   }
   const contentMs = video && 1000 / video.fps;
-  const throttled = delivered && contentMs > 1.5 * intervalMs && windows.every((w) => Math.abs(w.medianMs - contentMs) < 0.1 * contentMs);
+  const paced = (w) => w.deltas.filter((d) => d < 0.75 * contentMs).length <= 0.01 * w.deltas.length;
+  const throttled = delivered && video.streams >= 2 && contentMs > 1.5 * intervalMs && windows.every(paced);
   const frameMs = throttled ? contentMs : intervalMs;
   const counted = throttled ? windows.map((w) => frameWindow(w.deltas, contentMs)) : windows;
   const pctOf = (ws) => Number(((100 * sum(ws, 'dropped')) / Math.max(1, sum(ws, 'count') + sum(ws, 'dropped'))).toFixed(2));

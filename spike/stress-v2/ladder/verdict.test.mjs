@@ -106,3 +106,36 @@ test('60 fps video drawn at 30 fps is a drop: the content needs every refresh', 
   assert.equal(v.throttled, undefined);
   assert.deepEqual(v.reasons, ['50% dropped']);
 });
+
+test('a page at 36 fps on a 60 Hz display is dropping, not throttled, though its median frame is 33 ms', () => {
+  // 16.67, 33.33, 33.33 ms over and over: 360 callbacks in 10 s, 40% of the refreshes missed.
+  const deltas = Array.from({ length: 360 }, (_, i) => (i % 3 ? 1000 / 30 : 1000 / 60));
+  const v = verdict({ ...at60, video: { streams: 2, fps: 30 }, windows: [recorded(deltas, { decoded: 600, decoderDropped: 0 })] });
+  assert.equal(v.throttled, undefined);
+  assert.equal(v.droppedPct, 40);
+  assert.equal(v.pass, false);
+});
+
+test('one video at half rate is a drop: Chromium throttles the page only for two or more', () => {
+  const v = verdict({ ...at60, video: { streams: 1, fps: 30 }, windows: [recorded(every(300, 1000 / 30), { decoded: 300, decoderDropped: 0 })] });
+  assert.equal(v.throttled, undefined);
+  assert.equal(v.pass, false);
+});
+
+test('a throttled page holds with one frame per video short at the window edge', () => {
+  const v = verdict({ ...at60, video: { streams: 2, fps: 30 }, windows: [recorded(every(300, 1000 / 30), { decoded: 598, decoderDropped: 0 })] });
+  assert.deepEqual(v.throttled, { fps: 30, displayDroppedPct: 50 });
+  assert.equal(v.pass, true);
+});
+
+test('half-rate frames are not throttling when the decoders deliver 576 of 600 frames', () => {
+  const v = verdict({ ...at60, video: { streams: 2, fps: 30 }, windows: [recorded(every(300, 1000 / 30), { decoded: 576, decoderDropped: 0 })] });
+  assert.equal(v.throttled, undefined);
+  assert.equal(v.pass, false);
+});
+
+test('half-rate frames are not throttling when the decoders dropped any frame', () => {
+  const v = verdict({ ...at60, video: { streams: 2, fps: 30 }, windows: [recorded(every(300, 1000 / 30), { decoded: 600, decoderDropped: 6 })] });
+  assert.equal(v.throttled, undefined);
+  assert.equal(v.pass, false);
+});
