@@ -2,8 +2,8 @@
 Description=SignForge spike static file server
 
 [Service]
-User=alex
-WorkingDirectory=/home/alex/spike
+User=kiosk
+WorkingDirectory=/home/kiosk/spike
 ExecStart=/usr/bin/python3 -m http.server 8080 --bind 127.0.0.1
 Restart=on-failure
 

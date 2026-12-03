@@ -1,8 +1,8 @@
 #!/bin/sh
-# Rebuild, deploy and measure steady-state playback on the test Pi.
-#   sh scripts/pi-measure.sh [seconds]
+# Rebuild, deploy and measure steady-state playback on a Pi.
+#   PI=<user>@<host> sh scripts/pi-measure.sh [seconds]
 set -e
-PI="${PI:-alex@signforge-pi.local}"
+PI="${PI:?set PI to the Pi, as <user>@<host>}"
 SECS="${1:-52}"
 cd "$(dirname "$0")/.."
 pnpm -s build >/dev/null

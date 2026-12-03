@@ -10,18 +10,9 @@ cp -a files/player/. "${sf}/players/0/"
 ln -sfn ../../content "${sf}/players/0/content"
 ln -sfn players/0 "${sf}/www"
 
-# device/pi's units and polkit rule name the test rig's user, alex; here they name the image's.
-for unit in files/units/*.service; do
-	sed -e "s/^User=alex$/User=${user}/" -e "s|/home/alex/|/home/${user}/|g" "${unit}" \
-		> "${ROOTFS_DIR}/etc/systemd/system/$(basename "${unit}")"
-done
-install -d "${ROOTFS_DIR}/etc/polkit-1/rules.d"
-sed "s/\<alex\>/${user}/g" files/units/signforge-supervisor.rules \
-	> "${ROOTFS_DIR}/etc/polkit-1/rules.d/50-signforge-supervisor.rules"
-if grep -l alex "${ROOTFS_DIR}"/etc/systemd/system/signforge-*.service "${ROOTFS_DIR}/etc/polkit-1/rules.d/50-signforge-supervisor.rules"; then
-	echo "these still name alex: the substitution above no longer covers device/pi's units" >&2
-	exit 1
-fi
+# device/pi's units and polkit rule name the user kiosk, the image's (build.sh's FIRST_USER_NAME).
+install -m 644 files/units/*.service "${ROOTFS_DIR}/etc/systemd/system/"
+install -D -m 644 files/units/signforge-supervisor.rules "${ROOTFS_DIR}/etc/polkit-1/rules.d/50-signforge-supervisor.rules"
 install -m 644 files/signforge-first-boot.service "${ROOTFS_DIR}/etc/systemd/system/"
 
 # The signage OS image's splash and the Wi-Fi setup hotspot's DNS and DHCP, from device/bootc/rootfs as they are.
