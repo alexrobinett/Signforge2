@@ -516,8 +516,9 @@ export interface Tool<S extends z.ZodType = z.ZodType, R extends z.ZodType = z.Z
    * For a tool whose writes carry a guard (a statement that fails the batch when what the handler
    * checked changed before the commit): called when the commit fails, it says whether the guard
    * refused, as a `ToolError`. Undefined means a real failure, which is thrown. Nothing was written.
+   * `err` is what the commit threw.
    */
-  refuseFailedCommit?: (ctx: { org: D; input: z.output<S>; actor: Actor }) => Promise<ToolError | undefined>;
+  refuseFailedCommit?: (ctx: { org: D; input: z.output<S>; actor: Actor; err: unknown }) => Promise<ToolError | undefined>;
   /**
    * For a tool that `publishes`: whether a guard that failed its batch is one another attempt from a fresh read cannot
    * pass (an approval's request decided, or expired by the database's clock, #530). Its refusal is reported at once,
