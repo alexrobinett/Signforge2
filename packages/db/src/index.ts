@@ -27,6 +27,7 @@ export {
   pruneUnconsentedClients,
   UNCONSENTED_CLIENT_MS,
 } from './agent-grants';
+export { refuseStuckSubmissions, SUBMISSION_BUILD_MS } from './template-submissions';
 export { findAlertWork, findUnfinishedRollouts, type AlertWork } from './alerts';
 export {
   AUDIT_ROWS_PER_RUN,

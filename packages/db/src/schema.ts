@@ -693,6 +693,8 @@ export const templateSubmissions = sqliteTable(
     uniqueIndex('template_submissions_org_id_uq').on(t.orgId, t.id),
     // The day's count, for the daily cap.
     index('template_submissions_org_created_idx').on(t.orgId, t.createdAt),
+    // The sweep of those still building past their time (../template-submissions.ts), every five minutes.
+    index('template_submissions_building_idx').on(t.createdAt).where(sql`status = 'building'`),
   ],
 );
 

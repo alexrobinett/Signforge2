@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "8d184f29-5262-4a2d-a2fa-da4e1371e318",
+  "id": "93a06950-86ae-4152-a66e-05e52b2be7f3",
   "prevId": "3d8860a1-a2d1-4d7c-bb1f-9da4213bc3f6",
   "tables": {
     "account": {
@@ -6112,6 +6112,12 @@
           "name": "template_submissions_org_created_idx",
           "columns": ["org_id", "created_at"],
           "isUnique": false
+        },
+        "template_submissions_building_idx": {
+          "name": "template_submissions_building_idx",
+          "columns": ["created_at"],
+          "isUnique": false,
+          "where": "status = 'building'"
         }
       },
       "foreignKeys": {

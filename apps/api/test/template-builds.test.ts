@@ -1,11 +1,14 @@
 // Agent-submitted templates (M4-14): over /mcp an agent sends templates/clock's sources; the build queue has the org's
 // container build them (the stand-in runs the container's own build, vitest.config.ts) and registers them as the agent,
 // through register_template_version's lint and runtime check, as a draft; the agent cannot approve it and an owner does.
-// A build or check that could not run is tried again, then refused; a grant revoked meanwhile refuses it.
+// A build or check that could not run is tried again, then refused; a grant revoked meanwhile refuses it; one whose queue
+// send failed is refused by the cron once no delivery could still be running.
 import type { TemplateManifest } from '@signforge/contract';
-import { scoped } from '@signforge/db';
+import { scoped, SUBMISSION_BUILD_MS } from '@signforge/db';
+import { createExecutionContext, createScheduledController, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
+import worker from '../src/index';
 import { buildSubmissions, type TemplateSubmissionJob } from '../src/template-builds';
 import { agentToken, mcpTool, team } from './oauth';
 
@@ -124,5 +127,25 @@ describe('an agent submitting template source over /mcp', () => {
       status: 'refused',
       problemsJson: JSON.stringify(['whoever sent it may no longer act in this organization']),
     });
+  });
+
+  it('is refused by the five-minute cron, past its time, when its queue send failed after the commit', async () => {
+    const { t, editor, org } = await team();
+    const { access_token: token } = await agentToken(t, editor, org.id, ['content:read', 'content:draft']);
+    const down = { ...bindings, TEMPLATE_SUBMISSIONS: { send: async () => Promise.reject(new Error('queue down')) } } as unknown as Env;
+    const r = await mcpTool(token, 'submit_template_source', { files: clockFiles() }, down);
+    expect(r.isError, JSON.stringify(r)).toBeFalsy();
+    const id: string = r.structuredContent.submission.id;
+    const sent = (await scoped(env.DB, org.id).templateSubmissions.get(id))!.createdAt;
+
+    const cron = async (at: number) => {
+      const ctx = createExecutionContext();
+      await worker.scheduled(createScheduledController({ scheduledTime: at, cron: '*/5 * * * *' }), env, ctx);
+      await waitOnExecutionContext(ctx);
+    };
+    await cron(sent + SUBMISSION_BUILD_MS);
+    expect(await readSubmission(token, id)).toMatchObject({ status: 'building' });
+    await cron(sent + SUBMISSION_BUILD_MS + 1);
+    expect(await readSubmission(token, id)).toMatchObject({ status: 'refused', problems: ['its build did not finish; submit it again'] });
   });
 });

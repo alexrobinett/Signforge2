@@ -15,4 +15,5 @@ CREATE TABLE `template_submissions` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `template_submissions_org_id_uq` ON `template_submissions` (`org_id`,`id`);--> statement-breakpoint
-CREATE INDEX `template_submissions_org_created_idx` ON `template_submissions` (`org_id`,`created_at`);
+CREATE INDEX `template_submissions_org_created_idx` ON `template_submissions` (`org_id`,`created_at`);--> statement-breakpoint
+CREATE INDEX `template_submissions_building_idx` ON `template_submissions` (`created_at`) WHERE status = 'building';
