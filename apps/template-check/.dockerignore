@@ -1,3 +1,4 @@
 *
 !dist/runner.mjs
 !dist/package.json
+!dist/toolchain

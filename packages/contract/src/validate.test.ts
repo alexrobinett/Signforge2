@@ -45,6 +45,7 @@ import {
   parseSyncRequest,
   parseSyncResponse,
   parseTemplateManifest,
+  parseTemplateBuildResult,
   parseTemplateRuntimeReport,
   requiredFiles,
   sampleAsset,
@@ -586,6 +587,31 @@ describe('validateTemplateRuntimeReport', () => {
     expect(validateTemplateRuntimeReport({ ...runtimeReport(), ok: true })).toEqual(['ok must be true exactly when there are no problems']);
     expect(validateTemplateRuntimeReport({ ...runtimeReport(), problems: [] })).toEqual(['ok must be true exactly when there are no problems']);
     expect(validateTemplateRuntimeReport({ ...runtimeReport(), ok: true, problems: [] })).toEqual([]);
+  });
+});
+
+describe('parseTemplateBuildResult', () => {
+  const built = () => ({
+    ok: true,
+    problems: [],
+    built: { manifest: structuredClone(template), html: '<!doctype html>', sources: { 'main.ts': '' } },
+    cost: { startMs: 0, buildMs: 900 },
+  });
+  it('reads a build that passed, and one refused with its problems and no template', () => {
+    expect(parseTemplateBuildResult(built())).toEqual({ ok: true, value: built() });
+    const refused = { ok: false, problems: ['main.ts imports node:fs'], built: null, cost: { startMs: 2100, buildMs: 40 } };
+    expect(parseTemplateBuildResult(refused)).toEqual({ ok: true, value: refused });
+  });
+  it('holds ok to the problems and the template: a build cannot pass without one or with a problem', () => {
+    const rule = ['ok must be true exactly when there are no problems and the template was built'];
+    expect(parseTemplateBuildResult({ ...built(), built: null })).toEqual({ ok: false, problems: rule });
+    expect(parseTemplateBuildResult({ ...built(), problems: ['x'] })).toEqual({ ok: false, problems: rule });
+    expect(parseTemplateBuildResult({ ...built(), ok: false })).toEqual({ ok: false, problems: rule });
+  });
+  it('refuses a built manifest the contract refuses', () => {
+    const bad = built();
+    bad.built.manifest.orientations = [];
+    expect(parseTemplateBuildResult(bad).ok).toBe(false);
   });
 });
 

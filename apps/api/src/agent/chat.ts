@@ -105,6 +105,7 @@ export const NEVER_OFFERED: ReadonlySet<string> = new Set([
   // Code that runs on screens.
   'create_template_upload',
   'register_template_version',
+  'submit_template_source',
 ]);
 
 /**
@@ -125,6 +126,7 @@ export const TOOL_CARDS: Readonly<Record<string, { title: string; did: string }>
   check_publish_request: { title: 'A publish request', did: 'Checked what approving a publish request would do' },
   list_templates: { title: 'Templates', did: 'Listed {n} templates' },
   get_template: { title: 'A template', did: 'Read a template' },
+  get_template_submission: { title: 'A template submission', did: 'Read a template submission' },
   list_assets: { title: 'Media', did: 'Listed {n} images and videos' },
   get_asset: { title: 'Media', did: 'Read an image or video' },
   list_fonts: { title: 'Fonts', did: 'Listed {n} fonts' },

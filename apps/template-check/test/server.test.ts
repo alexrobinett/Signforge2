@@ -3,11 +3,15 @@
  * port: closed (nothing listens) for the checks, open (a server answers) for the refusal.
  */
 import { buildTemplate } from '@signforge/template-build';
-import { validateTemplateRuntimeReport } from '@signforge/contract';
+import { parseTemplateBuildResult, TEMPLATE_SOURCE, validateTemplateRuntimeReport } from '@signforge/contract';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startRunner } from '../src/runner/server';
+import { writeToolchain } from '../toolchain';
 
 const listening = async (s: Server) => {
   await new Promise<void>((resolve) => s.listen(0, '127.0.0.1', resolve));
@@ -15,10 +19,15 @@ const listening = async (s: Server) => {
 };
 const close = (s: Server) => new Promise((resolve) => s.close(resolve));
 
+const clockDir = new URL('../../../templates/clock/', import.meta.url).pathname;
+const out = mkdtempSync(join(tmpdir(), 'sf-toolchain-'));
+const toolchain = join(out, 'node_modules');
 let clock: { manifest: unknown; html: string };
 beforeAll(async () => {
-  clock = await buildTemplate(new URL('../../../templates/clock', import.meta.url).pathname);
+  writeToolchain(toolchain);
+  clock = await buildTemplate(clockDir);
 });
+afterAll(() => rmSync(out, { recursive: true, force: true }));
 
 describe('a runner with no network', () => {
   let runner: Server;
@@ -28,7 +37,7 @@ describe('a runner with no network', () => {
     const free = createServer();
     const closed = await listening(free);
     await close(free);
-    runner = await startRunner({ port: 0, image: 'test-image', probeUrls: [`${closed}/probe`] });
+    runner = await startRunner({ port: 0, image: 'test-image', toolchain, probeUrls: [`${closed}/probe`] });
     url = `http://127.0.0.1:${(runner.address() as AddressInfo).port}`;
   });
   afterAll(() => close(runner));
@@ -54,6 +63,28 @@ describe('a runner with no network', () => {
     expect(report.renders).toHaveLength(2);
   });
 
+  it("builds submitted source and answers a build the contract accepts, in the check's queue", async () => {
+    const files = Object.fromEntries(TEMPLATE_SOURCE.files.map((f) => [f, readFileSync(join(clockDir, f), 'utf8')]));
+    const res = await fetch(`${url}/build?startMs=1200`, { method: 'POST', body: JSON.stringify({ files }) });
+    expect(res.status).toBe(200);
+    const result = parseTemplateBuildResult(await res.json());
+    if (!result.ok) throw new Error(result.problems.join('; '));
+    expect(result.value).toMatchObject({ ok: true, problems: [], built: { html: clock.html }, cost: { startMs: 1200 } });
+  });
+
+  it('refuses a build of anything but the four starter files as text', async () => {
+    const files = Object.fromEntries(TEMPLATE_SOURCE.files.map((f) => [f, '']));
+    for (const wrong of [
+      {},
+      { files: { ...files, 'extra.ts': '' } },
+      { files: { ...files, 'main.ts': 1 } },
+      { files: { ...files, 'main.ts': 'x'.repeat(TEMPLATE_SOURCE.maxBytes + 1) } },
+    ]) {
+      const res = await fetch(`${url}/build`, { method: 'POST', body: JSON.stringify(wrong) });
+      expect(res.status).toBe(400);
+    }
+  });
+
   it('refuses a body that is not a manifest and its HTML', async () => {
     const res = await fetch(`${url}/check`, { method: 'POST', body: JSON.stringify({ manifest: {}, html: 1 }) });
     expect(res.status).toBe(400);
@@ -65,7 +96,7 @@ describe('a runner whose org has checks waiting', () => {
     const free = createServer();
     const closed = await listening(free);
     await close(free);
-    const runner = await startRunner({ port: 0, image: 'test-image', probeUrls: [`${closed}/probe`], maxPending: 2 });
+    const runner = await startRunner({ port: 0, image: 'test-image', toolchain, probeUrls: [`${closed}/probe`], maxPending: 2 });
     try {
       const url = `http://127.0.0.1:${(runner.address() as AddressInfo).port}`;
       const send = () => fetch(`${url}/check`, { method: 'POST', body: JSON.stringify(clock) });
@@ -92,7 +123,7 @@ describe('a runner that can reach the network', () => {
   it('is open when any probe answers: a name that does not resolve does not hide an address that does', async () => {
     const outside = createServer((_req, res) => res.end('hello'));
     const address = `${await listening(outside)}/probe`;
-    const runner = await startRunner({ port: 0, image: 'test-image', probeUrls: [`${await closedPort()}/name`, address] });
+    const runner = await startRunner({ port: 0, image: 'test-image', toolchain, probeUrls: [`${await closedPort()}/name`, address] });
     try {
       const url = `http://127.0.0.1:${(runner.address() as AddressInfo).port}`;
       expect((await fetch(`${url}/check`, { method: 'POST', body: JSON.stringify(clock) })).status).toBe(503);
@@ -104,7 +135,7 @@ describe('a runner that can reach the network', () => {
 
   it('is found open later too: the probe runs again, and checks are refused once it answers', async () => {
     const later = await closedPort();
-    const runner = await startRunner({ port: 0, image: 'test-image', probeUrls: [`${later}/probe`], probeEveryMs: 200 });
+    const runner = await startRunner({ port: 0, image: 'test-image', toolchain, probeUrls: [`${later}/probe`], probeEveryMs: 200 });
     const outside = createServer((_req, res) => res.end('hello'));
     try {
       const url = `http://127.0.0.1:${(runner.address() as AddressInfo).port}`;
@@ -122,7 +153,7 @@ describe('a runner that can reach the network', () => {
 
   it('refuses the checks it had already admitted once the probe answers, the one rendering included', async () => {
     const later = await closedPort();
-    const runner = await startRunner({ port: 0, image: 'test-image', probeUrls: [`${later}/probe`], probeEveryMs: 200 });
+    const runner = await startRunner({ port: 0, image: 'test-image', toolchain, probeUrls: [`${later}/probe`], probeEveryMs: 200 });
     const outside = createServer((_req, res) => res.end('hello'));
     try {
       const url = `http://127.0.0.1:${(runner.address() as AddressInfo).port}`;
@@ -142,7 +173,7 @@ describe('a runner that can reach the network', () => {
   it('refuses every check', async () => {
     const outside = createServer((_req, res) => res.end('hello'));
     const probeUrl = `${await listening(outside)}/probe`;
-    const runner = await startRunner({ port: 0, image: 'test-image', probeUrls: [probeUrl] });
+    const runner = await startRunner({ port: 0, image: 'test-image', toolchain, probeUrls: [probeUrl] });
     try {
       const url = `http://127.0.0.1:${(runner.address() as AddressInfo).port}`;
       const res = await fetch(`${url}/check`, { method: 'POST', body: JSON.stringify(clock) });

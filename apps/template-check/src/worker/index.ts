@@ -1,6 +1,7 @@
 /**
  * The check Worker: `POST /check/org/<orgId>` (or `/check/base`) with `{ manifest, html }` answers
- * the runner's TemplateRuntimeReport. Each org has its own Durable Object, `org:<orgId>`, holding its
+ * the runner's TemplateRuntimeReport, and `POST /build/org/<orgId>` with `{ files }` its build of
+ * submitted template source (M4-14), a TemplateBuildResult, in the same container. Each org has its own Durable Object, `org:<orgId>`, holding its
  * own container, so one org's template never shares a browser with another org's bundles or
  * reports; base templates have `base`. The runner in a container checks one template at a time, so
  * an org's pushes queue there and only there. Started with no Internet access, a container reaches
@@ -73,7 +74,8 @@ export class TemplateCheckContainer extends DurableObject<Env> {
     const container = this.ctx.container;
     if (!container) throw new Error('TemplateCheckContainer has no container configured');
     const startMs = await this.ensureRunning(container);
-    return container.getTcpPort(PORT).fetch(`http://runner/check?startMs=${startMs}`, {
+    // The Worker passed only `/check` or `/build` (`routeOf`).
+    return container.getTcpPort(PORT).fetch(`http://runner${new URL(request.url).pathname}?startMs=${startMs}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: request.body,
@@ -112,17 +114,22 @@ export class CheckSlots extends DurableObject<Env> {
   }
 }
 
-/** The instance for a path: `org:<id>` for an org's templates, `base` for the platform's. */
-function instanceFor(pathname: string): string | undefined {
-  if (pathname === '/check/base') return 'base';
-  const org = /^\/check\/org\/([^/]+)$/.exec(pathname)?.[1];
-  return org !== undefined && isId(org) ? `org:${org}` : undefined;
+/**
+ * The instance for a path, and what the runner is asked: `org:<id>` for an org's templates, which it checks and
+ * builds, `base` for the platform's, which it only checks.
+ */
+function routeOf(pathname: string): { name: string; runner: '/check' | '/build' } | undefined {
+  if (pathname === '/check/base') return { name: 'base', runner: '/check' };
+  const [, op, org] = /^\/(check|build)\/org\/([^/]+)$/.exec(pathname) ?? [];
+  if (org === undefined || !isId(org)) return undefined;
+  return { name: `org:${org}`, runner: op === 'build' ? '/build' : '/check' };
 }
 
 export default {
   async fetch(request, env) {
-    const name = request.method === 'POST' ? instanceFor(new URL(request.url).pathname) : undefined;
-    if (!name) return Response.json({ error: 'POST /check/org/<orgId> or /check/base' }, { status: 404 });
+    const route = request.method === 'POST' ? routeOf(new URL(request.url).pathname) : undefined;
+    if (!route) return Response.json({ error: 'POST /check/org/<orgId>, /check/base or /build/org/<orgId>' }, { status: 404 });
+    const { name } = route;
     if (!(await env.CHECK_SLOTS.getByName('slots').claim(name))) {
       return Response.json(
         { error: `${env.MAX_CONTAINERS} orgs are checking templates already; try again in a minute` },
@@ -133,7 +140,7 @@ export default {
     let res: Response;
     let body: ArrayBuffer;
     try {
-      res = await checker.fetch(request);
+      res = await checker.fetch(new Request(`http://check${route.runner}`, request));
       // Read here, so the check is over when its slot is settled.
       body = await res.arrayBuffer();
     } finally {

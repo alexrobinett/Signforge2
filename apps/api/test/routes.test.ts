@@ -124,6 +124,7 @@ describe('requests', () => {
   let baseVersion: string;
   let grantId: string;
   let publishRequestId: string;
+  let submissionId: string;
   let orgId: string;
 
   beforeAll(async () => {
@@ -165,6 +166,10 @@ describe('requests', () => {
     );
     await testScope(env.DB, org.id).commit(asked.writes);
     publishRequestId = asked.row.id;
+    // get_template_submission's: the agent's template source, still building.
+    const submitted = testScope(env.DB, org.id).templateSubmissions.stage.insert({ actorKind: 'agent', actorId: grantId, sourcesJson: '{}' });
+    await testScope(env.DB, org.id).commit(submitted.writes);
+    submissionId = submitted.row.id;
     // The same session, on a D1 binding that records writes.
     owner = new Client(t, setup.ip, { ...env, DB: recordingD1(env.DB, writes) });
     for (const [k, v] of setup.jar) owner.jar.set(k, v);
@@ -211,6 +216,7 @@ describe('requests', () => {
         playlistId,
         grantId,
         publishRequestId,
+        submissionId,
       };
       const input = Object.fromEntries(Object.entries(example).map(([k, v]) => [k, orgIds[k] ?? v]));
       const res = await owner.tool(tool.name, input);

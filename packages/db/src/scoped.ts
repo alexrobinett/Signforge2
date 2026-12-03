@@ -520,6 +520,8 @@ export function scoped(d1: D1Database, orgId: string) {
   const assetRenditions = entity(db, orgId, s.assetRenditions, 'rnd');
   const templates = shared(db, orgId, s.templates, 'tpl');
   const templateVersions = shared(db, orgId, s.templateVersions, 'tpv');
+  const ts = s.templateSubmissions;
+  const templateSubmissionRows = entity(db, orgId, ts, 'tsb');
   const spotRows = drafts(db, orgId, s.spots, 'spt');
   const playlists = drafts(db, orgId, s.playlists, 'pls');
   const scheduleEntries = drafts(db, orgId, s.scheduleEntries, 'sch');
@@ -1397,6 +1399,48 @@ export function scoped(d1: D1Database, orgId: string) {
             .orderBy(asc(tv.createdAt))
             .all();
         },
+      },
+    },
+
+    templateSubmissions: {
+      ...templateSubmissionRows,
+      /** How many the org has sent since `since`, in ms: its daily cap. */
+      countSince: async (since: number): Promise<number> => {
+        const found = await db
+          .select({ n: sql<number>`count(*)`.mapWith(Number) })
+          .from(ts)
+          .where(and(eq(ts.orgId, orgId), gte(ts.createdAt, since)))
+          .get();
+        return found?.n ?? 0;
+      },
+      /**
+       * A guard (`StaleVersionError`, id `template_submissions`) that the org has sent fewer than `limit` since `since`
+       * as the batch commits, so submissions racing in one org cannot pass the cap between them.
+       */
+      under: (since: number, limit: number): Staged =>
+        holdsGuard('template_submissions', sql`(SELECT count(*) FROM ${ts} WHERE ${ts.orgId} = ${orgId} AND ${ts.createdAt} >= ${since}) < ${limit}`),
+      /**
+       * Settle one still building, its sources dropped: registered with its version, or refused with its problems. The
+       * build queue's, written at once, outside a tool's batch. False when it was settled already: a message delivered again.
+       */
+      settle: async (
+        id: string,
+        outcome: { status: 'registered'; templateVersionId: string } | { status: 'refused'; problems: readonly string[] },
+        cost: { startMs: number; buildMs: number; checkMs: number | null } | null,
+      ): Promise<boolean> => {
+        const result = await db
+          .update(ts)
+          .set({
+            status: outcome.status,
+            templateVersionId: outcome.status === 'registered' ? outcome.templateVersionId : null,
+            problemsJson: outcome.status === 'refused' ? JSON.stringify(outcome.problems) : null,
+            costJson: cost && JSON.stringify(cost),
+            sourcesJson: null,
+            updatedAt: Date.now(),
+          })
+          .where(and(eq(ts.orgId, orgId), eq(ts.id, id), eq(ts.status, 'building')))
+          .run();
+        return result.meta.changes > 0;
       },
     },
 

@@ -72,6 +72,7 @@ export const TARGET_KINDS: { value: string; label: string }[] = [
   { value: 'playlist', label: 'Playlist' },
   { value: 'schedule_entry', label: 'Schedule entry' },
   { value: 'template_version', label: 'Template version' },
+  { value: 'template_submission', label: 'Template submission' },
   { value: 'member', label: 'Member' },
   { value: 'invitation', label: 'Invitation' },
   { value: 'organization', label: 'Organization' },
@@ -165,6 +166,7 @@ export const ACTIONS: Record<string, { group: string; words: string; unlisted?: 
   disconnect: { group: 'Connections', words: 'Disconnected' },
   create_template_upload: { group: 'Templates', words: 'Upload started' },
   register_template_version: { group: 'Templates', words: 'Version registered' },
+  submit_template_source: { group: 'Templates', words: 'Source submitted' },
   set_template_version_status: { group: 'Templates', words: 'Version status changed' },
   update_org_settings: { group: 'Organization', words: 'Settings changed' },
   // Not a What option of its own: Slack channel set and Webhook set find its rows (list_audit_log, #345).

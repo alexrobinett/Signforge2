@@ -18,7 +18,16 @@ export { claimDueDataSources, findConnections, findPushSources, othersHoldGrant 
 export { PUSH_FORMATS } from './schema';
 export { collectPairing, handOffPairing, startPairing, PAIRING_TTL_MS, type PairingCollected } from './pairing';
 export { findMembership, isLastOwnerRefusal, memberOrgNames, memberships, organizationExists, orgMembers, startingOrg } from './members';
-export { AGENT_GRANT_IDLE_MS, agentGrantForToken, FIRST_PARTY_CLIENT_IDS, grantOfToken, pruneUnconsentedClients, UNCONSENTED_CLIENT_MS } from './agent-grants';
+export {
+  AGENT_GRANT_IDLE_MS,
+  agentGrantForToken,
+  FIRST_PARTY_CLIENT_IDS,
+  grantOfToken,
+  liveAgentGrant,
+  pruneUnconsentedClients,
+  UNCONSENTED_CLIENT_MS,
+} from './agent-grants';
+export { refuseStuckSubmissions, SUBMISSION_BUILD_MS } from './template-submissions';
 export { findAlertWork, findUnfinishedRollouts, type AlertWork } from './alerts';
 export {
   AUDIT_ROWS_PER_RUN,
@@ -59,6 +68,7 @@ export type Asset = typeof s.assets.$inferSelect;
 export type AssetRendition = typeof s.assetRenditions.$inferSelect;
 export type Template = typeof s.templates.$inferSelect;
 export type TemplateVersion = typeof s.templateVersions.$inferSelect;
+export type TemplateSubmission = typeof s.templateSubmissions.$inferSelect;
 export type SpotRow = typeof s.spots.$inferSelect;
 export type PlaylistRow = typeof s.playlists.$inferSelect;
 export type AgentGrantRow = typeof s.agentGrants.$inferSelect;

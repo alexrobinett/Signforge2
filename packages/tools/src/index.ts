@@ -32,6 +32,7 @@ export {
   type PairDirectory,
   type PlaceFinder,
   type TableReader,
+  type TemplateBuildQueue,
   type TemplateChecker,
   type Role,
   type Scope,
@@ -73,8 +74,8 @@ export { IDENTIFY_SECONDS, liveOverride, OVERRIDE_LIMIT_MS } from './screens';
 export { entryToDelete, entryView } from './schedule';
 export { MAX_RENDITION_BYTES, saveDataSourceInput } from './inputs';
 export { kitColors, type StoredColors } from './brand';
-export type { StoredCheckReport } from './templates';
-export { AI_PROVIDERS, AUDIENCE_ROLES } from './outputs';
+export { type StoredCheckReport, TEMPLATE_SUBMISSIONS_PER_DAY } from './templates';
+export { AI_PROVIDERS, AUDIENCE_ROLES, outputs } from './outputs';
 export { approves } from './publish-requests';
 export type {
   AgentCall,
@@ -88,6 +89,7 @@ export type {
   RenditionView,
   ScreenView,
   SpotView,
+  TemplateSubmissionView,
   TemplateVersionView,
   TemplateView,
   ToolErrorCode,

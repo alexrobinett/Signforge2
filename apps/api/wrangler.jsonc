@@ -72,11 +72,18 @@
       // A publish tells its screens through this queue, 50 a message (src/publish.ts). The poller queues the
       // stories' photos it has not fetched to the other (src/data/feed-photos.ts): one a batch, so an invocation's
       // memory, CPU and subrequests (up to 12 fetches, at most two Images calls, R2) are one photo's, within the Free plan's.
+      // Submitted template source is built and registered from the third (src/template-builds.ts), one a batch: a
+      // build and a check take seconds, and one that could not run is retried (TEMPLATE_SUBMISSION_ATTEMPTS).
       "queues": {
-        "producers": [{ "binding": "PUBLISH_NOTICES", "queue": "signforge-publish-notices" }, { "binding": "FEED_IMAGES", "queue": "signforge-feed-images" }],
+        "producers": [
+          { "binding": "PUBLISH_NOTICES", "queue": "signforge-publish-notices" },
+          { "binding": "FEED_IMAGES", "queue": "signforge-feed-images" },
+          { "binding": "TEMPLATE_SUBMISSIONS", "queue": "signforge-template-submissions" }
+        ],
         "consumers": [
           { "queue": "signforge-publish-notices", "max_batch_size": 10, "max_retries": 3 },
-          { "queue": "signforge-feed-images", "max_batch_size": 1, "max_retries": 2 }
+          { "queue": "signforge-feed-images", "max_batch_size": 1, "max_retries": 2 },
+          { "queue": "signforge-template-submissions", "max_batch_size": 1, "max_retries": 3 }
         ]
       },
       // Decodes and scales the stories' photos off the Worker's CPU (src/data/feed-photos.ts).
@@ -175,11 +182,13 @@
       "queues": {
         "producers": [
           { "binding": "PUBLISH_NOTICES", "queue": "signforge-publish-notices-demo" },
-          { "binding": "FEED_IMAGES", "queue": "signforge-feed-images-demo" }
+          { "binding": "FEED_IMAGES", "queue": "signforge-feed-images-demo" },
+          { "binding": "TEMPLATE_SUBMISSIONS", "queue": "signforge-template-submissions-demo" }
         ],
         "consumers": [
           { "queue": "signforge-publish-notices-demo", "max_batch_size": 10, "max_retries": 3 },
-          { "queue": "signforge-feed-images-demo", "max_batch_size": 1, "max_retries": 2 }
+          { "queue": "signforge-feed-images-demo", "max_batch_size": 1, "max_retries": 2 },
+          { "queue": "signforge-template-submissions-demo", "max_batch_size": 1, "max_retries": 3 }
         ]
       },
       "images": { "binding": "IMAGES" },
@@ -260,11 +269,13 @@
       "queues": {
         "producers": [
           { "binding": "PUBLISH_NOTICES", "queue": "signforge-publish-notices-prod" },
-          { "binding": "FEED_IMAGES", "queue": "signforge-feed-images-prod" }
+          { "binding": "FEED_IMAGES", "queue": "signforge-feed-images-prod" },
+          { "binding": "TEMPLATE_SUBMISSIONS", "queue": "signforge-template-submissions-prod" }
         ],
         "consumers": [
           { "queue": "signforge-publish-notices-prod", "max_batch_size": 10, "max_retries": 3 },
-          { "queue": "signforge-feed-images-prod", "max_batch_size": 1, "max_retries": 2 }
+          { "queue": "signforge-feed-images-prod", "max_batch_size": 1, "max_retries": 2 },
+          { "queue": "signforge-template-submissions-prod", "max_batch_size": 1, "max_retries": 3 }
         ]
       },
       "images": { "binding": "IMAGES" },

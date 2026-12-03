@@ -40,6 +40,7 @@ it('reads at most maxIds of each type by ids within 40 statements and under 50 q
     publish: o.publish,
     publish_request: o.publishRequest,
     template: o.template,
+    template_submission: o.templateSubmission,
     asset: o.asset,
     brand_kit: o.brandKit,
     data_source: o.dataSource,
@@ -71,6 +72,7 @@ it('reads at most maxIds of each type by ids within 40 statements and under 50 q
     'editor screen': '4 ids: 32 queries',
     'editor spot': '30 ids: 33 queries',
     'editor template': '18 ids: 39 queries',
+    'editor template_submission': '20 ids: 23 queries',
     'owner asset': '12 ids: 38 queries',
     'owner brand_kit': '9 ids: 13 queries',
     'owner data_source': '18 ids: 38 queries',
@@ -80,6 +82,7 @@ it('reads at most maxIds of each type by ids within 40 statements and under 50 q
     'owner screen': '4 ids: 31 queries',
     'owner spot': '30 ids: 32 queries',
     'owner template': '18 ids: 38 queries',
+    'owner template_submission': '20 ids: 22 queries',
   });
 });
 

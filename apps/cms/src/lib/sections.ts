@@ -5,6 +5,7 @@ import {
   LayersIcon,
   LayoutDashboardIcon,
   PaletteIcon,
+  ShapesIcon,
   ListVideoIcon,
   MonitorIcon,
   PlugIcon,
@@ -25,6 +26,7 @@ export interface Section {
     | '/approvals'
     | '/assets'
     | '/brand-kits'
+    | '/templates'
     | '/integrations'
     | '/audit'
     | '/settings';
@@ -110,6 +112,13 @@ export const SECTIONS: Section[] = [
     label: 'Brand kits',
     icon: PaletteIcon,
     description: 'Your colours and fonts, which templates wear on screens.',
+    empty: { title: '', body: '' },
+  },
+  {
+    to: '/templates',
+    label: 'Templates',
+    icon: ShapesIcon,
+    description: 'The layouts your spots are made from, each version checked before a person approves it.',
     empty: { title: '', body: '' },
   },
   {

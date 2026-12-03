@@ -89,11 +89,11 @@ Rive was evaluated as an alternative template format because it has a native App
 
 ### Submission and review
 
-1. An agent or developer submits template source.
-2. The server builds it.
-3. Automated checks run: manifest and schema validity, bundle size, a headless render at each supported orientation, and the animation budget.
-4. The result is a draft version, private to the org, with a check report and preview recordings.
-5. A human reviews and approves it. Only then can a spot use it.
+1. An agent or developer submits template source: an agent with no toolchain sends the starter's four files as text (`submit_template_source`, M4-14); a developer builds with `sf build` and uploads the bundle and sources (`create_template_upload`, `sf template push`).
+2. The server builds submitted source in the org's own check container (Builds of submitted source, below), not on a CI runner (owner decision on #119).
+3. Automated checks run: manifest and schema validity, bundle size, the source lint, and a headless render at each supported orientation (Runtime check). The animation budget is measured on the Pi, not here.
+4. The result is a draft version, private to the org, with its check report. Recordings are not made (out of scope for M4-14).
+5. A human reviews and approves it in the CMS's template catalogue, which shows the draft's check report and plays its bundle in the player. Only then can a spot use it; an agent cannot approve (`set_template_version_status` is people only).
 
 The CMS preview runs the same bundle the player runs.
 
@@ -115,6 +115,18 @@ The source checks (`FORBIDDEN_TEMPLATE_CODE` and the network-reference check) ar
 - **Not done**: Chromium runs without its own sandbox (`--no-sandbox`, Playwright's default in a container) as the runner's user. Within one org's container that is accepted for now: a renderer exploit reaches only that org's own checks, with no network and no bindings.
 
 A template can still behave differently in the check than on a screen (wait it out, or detect the headless browser); the sandbox and its policy stay the boundary on screens.
+
+### Builds of submitted source
+
+`submit_template_source` (M4-14, `content:draft`, editor) takes `template.json`, `index.html`, `style.css` and `main.ts` as text, at most 128 kB in all (`TEMPLATE_SOURCE` in the contract), stores them on a `template_submissions` row and, once that is committed, queues it (`TEMPLATE_SUBMISSIONS`, one a batch; `apps/api/src/template-builds.ts`). The consumer:
+
+- **builds it in the org's own check container** (`POST /build/org/<orgId>` on the check Worker, the same Durable Object, container and queue as its checks): `buildTemplate` with esbuild, against a toolchain fixed when the image is built (`apps/template-check/toolchain.ts`: the SDK, the frame contract, the SDK's QR encoder and the look kit's `@fontsource` font files), with no network and no install step. A submitted file may import only `@signforge/template-sdk` (and its subpaths) and `@signforge/contract/frame`, and its CSS may name only those font files and `@import` nothing; anything else is refused at build, naming the file, the line and the import. Only the four starter files are written, by their names. esbuild runs no template code. A build error, a `template.json` that is not JSON or not a manifest (refused before the build) and the source lint are each refused with their problem;
+- **registers what was built** by dispatching `register_template_version` as the submitter (the agent's grant, read live, so a grant revoked meanwhile refuses it; or the person, at their role now): the same lint, runtime check in the same container, version rules, audit row and agent limits as an upload. The result is a draft;
+- **settles the submission**: registered with its version, or refused with each problem. A build or check that could not run (`unavailable`, `rate_limited`) is tried again a minute later, four times in all, then refused with why. A submission still building 30 minutes after it was sent (`SUBMISSION_BUILD_MS`, past the last delivery), as one whose queue send failed after its commit would be, is refused by the API's five-minute cron with "submit it again". `read template_submission` reports building, refused or registered.
+
+An org may send 50 submissions a UTC day (`TEMPLATE_SUBMISSIONS_PER_DAY`, counted in the submission's own batch, so calls racing for the last place cannot pass it) beside the check's 10 a minute. Submission is off where the API gives no `templateBuilds` service: the public demo's sandbox orgs (#266) must not get it.
+
+**What a submission costs** (measured locally, Colima on an Apple Silicon Mac, `pnpm test:container`, which prints it): from a stopped container 4.9 to 5.3 s over two runs (2.0 to 2.3 s to start the container and Chromium, about 40 ms to build, 2.9 s to check); with the org's container running, about 2.9 s, nearly all of it the check. The deployed cost on Cloudflare Containers is not measured yet.
 
 ## Content delivery
 
@@ -267,7 +279,7 @@ Residual risks, each tested:
 Accepted: an agent with `content:draft` may disconnect a connection. That widens nothing: its data sources stop updating until a person reconnects, and it is audited.
 
 **Template code.**
-- An agent with `content:draft` can upload (`create_template_upload`, #117) and register an org template version, through the same lint and per-org runtime check as `sf template push` (#90). Its files land in the org's upload area and are hashed before use. Only a person approves one, so no agent's code reaches a screen without a person's review (fixed in this pass). M4-14 builds agent submission proper.
+- An agent with `content:draft` can upload (`create_template_upload`, #117) and register an org template version, through the same lint and per-org runtime check as `sf template push` (#90). Its files land in the org's upload area and are hashed before use. An agent with no toolchain submits source instead (`submit_template_source`, M4-14), built in the org's own check container and registered through the same path as the agent. Only a person approves one, so no agent's code reaches a screen without a person's review (fixed in this pass).
 - Accepted: Chromium runs with `--no-sandbox` inside the check container (PR #90). Screens contain templates with the frame and its policy, WebRTC included (#91, PR #100).
 
 **Cost.** Accepted, and measured rather than tested as a guard: an agent call's D1 and Durable Object budget (the backend plan's cost table), and what an agent can fill within its write budget, which M3-24's quotas bound.
@@ -277,7 +289,7 @@ Accepted: an agent with `content:draft` may disconnect a connection. That widens
 - Each visitor gets a sandbox org of their own, made from a seed without signing up, and deleted 24 hours later (`docs/proposals/cms-agent.md`, The demo). One visitor never sees another's content.
 - A virtual screen in the browser runs the real player build.
 - The visitor edits a spot, publishes and watches the screen update.
-- Members, keys and integrations are hidden. Agent template submission is disabled.
+- Members, keys and integrations are hidden. Agent template submission is disabled: the API gives a sandbox org no `templateBuilds`, so `submit_template_source` is refused there (#266 builds the sandbox).
 - Agents on the demo (owner default on #122): read and draft only. Consent there offers `content:read` and `content:draft`, never `content:publish` or `org:manage`; no template submission; and each reset revokes the sandbox's grants with their tokens, as a membership ending does. The sandbox and its reset are #266, which builds this policy with them.
 
 ## Monorepo

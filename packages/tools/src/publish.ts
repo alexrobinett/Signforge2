@@ -397,7 +397,7 @@ const takeover = defineTool({
 const rollBackPublish = defineTool({
   name: 'roll_back_publish',
   description:
-    "Put screens back to what an earlier publish gave them: each screen goes back to the manifest it had right after that publish, with nothing compiled again. Screens no publish up to it reached keep what they play. Recorded as a new publish, which itself can be rolled back. Drafts and their published versions are not changed, so the next publish sends the current published content again. A publish keeps the data sources and assets the one before it used, so undoing the latest publish finds them all; a roll back further than that can reach a manifest whose data source or asset has since been deleted, and a screen then shows that spot's last values, then its fallback. To undo a publish, pass it as ifLatest: refused with a conflict if a later publish has been made since, which a roll back would undo too. A publish made more than 90 days ago is refused with a conflict (details { tooOld: true }): the storage clean-up keeps the files of the last 90 days' publishes, and no older. Returns { publish }, null when every screen already had it.",
+    'Put screens back to the manifests an earlier publish gave them, with nothing compiled again, recorded as a new publish. To undo a publish, pass it as ifLatest. describe(publish) has the rules. Returns { publish }, null when every screen already had it.',
   scope: 'content:publish',
   minRole: 'editor',
   mutates: true,

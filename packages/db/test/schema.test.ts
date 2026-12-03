@@ -35,8 +35,10 @@ const NULLABLE_ORG = new Set(['templates', 'template_versions']);
 /** Indexes that deliberately do not lead with org_id. The due deliveries are found across orgs, from pending rows only. */
 // The feed photos' sweep scans what is due across orgs, as the deliveries' does (`expiredFeedImages`, review of #497).
 // A push (#86) names its source by id before the org is known (`findPushSources`), and a provider's webhook (#89) its
-// account by the provider's id for it (`findConnections`, `othersHoldGrant`).
+// account by the provider's id for it (`findConnections`, `othersHoldGrant`). The sweep of template submissions still
+// building past their time looks across orgs too (`refuseStuckSubmissions`).
 const INDEX_EXCEPTIONS = new Set([
+  'template_submissions_building_idx',
   'templates_base_key_uq',
   'template_versions_base_version_uq',
   'alert_deliveries_due_idx',
@@ -101,6 +103,7 @@ describe('schema', () => {
       'storage_sweeps',
       'stored_manifests',
       'sync_epochs',
+      'template_submissions',
       'template_versions',
       'templates',
     ]);
