@@ -25,7 +25,8 @@ type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 const resourceMetadata = z.object({ resource: z.string(), authorization_servers: z.array(z.string()).min(1) });
 const serverMetadata = z.object({
   issuer: z.string(),
-  authorization_endpoint: z.string(),
+  // Handed to the person's browser, so a site cannot have it open a file or another app.
+  authorization_endpoint: z.url({ protocol: /^https?$/ }),
   token_endpoint: z.string(),
   revocation_endpoint: z.string(),
 });

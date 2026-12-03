@@ -2,7 +2,7 @@
 // endpoints as the API's provider answers them, and /mcp's two template tools. The browser is a
 // fetch of the loopback callback, so the run waits only on requests, never on a clock.
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TemplateManifest } from '@signforge/contract';
@@ -33,7 +33,7 @@ const TOKEN_NOT_FOUND = { error: 'invalid_request', error_description: 'token no
  * The API's OAuth side: metadata, a code for the PKCE challenge it was shown, tokens naming org
  * `org_1`, refresh and revoke. `revoke` answers by refresh token: a status, or no answer at all.
  */
-function fakeApi(opts: { refresh?: number; revoke?: Record<string, number | 'no answer'>; tokenAfter?: Promise<unknown> } = {}) {
+function fakeApi(opts: { refresh?: number; revoke?: Record<string, number | 'no answer'>; authorize?: string; tokenAfter?: Promise<unknown> } = {}) {
   const calls: Call[] = [];
   let challenge = '';
   let issued = 0;
@@ -52,7 +52,7 @@ function fakeApi(opts: { refresh?: number; revoke?: Record<string, number | 'no 
       case '/.well-known/oauth-authorization-server/api/auth':
         return json({
           issuer: `${API}/api/auth`,
-          authorization_endpoint: `${API}/api/auth/oauth2/authorize`,
+          authorization_endpoint: opts.authorize ?? `${API}/api/auth/oauth2/authorize`,
           token_endpoint: `${API}/api/auth/oauth2/token`,
           revocation_endpoint: `${API}/api/auth/oauth2/revoke`,
         });
@@ -98,6 +98,14 @@ describe('the token store', () => {
     s.delete(API, 'org_1');
     expect(s.list(API)).toEqual({ org_2: kept(2) });
     expect(s.get('http://other.test', 'org_1')).toEqual(kept(3));
+  });
+
+  it('makes a folder already open to others 0700 on the next write', () => {
+    const s = store();
+    mkdirSync(join(s.path, '..'));
+    chmodSync(join(s.path, '..'), 0o755);
+    s.set(API, 'org_1', kept(1));
+    expect(statSync(join(s.path, '..')).mode & 0o777).toBe(0o700);
   });
 
   it('makes a file left readable by others 0600 again on the next write', () => {
@@ -201,6 +209,14 @@ describe('sf login', () => {
     await expect(signIn).rejects.toThrow('the sign-in came back from https://evil.test, not http://cms.test/api/auth');
     expect(api.calls.filter((c) => c.url === '/api/auth/oauth2/token')).toEqual([]);
     expect(s.list(API)).toEqual({});
+  });
+
+  it('opens no authorize URL that is not http or https', async () => {
+    const api = fakeApi({ authorize: 'file:///etc/passwd' });
+    let opened = false;
+    const signIn = login({ api: API, store: store(), fetch: api.fetch, now: () => NOW, open: () => (opened = true) });
+    await expect(signIn).rejects.toThrow();
+    expect(opened).toBe(false);
   });
 
   it('ends with the reason when the person cancels on the consent page', async () => {

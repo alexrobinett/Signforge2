@@ -35,6 +35,8 @@ export class CredentialStore {
 
   private write(all: Logins) {
     mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
+    // mkdirSync's mode applies only to a folder it creates: one already there may be open to others.
+    chmodSync(dirname(this.path), 0o700);
     const next = `${this.path}.${process.pid}.tmp`;
     writeFileSync(next, `${JSON.stringify(all, null, 2)}\n`, { mode: 0o600 });
     // writeFileSync's mode applies only to a file it creates, and the umask may narrow it: set it outright.

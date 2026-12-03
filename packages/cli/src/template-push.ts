@@ -218,7 +218,7 @@ export async function pushOrgTemplate(opts: OrgTemplatePushOptions): Promise<Tem
   for (const target of created.uploads) {
     const body = bytes.get(target.sha256);
     if (!body) throw new TemplatePushError(`create_template_upload: an upload for ${target.sha256}, which is neither file`);
-    const res = await doFetch(target.url, { method: 'PUT', headers: target.headers, body: body as BodyInit });
+    const res = await doFetch(target.url, { method: 'PUT', headers: target.headers, body });
     if (!res.ok) throw new TemplatePushError(`uploading ${target.sha256.slice(0, 12)}: ${res.status} ${await res.text()}`);
     sent += body.byteLength;
   }
