@@ -754,6 +754,7 @@ export const tableMapping = z
       .optional()
       .describe('Only rows whose cell in column is equals, ignoring case'),
     sort: z.object({ column, descending: z.boolean().optional() }).optional().describe("Rows in the order of a column; absent, the file's order"),
+    cut: z.array(z.string().min(1).max(200)).optional().describe('Text properties cut to their maxLength at a word, with an ellipsis, instead of leaving a long row out'),
   })
   .describe(
     `A list field filled from a csv or json-table source's rows (path ${TABLE_ROWS_PATH}): each row an item, at most the field's maxItems. Properties left out take their defaults`,
