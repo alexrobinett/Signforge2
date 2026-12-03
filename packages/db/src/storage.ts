@@ -14,9 +14,9 @@
  *   the batch of the publish or `/admin` push that stores one, and by the sweep for one stored before it), and every file
  *   an asset, a rendition, a rendition's sample or a template version of the org names, a pending upload's included.
  *
- * **A deleted asset's file** (`blob_deletes`, queued by `delete` of an asset, or a template's a failed register stored) is deleted once queued for the grace period,
- * outside all of that, and only while every kept manifest is indexed or was looked for in R2: an unindexed one could name
- * it, and one found in no object authorizes no fetch.
+ * **A queued file** (`blob_deletes`: a deleted asset's file, or one a template register stored before its batch failed)
+ * is deleted once queued for the grace period, outside all of that, and only while every kept manifest is indexed or was
+ * looked for in R2: an unindexed one could name it, and one found in no object authorizes no fetch.
  * **An unfinished upload**: an asset still `pending` for the grace period, its `up/` objects and its row; the hashes it
  * named are queued again, so a stored copy it was reusing is not left unqueued.
  * **A stored manifest** (a `stored_manifests` row, one R2 object), once stored for the grace period and not kept for its
@@ -330,8 +330,10 @@ export function storage(db: Db, orgId: string) {
         .get()) !== undefined,
     stage: {
       /**
-       * A deleted asset's files, queued at `now` (`delete` of an asset), or a template's stored for a register whose batch failed: one already queued keeps the later of its times, and a
-       * tombstone is queued afresh (its bytes were stored again since, or they would not be named).
+       * Files queued at `now`: a deleted asset's, or those a template register stored before its batch failed, queued as
+       * of the call's start. One already queued keeps the later of its times. A tombstone from before `now` is queued
+       * afresh, as its bytes were stored again since; one from `now` on stays, as the sweep may have deleted the copy the
+       * caller stored (#774).
        */
       queue: (shas: readonly string[], now: number): Staged => ({
         row: undefined,
@@ -349,6 +351,7 @@ export function storage(db: Db, orgId: string) {
                     queuedAt: sql`CASE WHEN ${bd.deletedAt} IS NULL THEN max(${bd.queuedAt}, excluded.queued_at) ELSE excluded.queued_at END`,
                     deletedAt: null,
                   },
+                  setWhere: sql`coalesce(${bd.deletedAt}, -1) < ${now}`,
                 }),
             ).writes,
         ),

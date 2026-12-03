@@ -159,6 +159,28 @@ describe('register_template_version', () => {
     expect((await call('register_template_version', { manifest: manifest({ version: '1.1.0' }), ...ids })).version.key).toBe(`${o.orgId}/promo@1.1.0`);
   });
 
+  it('answers the loser of two registers of one version racing with conflict, naming the version that won (#774)', async () => {
+    // Both pass their checks and wait at the runtime check until both are there: neither has committed.
+    let arrived = 0;
+    let release = () => {};
+    const both = new Promise<void>((r) => {
+      release = r;
+    });
+    const gated: TemplateChecker = async () => {
+      if (++arrived === 2) release();
+      await both;
+      return runtimeReport();
+    };
+    const as = memberOf(scoped(env.DB, o.orgId), 'owner', { templateCheck: gated });
+    const files = await Promise.all([orgUpload(html('h1{color:peru}')), orgUpload(html('h1{color:tomato}'))]);
+    const results = await Promise.all(files.map((ids) => dispatch(registry, 'register_template_version', { manifest: manifest({ id: 'raced' }), ...ids }, as)));
+    const org = scoped(env.DB, o.orgId);
+    const template = await org.templates.ownByKey('raced');
+    const won = template && (await org.templates.versions.ownVersion(template.id, '1.0.0'));
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.find((r) => !r.ok)).toMatchObject({ ok: false, error: 'conflict', details: { versionId: won?.id } });
+  });
+
   it('refuses a breaking change without a new major, against the nearest lower version on that major by semver (#451)', async () => {
     const ids = await orgUpload(html());
     const title = { type: 'text', label: 'Title', default: 'Hi' };
@@ -414,7 +436,10 @@ describe('create_template_upload (M4-12)', () => {
         // this batch: the batch fails, and nothing names the files it moved.
         const other = await upload((sha) => orgBlobKey(orgId, sha), html(`h2{color:${id === 'lost' ? 'red' : 'blue'}}`), sources());
         const raced = racing(as, () => call('register_template_version', { manifest: manifest({ id }), ...other }, as));
-        await expect(dispatch(registry, 'register_template_version', { manifest: manifest({ id }), ...f.ids }, raced)).rejects.toThrow();
+        expect(await dispatch(registry, 'register_template_version', { manifest: manifest({ id }), ...f.ids }, raced)).toMatchObject({
+          ok: false,
+          error: 'conflict',
+        });
         expect(await env.BLOBS.head(orgBlobKey(orgId, f.ids.bundleId))).not.toBeNull();
       }
       // A retry finds the stored copies, and the version it registers names them.
@@ -423,6 +448,28 @@ describe('create_template_upload (M4-12)', () => {
       const later = at + STORAGE_GRACE_MS + 1;
       expect(await org.storage.lease('sweep', later)).toBe(true);
       expect((await org.storage.claim('sweep', later, 100)).files.sort()).toEqual([lost.ids.bundleId, lost.ids.sourcesId].sort());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the tombstone of a file it stored that the sweep deleted before its failed batch was cleaned up (#774)', async () => {
+    const at = Date.UTC(2026, 4, 4);
+    vi.useFakeTimers({ toFake: ['Date'], now: at });
+    try {
+      const f = await files(html('h1{color:wheat}'));
+      await put((await call('create_template_upload', f.input)).uploads, f.bytes);
+      // After the call stored the bundle, the sweep deletes it, which refuses the batch; the clean-up runs later still.
+      const raced = racing(owner, async () => {
+        await tombstoneFile(env.DB, o.orgId, f.ids.bundleId, at + 1000);
+        vi.setSystemTime(at + 2000);
+      });
+      expect(await dispatch(registry, 'register_template_version', { manifest: manifest({ id: 'swept-stored' }), ...f.ids }, raced)).toMatchObject({
+        ok: false,
+        error: 'conflict',
+      });
+      // The file is gone: a push that checked it before the delete is still refused at its commit.
+      expect(await scoped(env.DB, o.orgId).storage.deleted([f.ids.bundleId], Date.now())).toEqual([f.ids.bundleId]);
     } finally {
       vi.useRealTimers();
     }
