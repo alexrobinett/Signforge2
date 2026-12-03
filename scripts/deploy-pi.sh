@@ -1,6 +1,9 @@
 #!/bin/sh
-# Copy the built player and content to the test Pi and (re)start the kiosk.
-#   PI=alex@signforge-pi.local sh scripts/deploy-pi.sh [--content-only]
+# Copy the built player and content to a Pi and (re)start the kiosk.
+#   PI=<user>@<host> sh scripts/deploy-pi.sh [--content-only]
+#
+# device/pi's units and polkit rule name the user kiosk, as on the Pi image; they are installed for the user PI logs in
+# as, so a Pi set up by hand with another user runs them as that one.
 #
 # The layout (#628): player-web serves ~/signforge/www, a link to players/<version>/, which the supervisor's update
 # channel switches; a build deployed here is players/0. The content the player is sent is ~/signforge/content, beside
@@ -8,7 +11,7 @@
 # moves content beside it. Running it again changes nothing more. `--content-only` needs the new layout: it moves
 # nothing, and says to run a full deploy first.
 set -e
-PI="${PI:-alex@signforge-pi.local}"
+PI="${PI:?set PI to the Pi, as <user>@<host>}"
 cd "$(dirname "$0")/.."
 # The release floor (#628), checked before anything is copied: a screen installs no release at or below it, so a
 # freshly imaged one is not offered a release older than the newest when it was set up. Raised, never lowered, when a
@@ -41,6 +44,9 @@ ssh "$PI" "f=~/signforge/player-release.floor; old=\$(cat \$f 2>/dev/null || ech
   [ $floor -gt \$old ] && echo $floor > \$f.new && mv \$f.new \$f || true"
 rsync -az device/pi/*.service device/pi/*.rules "$PI:signforge/"
 ssh "$PI" 'touch ~/signforge/kiosk.env
+  u=$(id -un)
+  sed -i -e "s/^User=kiosk\$/User=$u/" -e "s|/home/kiosk/|$HOME/|g" ~/signforge/*.service
+  sed -i "s/subject.user === \"kiosk\"/subject.user === \"$u\"/" ~/signforge/signforge-supervisor.rules
   # datad, the feed stand-in, retired with the API poller (M3-23).
   sudo systemctl disable -q --now signforge-datad 2>/dev/null || true
   sudo rm -f /etc/systemd/system/signforge-datad.service ~/signforge/signforge-datad.service ~/signforge/datad.py

@@ -1,11 +1,11 @@
-// The device supervisor (supervisor.py, user alex) may restart the kiosk when the player stops
+// The device supervisor (supervisor.py, user kiosk) may restart the kiosk when the player stops
 // beating, and nothing else. deploy-pi.sh installs it in /etc/polkit-1/rules.d/.
 polkit.addRule(function (action, subject) {
   if (
     action.id === "org.freedesktop.systemd1.manage-units" &&
     action.lookup("unit") === "signforge-kiosk.service" &&
     action.lookup("verb") === "restart" &&
-    subject.user === "alex"
+    subject.user === "kiosk"
   ) {
     return polkit.Result.YES;
   }

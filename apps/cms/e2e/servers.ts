@@ -63,7 +63,7 @@ const codesRead = new Map<string, number>();
  * each change, never on a clock; the test's own timeout bounds the wait.
  */
 export function codeFor(email: string, log = API_LOG): Promise<string> {
-  const pattern = new RegExp(`\\[email\\] to ${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: Your SignForge code: (\\d{6})`, 'g');
+  const pattern = new RegExp(`\\[email\\] to ${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: Your SignForge code: (\\d{8})`, 'g');
   const read = codesRead.get(email) ?? 0;
   return new Promise((resolve, reject) => {
     let done = false;

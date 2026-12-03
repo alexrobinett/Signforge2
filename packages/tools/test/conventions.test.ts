@@ -77,6 +77,10 @@ describe('every registered tool', () => {
     }
   });
 
+  it('is not both always audited and idempotent: the dispatcher records a key only with a write (#766)', () => {
+    for (const t of all) expect(t.alwaysAudited && t.idempotent, t.name).toBeFalsy();
+  });
+
   it('is listed with its output schema', () => {
     const listed = describeTools(registry, { role: 'owner', editorsPublish: true });
     expect(listed.every((t) => t.outputSchema && typeof t.outputSchema === 'object')).toBe(true);

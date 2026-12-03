@@ -8,6 +8,7 @@ import type * as s from './schema';
 
 export { brandStateOf, scoped, LABEL_LIMITS, NotInOrgError, type OrgScope, type NewRow, type PlaceSource, type RowPatch, type RolloutCount } from './scoped';
 export { imagesMonth, imagesTransformsUsed, takeImagesTransforms } from './images-usage';
+export { countReached, type CountWindow, expireLimitCounts, takeCount } from './limit-counts';
 export { platform, PlayerReleaseRefused, releaseRow, type PlatformScope } from './platform';
 export { newId } from './ids';
 export { StaleVersionError, type Staged, type Write } from './writes';

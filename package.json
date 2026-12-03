@@ -15,7 +15,8 @@
     "build:content": "tsx packages/cli/src/sf.ts build examples/demo --out dist/content",
     "seed:templates": "tsx packages/cli/src/sf.ts template seed templates",
     "build": "pnpm build:player && pnpm build:content",
-    "deploy:pi": "sh scripts/deploy-pi.sh"
+    "deploy:pi": "sh scripts/deploy-pi.sh",
+    "render:wrangler": "tsx scripts/render-wrangler.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.5",

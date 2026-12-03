@@ -4,6 +4,7 @@
 Runs on the Pi. Usage: run.py [label] [variant ...]
 """
 import json
+import os
 import subprocess
 import sys
 import time
@@ -108,8 +109,8 @@ def main():
         print(f"{v:42s} fps={t.get('fps')} dropped={t.get('droppedPct')}% p99={t.get('p99Ms')}ms max={t.get('maxMs')}ms "
               f"cpu={r['cpuBusyPct']}% temp={r['tempMaxC']}C {r['throttled']}", flush=True)
 
-    path = f"/home/alex/spike-results/{label}.json"
-    subprocess.run(["mkdir", "-p", "/home/alex/spike-results"], check=True)
+    path = os.path.expanduser(f"~/spike-results/{label}.json")
+    os.makedirs(os.path.expanduser("~/spike-results"), exist_ok=True)
     with open(path, "w") as f:
         json.dump(out, f, indent=2)
     print("saved", path)

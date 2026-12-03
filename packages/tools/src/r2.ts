@@ -11,8 +11,8 @@
  *
  * Uploads land outside `o/<org>/b/` so a client never writes a content-addressed key: what it PUTs
  * is moved there only once its hash, type and size are checked. The storage sweep (#235) deletes the
- * uploads of an asset left pending for 90 days, a deleted asset's files in `o/<org>/b/` 90 days
- * after, once nothing names them, and a manifest in `o/<org>/m/` 90 days after it was stored, once
+ * uploads of an asset left pending for 90 days, a deleted asset's files in `o/<org>/b/` (and a template's, stored for a
+ * register whose batch failed) 90 days after, once nothing names them, and a manifest in `o/<org>/m/` 90 days after it was stored, once
  * no screen keeps it; a lifecycle rule on `up/` can expire uploads sooner, and is all that removes a
  * template upload never registered.
  *

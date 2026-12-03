@@ -10,7 +10,6 @@ Bring a spot's prepare back under the 500 ms budget when the spot on screen is a
 
 - spike/pi-perf/RESULTS.md ("Slow prepares: the cause and the fix", and M3-25's section)
 - docs/architecture.md (Playback: `kUndrawnFrameLimit` and the 1 px gap)
-- ~/.signforge-agent-notes/M3-25.md and M3-39.md (measuring scripts and pitfalls)
 
 ## What is known
 

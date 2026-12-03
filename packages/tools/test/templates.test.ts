@@ -1,7 +1,7 @@
 // Template tools: the server's lint on register, immutable versions, status, and base templates
 // registered through the platform registry and read by every org.
-import { platform, scoped } from '@signforge/db';
-import { claimFileForSweep, seedOrg, type SeededOrg, tombstoneFile } from '@signforge/db/testing';
+import { platform, scoped, STORAGE_GRACE_MS } from '@signforge/db';
+import { claimFileForSweep, seedOrg, seedOrganization, type SeededOrg, tombstoneFile } from '@signforge/db/testing';
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { baseBlobKey, dispatch, orgBlobKey, platformRegistry, registry, templateUploadKey, type Caller, type TemplateChecker } from '../src';
@@ -393,6 +393,39 @@ describe('create_template_upload (M4-12)', () => {
     await put(uploads, f.bytes);
     expect((await call('register_template_version', { manifest: manifest({ id: 'swept-pushed' }), ...f.ids })).changed).toBe(true);
     expect(await scoped(env.DB, o.orgId).storage.deleted([f.ids.bundleId], Date.now())).toEqual([]);
+  });
+
+  it('leaves the storage sweep the files it stored for a version whose batch failed, and keeps them once one names them (#766)', async () => {
+    const at = Date.UTC(2026, 4, 3);
+    vi.useFakeTimers({ toFake: ['Date'], now: at });
+    try {
+      // An org with nothing published: the sweep takes no file while a published manifest's files are unknown.
+      const orgId = 'tpl-failed-batch';
+      await seedOrganization(env.DB, orgId);
+      const org = scoped(env.DB, orgId);
+      const as = memberOf(org, 'owner', { templateCheck: passing });
+      const [lost, retried] = await Promise.all([files(html('h1{color:salmon}')), files(html('h1{color:orchid}'))]);
+      for (const [f, id] of [
+        [lost, 'lost'],
+        [retried, 'retried'],
+      ] as const) {
+        await put((await call('create_template_upload', f.input, as)).uploads, f.bytes);
+        // Another register of the same version, with other files, commits between the move into the org's storage and
+        // this batch: the batch fails, and nothing names the files it moved.
+        const other = await upload((sha) => orgBlobKey(orgId, sha), html(`h2{color:${id === 'lost' ? 'red' : 'blue'}}`), sources());
+        const raced = racing(as, () => call('register_template_version', { manifest: manifest({ id }), ...other }, as));
+        await expect(dispatch(registry, 'register_template_version', { manifest: manifest({ id }), ...f.ids }, raced)).rejects.toThrow();
+        expect(await env.BLOBS.head(orgBlobKey(orgId, f.ids.bundleId))).not.toBeNull();
+      }
+      // A retry finds the stored copies, and the version it registers names them.
+      expect((await call('register_template_version', { manifest: manifest({ id: 'retried', version: '1.0.1' }), ...retried.ids }, as)).changed).toBe(true);
+
+      const later = at + STORAGE_GRACE_MS + 1;
+      expect(await org.storage.lease('sweep', later)).toBe(true);
+      expect((await org.storage.claim('sweep', later, 100)).files.sort()).toEqual([lost.ids.bundleId, lost.ids.sourcesId].sort());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('records each grant of upload URLs in the audit log, and a retry with its key gets the first response without a second row', async () => {

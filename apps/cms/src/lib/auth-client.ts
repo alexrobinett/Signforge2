@@ -23,6 +23,7 @@ export const authClient = createAuthClient({
 /** Better Auth's error, as a sentence for the page. */
 export function authErrorMessage(error: { message?: string; code?: string; status?: number } | null | undefined, fallback: string): string {
   if (!error) return fallback;
-  if (error.status === 429) return 'Too many attempts. Wait a minute and try again.';
+  // The API's per-email limit on codes says how long to wait; Better Auth's per-address one says nothing that helps.
+  if (error.status === 429 && error.code !== 'CODE_LIMIT_FOR_EMAIL') return 'Too many attempts. Wait a minute and try again.';
   return error.message || fallback;
 }

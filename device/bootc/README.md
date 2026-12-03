@@ -207,10 +207,10 @@ An update applied while the site's network is down fails the check and rolls bac
 
 ## Channels
 
-CI pushes every build to `ghcr.io/alexrobinett/signforge-os:canary` and promotes a tested one to `:stable`. Each build is scanned for vulnerabilities, a promotion fails while the image has a critical with a fix in a Fedora package, and both tags are scanned weekly (docs/ci.md, "Image scan"). Move a device between them with:
+CI pushes every build to `ghcr.io/<repository owner>/signforge-os:canary` and promotes a tested one to `:stable`. Each build is scanned for vulnerabilities, a promotion fails while the image has a critical with a fix in a Fedora package, and both tags are scanned weekly (docs/ci.md, "Image scan"). Move a device between them with:
 
 ```sh
-sudo bootc switch ghcr.io/alexrobinett/signforge-os:canary   # or :stable
+sudo bootc switch ghcr.io/<repository owner>/signforge-os:canary   # or :stable
 ```
 
 then reboot, or add `--apply` to reboot at once. The nightly timer follows whichever tag the device is on.
@@ -225,10 +225,10 @@ On an x86_64 Linux machine with podman whose CPU has AVX2 (x86-64-v3): the build
 
 ```sh
 SSH_PUBKEY_FILE=~/.ssh/id_ed25519.pub TIMEZONE=America/New_York \
-  WIFI_SSID='Shop Floor' WIFI_PSK='…' ./device/bootc/build-iso.sh [image]
+  WIFI_SSID='Shop Floor' WIFI_PSK='…' ./device/bootc/build-iso.sh
 ```
 
-The image defaults to `ghcr.io/alexrobinett/signforge-os:stable`; `SSH_PUBKEY_FILE` to `~/.ssh/id_ed25519.pub` and `TIMEZONE` to `UTC`. `WIFI_SSID` and `WIFI_PSK` are optional; see [Wi-Fi](#wi-fi). It prints the ISO's path, `device/bootc/output/bootiso/install.iso`. Write it to a stick:
+`IMAGE` defaults to `ghcr.io/<owner>/signforge-os:stable`, with `<owner>` the owner of the checkout's GitHub `origin`, where `device-os.yml` publishes; `SSH_PUBKEY_FILE` to `~/.ssh/id_ed25519.pub` and `TIMEZONE` to `UTC`. `WIFI_SSID` and `WIFI_PSK` are optional; see [Wi-Fi](#wi-fi). It prints the ISO's path, `device/bootc/output/bootiso/install.iso`. Write it to a stick:
 
 ```sh
 sudo dd if=device/bootc/output/bootiso/install.iso of=/dev/sdX bs=4M status=progress oflag=sync
