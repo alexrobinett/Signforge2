@@ -451,8 +451,9 @@ export interface Tool<S extends z.ZodType = z.ZodType, R extends z.ZodType = z.Z
    */
   idempotent?: boolean;
   /**
-   * True for a tool whose effect is on a screen, not in the database (identify, restart): it is
-   * audited, and its notices are sent, though it stages no write.
+   * True for a tool whose effect is outside the database (a screen's identify or restart, a grant of
+   * signed upload URLs): it is audited, its notices are sent and its idempotency key is recorded, though
+   * it stages no write.
    */
   alwaysAudited?: boolean;
   /**

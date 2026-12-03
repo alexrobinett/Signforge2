@@ -314,6 +314,67 @@ describe('create_template_upload (M4-12)', () => {
     expect(await scoped(env.DB, o.orgId).templates.ownByKey('tampered')).toBeUndefined();
   });
 
+  it('refuses sources whose bytes do not match their hash, as for the bundle', async () => {
+    const f = await files(html('h1{color:sienna}'));
+    const { uploads } = await call('create_template_upload', f.input);
+    await put(uploads, f.bytes, { [f.ids.sourcesId]: new Uint8Array(f.input.sources.size).fill(32) });
+    expect(await dispatch(registry, 'register_template_version', { manifest: manifest({ id: 'tampered-src' }), ...f.ids }, owner)).toMatchObject({
+      ok: false,
+      error: 'invalid_input',
+      details: [{ path: 'sourcesId', message: 'does not match the uploaded file' }],
+    });
+    expect(await env.BLOBS.head(templateUploadKey(o.orgId, f.ids.sourcesId))).toBeNull();
+    expect(await env.BLOBS.head(orgBlobKey(o.orgId, f.ids.sourcesId))).toBeNull();
+    expect(await scoped(env.DB, o.orgId).templates.ownByKey('tampered-src')).toBeUndefined();
+  });
+
+  it("never stores an upload that fails the lint or the runtime check in the org's storage", async () => {
+    const failing: TemplateChecker = async () => runtimeReport(['did not report ready within 2000 ms']);
+    for (const [id, bundle, as, error] of [
+      ['glass-pushed', html('.panel{backdrop-filter: blur(3px)}'), owner, 'forbidden-css'],
+      ['leaky-pushed', html('h1{color:plum}'), { ...owner, services: { ...owner.services, templateCheck: failing } }, 'runtime'],
+    ] as const) {
+      const f = await files(bundle);
+      await put((await call('create_template_upload', f.input)).uploads, f.bytes);
+      expect(await dispatch(registry, 'register_template_version', { manifest: manifest({ id }), ...f.ids }, as)).toMatchObject({
+        ok: false,
+        error: 'invalid_input',
+        details: [{ path: error }],
+      });
+      for (const sha of [f.ids.bundleId, f.ids.sourcesId]) expect(await env.BLOBS.head(orgBlobKey(o.orgId, sha)), id).toBeNull();
+      expect(await scoped(env.DB, o.orgId).templates.ownByKey(id)).toBeUndefined();
+    }
+  });
+
+  it('refuses and deletes an uploaded file over the budget without reading it', async () => {
+    const f = await files(html('h1{color:tan}'));
+    await env.BLOBS.put(templateUploadKey(o.orgId, f.ids.bundleId), new Uint8Array(600_001));
+    expect(await dispatch(registry, 'register_template_version', { manifest: manifest({ id: 'oversized' }), ...f.ids }, owner)).toMatchObject({
+      ok: false,
+      error: 'invalid_input',
+      details: [{ path: 'bundleId', message: 'is over the template budget' }],
+    });
+    expect(await env.BLOBS.head(templateUploadKey(o.orgId, f.ids.bundleId))).toBeNull();
+  });
+
+  it('refuses to sign while the storage sweep claims a file, and signs once the claim ends (#235)', async () => {
+    const at = Date.UTC(2026, 4, 2);
+    vi.useFakeTimers({ toFake: ['Date'], now: at });
+    try {
+      const f = await files(html('h1{color:linen}'));
+      await claimFileForSweep(env.DB, o.orgId, f.ids.bundleId, at + 60_000);
+      expect(await dispatch(registry, 'create_template_upload', f.input, owner)).toMatchObject({
+        ok: false,
+        error: 'conflict',
+        message: expect.stringContaining('storage clean-up'),
+      });
+      vi.setSystemTime(at + 60_000);
+      expect((await call('create_template_upload', f.input)).uploads).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('refuses a file over the 600 kB budget before signing anything', async () => {
     const f = await files(html('h1{color:maroon}'));
     expect(await dispatch(registry, 'create_template_upload', { ...f.input, bundle: { ...f.input.bundle, size: 600_001 } }, owner)).toMatchObject({

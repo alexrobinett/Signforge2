@@ -17,7 +17,7 @@
  *      target, and the input with secrets redacted) in one D1 `batch()`, which is atomic: if the
  *      audit row cannot be written, the change is not made either. A call that staged nothing
  *      changed nothing and is not audited, nor is a read, unless the tool is `alwaysAudited`
- *      (a command to a screen). A refusal (`ToolError`) commits nothing,
+ *      (a command to a screen, signed upload URLs), whose idempotency key is recorded in that batch too. A refusal (`ToolError`) commits nothing,
  *      unless it says it `changed` something: then what was staged is committed, audited with
  *      the refusal. A call that does not succeed runs the undos its handler registered
  *      with `ctx.onDiscard`. Any other error commits nothing. An update given `ifVersion` whose row has

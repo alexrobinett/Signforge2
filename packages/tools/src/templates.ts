@@ -19,6 +19,7 @@ import {
   canonicalJson,
   checkTemplateBundle,
   parseTemplateManifest,
+  TEMPLATE_BUDGET,
   templateKey,
   type TemplateCheckReport,
   type TemplateManifest,
@@ -124,11 +125,17 @@ const createTemplateUpload = defineTool({
   input: inputs.create_template_upload,
   output: outputs.create_template_upload,
   example: { bundle: { sha256: '0'.repeat(64), size: 412_000 }, sources: { sha256: '1'.repeat(64), size: 9_000 } },
-  handler: async ({ org, blobs, input, services: { uploads } }) => {
+  handler: async ({ org, blobs, input, write, services: { uploads } }) => {
     const files = [
       { ...input.bundle, type: FILE_TYPES.bundle },
       { ...input.sources, type: FILE_TYPES.sources },
     ];
+    // Said now, not after the PUTs at register_template_version, which checks again.
+    await clearOfSweep(
+      org,
+      write,
+      files.map((f) => f.sha256),
+    );
     // A copy the sweep deleted is uploaded again; register_template_version refuses one it deletes from here on.
     const deleted = await org.storage.deleted(
       files.map((f) => f.sha256),
@@ -156,6 +163,16 @@ const createTemplateUpload = defineTool({
 async function readTemplateFile(scope: DataScope, blobs: R2Bucket, sha256: string, path: 'bundleId' | 'sourcesId') {
   const upload = scope.orgId === null ? null : await blobs.get(templateUploadKey(scope.orgId, sha256));
   if (upload) {
+    // The PUT binds the size the call claimed, at most the budget; read no more than that into memory.
+    if (upload.size > TEMPLATE_BUDGET.maxBundleBytes) {
+      await upload.body.cancel();
+      await blobs.delete(upload.key);
+      throw new ToolError(
+        'invalid_input',
+        `the uploaded file is ${upload.size} bytes, over the ${TEMPLATE_BUDGET.maxBundleBytes} a template file may be; it was deleted`,
+        [{ path, message: 'is over the template budget' }],
+      );
+    }
     const bytes = await upload.arrayBuffer();
     const actual = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
     if (actual !== sha256) {
