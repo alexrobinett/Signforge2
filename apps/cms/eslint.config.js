@@ -7,6 +7,7 @@ import comments from '@eslint-community/eslint-plugin-eslint-comments';
 import { defineConfig } from 'eslint/config';
 import reactHooks from 'eslint-plugin-react-hooks';
 import { createSlopConfig } from 'eslint-plugin-slop';
+import oracles from '@tanstack/eslint-plugin-oracles';
 import tseslint from 'typescript-eslint';
 
 const noUseState =
@@ -21,6 +22,8 @@ const noGlobalStore =
 export default defineConfig(
   { ignores: ['dist/**', '.wrangler/**', '.e2e/**', 'test-results/**', 'src/routeTree.gen.ts', 'worker-configuration.d.ts'] },
   { linterOptions: { reportUnusedDisableDirectives: 'error' } },
+  // The oracle files (oracles/*.oracle.ts): the plugin's rules against an oracle that passes without enforcing its law.
+  { ...oracles.configs.recommended, files: ['oracles/**/*.ts'], languageOptions: { parser: tseslint.parser } },
   {
     files: ['src/**/*.{ts,tsx}', 'e2e/**/*.ts'],
     // The type information comes from the TypeScript 6 alias in package.json: typescript-eslint cannot load TypeScript 7.
