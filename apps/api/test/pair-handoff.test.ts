@@ -8,7 +8,7 @@ import { createExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hashSecret } from '../src/device/credential';
-import { IMAGE_RELEASE_PUBLIC_KEY } from '../src/device/pairing';
+import { IMAGE_RELEASE_PUBLIC_KEY, releasePublicKey } from '../src/device/pairing';
 import { app } from '../src/index';
 import { Client, clockLimits, email, nextIp, testApp } from './client';
 
@@ -19,13 +19,15 @@ const SECOND = 'https://api2.test/v1/device';
 const NOT_SIGNFORGE = 'https://elsewhere.test/v1/device';
 
 const directory: Env = { ...clockLimits(), DB: env.DIRECTORY_DB, CMS_ORIGIN: 'https://cms.pair.test' };
-const claimant: Env = { ...clockLimits(), PAIR_DIRECTORY: DIRECTORY };
+const claimant: Env = { ...clockLimits(), PAIR_DIRECTORY: DIRECTORY, DEVICE_API: CLAIMANT };
 const servers: Record<string, Env> = { 'pair.test': directory, 'api.test': claimant, 'api2.test': claimant };
 
 /** Every request the directory received, as text: its URL, headers and body. */
 const seenByDirectory: string[] = [];
 /** The addresses each server's own requests come from. */
 const SERVER_IP = '203.0.113.7';
+/** When set, each probe the directory sends a claimant waits on it, so a test can hold handoffs in flight. */
+let probeGate: (() => Promise<void>) | undefined;
 
 // Every fetch, the servers' own and the screens': to a server's host, that server answers; elsewhere, a page that is
 // not SignForge.
@@ -37,14 +39,18 @@ beforeEach(() => {
     const bindings = servers[url.host];
     if (!bindings) return new Response('<html>Welcome to nginx</html>', { headers: { 'content-type': 'text/html' } });
     if (bindings === directory) seenByDirectory.push(`${req.url} ${JSON.stringify([...req.headers])} ${await req.clone().text()}`);
+    if (probeGate && bindings !== directory && url.pathname.endsWith('/pair/poll')) await probeGate();
     const headers = new Headers(req.headers);
     if (!headers.has('cf-connecting-ip')) headers.set('cf-connecting-ip', SERVER_IP);
     return app.request(new Request(req, { headers }), undefined, bindings, createExecutionContext());
   });
 });
-afterEach(() => {
+afterEach(async () => {
+  probeGate = undefined;
   vi.restoreAllMocks();
   vi.useRealTimers();
+  // The failure budget is the directory's, across tests: each test starts with all of it.
+  await env.DIRECTORY_DB.prepare("DELETE FROM limit_counts WHERE key = 'pair-handoff-failures'").run();
 });
 
 const post = (base: string, path: string, body: unknown, ip = nextIp()) =>
@@ -258,6 +264,103 @@ describe('guessing', () => {
   });
 });
 
+describe('handoffs made at once', () => {
+  /**
+   * Holds the directory's probes of claimants until `release`, as a claimant slow to answer does, and says when `n`
+   * handoffs have arrived: reached their probe, or been answered without one.
+   */
+  function holdProbes() {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let open = false;
+    let arrived = 0;
+    const waiting: { n: number; resolve: () => void }[] = [];
+    const arrive = () => {
+      arrived++;
+      for (const w of waiting) if (arrived >= w.n) w.resolve();
+    };
+    probeGate = () => {
+      arrive();
+      return gate;
+    };
+    return {
+      send: (body: { code: string; api: string }) =>
+        handoff(body).then((res) => {
+          if (!open) arrive();
+          return res;
+        }),
+      arrived: (n: number) => new Promise<void>((resolve) => (arrived >= n ? resolve() : waiting.push({ n, resolve }))),
+      release: () => {
+        open = true;
+        release();
+      },
+    };
+  }
+  const failures = async () =>
+    (await env.DIRECTORY_DB.prepare("SELECT count FROM limit_counts WHERE key = 'pair-handoff-failures'").first<{ count: number }>())?.count;
+
+  it('look up no more codes than the failure budget, however many are in flight while the claimant answers', async () => {
+    vi.setSystemTime(Date.parse('2026-12-06T09:00:00Z'));
+    const held = holdProbes();
+    const sent = Array.from({ length: 400 }, () => held.send({ code: 'ZZZZZZ', api: CLAIMANT }));
+    await held.arrived(400);
+    held.release();
+    const statuses = (await Promise.all(sent)).map((r) => r.status);
+    // 100 looked the code up and failed; the rest were refused before the claimant was asked or the code looked at.
+    expect(statuses.filter((x) => x === 404)).toHaveLength(100);
+    expect(statuses.filter((x) => x === 403)).toHaveLength(300);
+    expect(await failures()).toBe(100);
+  });
+
+  it('do not hand out a right code sent among 300 wrong ones once the budget is spent', async () => {
+    vi.setSystemTime(Date.parse('2026-12-07T09:00:00Z'));
+    const s = await screenStarts();
+    const held = holdProbes();
+    const wrong = Array.from({ length: 300 }, () => held.send({ code: 'ZZZZZZ', api: CLAIMANT }));
+    await held.arrived(300);
+    // Every wrong guess is still waiting on its claimant, or was refused.
+    const right = held.send({ code: s.code, api: CLAIMANT });
+    await held.arrived(301);
+    held.release();
+    const answer = await right;
+    expect(answer.status).toBe(403);
+    expect(await answer.json()).toMatchObject({ error: 'token_required' });
+    expect((await Promise.all(wrong)).filter((r) => r.status === 404)).toHaveLength(100);
+    expect(await poll(DIRECTORY, s.pollToken)).toEqual({ status: 'waiting' });
+  });
+
+  it('that hand a code off, or name a claimant that is not SignForge, give their part of the budget back', async () => {
+    vi.setSystemTime(Date.parse('2026-12-08T09:00:00Z'));
+    for (let i = 0; i < 99; i++) expect((await handoff({ code: 'ZZZZZZ', api: CLAIMANT })).status, `guess ${i + 1}`).toBe(404);
+    const s = await screenStarts();
+    expect((await handoff({ code: s.code, api: NOT_SIGNFORGE })).status).toBe(422);
+    expect((await handoff({ code: s.code, api: CLAIMANT })).status).toBe(200);
+    // A replay of the handoff to the same server is answered again, and costs nothing either.
+    expect((await handoff({ code: s.code, api: CLAIMANT })).status).toBe(200);
+    expect(await failures()).toBe(99);
+    expect((await handoff({ code: 'ZZZZZZ', api: CLAIMANT })).status).toBe(404);
+    expect((await handoff({ code: 'ZZZZZZ', api: CLAIMANT })).status).toBe(403);
+  });
+});
+
+describe('the claiming server', () => {
+  it('names the device API base it is configured with, not the host a member reached it at', async () => {
+    // This member reaches the claimant at api.test, and the claimant's DEVICE_API is api2.test.
+    const atAnotherHost = await memberOn({ ...claimant, DEVICE_API: SECOND }, 'another-host');
+    const s = await screenStarts();
+    expect((await atAnotherHost.tool('claim_screen', claimInput(s.code))).status).toBe(200);
+    expect(await poll(DIRECTORY, s.pollToken)).toEqual({ status: 'handed-off', api: SECOND });
+    expect(await poll(SECOND, s.secret)).toMatchObject({ status: 'paired' });
+  });
+
+  it('with PAIR_DIRECTORY and no DEVICE_API fails a claim of a code it does not know, and hands nothing off', async () => {
+    const unnamed = await memberOn({ ...claimant, DEVICE_API: undefined }, 'no-device-api');
+    const s = await screenStarts();
+    expect((await unnamed.tool('claim_screen', claimInput(s.code))).status).toBe(500);
+    expect(await poll(DIRECTORY, s.pollToken)).toEqual({ status: 'waiting' });
+  });
+});
+
 describe('a server with no PAIR_DIRECTORY', () => {
   it('answers a code it does not know itself, asking no other server', async () => {
     const own = await memberOn(env, 'no-directory');
@@ -283,6 +386,36 @@ describe('the release key', () => {
     };
     expect(await pairedWith(IMAGE_RELEASE_PUBLIC_KEY)).not.toHaveProperty('releaseKey');
     expect(await pairedWith('')).not.toHaveProperty('releaseKey');
+  });
+
+  it("is read in the contract's form or not at all: a stray newline or a PEM wrapper fails loudly", () => {
+    expect(releasePublicKey({})).toBeUndefined();
+    expect(releasePublicKey({ PLAYER_RELEASE_PUBLIC_KEY: '' })).toBeUndefined();
+    expect(releasePublicKey({ PLAYER_RELEASE_PUBLIC_KEY: IMAGE_RELEASE_PUBLIC_KEY })).toBe(IMAGE_RELEASE_PUBLIC_KEY);
+    for (const key of [
+      `${IMAGE_RELEASE_PUBLIC_KEY}\n`,
+      ` ${IMAGE_RELEASE_PUBLIC_KEY}`,
+      env.RELEASE_PUB_FILE || `-----BEGIN PUBLIC KEY-----\n${IMAGE_RELEASE_PUBLIC_KEY}\n-----END PUBLIC KEY-----\n`,
+    ])
+      expect(() => releasePublicKey({ PLAYER_RELEASE_PUBLIC_KEY: key }), JSON.stringify(key)).toThrow(/PLAYER_RELEASE_PUBLIC_KEY must be/);
+  });
+
+  it("reads every environment's key as the Worker does, so a malformed one fails here", () => {
+    const vars: Record<string, { PLAYER_RELEASE_PUBLIC_KEY?: string }> = JSON.parse(env.DEPLOYED_VARS);
+    expect(Object.keys(vars)).toEqual(expect.arrayContaining(['dev', 'demo', 'prod']));
+    for (const [name, v] of Object.entries(vars)) expect(() => releasePublicKey(v), name).not.toThrow();
+  });
+
+  it('when malformed fails the poll before the code is collected, so a fixed key still pairs the screen', async () => {
+    const s = await screenStarts();
+    expect((await local.tool('claim_screen', claimInput(s.code))).status).toBe(200);
+    servers['pair.test'] = { ...directory, PLAYER_RELEASE_PUBLIC_KEY: `${env.PLAYER_RELEASE_PUBLIC_KEY}\n` };
+    try {
+      expect((await post(DIRECTORY, '/pair/poll', { pollToken: s.pollToken })).status).toBe(500);
+    } finally {
+      servers['pair.test'] = directory;
+    }
+    expect(await poll(DIRECTORY, s.pollToken)).toMatchObject({ status: 'paired', releaseKey: env.PLAYER_RELEASE_PUBLIC_KEY });
   });
 
   it("is the image's own, device/pi/player-release.pub", () => {

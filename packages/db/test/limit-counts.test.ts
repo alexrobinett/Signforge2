@@ -1,7 +1,7 @@
 // Counts in windows by key (./src/limit-counts.ts): a window starts at a key's first count, and a refused take counts nothing.
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { countReached, expireLimitCounts, takeCount } from '../src';
+import { countReached, expireLimitCounts, giveBackCount, takeCount } from '../src';
 
 const HOUR = 60 * 60_000;
 const window = { limit: 3, ms: HOUR };
@@ -12,20 +12,38 @@ describe('limit counts', () => {
     const key = 'test:window';
     const takes = [];
     for (let i = 0; i < 4; i++) takes.push(await takeCount(env.DB, key, window, T0 + i * 60_000));
-    expect(takes).toEqual([true, true, true, false]);
+    // Each take names its window by when it ends: the first take's time and an hour.
+    expect(takes).toEqual([T0 + HOUR, T0 + HOUR, T0 + HOUR, undefined]);
     expect(await countReached(env.DB, key, window, T0 + HOUR - 1)).toBe(true);
     // The window runs from the first take, not the last.
-    expect(await takeCount(env.DB, key, window, T0 + HOUR - 1)).toBe(false);
+    expect(await takeCount(env.DB, key, window, T0 + HOUR - 1)).toBeUndefined();
     expect(await countReached(env.DB, key, window, T0 + HOUR)).toBe(false);
-    expect(await takeCount(env.DB, key, window, T0 + HOUR)).toBe(true);
-    expect(await takeCount(env.DB, key, window, T0 + HOUR)).toBe(true);
+    expect(await takeCount(env.DB, key, window, T0 + HOUR)).toBe(T0 + 2 * HOUR);
+    expect(await takeCount(env.DB, key, window, T0 + HOUR)).toBe(T0 + 2 * HOUR);
     expect(await countReached(env.DB, key, window, T0 + HOUR)).toBe(false);
-    expect(await takeCount(env.DB, 'test:other', window, T0)).toBe(true);
+    expect(await takeCount(env.DB, 'test:other', window, T0)).toBe(T0 + HOUR);
   });
 
   it('lets callers racing for one key take no more than the limit between them', async () => {
     const taken = await Promise.all(Array.from({ length: 20 }, () => takeCount(env.DB, 'test:race', window, T0)));
     expect(taken.filter(Boolean)).toHaveLength(3);
+  });
+
+  it('gives a count back to the window it was taken in, and to no later one', async () => {
+    const key = 'test:give-back';
+    const first = await takeCount(env.DB, key, window, T0);
+    await takeCount(env.DB, key, window, T0);
+    await takeCount(env.DB, key, window, T0);
+    expect(await countReached(env.DB, key, window, T0)).toBe(true);
+    await giveBackCount(env.DB, key, first!);
+    expect(await countReached(env.DB, key, window, T0)).toBe(false);
+    expect(await takeCount(env.DB, key, window, T0)).toBe(T0 + HOUR);
+    expect(await takeCount(env.DB, key, window, T0)).toBeUndefined();
+
+    // The window ends and the next fills: a count from the old one does not make room in it.
+    for (let i = 0; i < 3; i++) await takeCount(env.DB, key, window, T0 + HOUR);
+    await giveBackCount(env.DB, key, first!);
+    expect(await takeCount(env.DB, key, window, T0 + HOUR)).toBeUndefined();
   });
 
   it('expires the counts whose windows ended', async () => {

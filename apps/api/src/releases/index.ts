@@ -30,7 +30,7 @@ import { createMiddleware } from 'hono/factory';
 import { sameSecret } from '../admin/auth';
 import { refuseSession } from '../auth/guards';
 import { boundedBytes } from '../body';
-import { clientIp } from '../device/pairing';
+import { clientIp, releasePublicKey } from '../device/pairing';
 import { playerReleaseKey } from '../r2';
 
 /** The secret is not in wrangler.jsonc, so `wrangler types` only knows it when `.dev.vars` exists. */
@@ -68,7 +68,7 @@ const fail = (c: Context, status: 400 | 401 | 404 | 409 | 413 | 429, error: stri
 
 const releaseAuth = createMiddleware<ReleaseEnv>(async (c, next) => {
   const expected = c.env.PLAYER_RELEASE_ADMIN_SECRET;
-  if (!expected || !c.env.PLAYER_RELEASE_PUBLIC_KEY) return fail(c, 404, 'not found');
+  if (!expected || !releasePublicKey(c.env)) return fail(c, 404, 'not found');
   if (!(await c.env.PLAYER_RELEASE_LIMIT.limit({ key: clientIp(c) })).success) {
     c.header('retry-after', '60');
     return fail(c, 429, 'too many requests from this address; try again in a minute');

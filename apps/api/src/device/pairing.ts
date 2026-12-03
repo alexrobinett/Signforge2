@@ -19,6 +19,8 @@
  * A handoff is called by servers, not members, so `claim_screen`'s per-member limit does not cover it:
  * each address may hand off 10 a minute (`PAIR_HANDOFF_LIMIT`), and past `HANDOFF_FAILURES` failed
  * handoffs in an hour, from any address, a code is handed off only with the token in its `pairUrl`.
+ * A claiming server names its own device API base from `DEVICE_API`, never from the address a member
+ * reached it at.
  */
 import {
   type PairHandoffResponse,
@@ -31,8 +33,9 @@ import {
   parsePairHandoffResponse,
   parsePairPollResponse,
   parsePairStartRequest,
+  RELEASE_PUBLIC_KEY,
 } from '@signforge/contract';
-import { collectPairing, countReached, type CountWindow, handOffPairing, PAIRING_TTL_MS, startPairing, takeCount } from '@signforge/db';
+import { collectPairing, type CountWindow, giveBackCount, handOffPairing, PAIRING_TTL_MS, startPairing, takeCount } from '@signforge/db';
 import type { PairDirectory } from '@signforge/tools';
 import type { Context } from 'hono';
 import { boundedBytes } from '../body';
@@ -109,15 +112,29 @@ export async function pairPoll(c: Context<PairEnv>): Promise<Response> {
     // Not JSON: refused below.
   }
   if (typeof pollToken !== 'string' || !POLL_TOKEN.test(pollToken)) return json({ error: 'invalid_input', message: 'send { pollToken } from pair/start' }, 400);
+  // Read before the code is collected: a deployment whose key is malformed fails every poll alike, and spends no code.
+  const key = releasePublicKey(c.env);
   const result = await collectPairing(c.env.DB, await hashSecret(pollToken), Date.now(), mintCredential);
   // A screen trusts the key its image carries; a server that signs with another names it, for the screen to pin.
-  const key = c.env.PLAYER_RELEASE_PUBLIC_KEY;
   const body: PairPollResponse = result.status === 'paired' && key && key !== IMAGE_RELEASE_PUBLIC_KEY ? { ...result, releaseKey: key } : result;
   return json(body);
 }
 
 /** The key SignForge's published images carry (device/pi/player-release.pub), which every screen trusts. */
 export const IMAGE_RELEASE_PUBLIC_KEY = 'MCowBQYDK2VwAyEAwCkrMWF7x/CTowuvNj/Nf1gY+pzpogvDKvv1JMlgfks=';
+
+/**
+ * The deployment's `PLAYER_RELEASE_PUBLIC_KEY`, read wherever it is used: undefined when empty, and a loud error when it
+ * is not the contract's form, such as with a stray newline or as PEM. `atob` would take those for releases, and a screen
+ * would refuse its pairing over them.
+ */
+export function releasePublicKey(env: { PLAYER_RELEASE_PUBLIC_KEY?: string }): string | undefined {
+  const key = env.PLAYER_RELEASE_PUBLIC_KEY;
+  if (!key) return undefined;
+  if (!RELEASE_PUBLIC_KEY.test(key))
+    throw new Error("PLAYER_RELEASE_PUBLIC_KEY must be an Ed25519 public key as base64 SPKI DER on one line, 60 characters: the .pub PEM's body");
+  return key;
+}
 
 /**
  * Failed handoffs, across every address, before a code is handed off only with its pair URL's token. A guess at a
@@ -167,16 +184,27 @@ export async function pairHandoff(c: Context<PairEnv>): Promise<Response> {
   if (!request.ok) return json({ error: 'invalid_input', message: request.problems.join('; ') }, 400);
   const { code, api, token } = request.value;
   const now = Date.now();
-  // Before the code is looked at, so the answer says nothing about it.
-  if (!token && (await countReached(c.env.DB, HANDOFF_FAILURES_KEY, HANDOFF_FAILURES, now)))
+  // A failure is counted before the claimant is probed or the code looked at, in one statement, and given back below
+  // when the handoff turns out not to be a guess. Counted after, every handoff in flight while the probe waited would
+  // pass a budget read before any of them failed. Past the budget, only a handoff with the token goes on, and the
+  // answer says nothing about the code.
+  const taken = await takeCount(c.env.DB, HANDOFF_FAILURES_KEY, HANDOFF_FAILURES, now);
+  if (taken === undefined && !token)
     return json(
       { error: 'token_required', message: "too many failed handoffs: a code is handed off only with the token from its screen's QR code for now" },
       403,
     );
-  if (!(await answersAsSignForge(api))) return json({ error: 'invalid_input', message: `${api} does not answer as a SignForge device API` }, 422);
+  const giveBack = () => (taken === undefined ? undefined : giveBackCount(c.env.DB, HANDOFF_FAILURES_KEY, taken));
+  if (!(await answersAsSignForge(api))) {
+    // No code was looked at.
+    await giveBack();
+    return json({ error: 'invalid_input', message: `${api} does not answer as a SignForge device API` }, 422);
+  }
   const answer = await handOffPairing(c.env.DB, { code, api, tokenHash: token && (await hashSecret(token)), now });
-  if (answer) return json(answer satisfies PairHandoffResponse);
-  await takeCount(c.env.DB, HANDOFF_FAILURES_KEY, HANDOFF_FAILURES, now);
+  if (answer) {
+    await giveBack();
+    return json(answer satisfies PairHandoffResponse);
+  }
   // One answer for unknown, expired, claimed here, handed to another server, and a wrong token.
   return json({ error: 'not_found', message: `pairing code ${code} is not open` }, 404);
 }
@@ -185,18 +213,21 @@ const HANDOFF_TIMEOUT_MS = 10_000;
 
 /**
  * The default pairing server, as `claim_screen` reaches it from this server: none while `PAIR_DIRECTORY` is unset, or
- * when it is this server's own device API base (`requestUrl`'s origin, where members and screens reach it).
+ * when it is this server's own device API base, `DEVICE_API`.
  */
-export function pairDirectory(env: Env, requestUrl: string): PairDirectory | undefined {
+export function pairDirectory(env: Env): PairDirectory | undefined {
   const directory = env.PAIR_DIRECTORY;
   if (!directory) return undefined;
-  const api = new URL('/v1/device', requestUrl).href;
+  const api = env.DEVICE_API;
   if (directory === api) return undefined;
   return {
     handoff: async (code, token) => {
       // Deployment config, checked where it is used: a wrong one fails claims of other servers' codes loudly, and nothing else.
       if (!DEVICE_API_BASE.test(directory))
         throw new Error(`PAIR_DIRECTORY must be an https device API base, such as https://pair.example.com/v1/device; it is ${directory}`);
+      // The screen is sent here, so it is the one address screens reach this server at, not whichever a member used.
+      if (!api || !DEVICE_API_BASE.test(api))
+        throw new Error(`DEVICE_API must be this server's https device API base, such as https://signage.example.com/v1/device; it is ${api}`);
       let res: Response;
       try {
         res = await fetch(`${directory}/pair/handoff`, {

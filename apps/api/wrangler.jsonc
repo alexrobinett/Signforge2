@@ -119,6 +119,9 @@
         // The default pairing server's device API base, where claims of codes this server did not give out go
         // (src/device/pairing.ts). Optional: empty, codes pair only here.
         "PAIR_DIRECTORY": "${PAIR_DIRECTORY?}",
+        // This server's device API base as screens reach it: the CMS's hostname, which forwards /v1/device. A handoff
+        // names it as where the screen collects its credential.
+        "DEVICE_API": "https://${CMS_HOSTNAME}/v1/device",
         "R2_S3_ENDPOINT": "https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com",
         "R2_BUCKET_NAME": "signforge-demo",
         "AGENT_CALLS_DATASET": "signforge_agent_calls_demo",
@@ -203,6 +206,9 @@
         // The default pairing server's device API base, where claims of codes this server did not give out go
         // (src/device/pairing.ts). Optional: empty, codes pair only here.
         "PAIR_DIRECTORY": "${PAIR_DIRECTORY?}",
+        // This server's device API base as screens reach it: the CMS's hostname, which forwards /v1/device. A handoff
+        // names it as where the screen collects its credential.
+        "DEVICE_API": "https://${CMS_HOSTNAME}/v1/device",
         "R2_S3_ENDPOINT": "https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com",
         "R2_BUCKET_NAME": "signforge-prod",
         "AGENT_CALLS_DATASET": "signforge_agent_calls_prod",

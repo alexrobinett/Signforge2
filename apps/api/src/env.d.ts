@@ -85,6 +85,12 @@ interface PairingSettings {
    * code this server does not know. Unset or empty: codes pair only here. The default pairing server itself leaves it unset.
    */
   PAIR_DIRECTORY?: string;
+  /**
+   * This server's device API base as screens reach it, such as https://signage.example.com/v1/device: the address a
+   * handoff names for the screen to collect its credential at. Required with `PAIR_DIRECTORY`. Configured, never read
+   * from a request, so a server reached at two hostnames sends every screen to the same one.
+   */
+  DEVICE_API?: string;
 }
 interface Env extends AuthSettings, UploadSettings, DataSourceSettings, ConnectorSettings, AgentSettings, AgentCallSettings, PairingSettings {}
 declare namespace Cloudflare {
