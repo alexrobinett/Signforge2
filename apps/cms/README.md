@@ -136,6 +136,20 @@ src/components/app-shell.tsx  the signed-in frame: the sidebar (with counts, #36
 
 It opens with no motion (docs/research/cms-ux.md). State is the `commandMenu` slice (`src/state/command-menu.ts`): what is typed, the form or the screen or group showing, and the call running. The schedule's target picker keeps its search in the `targetPicker` slice (`src/state/target-picker.ts`).
 
+## Decided rules
+
+The owner's decisions of 2026-12-03 (#807), which the oracles in `oracles/` cite:
+
+- **One name order.** ⌘K's screens and groups, a label import's screens and the Screens page's "Group by" sections sort in English as people read them: numbers by value ("Screen 2" before "Screen 10"), case ignored, whatever the browser's locale (`compareNames` in `src/lib/targets.ts`).
+- **The label download's columns** are `screen_id`, `name`, then each label key in code-unit order, the same in every browser. `screen_id` is no label key (#802), so no label repeats that column.
+- **A label import** says a refused column once, not each of its cells as well.
+- **⌘K's agent row goes first** only for three words or more (#270): one or two words, "why broken?" included, still find pages, records and tools first.
+- **A found screen's ⌘K actions** each act on that screen; their order is not a promise.
+- **The audit export** guards a cell that starts with `'`, as the label download does (`FORMULA` in `src/lib/label-csv.ts`).
+- **A search typed `key=value`** becomes a chip only when the key is one a label may have (`LABEL_KEY`, not one of `REFUSED_LABEL_KEYS` or an `sf.` one); any other is searched as typed.
+- **The spot editor** holds back a name over 100 characters, and saves a URL trimmed, as New spot does.
+- **A spot name copied from its template's** is cut only between whole characters (#806).
+
 ## React rules
 
 `eslint.config.js` adds what Biome cannot check. Biome still formats and lints the whole repo.
