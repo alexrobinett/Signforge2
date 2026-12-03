@@ -184,14 +184,24 @@ A change to `templates/clock` alone now runs `template-clock:test` (5 s) beside 
 
 ## Deploying
 
-`.github/workflows/deploy-demo.yml` deploys the `demo` environment to Cloudflare (at `https://<CMS_HOSTNAME>`) after `CI` succeeds on `master`, or on manual dispatch. It runs in dependency order: `signforge-template-check` (container image + Worker), D1 migrations on `signforge-demo`, `signforge-api-demo`, the player and CMS builds, `signforge-cms-demo`, and `pnpm seed:templates` when `SF_DEMO_ADMIN_TOKEN` is configured. The deployment's own values are not in the configs: the workflow renders them in from the variables below with `pnpm render:wrangler` and deploys the rendered configs (docs/self-hosting.md, "Your values"; `.env.example` says what each is).
+`.github/workflows/deploy-demo.yml` deploys the `demo` environment to Cloudflare (at `https://<CMS_HOSTNAME>`) after `CI` succeeds on `master`, or on manual dispatch. It runs in dependency order: `signforge-template-check` (container image + Worker), D1 migrations on `signforge-demo`, `signforge-api-demo`, `signforge-cms-demo` (with the player build), and `pnpm seed:templates` when `SF_DEMO_ADMIN_TOKEN` is configured. The deployment's own values are not in the configs: the workflow renders them in from the variables below with `scripts/render-wrangler.ts` and deploys the rendered configs (docs/self-hosting.md, "Your values"; `.env.example` says what each is).
 
-Required GitHub Actions repository secrets (environments need GitHub Pro on a private repository):
-- `CLOUDFLARE_API_TOKEN` (Workers Scripts, Containers, D1, R2 and Queues edit permissions)
+The Cloudflare API token can replace every Worker and read every org's data, so it never shares a runner with this repository's dependencies. Three jobs:
+
+- `build` holds no secret. It installs, builds the player and the CMS, and bundles the API and the template check with `wrangler deploy --dry-run --outdir dist/worker`, which needs no credentials and none of the placeholders' values. It uploads `apps/template-check/dist` (the bundle, and the runner the container image copies), `apps/api/dist/worker` and `apps/cms/dist` as the artifact `deploy`.
+- `deploy` runs in the GitHub environment `demo`. It checks out the commit for the configs, the migrations and `scripts/render-wrangler.ts`, downloads the artifact, and installs Wrangler alone with npm, at the version `pnpm-lock.yaml` has, with no install scripts. There is no workspace install in this job: an install script could write `$GITHUB_ENV` and so reach the later steps that hold the token. It renders the configs with Node 26, which runs the script without `tsx`, and uploads each Worker with `--no-bundle`. template-check's config runs `pnpm build` before every deploy, for `wrangler dev`, so the job deploys a copy without that line. Wrangler builds the container image here, with Docker, from the artifact's `dist`. `CLOUDFLARE_API_TOKEN` is set on the four Wrangler steps only.
+- `seed` pushes the base templates. The CLI builds each template from source, so this job installs everything; it holds `SF_DEMO_ADMIN_TOKEN` on its one step and no Cloudflare credential.
+
+A Wrangler upgrade in the lockfile needs the same version in the `deploy` job's install step.
+
+Required GitHub Actions secrets:
+- `CLOUDFLARE_API_TOKEN`, with only what the deploy uses (docs/self-hosting.md, "GitHub Actions"). Put it in the `demo` environment's secrets rather than the repository's, so that a protection rule on `demo` guards it: a repository secret can be read by any workflow on any branch.
 - `CLOUDFLARE_ACCOUNT_ID`
-- `SF_DEMO_ADMIN_TOKEN` (optional: seeds base templates after deploy)
+- `SF_DEMO_ADMIN_TOKEN` (optional: seeds base templates after deploy; a repository secret, read by `seed`)
 
-Required repository variables: `D1_DATABASE_ID`, `CMS_HOSTNAME`, `EMAIL_FROM` and `WORKERS_DEV_SUBDOMAIN`. A run with any unset fails at its render step, before it deploys anything.
+Required variables, of the repository or the `demo` environment: `D1_DATABASE_ID`, `CMS_HOSTNAME`, `EMAIL_FROM` and `WORKERS_DEV_SUBDOMAIN`. A run with any unset fails at its render step, before it deploys anything.
+
+The `demo` environment has no required reviewer: the first run creates it without one. To require approval before every deploy, open Settings → Environments → `demo`, tick "Required reviewers" and add yourself, with "Prevent self-review" off so you can approve your own runs. Under "Deployment branches and tags", allow `master` only. Then move `CLOUDFLARE_API_TOKEN` into the environment (`gh secret set CLOUDFLARE_API_TOKEN --env demo`, then `gh secret delete CLOUDFLARE_API_TOKEN`). The comment on the `deploy` job says the same.
 
 ## CVE scan
 

@@ -103,7 +103,19 @@ The built-in agent has no server-side model key: each org saves its own in the C
 
 **CMS:** the var `ENVIRONMENT` only. No secrets.
 
-**GitHub Actions**, if you deploy from your fork with `.github/workflows/deploy-demo.yml` ([docs/ci.md](ci.md#deploying)): [your values](#your-values) as repository secrets (`CLOUDFLARE_API_TOKEN` with Workers Scripts, Containers, D1, R2 and Queues edit; `CLOUDFLARE_ACCOUNT_ID`) and repository variables (`D1_DATABASE_ID`, `CMS_HOSTNAME`, `EMAIL_FROM`, `WORKERS_DEV_SUBDOMAIN`), and optionally the API's `ADMIN_TOKEN` as the secret `SF_DEMO_ADMIN_TOKEN` to seed templates. The workflow deploys the `demo` environment. Player releases need the `player-release` environment ([docs/ci.md](ci.md#player-releases)). Images use the variable `SIGNFORGE_KIOSK_URL`.
+**GitHub Actions**, if you deploy from your fork with `.github/workflows/deploy-demo.yml` ([docs/ci.md](ci.md#deploying)): [your values](#your-values) as secrets (`CLOUDFLARE_API_TOKEN`, below; `CLOUDFLARE_ACCOUNT_ID`) and repository variables (`D1_DATABASE_ID`, `CMS_HOSTNAME`, `EMAIL_FROM`, `WORKERS_DEV_SUBDOMAIN`), and optionally the API's `ADMIN_TOKEN` as the secret `SF_DEMO_ADMIN_TOKEN` to seed templates. The workflow deploys the `demo` environment. Player releases need the `player-release` environment ([docs/ci.md](ci.md#player-releases)). Images use the variable `SIGNFORGE_KIOSK_URL`.
+
+The deploy token needs only what the `deploy` job calls. Make an account API token (Manage account → API Tokens) with:
+
+| Permission | Resources | For |
+| --- | --- | --- |
+| Workers: Editor | The three Workers: `signforge-template-check`, `signforge-api-demo`, `signforge-cms-demo` | Uploading each Worker, with its bindings, Durable Objects and crons. A per-Worker role applies only to a Worker that exists, so the first deploy of a new account needs Workers Admin, or deploy once from a laptop with `wrangler login`. |
+| Zone → Workers Routes: Write | The zone of `CMS_HOSTNAME` only | The CMS's custom domain. |
+| D1: Edit | This account | The migrations on the one database. |
+| Containers: Edit | This account | Pushing template-check's image and updating its container. |
+| Queues: Edit | This account | The API's two queue consumers. |
+
+Nothing else: deploying a Worker with R2, D1 or other bindings takes no permission on those resources, so the token needs no R2 access, and no other account or zone. Give it an expiry, and if you can, restrict it to GitHub's runner addresses. Keep it in the `demo` environment's secrets, not the repository's ([docs/ci.md](ci.md#deploying)). This list follows Cloudflare's documentation and the workflow's steps; the demo's next deploy with it is what proves it.
 
 ## Your values
 
