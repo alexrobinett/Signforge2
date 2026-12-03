@@ -37,6 +37,11 @@ import {
   MAX_SYNC_RESPONSE_BLOBS,
   PREVIEW_PROTOCOL,
   SCREEN_KINDS,
+  SUPERVISOR_SERVER_SOURCES,
+  DEVICE_API_BASE,
+  PAIRING_CODE_ALPHABET,
+  PAIRING_CODE_LENGTH,
+  RELEASE_PUBLIC_KEY,
   MAX_IMAGE_BOX,
   MAX_URL_BYTES,
   SUPPORTED_MANIFEST_SCHEMAS,
@@ -63,6 +68,10 @@ import {
   type PairStartResponse,
   type PairStartRequest,
   type PairPollResponse,
+  type PairHandoffRequest,
+  type PairHandoffResponse,
+  type SupervisorServer,
+  type SupervisorCredential,
   type DisplayStatus,
   type DisplayOverride,
   type DeviceSocketMessage,
@@ -1383,10 +1392,14 @@ export const validateDataSnapshot = (s: unknown) => problemsOf(dataSnapshotShape
 // gives back exactly the shape. `assertSame` holds each to its interface in shapes.ts at compile time.
 
 /** `POST /v1/device/pair/start`, as the server receives it. */
-export const pairStartRequestShape = object(
-  { kind: optional(is((v): v is ScreenKind => SCREEN_KINDS.some((k) => k === v), `kind must be one of ${SCREEN_KINDS.join(', ')}`)) },
-  'request is not an object',
-);
+const isScreenKind = is((v): v is ScreenKind => SCREEN_KINDS.some((k) => k === v), `kind must be one of ${SCREEN_KINDS.join(', ')}`);
+const isHandoffHash = is(isSha256, 'handoffHash must be a lowercase hex SHA-256');
+const isDeviceApiBase = (v: unknown): v is string => typeof v === 'string' && DEVICE_API_BASE.test(v);
+const PAIRING_CODE = new RegExp(`^[${PAIRING_CODE_ALPHABET}]{${PAIRING_CODE_LENGTH}}$`);
+const isReleaseKey = (v: unknown): v is string => typeof v === 'string' && RELEASE_PUBLIC_KEY.test(v);
+const RELEASE_KEY_PROBLEM = 'releaseKey must be an Ed25519 public key as base64 SPKI DER, 60 characters';
+
+export const pairStartRequestShape = object({ kind: optional(isScreenKind), handoffHash: optional(isHandoffHash) }, 'request is not an object');
 assertSame<Same<Infer<typeof pairStartRequestShape>, PairStartRequest>>();
 export const validatePairStartRequest = (r: unknown) => problemsOf(pairStartRequestShape, r);
 
@@ -1396,6 +1409,7 @@ export const pairStartResponseShape = object(
     code: is(isText, 'code is missing'),
     pollToken: is(isText, 'pollToken is missing'),
     expiresAt: is(isInstant, 'expiresAt must be an ISO 8601 time'),
+    pairUrl: optional(is((v): v is string => typeof v === 'string' && safeUrl(v), 'pairUrl must be an https URL')),
   },
   'response is not an object',
 );
@@ -1406,13 +1420,35 @@ export const validatePairStartResponse = (r: unknown) => problemsOf(pairStartRes
 export const pairPollResponseShape = custom<PairPollResponse>((r) => {
   if (!isObj(r)) return refused(['response is not an object']);
   if (r.status === 'waiting' || r.status === 'expired') return accepted({ status: r.status });
-  if (r.status !== 'paired') return refused(['status must be waiting, expired or paired']);
+  if (r.status === 'handed-off')
+    return isDeviceApiBase(r.api) ? accepted({ status: 'handed-off', api: r.api }) : refused(['api must be an https device API base']);
+  if (r.status !== 'paired') return refused(['status must be waiting, expired, paired or handed-off']);
   if (!isIdValue(r.screenId)) return refused(['screenId is not a valid id']);
   if (!isStr(r.credential) || !r.credential.startsWith(`sfd_${r.screenId}.`) || r.credential.length <= `sfd_${r.screenId}.`.length)
     return refused(['credential must be sfd_<screenId>.<secret>']);
-  return accepted({ status: 'paired', screenId: r.screenId, credential: r.credential });
+  const releaseKey = own(r, 'releaseKey');
+  if (releaseKey === undefined) return accepted({ status: 'paired', screenId: r.screenId, credential: r.credential });
+  if (!isReleaseKey(releaseKey)) return refused([RELEASE_KEY_PROBLEM]);
+  return accepted({ status: 'paired', screenId: r.screenId, credential: r.credential, releaseKey });
 });
 export const validatePairPollResponse = (r: unknown) => problemsOf(pairPollResponseShape, r);
+
+/** `POST /v1/device/pair/handoff`, as the default pairing server receives it. The code as the screen shows it, upper case. */
+export const pairHandoffRequestShape = object(
+  {
+    code: is((v): v is string => typeof v === 'string' && PAIRING_CODE.test(v), `code must be ${PAIRING_CODE_LENGTH} of ${PAIRING_CODE_ALPHABET}`),
+    api: is(isDeviceApiBase, 'api must be an https device API base'),
+    token: optional(is((v): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{22}$/.test(v), 'token must be the 22 characters in the pairUrl')),
+  },
+  'request is not an object',
+);
+assertSame<Same<Infer<typeof pairHandoffRequestShape>, PairHandoffRequest>>();
+export const validatePairHandoffRequest = (r: unknown) => problemsOf(pairHandoffRequestShape, r);
+
+/** `POST /v1/device/pair/handoff`, as the claiming server receives it. */
+export const pairHandoffResponseShape = object({ kind: isScreenKind, handoffHash: isHandoffHash }, 'response is not an object');
+assertSame<Same<Infer<typeof pairHandoffResponseShape>, PairHandoffResponse>>();
+export const validatePairHandoffResponse = (r: unknown) => problemsOf(pairHandoffResponseShape, r);
 
 const displayOverrideShape = object(
   {
@@ -1580,6 +1616,38 @@ assertSame<Same<Infer<typeof playerReleaseOfferShape>, PlayerReleaseOffer>>();
 
 export const supervisorAliveResponseShape = object({ failedRelease: optional(failedReleaseShape) }, 'reply is not an object');
 assertSame<Same<Infer<typeof supervisorAliveResponseShape>, SupervisorAliveResponse>>();
+
+// The supervisor's own rule for a device API base (device/pi/supervisor.py `API_BASE`): http is allowed, and the
+// supervisor takes it only for a private-network address, which this check cannot see.
+const isSupervisorApi = is(
+  (v): v is string => typeof v === 'string' && /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._~-]+)*$/.test(v),
+  'api must be a device API base',
+);
+
+export const supervisorServerShape = object(
+  {
+    api: isSupervisorApi,
+    source: is(
+      (v): v is SupervisorServer['source'] => SUPERVISOR_SERVER_SOURCES.some((s) => s === v),
+      `source must be one of ${SUPERVISOR_SERVER_SOURCES.join(', ')}`,
+    ),
+  },
+  'reply is not an object',
+);
+assertSame<Same<Infer<typeof supervisorServerShape>, SupervisorServer>>();
+
+export const supervisorCredentialShape = object(
+  {
+    credential: is(
+      (v): v is string => typeof v === 'string' && /^sfd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(v),
+      'credential must be sfd_<screenId>.<secret>',
+    ),
+    api: isSupervisorApi,
+    releaseKey: optional(is(isReleaseKey, RELEASE_KEY_PROBLEM)),
+  },
+  'request is not an object',
+);
+assertSame<Same<Infer<typeof supervisorCredentialShape>, SupervisorCredential>>();
 
 /** `POST /v1/device/sync`, as the server receives it. */
 export const syncRequestShape = object(
