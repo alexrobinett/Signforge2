@@ -115,6 +115,7 @@ describe('what the connection callback sent back', () => {
   const google: ConnectionView = {
     id: 'con_1',
     provider: 'google',
+    nickname: 'Front desk',
     account: 'facilities@example.com',
     scopes: [],
     status: 'active',
@@ -126,7 +127,7 @@ describe('what the connection callback sent back', () => {
   };
 
   it('says connected only for a connection the org has', () => {
-    expect(connectionNotice({ connected: 'con_1' }, [google])).toBe('Connected facilities@example.com at Google.');
+    expect(connectionNotice({ connected: 'con_1' }, [google])).toBe('Connected Front desk at Google.');
     expect(connectionNotice({ connected: 'bogus' }, [google])).toBeNull();
   });
 

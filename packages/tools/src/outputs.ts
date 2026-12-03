@@ -616,7 +616,8 @@ const connectionStatus = z
 export const connectionOutput = z.object({
   id: z.string(),
   provider: z.string(),
-  account: z.string().describe('The account, as the provider names it'),
+  nickname: z.string().describe('What the org calls it'),
+  account: z.string().nullable().describe('The account, as the provider names it; null unless the caller may connect accounts'),
   scopes: z.array(z.string()).describe('What the provider granted'),
   status: connectionStatus,
   expiresAt: z.number().nullable().describe('When the current access token runs out (the poller refreshes it before); null for one that does not'),
@@ -1138,6 +1139,7 @@ export const outputs = {
     expiresAt: z.number(),
   }),
   finish_connection: z.object({ connection: connectionOutput }),
+  rename_connection: z.object({ connection: connectionOutput }),
   find_connection_resources: z.object({
     resources: z
       .array(

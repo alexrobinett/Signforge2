@@ -161,6 +161,7 @@ export const ACTIONS: Record<string, { group: string; words: string; unlisted?: 
   read_table: { group: 'Data sources', words: 'Table read from an address' },
   start_connection: { group: 'Connections', words: 'Connection started' },
   finish_connection: { group: 'Connections', words: 'Connected' },
+  rename_connection: { group: 'Connections', words: 'Renamed' },
   disconnect: { group: 'Connections', words: 'Disconnected' },
   register_template_version: { group: 'Templates', words: 'Version registered' },
   set_template_version_status: { group: 'Templates', words: 'Version status changed' },
