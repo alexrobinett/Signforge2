@@ -1436,8 +1436,10 @@ export const connections = sqliteTable(
     orgId: orgId(),
     /** The adapter's name (`apps/api/src/connectors`). */
     provider: text('provider').notNull(),
-    /** Which account, as the provider names it (`facilities@…`): shown, not a secret. */
+    /** Which account, as the provider names it (`facilities@…`): shown only to members who manage connections (#726). */
     account: text('account').notNull(),
+    /** What everyone sees it as, given when it was linked ("Front desk calendar"), else its provider and a number. */
+    nickname: text('nickname').notNull(),
     /** The scopes the provider granted, a JSON array of strings. */
     scopesJson: text('scopes_json').notNull(),
     /** `needs_reconnect`: the provider refused the grant (revoked, expired); a person must connect it again. */
@@ -1475,6 +1477,8 @@ export const connectionAuthorizations = sqliteTable(
     provider: text('provider').notNull(),
     /** The connection it reconnects; null for a new one. */
     connectionId: text('connection_id'),
+    /** The nickname a new connection is given when it is finished; null for the default. */
+    nickname: text('nickname'),
     stateHash: text('state_hash').notNull(),
     /** The PKCE code verifier, sealed like credentials, bound to this row. */
     verifierSealed: text('verifier_sealed').notNull(),

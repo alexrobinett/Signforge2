@@ -335,6 +335,7 @@ export async function seedOrg(db: D1Database, orgId: string, baseTemplateVersion
   await o.dataSources.putSnapshot(dataSource.id, { version: 'v1', fetchedAt: SEED_HOUR, checkedAt: SEED_HOUR, dataJson: '{"t":12}' });
   const connection = await o.connections.insert({
     provider: 'fake',
+    nickname: 'Facilities',
     account: `facilities@${orgId}.test`,
     scopesJson: '["read"]',
     status: 'active',

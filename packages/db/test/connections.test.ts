@@ -37,7 +37,7 @@ describe('an authorization', () => {
     const first = o.connections.authorizations.stage.consume(row.id);
     const second = o.connections.authorizations.stage.consume(row.id);
     await o.commit(first.writes);
-    const conn = o.connections.stage.insert({ provider: 'fake', account: 'x', scopesJson: '[]', status: 'active', createdBy: 'user-a' });
+    const conn = o.connections.stage.insert({ provider: 'fake', nickname: 'X', account: 'x', scopesJson: '[]', status: 'active', createdBy: 'user-a' });
     await expect(o.commit([...second.writes, ...conn.writes])).rejects.toThrow();
     expect(await o.connections.get(conn.row.id)).toBeUndefined();
   });
@@ -59,7 +59,15 @@ describe('an authorization', () => {
 describe('a connection', () => {
   it('keeps a refreshed grant only over the one it was refreshed from', async () => {
     const c = s.a.scope.connections;
-    const row = await c.insert({ provider: 'fake', account: 'x', scopesJson: '[]', status: 'active', credentialsSealed: 'g1', createdBy: 'user-a' });
+    const row = await c.insert({
+      provider: 'fake',
+      nickname: 'X',
+      account: 'x',
+      scopesJson: '[]',
+      status: 'active',
+      credentialsSealed: 'g1',
+      createdBy: 'user-a',
+    });
     expect(await c.saveGrant(row.id, 'g1', { credentialsSealed: 'g2', expiresAt: NOW })).toBe(true);
     // A refresh from the old grant, finishing after another: it does not overwrite.
     expect(await c.saveGrant(row.id, 'g1', { credentialsSealed: 'g3', expiresAt: NOW })).toBe(false);
@@ -73,7 +81,15 @@ describe('a connection', () => {
 
   it('is active again once a refreshed grant is saved over one a racing run marked refused', async () => {
     const c = s.a.scope.connections;
-    const row = await c.insert({ provider: 'fake', account: 'x', scopesJson: '[]', status: 'active', credentialsSealed: 'r1', createdBy: 'user-a' });
+    const row = await c.insert({
+      provider: 'fake',
+      nickname: 'X',
+      account: 'x',
+      scopesJson: '[]',
+      status: 'active',
+      credentialsSealed: 'r1',
+      createdBy: 'user-a',
+    });
     // The loser of a refresh race (its rotated-out token refused) marks it first; the winner then saves its grant.
     expect(await c.markNeedsReconnect(row.id, 'r1', 'invalid_grant')).toBe(true);
     expect(await c.saveGrant(row.id, 'r1', { credentialsSealed: 'r2', expiresAt: NOW })).toBe(true);
@@ -91,7 +107,15 @@ describe('a connection', () => {
   });
 
   it("is found by the provider's id for its account in every org that connected it, while active (#89)", async () => {
-    const conn = { provider: 'square', account: 'Café', scopesJson: '[]', status: 'active' as const, createdBy: 'user-a', externalId: 'MERCHANT1' };
+    const conn = {
+      provider: 'square',
+      nickname: 'Square 1',
+      account: 'Café',
+      scopesJson: '[]',
+      status: 'active' as const,
+      createdBy: 'user-a',
+      externalId: 'MERCHANT1',
+    };
     const a = await s.a.scope.connections.insert(conn);
     const b = await s.b.scope.connections.insert(conn);
     await s.b.scope.connections.insert({ ...conn, status: 'needs_reconnect' });
@@ -107,13 +131,21 @@ describe('a connection', () => {
 
   it('takes a webhook newer than the newest it took, never an older or the same one, and none while not active (#89)', async () => {
     const c = s.a.scope.connections;
-    const row = await c.insert({ provider: 'square', account: 'Café', scopesJson: '[]', status: 'active', createdBy: 'user-a', externalId: 'M3' });
+    const row = await c.insert({
+      provider: 'square',
+      nickname: 'Square 1',
+      account: 'Café',
+      scopesJson: '[]',
+      status: 'active',
+      createdBy: 'user-a',
+      externalId: 'M3',
+    });
     expect(await c.claimEvent(row.id, 1_000)).toBe(true);
     expect(await c.claimEvent(row.id, 1_000)).toBe(false);
     expect(await c.claimEvent(row.id, 999)).toBe(false);
     expect(await c.claimEvent(row.id, 1_001)).toBe(true);
     expect(await s.b.scope.connections.claimEvent(row.id, 2_000)).toBe(false);
-    const gone = await c.insert({ provider: 'square', account: 'Café', scopesJson: '[]', status: 'disconnected', createdBy: 'user-a' });
+    const gone = await c.insert({ provider: 'square', nickname: 'Square 1', account: 'Café', scopesJson: '[]', status: 'disconnected', createdBy: 'user-a' });
     expect(await c.claimEvent(gone.id, 1_000)).toBe(false);
   });
 
@@ -128,7 +160,14 @@ describe('a connection', () => {
 
   it('claims no source while its lease or gap lasts, making it due instead, which the poll in progress keeps (#89)', async () => {
     const ds = s.a.scope.dataSources;
-    const conn = await s.a.scope.connections.insert({ provider: 'square', account: 'Café', scopesJson: '[]', status: 'active', createdBy: 'user-a' });
+    const conn = await s.a.scope.connections.insert({
+      provider: 'square',
+      nickname: 'Square 1',
+      account: 'Café',
+      scopesJson: '[]',
+      status: 'active',
+      createdBy: 'user-a',
+    });
     await ds.insert({ id: 'menu-lease', name: 'Menu', format: 'json-table', urlEncrypted: 'sealed', refreshS: 300, nextPollAt: 0, connectionId: conn.id });
     // The cron claims it, leasing it for a minute.
     expect((await claimDueDataSources(env.DB, NOW, { limit: 100, leaseMs: 60_000, backoffMaxMs: 3_600_000 })).map((c) => c.id)).toContain('menu-lease');
@@ -156,7 +195,14 @@ describe('a connection', () => {
 
   it('holds a source whose run died for its backoff, whichever claim took it and whatever webhooks came (#733)', async () => {
     const ds = s.a.scope.dataSources;
-    const conn = await s.a.scope.connections.insert({ provider: 'square', account: 'Café', scopesJson: '[]', status: 'active', createdBy: 'user-a' });
+    const conn = await s.a.scope.connections.insert({
+      provider: 'square',
+      nickname: 'Square 1',
+      account: 'Café',
+      scopesJson: '[]',
+      status: 'active',
+      createdBy: 'user-a',
+    });
     const lease = { leaseMs: 180_000, backoffMaxMs: 3_600_000 };
     const due = (at: number) => claimDueDataSources(env.DB, at, { limit: 100, ...lease }).then((c) => c.map((r) => r.id));
     // Failed once: its next failure backs it off 300 s doubled twice, 20 minutes, past the 3-minute lease.
@@ -185,7 +231,15 @@ describe('a connection', () => {
   });
 
   it('says whether a connection, in any org, holds a live grant from an account, and nothing else (#89, #733)', async () => {
-    const conn = { provider: 'square', account: 'Café', scopesJson: '[]', status: 'active' as const, createdBy: 'user-a', externalId: 'M-HOLD' };
+    const conn = {
+      provider: 'square',
+      nickname: 'Square 1',
+      account: 'Café',
+      scopesJson: '[]',
+      status: 'active' as const,
+      createdBy: 'user-a',
+      externalId: 'M-HOLD',
+    };
     expect(await othersHoldGrant(env.DB, 'square', 'M-HOLD')).toBe(false);
     // Disconnected, its credentials gone: it holds none.
     await s.b.scope.connections.insert({ ...conn, status: 'disconnected' });
