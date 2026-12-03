@@ -36,6 +36,7 @@ import {
   parsePlayerReleaseOffer,
   parseSupervisorAliveResponse,
   parsePreviewHostMessage,
+  parseTemplateFit,
   parseServerSocketMessage,
   parseSyncRequest,
   parseSyncResponse,
@@ -60,6 +61,7 @@ import {
   validateDeviceCommand,
   MAX_IDENTIFY_SECONDS,
   validateDeviceSocketMessage,
+  validateTemplateFit,
   validateManifest,
   validatePairPollResponse,
   validatePairStartRequest,
@@ -480,6 +482,7 @@ const validators: [string, (v: unknown) => string[], (() => unknown)?][] = [
     () => ({ sfPreview: 1, type: 'draft', manifest: validManifest(), data: validSyncResponse().snapshots }),
   ],
   ['validateTemplateRuntimeReport', validateTemplateRuntimeReport, runtimeReport],
+  ['validateTemplateFit', validateTemplateFit, () => ({ fields: ['instructions'], scale: 0.42 })],
 ];
 
 describe('every validator is total', () => {
@@ -516,6 +519,7 @@ const parsers: [string, (v: unknown) => { ok: true; value: unknown } | { ok: fal
   ['parseDeviceSocketMessage', parseDeviceSocketMessage, validateDeviceSocketMessage],
   ['parsePreviewHostMessage', parsePreviewHostMessage, validatePreviewHostMessage],
   ['parseTemplateRuntimeReport', parseTemplateRuntimeReport, validateTemplateRuntimeReport],
+  ['parseTemplateFit', parseTemplateFit, validateTemplateFit],
 ];
 
 /** Whether `part` is `whole` with some object keys left out, at any depth. */
@@ -1557,6 +1561,29 @@ describe('preview channel', () => {
       `file "${'f'.repeat(12)}" is not a file of the manifest`,
     ]);
     expect(validatePreviewHostMessage(draft({ files: { [sha]: 'x' } }))).toEqual([`file "${sha.slice(0, 12)}" is not a Blob`]);
+  });
+});
+
+describe('template fit (#456)', () => {
+  it('takes a message naming the fields shrunk and the scale, 0 to 1, and gives back only those', () => {
+    expect(parseTemplateFit({ sf: 2, type: 'fit', fields: ['instructions'], scale: 0.42 })).toEqual({
+      ok: true,
+      value: { fields: ['instructions'], scale: 0.42 },
+    });
+    for (const scale of [0, 1]) expect(validateTemplateFit({ fields: ['headline', 'instructions'], scale })).toEqual([]);
+  });
+
+  it('refuses no fields, a field that is not a name, and a scale outside 0 to 1', () => {
+    const fields = 'fit fields must be a list of 1 to 100 field names';
+    const scale = 'fit scale must be a number from 0 to 1';
+    expect(validateTemplateFit({ fields: [], scale: 0.5 })).toEqual([fields]);
+    expect(validateTemplateFit({ fields: [''], scale: 0.5 })).toEqual([fields]);
+    expect(validateTemplateFit({ fields: [3], scale: 0.5 })).toEqual([fields]);
+    expect(validateTemplateFit({ fields: 'instructions', scale: 0.5 })).toEqual([fields]);
+    expect(validateTemplateFit({ fields: Array.from({ length: 101 }, (_, i) => `f${i}`), scale: 0.5 })).toEqual([fields]);
+    for (const bad of [-0.1, 1.01, Number.NaN, Infinity, '0.5', undefined])
+      expect(validateTemplateFit({ fields: ['instructions'], scale: bad }), String(bad)).toEqual([scale]);
+    expect(validateTemplateFit(null)).toEqual(['fit is not an object']);
   });
 });
 

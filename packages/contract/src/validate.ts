@@ -73,6 +73,7 @@ import {
   type ListItemFieldDef,
   type LiveData,
   type PreviewHostMessage,
+  type TemplateFit,
   type TemplateRuntimeReport,
   type Orientation,
   type Playlist,
@@ -1690,6 +1691,26 @@ export const previewHostMessageShape = checked(
 assertSame<Same<Infer<typeof previewHostMessageShape>, PreviewHostMessage>>();
 /** Check a message from the CMS page. Returns problems; empty means it is valid. */
 export const validatePreviewHostMessage = (msg: unknown): string[] => problemsOf(previewHostMessageShape, msg);
+
+// -------------------------------------------------------------- template fit
+
+/** The most fields one fit report names: a template's own fields, far fewer. A frame is untrusted, so the work is bounded. */
+const MAX_FIT_FIELDS = 100;
+
+/** A template's `fit` report (#456), as the player takes it from the frame and the CMS from the preview. */
+export const templateFitShape = object(
+  {
+    fields: is(
+      (v): v is string[] => Array.isArray(v) && v.length > 0 && v.length <= MAX_FIT_FIELDS && v.every((f) => isStr(f) && f !== ''),
+      `fit fields must be a list of 1 to ${MAX_FIT_FIELDS} field names`,
+    ),
+    scale: is((v): v is number => isNum(v) && v >= 0 && v <= 1, 'fit scale must be a number from 0 to 1'),
+  },
+  'fit is not an object',
+);
+assertSame<Same<Infer<typeof templateFitShape>, TemplateFit>>();
+/** Check a template's fit report. Returns problems; empty means it is valid. */
+export const validateTemplateFit = (fit: unknown): string[] => problemsOf(templateFitShape, fit);
 
 // ------------------------------------------------------------- template bundle
 
