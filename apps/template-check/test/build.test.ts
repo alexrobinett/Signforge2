@@ -5,7 +5,8 @@
  */
 import { TEMPLATE_SOURCE } from '@signforge/contract';
 import { buildTemplate } from '@signforge/template-build';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -39,6 +40,7 @@ describe('a submitted template', () => {
     ['main.ts', "import './node_modules/uqr/dist/index.mjs';\n", './node_modules/uqr/dist/index.mjs'],
     ['main.ts', "import '/etc/passwd';\n", '/etc/passwd'],
     ['style.css', "@import '@signforge/template-looks/looks.css';\n", '@signforge/template-looks/looks.css'],
+    ['style.css', "@import '@signforge/template-sdk';\n", '@signforge/template-sdk'],
     ['style.css', ".x { background: url('/etc/hosts'); }\n", '/etc/hosts'],
     ['style.css', ".x { background: url('./node_modules/@signforge/contract/package.json'); }\n", './node_modules/@signforge/contract/package.json'],
   ])('is refused at build when %s imports %s', async (file, line, path) => {
@@ -53,6 +55,24 @@ describe('a submitted template', () => {
     expect(broken.problems).toEqual(['main.ts:1: Expected identifier but found "="']);
     const notJson = await buildSource({ ...clock, 'template.json': '{' }, toolchain);
     expect(notJson.problems).toEqual([expect.stringMatching(/^template\.json is not JSON/)]);
+  });
+
+  it('is refused with what is wrong with a template.json that is JSON but no manifest, rather than failing', async () => {
+    for (const json of ['{"id":{"toString":null},"version":"1.0.0"}', '5', 'null']) {
+      const { problems, built } = await buildSource({ ...clock, 'template.json': json }, toolchain);
+      expect(built).toBeNull();
+      expect(problems.length).toBeGreaterThan(0);
+      for (const p of problems) expect(p).toMatch(/^template\.json: /);
+    }
+  });
+
+  it('writes only the starter files, by their names, and says which are missing', async () => {
+    const outside = join(await realpath(tmpdir()), 'sf-escaped.ts');
+    const { problems } = await buildSource({ ...clock, '../sf-escaped.ts': 'export {}' }, toolchain);
+    expect(problems).toEqual([]);
+    expect(existsSync(outside)).toBe(false);
+    const { 'main.ts': _, ...withoutMain } = clock;
+    expect(await buildSource(withoutMain, toolchain)).toEqual({ problems: ['main.ts is missing'], built: null });
   });
 
   it("builds the runtime check's hostile fixture: the lint misses it, so the check is what refuses it", async () => {
