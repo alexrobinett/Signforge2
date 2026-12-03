@@ -190,9 +190,10 @@ const storyCopyDiffers = (index: SQL, file: SQLiteColumn | string | null, thumb:
  * The photo half of `dataSources.savePoll`: the patch for the source row, the condition that the
  * row is still the one the poll read (its writes and hold are skipped otherwise), an optional hold
  * statement that reserves due/budgeted URLs in `feed_images` only when the save stands, and a last
- * statement that leaves a reread due when the save does not stand or a copy changed during the poll.
+ * statement that leaves a reread due when the save does not stand or a copy changed during the poll. That one also
+ * ends the claim's hold at the poll's gap (`leasedUntil`, #733), which the save sets when it stands: the poll has ended.
  */
-export function pollSave(db: Db, orgId: string, dataSourceId: string, { read, stories, hold }: PollPhotos) {
+export function pollSave(db: Db, orgId: string, dataSourceId: string, { read, stories, hold }: PollPhotos, leasedUntil: number | null | undefined) {
   const mine = and(eq(ds.orgId, orgId), eq(ds.id, dataSourceId));
   const mineSnap = and(eq(snap.orgId, orgId), eq(snap.dataSourceId, dataSourceId));
   // The version moves on even when two edits restore the original Photos setting.
@@ -282,7 +283,12 @@ export function pollSave(db: Db, orgId: string, dataSourceId: string, { read, st
     counted,
     reread: db
       .update(ds)
-      .set({ etag: null, lastModified: null, nextPollAt: sql`MIN(${ds.nextPollAt}, ${read.now})` })
+      .set({
+        etag: null,
+        lastModified: null,
+        nextPollAt: sql`MIN(${ds.nextPollAt}, ${read.now})`,
+        ...(leasedUntil != null && { leasedUntil: sql`MIN(${ds.leasedUntil}, ${leasedUntil})` }),
+      })
       .where(and(mine, or(ne(ds.rowVersion, read.rowVersion), ne(ds.photoGeneration, read.generation), changedCopy))),
   };
 }
