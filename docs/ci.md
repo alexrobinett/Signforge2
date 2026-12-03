@@ -1,6 +1,6 @@
 # CI
 
-One job, `check`, in `.github/workflows/ci.yml`, on pull requests that are ready for review, on pushes to `master`, nightly and by hand. (The player release workflows, run by hand only, are in [Player releases](#player-releases), and the signage OS image's in [Device OS image](#device-os-image).) It runs Turbo's tasks (typecheck, test, the CMS end-to-end run and the CMS ESLint) and the repo-wide checks.
+One job, `check`, in `.github/workflows/ci.yml`, on pull requests that are ready for review, on pushes to `master`, nightly and by hand. (The player release workflows, run by hand only, are in [Player releases](#player-releases), the signage OS image's in [Device OS image](#device-os-image), and the dependency scan in [CVE scan](#cve-scan).) It runs Turbo's tasks (typecheck, test, the CMS end-to-end run and the CMS ESLint) and the repo-wide checks.
 
 - **A pull request** runs typecheck, test and lint for the packages its diff affects. It does not run the CMS end-to-end run (`test:e2e`): run that locally before marking the pull request ready or pushing to it, on your own ports (`E2E_API_PORT=... E2E_CMS_PORT=... pnpm --filter @signforge/cms test:e2e`), and say in the pull request that it passed.
 - **A draft pull request** runs nothing: the job is skipped. Marking it ready (`gh pr ready <n>`) starts the run.
@@ -190,6 +190,18 @@ Required GitHub Actions repository secrets (environments need GitHub Pro on a pr
 - `CLOUDFLARE_API_TOKEN` (Workers Scripts, Containers, D1, R2 and Queues edit permissions)
 - `CLOUDFLARE_ACCOUNT_ID`
 - `SF_DEMO_ADMIN_TOKEN` (optional: seeds base templates after deploy)
+
+## CVE scan
+
+`.github/workflows/cve-scan.yml` runs `pnpm audit --audit-level moderate` on the lockfile (no install), daily at 06:00 UTC, on every push to `master` that changes `pnpm-lock.yaml`, and by hand (`gh workflow run cve-scan.yml`). The run's page lists what it found. A report that does not parse fails the job, so a broken scan never reads as clean; findings do not fail it.
+
+When it finds advisories at moderate or above, it posts them to a T3 Code webhook task on the owner's Mac (secret `T3_CVE_WEBHOOK_URL`; whoever holds the URL can start the task). That task checks the run and the open pull requests labelled `security`, and if they do not already cover the findings it hands the fix to an agent on the agent devbox. The agent:
+- updates within range first, then raises the parent, then adds a `pnpm.overrides` entry only if neither works;
+- runs lint, typecheck, knip, jscpd and the unit tests;
+- opens one pull request labelled `security`. It never merges and never deploys;
+- turns a fix that needs a breaking major version into an issue labelled `security` and `needs-triage`.
+
+T3 holds a request that arrives while the Mac is offline and runs it when the Mac is back, unless it is more than a day old; the next day's scan sends it again. The scan does not cover the signage OS image: its Fedora packages are updated only when the image is rebuilt ([Device OS image](#device-os-image)).
 
 ## Required status check
 
