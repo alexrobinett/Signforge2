@@ -89,7 +89,7 @@
  #include <unistd.h>
  #include <wayland-server-core.h>
  #include <wlr/backend.h>
-@@ -296,6 +298,37 @@
+@@ -296,6 +298,39 @@
  				wlr_output_state_set_mode(&state, mode);
  				if (wlr_output_test_state(wlr_output, &state)) {
  					break;
@@ -116,8 +116,10 @@
 +					.primaries = WLR_COLOR_NAMED_PRIMARIES_BT2020,
 +					.transfer_function = WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ,
 +				};
-+				wlr_output_state_set_image_description(&hdr, &image_desc);
-+				if (wlr_output_test_state(wlr_output, &hdr)) {
++				if (!wlr_output_state_set_image_description(&hdr, &image_desc)) {
++					wlr_log(WLR_ERROR, "Output %s: out of memory, staying SDR", wlr_output->name);
++					wlr_output_state_finish(&hdr);
++				} else if (wlr_output_test_state(wlr_output, &hdr)) {
 +					wlr_log(WLR_INFO, "Output %s in HDR10", wlr_output->name);
 +					wlr_output_state_finish(&state);
 +					state = hdr;
@@ -127,7 +129,7 @@
  				}
  			}
  		}
-@@ -315,6 +348,7 @@
+@@ -315,6 +350,7 @@
  	if (wlr_output_commit_state(wlr_output, &state)) {
  		output_layout_add_auto(output);
  	}
