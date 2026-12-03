@@ -25,7 +25,7 @@ Environment=XDG_SESSION_TYPE=wayland
 EnvironmentFile=/etc/signage/config.env
 # No -s on cage: a public screen must not switch VTs. $CHROMIUM_EXTRA_FLAGS is unbraced so systemd splits it into
 # words; ${KIOSK_URL} is braced so it stays one.
-ExecStart=/usr/lib/signforge/cage -- /usr/bin/chromium-browser --kiosk --ozone-platform=wayland --no-first-run --noerrdialogs --disable-infobars --password-store=basic --autoplay-policy=no-user-gesture-required --ignore-gpu-blocklist --enable-gpu-rasterization --enable-zero-copy --enable-features=AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL --disable-session-crashed-bubble $CHROMIUM_EXTRA_FLAGS ${KIOSK_URL}
+ExecStart=/usr/libexec/signforge/cage -- /usr/bin/chromium-browser --kiosk --ozone-platform=wayland --no-first-run --noerrdialogs --disable-infobars --password-store=basic --autoplay-policy=no-user-gesture-required --ignore-gpu-blocklist --enable-gpu-rasterization --enable-zero-copy --enable-features=AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL --disable-session-crashed-bubble $CHROMIUM_EXTRA_FLAGS ${KIOSK_URL}
 Restart=always
 RestartSec=3
 
