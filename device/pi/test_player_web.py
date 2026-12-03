@@ -20,7 +20,8 @@ class PlayerWeb(unittest.TestCase):
         www = os.path.join(home, "www")
         os.symlink("players/7", www)
         server = player_web.server(www, 0)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        # shutdown() waits out serve_forever's poll, half a second by default.
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(server.shutdown)
         url = f"http://127.0.0.1:{server.server_port}/index.html"
         with urlopen(url) as r:

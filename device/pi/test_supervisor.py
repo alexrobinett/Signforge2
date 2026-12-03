@@ -506,7 +506,8 @@ class Alive(unittest.TestCase):
 
     def setUp(self):
         self.server = supervisor.ThreadingHTTPServer(("127.0.0.1", 0), supervisor.Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        # shutdown() waits out serve_forever's poll, half a second by default.
+        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(self.server.shutdown)
         self.addCleanup(self.server.server_close)
         p = mock.patch.object(supervisor.watchdog, "state", supervisor.Idle())
@@ -624,7 +625,7 @@ class Updates(unittest.TestCase):
                 pass
 
         other = ThreadingHTTPServer(("127.0.0.1", 0), Other)
-        threading.Thread(target=other.serve_forever, daemon=True).start()
+        threading.Thread(target=other.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(other.shutdown)
 
         class Api(BaseHTTPRequestHandler):
@@ -637,7 +638,7 @@ class Updates(unittest.TestCase):
                 pass
 
         api = ThreadingHTTPServer(("127.0.0.1", 0), Api)
-        threading.Thread(target=api.serve_forever, daemon=True).start()
+        threading.Thread(target=api.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(api.shutdown)
         held = ("sfd_secret", f"http://127.0.0.1:{api.server_port}/v1/device")
         with mock.patch.object(supervisor, "load_credential", return_value=held):
@@ -659,7 +660,7 @@ class Updates(unittest.TestCase):
                 pass
 
         api = ThreadingHTTPServer(("127.0.0.1", 0), Api)
-        threading.Thread(target=api.serve_forever, daemon=True).start()
+        threading.Thread(target=api.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(api.shutdown)
         held = ("sfd_secret", f"http://127.0.0.1:{api.server_port}/v1/device")
         with mock.patch.object(supervisor, "load_credential", return_value=held):
