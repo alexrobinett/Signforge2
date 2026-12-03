@@ -60,11 +60,14 @@ def step_text(r):
 
 
 def decoders(events):
-    """The decoder each media player in these events used: [{decoder, platform, codec}] (platform: hardware, through the
-    OS). The codec tells the HDR track's players apart, whose decoders may share one name."""
-    by = {}
+    """The decoder each media player these events created used: [{decoder, platform, codec}] (platform: hardware,
+    through the OS). The codec tells the HDR track's players apart, whose decoders may share one name. A player the
+    events did not create is the last track's, reporting late."""
+    by, ours = {}, set()
     for e in events:
-        if e["method"] != "Media.playerPropertiesChanged":
+        if e["method"] == "Media.playersCreated":
+            ours.update(e["params"]["players"])
+        if e["method"] != "Media.playerPropertiesChanged" or e["params"]["playerId"] not in ours:
             continue
         props = {x["name"]: x["value"] for x in e["params"]["properties"]}
         d = by.setdefault(e["params"]["playerId"], {})
@@ -83,9 +86,7 @@ def climb(p, url, track, timeout, ssh):
     # A blank page between tracks, so the last track's GPU context is gone before this one measures.
     p.call("Page.navigate", url="about:blank")
     time.sleep(3)
-    # The last track's players report their teardown while the page sits blank; those events wait in the socket until
-    # the next call reads them, so make one before draining, or they land in this track.
-    p.ev("1")
+    # The last track's players report their teardown here and later; decoders() keeps only the players this track creates.
     p.drain()
     p.call("Page.navigate", url=url)
     time.sleep(2)

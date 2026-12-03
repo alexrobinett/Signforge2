@@ -54,6 +54,11 @@ class Decoders(unittest.TestCase):
         self.assertEqual(decoders(events), [{"decoder": "VaapiVideoDecoder", "platform": True, "codec": "hevc"},
                                             {"decoder": "Dav1dVideoDecoder", "platform": False}])
 
+    def test_a_late_event_from_the_last_tracks_player_is_not_this_tracks(self):
+        # The video track's player reports its decoder while the photo track loads; the photo track creates no player.
+        events = [ev("old", kVideoDecoderName="VaapiVideoDecoder", kIsPlatformVideoDecoder="true"), {"method": "Page.loadEventFired", "params": {}}]
+        self.assertEqual(decoders(events), [])
+
 
 if __name__ == "__main__":
     unittest.main()
