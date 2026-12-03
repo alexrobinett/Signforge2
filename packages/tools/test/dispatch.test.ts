@@ -129,6 +129,7 @@ describe('the registry', () => {
       'register_template_version',
       'remove_ai_provider',
       'remove_alert_channel',
+      'rename_connection',
       'reopen_publish_request',
       'request_publish',
       'retry_alert_delivery',

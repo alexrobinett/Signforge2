@@ -21,8 +21,9 @@ import {
   AlertDialogTitle,
 } from '~/components/ui/alert-dialog';
 import { Button } from '~/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '~/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog';
 import { Input } from '~/components/ui/input';
+import { NicknameField } from '~/components/integrations/nickname-field';
 import {
   CATALOGUE,
   type Clock,
@@ -449,6 +450,9 @@ function Accounts({
   const error = useAppStore((s) => s.integrations.connectError);
   const connect = useAppStore((s) => s.connect);
   const askToDisconnect = useAppStore((s) => s.askToDisconnect);
+  const askToRename = useAppStore((s) => s.askToRename);
+  const nickname = useAppStore((s) => s.integrations.nickname);
+  const typeNickname = useAppStore((s) => s.typeNickname);
   // The confirm says a refused disconnect itself.
   const disconnecting = useAppStore((s) => s.integrations.disconnecting !== null);
   const busy = (id: string, doing: 'connect' | 'disconnect') => connecting?.id === id && connecting.doing === doing;
@@ -464,7 +468,9 @@ function Accounts({
             <li key={c.id} className="flex flex-col gap-1.5">
               <span className="flex flex-wrap items-baseline justify-between gap-x-3">
                 <span className="min-w-0 break-words">
-                  {providerName(c.provider)} · {c.account}
+                  {providerName(c.provider)} · {c.nickname}
+                  {/* Only for those who may connect accounts (#726): for Google it is an email address. */}
+                  {c.account !== null && <span className="text-muted-foreground"> · {c.account}</span>}
                 </span>
                 <span className={cn('text-sm', c.status === 'active' ? 'text-status-online-foreground' : 'font-semibold text-destructive')}>
                   {STATUS_WORD[c.status]}
@@ -477,7 +483,7 @@ function Accounts({
                       variant="outline"
                       disabled={connecting !== null}
                       onClick={() => void connect(c.provider, c.id)}
-                      aria-label={`Reconnect ${c.account}`}
+                      aria-label={`Reconnect ${c.nickname}`}
                     >
                       {busy(c.id, 'connect') ? 'Opening…' : 'Reconnect'}
                     </Button>
@@ -487,13 +493,16 @@ function Accounts({
                       variant="outline"
                       disabled={connecting !== null}
                       onClick={() => void pickResource(c)}
-                      aria-label={`Add a ${RESOURCE_WORD[c.provider]} from ${c.account}`}
+                      aria-label={`Add a ${RESOURCE_WORD[c.provider]} from ${c.nickname}`}
                     >
                       Add a {RESOURCE_WORD[c.provider]}
                     </Button>
                   )}
+                  <Button variant="outline" disabled={connecting !== null} onClick={() => askToRename(c)} aria-label={`Rename ${c.nickname}`}>
+                    Rename
+                  </Button>
                   {c.status !== 'disconnected' && (
-                    <Button variant="outline" disabled={connecting !== null} onClick={() => askToDisconnect(c)} aria-label={`Disconnect ${c.account}`}>
+                    <Button variant="outline" disabled={connecting !== null} onClick={() => askToDisconnect(c)} aria-label={`Disconnect ${c.nickname}`}>
                       Disconnect
                     </Button>
                   )}
@@ -504,6 +513,9 @@ function Accounts({
         </ul>
       ) : (
         <p className="text-sm text-muted-foreground">No accounts connected yet.</p>
+      )}
+      {canManage && providers.length > 0 && (
+        <NicknameField id="new-connection-nickname" value={nickname} onChange={typeNickname} label="Name for the next account (optional)" />
       )}
       {canManage &&
         providers.map((p) => (
@@ -516,7 +528,45 @@ function Accounts({
       </p>
       <ConfirmDisconnect orgId={orgId} sources={sources} />
       <PickResource orgId={orgId} />
+      <RenameConnection orgId={orgId} />
     </section>
+  );
+}
+
+function RenameConnection({ orgId }: { orgId: string }) {
+  const renaming = useAppStore((s) => s.integrations.renaming);
+  const pending = useAppStore((s) => s.integrations.pending);
+  const error = useAppStore((s) => s.integrations.error);
+  const ask = useAppStore((s) => s.askToRename);
+  const type = useAppStore((s) => s.typeRename);
+  const rename = useAppStore((s) => s.rename);
+  const focusBack = useAppStore((s) => s.focusBack);
+  return (
+    <Dialog open={renaming !== null} onOpenChange={(open) => !open && ask(null)}>
+      <DialogContent onCloseAutoFocus={(e) => focusBack('rename', e)}>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void rename(orgId);
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle className="break-words">Rename {renaming?.connection.nickname}</DialogTitle>
+            <DialogDescription>{renaming ? `${providerName(renaming.connection.provider)} account` : null}</DialogDescription>
+          </DialogHeader>
+          <NicknameField id="rename-connection" value={renaming?.nickname ?? ''} onChange={type} label="Name" />
+          <p role="alert" className="text-sm font-medium text-destructive empty:hidden">
+            {error}
+          </p>
+          <DialogFooter>
+            <Button type="submit" disabled={pending || !renaming?.nickname.trim()}>
+              {pending ? 'Saving…' : 'Save'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -537,7 +587,7 @@ function PickResource({ orgId }: { orgId: string }) {
       <DialogContent onCloseAutoFocus={(e) => focusBack('pick', e)}>
         <DialogHeader>
           <DialogTitle className="break-words">
-            Add a {word} from {picking?.connection.account}
+            Add a {word} from {picking?.connection.nickname}
           </DialogTitle>
           <DialogDescription>
             Its items, prices and sold-out flags become a table a Menu board can show, choosing a category in its Source section. SignForge reads it every five
@@ -582,7 +632,7 @@ function ConfirmDisconnect({ orgId, sources }: { orgId: string; sources: ListedS
     <AlertDialog open={c !== null} onOpenChange={(open) => !open && ask(null)}>
       <AlertDialogContent onCloseAutoFocus={(e) => focusBack('disconnect', e)}>
         <AlertDialogHeader>
-          <AlertDialogTitle className="break-words">Disconnect {c?.account}?</AlertDialogTitle>
+          <AlertDialogTitle className="break-words">Disconnect {c?.nickname}?</AlertDialogTitle>
           <AlertDialogDescription>
             {reading.length
               ? `Sources that read through it stop updating: ${reading.join(', ')}. Their spots show the last copy for a day, then their fallback values.`

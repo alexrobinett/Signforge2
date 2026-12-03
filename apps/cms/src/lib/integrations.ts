@@ -342,7 +342,7 @@ export function connectionNotice(search: { connected?: string; connectionError?:
   if (search.connected) {
     const c = connections.find((x) => x.id === search.connected);
     // Only one the org has: the address bar is anyone's to write.
-    return c ? `Connected ${c.account} at ${providerName(c.provider)}.` : null;
+    return c ? `Connected ${c.nickname} at ${providerName(c.provider)}.` : null;
   }
   switch (search.connectionError) {
     case undefined:

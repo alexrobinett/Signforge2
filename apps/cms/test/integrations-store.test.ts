@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStore } from 'zustand/vanilla';
 import type { ListedSource } from '../src/lib/integrations';
 import { Refusal } from '../src/lib/tools';
+import { connectionKeys } from '../src/queries/integrations';
 import { dataSourceKeys } from '../src/queries/spots';
 import { createIntegrationsSlice, type IntegrationsSlice } from '../src/state/integrations';
 
@@ -143,6 +144,7 @@ describe('adding a source from a connection (#89)', () => {
   const connection = {
     id: 'con_sq',
     provider: 'square',
+    nickname: 'Square 1',
     account: 'Corner Café',
     scopes: [],
     status: 'active' as const,
@@ -181,5 +183,54 @@ describe('adding a source from a connection (#89)', () => {
       picking: { connection, resources: null },
       error: 'the provider no longer accepts this connection; connect the account again',
     });
+  });
+});
+
+describe("a connection's nickname (#726)", () => {
+  beforeEach(() => {
+    vi.stubGlobal('document', { activeElement: null });
+    vi.stubGlobal('window', { location: { assign: vi.fn() } });
+  });
+  afterEach(() => void vi.unstubAllGlobals());
+  const connection = {
+    id: 'con_g',
+    provider: 'google-calendar',
+    nickname: 'Google Calendar 1',
+    account: null,
+    scopes: [],
+    status: 'active' as const,
+    expiresAt: null,
+    createdBy: 'u',
+    lastError: null,
+    createdAt: 0,
+    updatedAt: 0,
+  };
+
+  it('is sent with a new connection when typed, and left to the default when blank or reconnecting', async () => {
+    const { store } = makeStore();
+    callTool.mockResolvedValue({ authorizeUrl: 'https://provider.test/authorize' });
+    store.getState().typeNickname('  Front desk calendar ');
+    await store.getState().connect('google-calendar');
+    expect(callTool).toHaveBeenLastCalledWith('start_connection', { provider: 'google-calendar', nickname: 'Front desk calendar' });
+    await store.getState().connect('google-calendar', 'con_g');
+    expect(callTool).toHaveBeenLastCalledWith('start_connection', { provider: 'google-calendar', connectionId: 'con_g' });
+    store.getState().typeNickname('   ');
+    await store.getState().connect('google-calendar');
+    expect(callTool).toHaveBeenLastCalledWith('start_connection', { provider: 'google-calendar' });
+  });
+
+  it('is renamed from the dialog, which closes once the connections are read again, and says why when refused', async () => {
+    const { store, invalidate } = makeStore();
+    store.getState().askToRename(connection);
+    expect(store.getState().integrations.renaming).toEqual({ connection, nickname: 'Google Calendar 1' });
+    store.getState().typeRename('Lobby rooms');
+    callTool.mockRejectedValueOnce(new Refusal('invalid_input', 'nickname: too long'));
+    await store.getState().rename(ORG);
+    expect(store.getState().integrations).toMatchObject({ renaming: { nickname: 'Lobby rooms' }, error: 'nickname: too long' });
+    callTool.mockResolvedValueOnce({ connection: { ...connection, nickname: 'Lobby rooms' } });
+    await store.getState().rename(ORG);
+    expect(callTool).toHaveBeenLastCalledWith('rename_connection', { connectionId: 'con_g', nickname: 'Lobby rooms' });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: connectionKeys.all(ORG), exact: true });
+    expect(store.getState().integrations.renaming).toBeNull();
   });
 });

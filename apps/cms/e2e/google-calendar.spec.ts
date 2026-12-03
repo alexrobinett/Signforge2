@@ -61,7 +61,11 @@ test('signing in asks Google for read-only calendar access, offline, with PKCE',
   // Google's page is not reached in the run: where the browser is sent is what counts.
   const google = owner.waitForRequest((r) => r.url().startsWith('https://accounts.google.com/'));
   await owner.route('https://accounts.google.com/**', (route) => route.fulfill({ status: 200, body: 'Google' }));
+  // A nickname given here is what everyone sees the account as (#726).
+  await owner.getByLabel('Name for this account (optional)').fill('Front desk calendar');
+  const started = owner.waitForRequest('**/api/tools/start_connection');
   await owner.getByRole('button', { name: 'Sign in with Google' }).click();
+  expect((await started).postDataJSON()).toMatchObject({ provider: 'google-calendar', nickname: 'Front desk calendar' });
   const asked = new URL((await google).url()).searchParams;
   expect(Object.fromEntries(asked)).toMatchObject({
     scope: 'https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.readonly',
@@ -78,8 +82,8 @@ test('picks calendars, shows how they fill the agenda, tests them, and adds one 
   const connectionId = `con_gcal_${at}`;
   // As the callback leaves a connection; its credentials are never read here, since the reads that would use them are answered below.
   await d1(
-    `INSERT INTO connections (id, org_id, provider, account, scopes_json, status, created_by, created_at, updated_at) ` +
-      `VALUES ('${connectionId}', '${orgId}', 'google-calendar', 'facilities@northside.example', '[]', 'active', 'e2e', ${at}, ${at})`,
+    `INSERT INTO connections (id, org_id, provider, nickname, account, scopes_json, status, created_by, created_at, updated_at) ` +
+      `VALUES ('${connectionId}', '${orgId}', 'google-calendar', 'Front desk calendar', 'facilities@northside.example', '[]', 'active', 'e2e', ${at}, ${at})`,
   );
   await owner.route('**/api/tools/find_connection_resources', (route) => route.fulfill({ json: { resources: CALENDARS } }));
   await owner.route('**/api/tools/read_connection_resource', async (route) => {
@@ -95,10 +99,14 @@ test('picks calendars, shows how they fill the agenda, tests them, and adds one 
   // Back from Google's consent, Integrations says who connected and goes on to the calendars.
   await owner.goto(`/integrations?connected=${connectionId}`);
   await hydrated(owner);
-  await expect(owner.getByRole('status').filter({ hasText: 'Connected facilities@northside.example at Google Calendar.' })).toBeVisible();
+  await expect(owner.getByRole('status').filter({ hasText: 'Connected Front desk calendar at Google Calendar.' })).toBeVisible();
   await owner.getByRole('link', { name: 'Pick its calendars' }).click();
   await hydrated(owner);
-  await expect(owner.getByText('Connected as facilities@northside.example')).toBeVisible();
+  await expect(owner.getByText('Connected as Front desk calendar (facilities@northside.example)')).toBeVisible();
+  await shots(owner, '726-gcal-connected-as');
+  await owner.setViewportSize({ width: 390, height: 844 });
+  await shots(owner, '726-gcal-connected-as-phone');
+  await owner.setViewportSize({ width: 1440, height: 1000 });
   await owner.getByRole('button', { name: 'Continue' }).click();
 
   await expect(owner.getByRole('heading', { name: 'Pick calendars', level: 2 })).toBeVisible();

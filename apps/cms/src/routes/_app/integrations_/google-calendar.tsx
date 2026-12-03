@@ -9,6 +9,7 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { EditorFields } from '~/components/editor';
+import { NicknameField } from '~/components/integrations/nickname-field';
 import { Button } from '~/components/ui/button';
 import {
   type CalendarChoice,
@@ -118,7 +119,7 @@ function Steps({ step, account }: { step: Step; account: ConnectionView | undefi
   const horizonDays = useAppStore((s) => s.calendarSetup.horizonDays);
   const refreshS = useAppStore((s) => s.calendarSetup.refreshS);
   const subs: Record<Step, string | undefined> = {
-    1: account?.account,
+    1: account?.nickname,
     2: picked ? `${picked} picked` : undefined,
     3: HORIZONS.find((h) => h.days === horizonDays)?.label,
     4: 'With live events',
@@ -176,6 +177,8 @@ function SignIn({ account, accounts }: { account: ConnectionView | undefined; ac
   const opening = useAppStore((s) => s.integrations.connecting?.id === GOOGLE_CALENDAR);
   const error = useAppStore((s) => s.integrations.connectError);
   const go = useAppStore((s) => s.goToCalendarStep);
+  const nickname = useAppStore((s) => s.integrations.nickname);
+  const typeNickname = useAppStore((s) => s.typeNickname);
   return (
     <div className="flex flex-col gap-4 text-md">
       <p className="max-w-2xl">
@@ -187,12 +190,19 @@ function SignIn({ account, accounts }: { account: ConnectionView | undefined; ac
       </ul>
       <p className="max-w-2xl">Google grants that for every calendar at once. SignForge reads only the ones you choose next.</p>
       {account ? (
-        <p>
-          Connected as <strong className="break-words">{account.account}</strong>
+        <p className="break-words">
+          Connected as <strong>{account.nickname}</strong>
+          {account.account !== null && <span className="text-muted-foreground"> ({account.account})</span>}
         </p>
       ) : (
         accounts.length > 0 && <p>That account is not connected any more. Sign in again, or choose another from Integrations.</p>
       )}
+      <NicknameField
+        id="calendar-nickname"
+        value={nickname}
+        onChange={typeNickname}
+        label={account ? 'Name for another account (optional)' : 'Name for this account (optional)'}
+      />
       <div className="flex flex-wrap gap-2">
         {account && <Button onClick={() => void go(2, account.id)}>Continue</Button>}
         <Button variant={account ? 'outline' : 'default'} aria-disabled={opening} onClick={() => !opening && void connect(GOOGLE_CALENDAR)}>

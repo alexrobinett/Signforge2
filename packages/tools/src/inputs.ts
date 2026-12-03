@@ -109,6 +109,9 @@ const horizonDays = z.number().int().min(1).max(366).describe('Calendars only: d
 
 export const photos = z.boolean().describe("rss only: whether screens get the stories' photos (default true)");
 
+/** What a connection is called, in place of its account's address (#726). */
+const nickname = z.string().trim().min(1).max(60).describe('What to call the connection, such as Front desk calendar');
+
 const resource = z
   .string()
   .trim()
@@ -729,11 +732,13 @@ export const inputs = {
       .regex(/^[a-z][a-z0-9-]{0,31}$/, 'not a provider name')
       .describe('The provider, such as google'),
     connectionId: id('connection').optional().describe('A connection to authorize again in place, keeping its id and its data sources'),
+    nickname: nickname.optional().describe('What to call the connection; a new one without it gets its provider and a number'),
   }),
   finish_connection: z.object({
     oauthState: z.string().min(16).max(256).describe('The state the provider sent back'),
     code: z.string().min(1).max(2048).describe("The provider's authorization code"),
   }),
+  rename_connection: z.object({ connectionId: id('connection'), nickname }),
   disconnect: z.object({ connectionId: id('connection') }),
   find_connection_resources: z.object({ connectionId: id('connection') }),
   read_connection_resource: z.object({
