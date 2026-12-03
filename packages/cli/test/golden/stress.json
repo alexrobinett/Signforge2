@@ -40,8 +40,8 @@
       "size": 81862,
       "type": "text/html"
     },
-    "5bb87ec2ae821914218bd6d1b76819bdfe110d8b5f078127f836484bb124ab41": {
-      "size": 126165,
+    "29e498f8abdf6a7df453306dab942aefaecc0ec1900c2f3d10fb74440cea4350": {
+      "size": 126197,
       "type": "text/html"
     },
     "462f1fee741850bbb6c3655d8b86d2cb0c9e4f63b0fa4d9cce4078eb79127816": {
@@ -204,7 +204,7 @@
         "background": "#111827",
         "protocol": 2
       },
-      "html": "5bb87ec2ae821914218bd6d1b76819bdfe110d8b5f078127f836484bb124ab41"
+      "html": "29e498f8abdf6a7df453306dab942aefaecc0ec1900c2f3d10fb74440cea4350"
     },
     "base/announcement@1.2.1": {
       "manifest": {
@@ -2238,5 +2238,5 @@
   },
   "schedule": [],
   "defaultPlaylist": "stress",
-  "id": "e78e2b3569b0f635d057ce999ae04351b96a00d2cfc7d31c9b6be7783bdd873c"
+  "id": "abe0139f3632889012d9840e50bb8d00c05507b8efb685c4e860f393a5ddceee"
 }

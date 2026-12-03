@@ -168,14 +168,14 @@ defineTemplate({
   },
   // What prepare fitted, so the editor can say copy is shrunk (#456): each text field at its region's scale, a field
   // not drawn at 1, which also clears what an earlier play said of it. Sent from play, after ready, as the SDK asks.
-  play({ root }) {
+  play({ root, data }) {
     const scale = (name: string) => Number(root.style.getPropertyValue(name));
     const shown = (mark: string) => root.getAttribute(`data-${mark}`) === 'on';
     const fit = scale('--fit');
     const fields: Record<string, number> = {
       headline: fit,
       instructions: fit,
-      issuedBy: shown('issued-by') ? fit : 1,
+      issuedBy: shown('issued-by') && String(data.issuedBy) !== '' ? fit : 1,
       endsAt: shown('ends-at') ? fit : 1,
       qrLabel: shown('qr') ? scale('--cap-fit') : 1,
     };

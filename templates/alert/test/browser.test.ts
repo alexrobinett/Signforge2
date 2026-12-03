@@ -542,6 +542,8 @@ describe('alert (#200)', () => {
     const wide = await reported({ showIssuedBy: false, instructions: '﷽'.repeat(240) });
     expect(wide.instructions).toBeLessThan(0.6);
     expect(wide).toEqual({ headline: wide.instructions, instructions: wide.instructions, issuedBy: 1, endsAt: wide.instructions, qrLabel: 1 });
+    // Shown but empty, as an empty end is: no copy of it is drawn, so none is shrunk.
+    expect((await reported({ issuedBy: '', instructions: '﷽'.repeat(240) })).issuedBy).toBe(1);
     expect(await reported({})).toEqual({ headline: 1, instructions: 1, issuedBy: 1, endsAt: 1, qrLabel: 1 });
   });
 
