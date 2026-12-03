@@ -165,6 +165,15 @@ Each with a short spike that would settle it.
 - **Networks that block the default server.** A filtered site where the screen reaches its own server but not the owner's: the setup server covers it, but how often it happens is not known.
 - **The handoff failure budget's numbers.** They need the owner's pairing volume, which is not measured.
 
+## Decisions (owner, 2026-12-03)
+
+1. **The default pairing server.** The owner's production API serves it, but under a hostname of its own, a `pair.` subdomain. That way it can move later without reflashing a screen, and it can be rate-limited on its own. The deployment sets it (`PAIR_DIRECTORY`), so a fork can point at its own server or none.
+2. **Code length.** Directory codes stay 6 characters. The QR token and the failure budget are what keep a guess from working.
+3. **Keys.** One extra key per server deployment for now. A key per org on a shared server waits, because it would let an org ship code to screens.
+4. **SignForge's releases.** A screen with a server key still takes SignForge's releases by default. A server setting can turn that off, for self-hosters who want only their own.
+5. **Reset with no keyboard.** First, revoking the screen from the CMS. After that, a reset file on the Pi's card, and a reinstall on x86. Power-cycle tricks are out, because a flaky outlet would wipe a screen.
+6. **Release mirroring.** Each signed player release is published as a GitHub Release, for self-hosted servers to copy (PR 9).
+
 ## Open questions for the owner
 
 1. **The default pairing server.** Is it the owner's production API, run as a public service for every SignForge server's screens? Under which hostname, and at whose cost when it is abused?
