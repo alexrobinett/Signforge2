@@ -28,6 +28,8 @@
     },
     // The fixture template is bundled by the browser tests' global setup; sw.js is served as is.
     // takeover.test.ts plays the Alert template from templates/alert: declared as for apps/api.
+    // `test` runs Vitest twice, the second time with the oracles' config; knip reads only that config's files as entries.
+    "packages/player-core": { "entry": ["src/**/*.test.ts"] },
     "packages/player": { "entry": ["browser/fixtures/template.ts", "public/sw.js"], "ignoreDependencies": ["@signforge/template-(?!sdk).*"] },
     // The hostile fixture is built by the runner's tests, which check every template in templates/:
     // declared as for apps/api. src/runner/main.ts is the container's entry, bundled by build.ts.
