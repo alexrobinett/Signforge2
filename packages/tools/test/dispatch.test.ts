@@ -575,6 +575,35 @@ describe('write safety', () => {
     expect(results.map((r) => r.ok)).toEqual([true, false]);
   });
 
+  it('does nothing a handler asked for after its commit when the commit batch fails (#733)', async () => {
+    const seen: string[] = [];
+    const t = defineTool({
+      name: 'commit_fails',
+      description: 'A test tool that asks for something after its commit, whose commit then fails.',
+      scope: 'screens:manage',
+      minRole: 'editor',
+      mutates: true,
+      input: z.object({ groupId: z.string() }),
+      output: z.object({ ok: z.boolean() }),
+      example: { groupId: 'grp_example' },
+      handler: async ({ org, input, write, onCommit }) => {
+        onCommit(async () => {
+          seen.push('ran');
+        });
+        const group = await org.screenGroups.get(input.groupId);
+        if (group) write(org.screenGroups.stage.update(group, { name: 'never committed' }));
+        return { ok: true };
+      },
+    });
+    await env.DB.exec("CREATE TRIGGER audit_down BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'audit down'); END");
+    try {
+      await expect(dispatch(new Map([[t.name, t]]), t.name, { groupId: o.group }, caller('owner'))).rejects.toThrow();
+    } finally {
+      await env.DB.exec('DROP TRIGGER audit_down');
+    }
+    expect(seen).toEqual([]);
+  });
+
   it('rolls the change back when its audit row cannot be written', async () => {
     const org = testScope(env.DB, o.orgId);
     const before = await org.screenGroups.get(o.group);
