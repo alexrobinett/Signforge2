@@ -1,13 +1,15 @@
 # Hosting your own SignForge
 
-What it takes to run SignForge on your own Cloudflare account, with your own screens, as the code stands on 2026-12-02. It is written from the code, and it marks the places that are tied to the owner's deployment and must be edited by hand ([Not ready yet](#not-ready-yet)). Self-hosting is not a supported path yet; [#758](https://github.com/alexrobinett/Signforge2/issues/758) tracks making it one.
+What it takes to run SignForge on your own Cloudflare account, with your own screens, as the code stands on 2026-12-02. It is written from the code, and it marks the places that are tied to the owner's deployment and must be edited by hand ([Not ready yet](#not-ready-yet)). [#758](https://github.com/alexrobinett/Signforge2/issues/758) tracks closing those gaps.
 
-**There is no licence yet.** The repository is public, but it is not open source: until a licence is chosen (#758), nobody but the owner has the right to use, change or host the code. This page describes what hosting would take; it grants nothing.
+**Self-hosting means your own Cloudflare account.** That is the supported way to host SignForge; there is no other target.
+
+**Licence: AGPL-3.0** (see `LICENSE` at the repository root). If you run SignForge as a service for others, you must offer those users the source of the version you run, your changes included.
 
 ## What you need
 
 - **A Cloudflare account on Workers Paid.** The template check runs in a Container, which needs Workers Paid ([apps/template-check/README.md](../apps/template-check/README.md#deploy)). The rest of the backend is budgeted to fit the Free plan's per-invocation limits where it can, except an org past about 980 screens, whose publish needs Paid's ([docs/backend-plan.md](backend-plan.md)).
-- **Cloudflare only.** The backend is built on Workers, D1, R2, Durable Objects, Queues, Images, Email Sending, Analytics Engine and Containers. Nothing runs it anywhere else.
+- **Cloudflare only.** The backend is built on Workers, D1, R2, Durable Objects, Queues, Images, Email Sending, Analytics Engine and Containers.
 - **A domain on that account** for the CMS's custom domain, and a domain set up for Cloudflare Email Sending, which sends the sign-in codes.
 - **Node 26 and pnpm** (pinned in `package.json`), Wrangler from the workspace (`pnpm exec wrangler`), and Docker for the Container image.
 - **For screens:** a Raspberry Pi 4 or 400, or an x86_64 mini PC, and an arm64 Linux machine with Docker (Pi image) or x86_64 Linux with podman (signage OS image) to build your own image.
@@ -138,6 +140,8 @@ Later deploys repeat steps 4 to 8; migrations are applied before the API that ne
 
 ## Screens
 
+The aim is that SignForge's own published screen images and player releases work for anyone, with the server a screen talks to set per org. That is not built yet: today the server address is baked into the image at build time, so the published images are tied to the owner's server. Until a follow-up makes the server something you set at setup (tracked in [#758](https://github.com/alexrobinett/Signforge2/issues/758)), a self-hoster builds their own images, as below.
+
 A screen opens its player at `http://127.0.0.1:8090/index.html?content=https://<host>/v1/device`, the kiosk URL. `<host>` is your CMS hostname, which forwards `/v1/device`, or the API's own address. The screen pairs with that API by code and sends its credential to that API only. Three things on a screen come from the build and are the owner's unless you replace them.
 
 **The kiosk URL.**
@@ -163,10 +167,9 @@ Every place tied to the owner's deployment that a self-hoster edits by hand toda
 - **`.github/workflows/deploy-demo.yml`:** deploys `demo` only, and seeds through `https://signforge-api-demo.signforge-spike-m3-platform.workers.dev`, the owner's `workers.dev` subdomain. A fork's copy must name its own environment and address.
 - **Player release key:** `device/pi/player-release.pub` and the `demo` `PLAYER_RELEASE_PUBLIC_KEY` are the owner's; `player-release.floor` follows the owner's release numbers.
 - **Signage OS channel:** `ghcr.io/alexrobinett/signforge-os` is the default image in `device/bootc/build-iso.sh` and the tag in `device/bootc/README.md`. The workflows already use the repository's owner (`ghcr.io/<owner>/signforge-os`).
-- **Kiosk URL:** the images are built with one server address; there is no setup step that asks for it, so each self-hoster builds their own images.
+- **Kiosk URL:** the images are built with one server address; there is no setup step that asks for it, and no per-org server setting, so each self-hoster builds their own images (tracked in #758).
 - **Images and Queues budgets:** demo's and prod's shares of one account's allowances, set for the owner's account.
 - **Docs** name the owner's demo host and buckets as the examples: `docs/ci.md`, `apps/cms/README.md`.
-- **No licence** (#758).
 
 ## Not verified
 

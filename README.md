@@ -6,8 +6,6 @@ Digital signage that keeps playing when the network does not. You make content i
 
 *The C-Store promo template, captured on the test Pi (Raspberry Pi 400, Chromium kiosk, 1080p).*
 
-**Licence: none yet.** The code is public, but it is not open source: without a licence nobody but the owner has the right to use, change or host it. Choosing one is tracked in [#758](https://github.com/alexrobinett/Signforge2/issues/758).
-
 ## What makes it different
 
 - **Offline first.** A screen downloads and verifies every file of the next schedule before it switches to it, and evaluates the schedule on its own clock, so a pulled network cable changes nothing on screen. The next spot is loaded fully drawn under the current one, so a half-loaded template is never shown.
@@ -41,7 +39,15 @@ python3 -m http.server -d dist 8000         # any static server
 
 ## Host your own
 
-SignForge runs on a Cloudflare account (Workers Paid, for the template check's Container), with screens built to point at your server. [docs/self-hosting.md](docs/self-hosting.md) lists every resource, secret and setting, the order to deploy them, what to replace on the screens' images, and what is still tied to the owner's deployment. It is not a supported path yet, and the licence above applies.
+Self-hosting means running SignForge on your own Cloudflare account (Workers Paid, for the template check's Container). That is the one supported way: the backend is built on Cloudflare's Workers, D1, R2 and Durable Objects.
+
+Screens are the other half. SignForge's published screen images and player releases are meant to work for anyone, with the server a screen talks to set per org. Today the server address is baked into the image, so the published images are tied to the owner's server for now: a self-hoster builds their own until the server becomes something you set at setup (tracked in [#758](https://github.com/alexrobinett/Signforge2/issues/758)).
+
+[docs/self-hosting.md](docs/self-hosting.md) lists every resource, secret and setting, the order to deploy them, what to build for your screens, and what is still tied to the owner's deployment.
+
+## Licence
+
+SignForge is licensed under AGPL-3.0 (see `LICENSE`). You may run, change and host it. If you run it as a service for others, you must offer those users the source of the version you run, your changes included.
 
 ## Measured on the Pi
 
