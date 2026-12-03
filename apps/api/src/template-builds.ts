@@ -99,7 +99,7 @@ async function buildOne(env: Env, job: TemplateSubmissionJob, last: boolean): Pr
   const org = scoped(env.DB, job.orgId);
   const submission = await org.templateSubmissions.get(job.submissionId);
   // Settled already: the message was delivered again.
-  if (!submission || submission.status !== 'building' || submission.sourcesJson === null) return;
+  if (submission?.status !== 'building' || submission.sourcesJson === null) return;
   const refuse = (problems: readonly string[], cost: { startMs: number; buildMs: number; checkMs: number | null } | null = null) =>
     org.templateSubmissions.settle(submission.id, { status: 'refused', problems }, cost);
 
