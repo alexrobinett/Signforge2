@@ -1,5 +1,6 @@
 import { environmentManager, QueryClient } from '@tanstack/react-query';
 import { createRouter } from '@tanstack/react-router';
+import { getGlobalStartContext } from '@tanstack/react-start';
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query';
 import { PageSkeleton } from './components/pending';
 import { RouteError } from './components/route-error';
@@ -23,6 +24,8 @@ export function getRouter() {
     context: { queryClient },
     scrollRestoration: true,
     defaultPreload: 'intent',
+    // The page's script nonce (start.ts); in the browser the router reads it back from the page.
+    ssr: { nonce: pageNonce() },
     defaultErrorComponent: RouteError,
     // A page still loading past 300 ms shows its skeleton (#376), for at least 300 ms so it does not flash.
     defaultPendingComponent: PageSkeleton,
@@ -34,6 +37,18 @@ export function getRouter() {
   const store = createAppStore({ router, queryClient });
   setupRouterSsrQueryIntegration({ router, queryClient });
   return router;
+}
+
+/**
+ * Start also builds a router outside any request, only to resolve a server function's redirect: there the context
+ * read throws, and no page is rendered, so no nonce is needed.
+ */
+function pageNonce() {
+  try {
+    return getGlobalStartContext()?.policy.nonce;
+  } catch {
+    return undefined;
+  }
 }
 
 declare module '@tanstack/react-router' {
