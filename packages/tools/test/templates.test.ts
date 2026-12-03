@@ -453,6 +453,28 @@ describe('create_template_upload (M4-12)', () => {
     }
   });
 
+  it('keeps the tombstone of a file it stored that the sweep deleted before its failed batch was cleaned up (#774)', async () => {
+    const at = Date.UTC(2026, 4, 4);
+    vi.useFakeTimers({ toFake: ['Date'], now: at });
+    try {
+      const f = await files(html('h1{color:wheat}'));
+      await put((await call('create_template_upload', f.input)).uploads, f.bytes);
+      // After the call stored the bundle, the sweep deletes it, which refuses the batch; the clean-up runs later still.
+      const raced = racing(owner, async () => {
+        await tombstoneFile(env.DB, o.orgId, f.ids.bundleId, at + 1000);
+        vi.setSystemTime(at + 2000);
+      });
+      expect(await dispatch(registry, 'register_template_version', { manifest: manifest({ id: 'swept-stored' }), ...f.ids }, raced)).toMatchObject({
+        ok: false,
+        error: 'conflict',
+      });
+      // The file is gone: a push that checked it before the delete is still refused at its commit.
+      expect(await scoped(env.DB, o.orgId).storage.deleted([f.ids.bundleId], Date.now())).toEqual([f.ids.bundleId]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('records each grant of upload URLs in the audit log, and a retry with its key gets the first response without a second row', async () => {
     const f = await files(html('h1{color:teal}'));
     const audited = async () => (await owner.org.auditLog.list({ limit: 1000 })).filter((r) => r.action === 'create_template_upload');

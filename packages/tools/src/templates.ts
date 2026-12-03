@@ -323,7 +323,8 @@ const registerTemplateVersion = defineSharedTool({
       const stored: string[] = [];
       // A batch that fails leaves what this call stored to the sweep, which deletes it once nothing names it. Not deleted
       // here: a concurrent register of the same bytes may have found it stored and named it in a batch that committed.
-      onDiscard(() => org.commit(org.storage.stage.queue(stored, Date.now()).writes));
+      // Queued as of `since`: a tombstone from since then stays, for the sweep may have deleted what this call stored (#774).
+      onDiscard(() => org.commit(org.storage.stage.queue(stored, since).writes));
       for (const f of uploaded) {
         // R2 checks the hash again as it writes, so the content-addressed key never holds other bytes.
         if (!(await blobs.head(orgBlobKey(org.orgId, f.sha256)))) {
