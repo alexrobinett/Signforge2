@@ -23,9 +23,9 @@ const MODEL_FACING: Record<Arm, Record<Role, Size>> = {
     viewer: { tools: 6, bytes: 7823, tokens: 1786 },
   },
   drawer: {
-    owner: { tools: 18, bytes: 24_916, tokens: 5813 },
-    editor: { tools: 16, bytes: 23_497, tokens: 5511 },
-    viewer: { tools: 10, bytes: 14_343, tokens: 3376 },
+    owner: { tools: 18, bytes: 25_033, tokens: 5834 },
+    editor: { tools: 16, bytes: 23_614, tokens: 5532 },
+    viewer: { tools: 10, bytes: 14_460, tokens: 3397 },
   },
 };
 
