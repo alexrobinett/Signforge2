@@ -197,7 +197,6 @@ describe('a table template (issue #84)', () => {
     // A Square location's table (#89): Menu board's sold-out flag by its label.
     expect(guessMapping(menuBoard.fields.items as Extract<FieldDef, { type: 'list' }>, [...SQUARE_COLUMNS])).toEqual({
       columns: { name: 'Name', description: 'Description', price: 'Price', soldOut: 'Sold out' },
-      cut: ['name', 'description'],
     });
     // Property names an org template chose, which are also every object's keys.
     const odd: Extract<FieldDef, { type: 'list' }> = JSON.parse(
@@ -263,11 +262,31 @@ describe('a Square location on a Menu board, through the guessed mapping (#732)'
     expect(tableRows(m, 'items', binding!, data, 'en-US')).toEqual({
       items: [
         { name: 'Latte', description: 'Double shot', price: '$4.50', tag: '', soldOut: false },
-        { name: 'Seasonal Pumpkin Spice Latte…', description: 'Espresso', price: '$6.75', tag: '', soldOut: false },
+        { name: 'Seasonal Pumpkin Spice Latte (Large…', description: 'Espresso', price: '$6.75', tag: '', soldOut: false },
         { name: 'Cold Brew', description: 'Steeped for eighteen hours in small batches, then poured over ice…', price: '$5.25', tag: '', soldOut: true },
       ],
       problems: [],
     });
+  });
+
+  it('cuts a description mapped by hand, as Menu board marks it cut', () => {
+    const data = stored({
+      columns: ['Item', 'Price', 'Notes'],
+      rows: [['Cold Brew', '$5.25', 'Steeped for eighteen hours in small batches, then poured over ice, with milk']],
+    });
+    const binding = { dataSourceId: 'csv', path: 'rows', table: { columns: { name: 'Item', price: 'Price', description: 'Notes' } } };
+    expect(tableRows(m, 'items', binding, data, 'en-US').items).toEqual([
+      { name: 'Cold Brew', description: 'Steeped for eighteen hours in small batches, then poured over ice…', price: '$5.25', tag: '', soldOut: false },
+    ]);
+  });
+
+  it('never cuts text its template does not mark cut: a long price leaves its row out, named', () => {
+    const priced = structuredClone(m);
+    const items = priced.fields.items as Extract<FieldDef, { type: 'list' }>;
+    items.item.price = { type: 'text', label: 'Price', maxLength: 24 };
+    const data = stored({ columns: ['Item', 'Price'], rows: [['Breakfast Platter', '$12 per person plus gratuity']] });
+    const { items: binding } = bindAll(priced, liveSources(priced.live!).source!, {}, 'csv', ['Item', 'Price']);
+    expect(tableRows(priced, 'items', binding!, data, 'en-US').problems).toEqual(['field "items": row 1: price is longer than 24']);
   });
 });
 

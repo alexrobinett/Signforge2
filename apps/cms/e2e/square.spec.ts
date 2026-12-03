@@ -105,7 +105,6 @@ test('a Square location feeds a Menu Board through the mapping the editor guesse
     table: {
       columns: { name: 'Name', description: 'Description', price: 'Price', soldOut: 'Sold out' },
       filter: { column: 'Category', equals: 'Bakery' },
-      cut: ['name', 'description'],
     },
   });
   await expect(page.getByText('Drawing…')).toHaveCount(0, { timeout: 30_000 });
