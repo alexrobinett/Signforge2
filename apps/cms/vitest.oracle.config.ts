@@ -1,5 +1,9 @@
-import { defineConfig, mergeConfig } from 'vitest/config';
-import base from './vitest.config';
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vitest/config';
 
-// The oracle tests, apart from the unit tests so `oracle-gaps` can measure each suite on its own.
-export default mergeConfig(base, defineConfig({ test: { include: ['oracles/**/*.oracle.ts'] } }));
+// The oracle tests, apart from the unit tests so `oracle-gaps` can measure each suite on its own. Not mergeConfig
+// over vitest.config.ts: it appends to `include`, so the unit tests would run here too.
+export default defineConfig({
+  resolve: { alias: { '~': fileURLToPath(new URL('./src', import.meta.url)) } },
+  test: { include: ['oracles/**/*.oracle.ts'] },
+});
