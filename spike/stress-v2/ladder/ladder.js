@@ -645,6 +645,13 @@ tracks.hdr = async () => {
 async function run() {
   const make = tracks[TRACK];
   if (!make) throw new Error(`no track ${TRACK}`);
+  // The display's interval is read before the track exists: a canvas track draws from the moment it is made, and on a
+  // box that cannot draw it in one refresh the warm-up would take 33 ms for the display's interval and pass 30 fps.
+  // No animation frames means nothing can be measured: a hidden or covered window, or a display that is asleep.
+  for (let waited = 0; !frames.interval; waited += 100) {
+    if (waited > 15_000) throw new Error('no animation frames for 15 s: the page is hidden, covered or the display is off');
+    await sleep(100);
+  }
   const t = await make();
   if (t.unsupported) {
     Object.assign(state, { state: 'unsupported', reason: t.unsupported, info: { ...state.info, ...t.info } });
@@ -662,11 +669,6 @@ async function run() {
     : t.steps;
   state.steps = steps;
   hud(steps);
-  // No animation frames means nothing can be measured: a hidden or covered window, or a display that is asleep.
-  for (let waited = 0; !frames.interval; waited += 100) {
-    if (waited > 15_000) throw new Error('no animation frames for 15 s: the page is hidden, covered or the display is off');
-    await sleep(100);
-  }
   state.info.frameIntervalMs = Number(frames.interval.toFixed(3));
   state.state = 'running';
   // One measured window: frames counted as the player counts them, and the decoders' counts over the same time.
