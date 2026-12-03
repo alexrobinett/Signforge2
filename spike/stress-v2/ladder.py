@@ -45,7 +45,8 @@ def score_text(r):
         return held + (" (" + ", ".join(f"{x['step']} throttled to {x['throttled']['fps']} fps" for x in slow) + ")" if slow else "")
     rate = f" (throttled to {slow[0]['throttled']['fps']} fps from {short(slow[0]['step'])})" if slow else ""
     if r.get("options", {}).get("all"):
-        return f"{sum(x['pass'] for x in results)}/{len(results)} held" + (f", score {short(r['score'])}{rate}" if r.get("score") is not None else "")
+        score = f", score {short(r['score'])}" if r.get("score") is not None else ""
+        return f"{sum(x['pass'] for x in results)}/{len(results)} held{score}{rate}"
     if r.get("score") is None:
         return "0"
     # Held every step up to the top: the box's capacity is at least that, not that.
