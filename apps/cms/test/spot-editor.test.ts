@@ -183,6 +183,13 @@ describe('copy shrunk to fit (#456)', () => {
     background: '#111827',
   };
 
+  /** A later Alert that adds a text field the one the spot is on does not have. */
+  const alertNext: TemplateManifest = {
+    ...alert,
+    version: '1.5.0',
+    fields: { ...alert.fields, issuer: { type: 'text', label: 'Issuer', default: 'Facilities', maxLength: 60 } },
+  };
+
   /** The API's answer to a publish that was made. */
   const PUBLISHED = {
     publish: { id: 'pub_1', revision: 1, screens: 1, previousId: null },
@@ -199,9 +206,10 @@ describe('copy shrunk to fit (#456)', () => {
     const queryClient = new QueryClient();
     let hear: (e: unknown) => void = () => {};
     vi.stubGlobal('window', { addEventListener: (_: string, f: (e: unknown) => void) => (hear = f) });
-    const store = createStore<SpotEditorSlice & PublishingSlice>()((set, get) => ({
+    const store = createStore<SpotEditorSlice & PublishingSlice & VersionMoveSlice>()((set, get) => ({
       ...createSpotEditorSlice(set as never, get as never, { router, queryClient } as never),
       ...createPublishingSlice(set as never, get as never, { router, queryClient } as never),
+      ...createVersionMoveSlice(set as never, get as never, { router, queryClient } as never),
       orgs: initialOrgs,
     }));
     const lunch: SpotView = {
@@ -215,17 +223,26 @@ describe('copy shrunk to fit (#456)', () => {
       bindings: {},
     };
     queryClient.setQueryData(spotKeys.one(ORG, lunch.id), lunch);
-    queryClient.setQueryData(templatesQuery(ORG).queryKey, { templates: [{ versions: [{ id: 'tv_alert', status: 'approved', manifest: alert }] }] } as never);
+    queryClient.setQueryData(templatesQuery(ORG).queryKey, {
+      templates: [
+        {
+          versions: [
+            { id: 'tv_alert', status: 'approved', manifest: alert },
+            { id: 'tv_alert_next', status: 'approved', manifest: alertNext },
+          ],
+        },
+      ],
+    } as never);
     const frame: Window = { postMessage: () => {} } as never;
     store.getState().attachStage({ frame, orgId: ORG, spotId: lunch.id, orientation: 'landscape' });
     const report = (fields: string[], scale: unknown) =>
       hear({ origin: 'http://cms.test', source: frame, data: { sfPreview: PREVIEW_PROTOCOL, type: 'fit', spot: lunch.id, fields, scale } });
-    const form = () => {
+    const form = (fields = alert.fields, draft = draftOf(lunch)) => {
       const el = createElement(FieldForm, {
         spotId: lunch.id,
-        fields: alert.fields,
-        shown: alert.fields,
-        draft: draftOf(lunch),
+        fields,
+        shown: fields,
+        draft,
         assets: [],
         onChange: () => {},
       });
@@ -308,6 +325,15 @@ describe('copy shrunk to fit (#456)', () => {
     expect(await done).toBe(true);
     expect(toasts.warning).toHaveBeenCalledTimes(1);
     expect(toasts.warning.mock.calls[0]?.[1]?.description).toMatch(/^Instructions at 42%\. It is published as it is/);
+  });
+
+  it('during a Version move, keeps a report on a field only the version moved to declares, and still drops a made-up one', () => {
+    const { store, lunch, report, form } = staged();
+    store.getState().pickSpotVersion(ORG, lunch.id, 'tv_alert_next');
+    const moved = store.getState().versionMove.moving[lunch.id]!.edit;
+    report(['issuer', 'made-up'], 0.42);
+    expect(store.getState().spotEditor.fits).toEqual({ [lunch.id]: { issuer: 0.42 } });
+    expect(form(alertNext.fields, moved)).toMatch(/id="field-issuer-fit"[^>]*>.*?This copy is shrunk to 42% to fit\. Shorten it\./);
   });
 });
 

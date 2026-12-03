@@ -368,7 +368,10 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
       const { spot, fit } = msg;
       const { orgId } = stage.target;
       const saved = 'spotId' in stage.target && stage.target.spotId === spot ? savedSpot(orgId, spot) : undefined;
-      const shownVersion = saved && (spotShown(get().spotEditor, orgId, saved) ?? draftOf(saved)).templateVersionId;
+      // During a Version move the stage draws the version moved to, as spotDraft does.
+      const moving = get().versionMove.moving[spot];
+      const shownVersion =
+        saved && ((moving?.orgId === orgId ? moving.edit : null) ?? spotShown(get().spotEditor, orgId, saved) ?? draftOf(saved)).templateVersionId;
       const fields = versionsById(queryClient.getQueryData(templatesQuery(orgId).queryKey)?.templates ?? []).get(shownVersion ?? '')?.manifest.fields ?? {};
       const known = fit.fields.filter((f) => Object.hasOwn(fields, f));
       if (known.length) editor((x) => ({ ...x, fits: { ...x.fits, [spot]: { ...x.fits[spot], ...Object.fromEntries(known.map((f) => [f, fit.scale])) } } }));
