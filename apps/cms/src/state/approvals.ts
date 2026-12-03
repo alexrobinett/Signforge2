@@ -102,7 +102,8 @@ export const createApprovalsSlice: SliceCreator<ApprovalsSlice> = (set, get, { q
     if (e.origin !== location.origin) return;
     const found = [...links].find(([, t]) => t.frame === e.source);
     const msg = found && playerMessage(e.data);
-    if (!found || !msg) return;
+    // A fit report is the spot editor's to warn on (#456), not an approval's.
+    if (!found || !msg || msg.type === 'fit') return;
     const [key, t] = found;
     if (msg.type === 'listening') void play(key, t);
     else stage(key, msg.type === 'playing' ? { playing: true, error: null } : { playing: false, error: msg.message });

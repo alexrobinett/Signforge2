@@ -103,6 +103,11 @@ interface SpotEditorState {
   playingSpot: string | null;
   /** What the player last said went wrong, or null once it plays. */
   stageError: string | null;
+  /**
+   * By spot, each field's scale as its template last reported it on the stage (#456): a field below FIT_FLOOR is warned
+   * on, and so is a publish of the spot. Dropped when the stage draws another template version, which may not report.
+   */
+  fits: Record<string, Record<string, number>>;
   /** The room the stage has on the page, for scaling the screen to fit; null until measured. */
   stageBox: { w: number; h: number } | null;
   newSpot: NewSpotDraft;
@@ -192,6 +197,7 @@ const initial: SpotEditorState = {
   playing: false,
   playingSpot: null,
   stageError: null,
+  fits: {},
   stageBox: null,
   newSpot: newSpotDraft(),
   checks: {},
@@ -330,8 +336,17 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
       return;
     }
     t.frame.postMessage({ sfPreview: PREVIEW_PROTOCOL, type: 'draft', manifest: result.manifest, data: result.data ?? [] }, location.origin);
-    stage.drawn = result.version?.id ?? null;
-    editor((x) => ({ ...x, holding: false, refusals: [], holdingVersion: null }));
+    const drawn = result.version?.id ?? null;
+    // Another version's template may report other fields, or none: what the last one said no longer holds.
+    const redrawn = 'spotId' in t && drawn !== stage.drawn ? t.spotId : null;
+    stage.drawn = drawn;
+    editor((x) => ({
+      ...x,
+      holding: false,
+      refusals: [],
+      holdingVersion: null,
+      fits: Object.fromEntries(Object.entries(x.fits).filter(([spot]) => spot !== redrawn)),
+    }));
   }
 
   const stage: StageLink = { target: null, listening: null, seq: 0, inView: true, owed: false, drawn: null };
@@ -347,6 +362,10 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
     // Out of view the player cannot draw: not the draft's fault, so drawn again when the stage is seen.
     else if (msg?.type === 'error' && !stage.inView) stage.owed = true;
     else if (msg?.type === 'error') editor((x) => ({ ...x, stageError: msg.message }));
+    else if (msg?.type === 'fit') {
+      const { spot, fit } = msg;
+      editor((x) => ({ ...x, fits: { ...x.fits, [spot]: { ...x.fits[spot], ...Object.fromEntries(fit.fields.map((f) => [f, fit.scale])) } } }));
+    }
   };
 
   const later = (which: 'stage', ms: number, run: () => Promise<void>) => {

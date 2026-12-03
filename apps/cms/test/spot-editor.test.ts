@@ -13,6 +13,7 @@ import type { AssetView } from '../src/lib/assets';
 import type { SpotView } from '../src/lib/spots';
 import { assetsQuery, dataSourceKeys, spotKeys, spotPreviewQuery, templatesQuery } from '../src/queries/spots';
 import { saveWord } from '../src/components/editor';
+import { FieldForm } from '../src/components/spots/field-form';
 import { SourceSection } from '../src/components/spots/source-section';
 import { StoreProvider } from '../src/state/provider';
 import { getDataSource } from '../src/server/spots.functions';
@@ -39,7 +40,7 @@ vi.mock('~/server/assets.functions', () => ({ getAssets: vi.fn() }));
 vi.mock('~/server/playlists.functions', () => ({ getPlaylists: vi.fn(), getPlaylist: vi.fn() }));
 vi.mock('~/server/schedule.functions', () => ({ getSchedule: vi.fn() }));
 vi.mock('~/server/screens.functions', () => ({ getScreens: vi.fn(), getScreenStatus: vi.fn(), getLabelKeys: vi.fn() }));
-const toasts = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+const toasts = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }));
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), toasts) }));
 
 const ORG = 'org_1';
@@ -164,6 +165,82 @@ describe('a save on its way (#150)', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(calls).toMatchObject([{ name: 'save_spot', input: { spotId: 'spt_a', name: 'A, renamed', ifVersion: 4 } }]);
     expect(store.getState().spotEditor.drafts.spt_a?.edit.name).toBe('A, renamed');
+  });
+});
+
+describe('copy shrunk to fit (#456)', () => {
+  const alert: TemplateManifest = {
+    id: 'alert',
+    version: '1.4.0',
+    name: 'Alert',
+    fields: {
+      headline: { type: 'text', label: 'Headline', default: 'Evacuate', maxLength: 40 },
+      instructions: { type: 'text', label: 'Instructions', default: 'Use the stairs.', maxLength: 240 },
+    },
+    duration: { defaultMs: 60000, minMs: 10000, maxMs: 3600000 },
+    orientations: ['landscape'],
+    uses: [],
+    background: '#111827',
+  };
+
+  it('warns on a field its template reports below 0.6 until a later report clears it, and Publish warns, naming the spot and field, then publishes', async () => {
+    const queryClient = new QueryClient();
+    let hear: (e: unknown) => void = () => {};
+    vi.stubGlobal('window', { addEventListener: (_: string, f: (e: unknown) => void) => (hear = f) });
+    const store = createStore<SpotEditorSlice & PublishingSlice>()((set, get) => ({
+      ...createSpotEditorSlice(set as never, get as never, { router, queryClient } as never),
+      ...createPublishingSlice(set as never, get as never, { router, queryClient } as never),
+      orgs: initialOrgs,
+    }));
+    const lunch: SpotView = {
+      ...spot('spt_alert', 3),
+      name: 'Fire drill',
+      kind: 'template',
+      url: null,
+      templateVersionId: 'tv_alert',
+      data: {},
+      assets: {},
+      bindings: {},
+    };
+    queryClient.setQueryData(spotKeys.one(ORG, lunch.id), lunch);
+    queryClient.setQueryData(templatesQuery(ORG).queryKey, { templates: [{ versions: [{ id: 'tv_alert', status: 'approved', manifest: alert }] }] } as never);
+    const frame: Window = { postMessage: () => {} } as never;
+    store.getState().attachStage({ frame, orgId: ORG, spotId: lunch.id, orientation: 'landscape' });
+    const report = (fields: string[], scale: unknown) =>
+      hear({ origin: 'http://cms.test', source: frame, data: { sfPreview: PREVIEW_PROTOCOL, type: 'fit', spot: lunch.id, fields, scale } });
+    const form = () => {
+      const el = createElement(FieldForm, {
+        spotId: lunch.id,
+        fields: alert.fields,
+        shown: alert.fields,
+        draft: draftOf(lunch),
+        assets: [],
+        onChange: () => {},
+      });
+      // A server render reads a store's initial state: the form is drawn from one that starts as the store is now.
+      const provider: ComponentProps<typeof StoreProvider> = { store: createStore(() => store.getState()) as never, children: el };
+      return renderToStaticMarkup(createElement(StoreProvider, provider));
+    };
+    const warning = (field: string) => new RegExp(`id="field-${field}-fit"[^>]*>.*?This copy is shrunk to (\\d+)% to fit\\. Shorten it\\.`).exec(form())?.[1];
+
+    report(['headline', 'instructions'], 0.42);
+    expect([warning('headline'), warning('instructions')]).toEqual(['42', '42']);
+    expect(form()).toMatch(/aria-describedby="field-instructions-fit"/);
+    // A report that does not read changes nothing; a later one for a field replaces its earlier one.
+    report(['instructions'], 3);
+    report(['headline'], 1);
+    expect([warning('headline'), warning('instructions')]).toEqual([undefined, '42']);
+    report(['instructions'], 0.6);
+    expect(warning('instructions')).toBeUndefined();
+
+    report(['instructions'], 0.42);
+    void store.getState().publishSpot(ORG, lunch.id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(toasts.warning).toHaveBeenCalledWith(
+      'Fire drill has copy shrunk to fit',
+      expect.objectContaining({ description: expect.stringMatching(/^Instructions at 42%\. It is published as it is/) }),
+    );
+    expect(calls).toEqual([{ name: 'publish', input: { drafts: [{ kind: 'spot', id: lunch.id, version: 3 }] } }]);
   });
 });
 

@@ -20,6 +20,7 @@ import type { ScheduleEntryView } from '~/lib/schedule';
 import { versionName } from '~/lib/publishes';
 import { sampleWords, type SpotView, versionsById } from '~/lib/spots';
 import { orgOnScreen } from '~/lib/live';
+import { FIT_FLOOR } from '~/lib/preview';
 import { callTool, isConflict, isStale, Refusal, sampleAcks, sampleTextOf, toolMessage, type SampleSpot } from '~/lib/tools';
 import { overviewKey } from '~/lib/overview';
 import { playlistKeys, playlistQuery, playlistsQuery } from '~/queries/playlists';
@@ -620,6 +621,17 @@ export const createPublishingSlice: SliceCreator<PublishingSlice> = (set, get, {
         toast.error('Not published', { description: 'Save the draft first: fix what is marked, then publish.' });
         return false;
       }
+      // Warned, never held back (#456, owner decision): the author may mean it, and an alert must go out.
+      const labels =
+        spot.kind === 'template'
+          ? versionsById(queryClient.getQueryData(templatesQuery(orgId).queryKey)?.templates ?? []).get(spot.templateVersionId ?? '')?.manifest.fields
+          : undefined;
+      const shrunk = Object.entries(get().spotEditor.fits[spotId] ?? {}).filter(([, scale]) => scale < FIT_FLOOR);
+      if (shrunk.length)
+        toast.warning(`${spot.name} has copy shrunk to fit`, {
+          description: `${shrunk.map(([field, scale]) => `${labels?.[field]?.label ?? field} at ${Math.round(scale * 100)}%`).join(', ')}. It is published as it is; shorten it to show it at full size.`,
+          duration: 10_000,
+        });
       return publish(orgId, [{ kind: 'spot', id: spot.id, version: spot.version }]);
     },
 

@@ -20,7 +20,7 @@ vi.mock('~/lib/live', async (real) => ({ ...(await real<typeof import('../src/li
  */
 function formHtml(props: Omit<ComponentProps<typeof FieldForm>, 'spotId' | 'onChange'>, checks?: { touched: string[]; all: boolean }) {
   const store = createStore(() => ({
-    spotEditor: { picking: null, checks: checks ? { s1: checks } : {} },
+    spotEditor: { picking: null, checks: checks ? { s1: checks } : {}, fits: {} },
     assets: { pickerQuery: '' },
     pickImageFor: () => {},
     searchPicker: () => {},
