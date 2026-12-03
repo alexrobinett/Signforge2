@@ -165,7 +165,7 @@ function viewReads(assets: AssetView[], versions: Map<string, TemplateVersionVie
 }
 
 /** The editor's draft over the saved spot; with `live` false, unbound, so the player shows the fallback. */
-const editedDraft = (spot: SpotView, draft: SpotDraft, live: boolean): SavedDraft => ({
+const editedDraft = (spot: Pick<SpotView, 'id' | 'name' | 'kind'>, draft: SpotDraft, live: boolean): SavedDraft => ({
   ...spot,
   name: draft.name || spot.name,
   templateVersionId: draft.templateVersionId,
@@ -197,7 +197,8 @@ const stageProbe = (preview: SpotPreview['preview'], timezone: string | null, or
  * it cannot be a spot at all (an image still being checked), so no field of it is at fault.
  */
 export function compilePreview(opts: {
-  spot: SpotView;
+  /** Only which spot it is: a template version's preview (src/state/templates.ts) has no saved spot. */
+  spot: Pick<SpotView, 'id' | 'name' | 'kind'>;
   draft: SpotDraft;
   versions: Map<string, TemplateVersionView>;
   preview: SpotPreview['preview'];
