@@ -33,6 +33,9 @@
  * - For every typed row, the guard warns exactly when the key is a known, non-system key, the value is not empty, and
  *   no other screen has the value folded; the screen's own saved value does not count for it.
  *
+ * The first two laws' row rules (key order, a half-filled row left out, the later of two rows on one key, the problems
+ * a row can have) come from src/lib/labels.ts's comments alone: new laws, for the owner to approve.
+ *
  * The model reads only the history. The driver opens the editor on `labelRows(saved)` and applies the history's
  * edits to those rows, as a person typing; the model applies the same edits to its own rows in key order.
  *
@@ -44,9 +47,6 @@ import fc from 'fast-check';
 import { acrossWords, labelChange, labelProblems, labelRows, labelsAcross, labelsReady, lonelyValue, type LabelKey, type LabelRow } from '../src/lib/labels';
 import { fold } from './editors-labels-model';
 import { checkAt, replaced, seen } from './editors-shell-model';
-
-// `test` runs the random campaign at a pinned seed, so a run is repeatable; a nightly run sets ORACLE_SEED itself.
-process.env.ORACLE_SEED ??= '20261204';
 
 const KEYS = ['region', 'store', 'note'];
 const VALUES = ['north', 'North', 'south', '0142', 'x'];
@@ -297,7 +297,10 @@ const histories = {
   constructed,
 };
 const SOURCE =
-  'src/lib/labels.ts comments (labelRows, labelsOf, labelProblems and review of #597, labelChange, lonelyValue, labelsAcross, acrossWords); #185 (Labels section and Edit, bulk Labels… "region: north (6), south (2), none (4)", typo guard); packages/compiler/src/selector.ts (values fold trimmed and lowercased)';
+  'src/lib/labels.ts comments (labelRows, labelsOf, labelProblems and review of #597, labelChange, lonelyValue, labelsAcross, acrossWords); #185 (Labels section and Edit, bulk Labels… "region: north (6), south (2), none (4)", typo guard); packages/compiler/src/selector.ts (values fold trimmed and lowercased); packages/tools/README.md "Labels" (update_screen_labels is a merge; list_label_keys shows a value as most screens spell it)';
+/** The laws whose rules come from src/lib/labels.ts's comments alone, beside #185's merge: for the owner to approve. */
+const NEW_LAW =
+  'New law, owner approves: the rows’ rules (key order, a half-filled row left out, the later of two rows on one key) come from src/lib/labels.ts’s comments alone.';
 const LIMITS =
   'Small pools of keys and values. The guard’s keys list is built from the org as list_label_keys counts it. Problems are compared by kind, not by their words.';
 const common = { histories, model, reached, driver };
@@ -308,7 +311,7 @@ oracleProperty({
   law: {
     statement:
       'For every saved labels and every editing of their rows, the editor opens on one row per label in key order, and the change it would save turns the saved labels into what the rows hold, setting only labels that are new or another and removing only labels the rows no longer hold; it is null exactly when they already are.',
-    authority: SOURCE,
+    authority: `${NEW_LAW} ${SOURCE}`,
     limits: LIMITS,
   },
   check: (_h, trace, o: Owed) =>
@@ -332,7 +335,7 @@ oracleProperty({
   law: {
     statement:
       'For every rows, a row has a problem exactly when it has a key but no value, a value but no key, or a key an earlier row has once lowercased; the editor is ready exactly when none has one.',
-    authority: SOURCE,
+    authority: `${NEW_LAW} ${SOURCE}`,
     limits: LIMITS,
   },
   check: checkAt<Owed>('problems', 'a row says why it cannot be saved'),

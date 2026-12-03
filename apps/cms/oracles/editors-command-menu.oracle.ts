@@ -1,13 +1,12 @@
 /**
  * This oracle owns what ⌘K finds and offers (src/lib/command-menu.ts): the screens and groups a search lists, in
- * order; when the agent's row goes first; which item stays selected; and what a found screen or group offers. It is
- * checked on what `foundValues`, `asksFirst` with `askEntry`, `selectedItem` and `targetActions` return.
+ * order; when the agent's row goes first; and what a found screen or group offers. It is checked on what
+ * `foundValues`, `asksFirst` with `askEntry`, and `targetActions` return.
  *
  * ```ts
  * foundValues('0157', screens, groups)  // → the 0157 screens by name, then the groups named 0157: "Screen 2" before "Screen 10"
  * asksFirst('why are two screens behind', names)  // → true: a sentence, and no name is or starts with it
- * asksFirst('Lobby', names)             // → false: one word finds, never asks
- * selectedItem(selection, found, moved) // → the member's own pick stays; cmdk's pick among other results gives way to the first found
+ * asksFirst('why broken?', names)       // → false: two words find, never ask
  * targetActions({ kind: 'screen', screen }, tools, checked)  // → Open, and what the role and the screen allow
  * ```
  *
@@ -15,63 +14,68 @@
  * sorted as text, `0` comes before `1` and the id never matters.
  *
  * Two parts decide a search. The match: every word of the search is in the screen's name or one of its groups'
- * names, in any case. The order: names as people read them (numbers by value, case ignored), then ids.
+ * names, in any case. The order: names as people read them in English (numbers by value, case ignored), then ids.
  *
  * The laws, from #180 ("Typing 0157 lists the 0157 screens", "Search covers names and group names", "Sort screens by
- * name everywhere"), src/lib/targets.ts (`matchesQuery`, `byName`: "Screen 2" before "Screen 10", "then by id, so a
- * tie reads the same every time"), #270 and the comments of `readsAsSentence` and `asksFirst` (a sentence asks; "a
- * five-word screen name is found, not asked about"; review of #406), `selectedItem`'s comment, and `targetActions`'
- * comment with #181 and #253:
+ * name everywhere"), src/lib/targets.ts (`matchesQuery`; `byName`, "then by id, so a tie reads the same every time"),
+ * #270 ("When what is typed in ⌘K reads as a sentence, 'Ask agent: <sentence>' becomes the first row"; "A query of one
+ * or two words still ranks pages, records and tools first") with `asksFirst`'s comment ("a five-word screen name is
+ * found, not asked about"; review of #406), `targetActions`' comment with #181 and #253, and the owner's decisions in
+ * apps/cms/README.md, "Decided rules" (one name order, whatever the locale; one or two words never ask first; a found
+ * screen's actions each act on it, in no promised order):
  *
  * - For every search over screens and groups, ⌘K lists the screens a search matches, then the groups whose name it
  *   matches, each in name order as people read it and then by id; a blank search lists nothing.
- * - For every typed text and listed names, the agent's row goes first exactly when the text reads as a sentence and
- *   no listed name is it or starts with it; the row asks the text, trimmed.
- * - For every selection, the selected item is the member's own pick when they moved to it, cmdk's pick when it was
- *   made among the items found now, and otherwise the first found, else the pick, else nothing.
+ * - For every typed text and listed names, the agent's row goes first exactly when the text is three words or more,
+ *   ending with `?` or starting with a question or a request word, and no listed name is it or starts with it; the
+ *   row asks the text, trimmed.
  * - For every found screen and role, Open is always offered; Play a playlist here needs save_schedule_entry, Take
  *   over needs start_takeover and publish, Identify needs screen_command and a read since the menu opened, Restart
  *   needs that and a screen that can be reached; a revoked screen offers only Open; a group offers only its screens;
  *   each action is for the screen or group it was offered on.
  *
  * The model works from the history alone. Names come from a pool that holds numbers of different lengths, leading
- * zeros and case; typed texts come from the comments' own examples, each marked as a sentence or not by its source.
+ * zeros and case; a typed text is built from words whose part the model knows: a first word that asks or does not,
+ * more words, a `?` or none.
  *
- * Limits. Names are ASCII letters, digits, spaces and `-`, where reading order is plain. Typed texts are the
- * sources' examples and their neighbours: a two-word text ending in `?` is not in the pool. The order of a screen's
- * actions is not checked.
+ * Limits. Names are ASCII letters, digits, spaces and `-`. The order of a screen's actions is not checked: it is not
+ * a promise.
  */
 import { oracleProperty } from '@tanstack/oracles';
 import fc from 'fast-check';
-import { askEntry, asksFirst, foundValues, selectedItem, targetActions, type ToolListing } from '../src/lib/command-menu';
+import { askEntry, asksFirst, foundValues, targetActions, type ToolListing } from '../src/lib/command-menu';
 import type { GroupView, ScreenView } from '../src/lib/screen-types';
 import { screenView } from './editors-labels-model';
 import { checkAt, replaced } from './editors-shell-model';
 
-// `test` runs the random campaign at a pinned seed, so a run is repeatable; a nightly run sets ORACLE_SEED itself.
-process.env.ORACLE_SEED ??= '20261204';
-
-const NAMES = ['Screen 2', 'Screen 10', 'screen 3', '0157 Drive-thru L', '0157 Lobby', 'Deli', 'deli 2', 'Front 01', 'Front 1', 'Front-1'];
-const GROUP_NAMES = ['North', 'Front of house', 'Drive-thrus 10', 'Drive-thrus 9', '0157'];
-const SEARCHES = ['', '  ', '0157', 'front', 'FRONT 1', 'screen', 'deli 2', 'drive', 'thrus 9', 'x', 'house 0157', 'north screen'];
-/**
- * Typed texts with whether their source says they read as a sentence: the comment's own examples ("why are two
- * screens behind", "show me what plays" ask; "pair a screen", "take over Bayside now" do not), a question of three
- * words or more, and one word with or without `?`.
- */
-const TYPED: [text: string, sentence: boolean][] = [
-  ['why are two screens behind', true],
-  ['show me what plays', true],
-  ['what plays now', true],
-  ['  Which screens went quiet today?  ', true],
-  ['is the lobby screen on?', true],
-  ['pair a screen', false],
-  ['take over Bayside now', false],
-  ['0157', false],
-  ['Lobby', false],
-  ['why?', false],
-  ['why', false],
+/** Names, with pairs some locales order otherwise (Danish puts `Aarhus` last, Czech `Check` after `Deli`, Turkish `Info` before `index`). */
+const NAMES = [
+  'Screen 2',
+  'Screen 10',
+  'screen 3',
+  '0157 Drive-thru L',
+  '0157 Lobby',
+  'Deli',
+  'deli 2',
+  'Front 01',
+  'Front 1',
+  'Front-1',
+  'Aarhus',
+  'Berlin',
+  'Check',
+  'Info',
+  'index',
 ];
+const GROUP_NAMES = ['North', 'Front of house', 'Drive-thrus 10', 'Drive-thrus 9', '0157'];
+const SEARCHES = ['', '  ', 'i', 'e', '0157', 'front', 'FRONT 1', 'screen', 'deli 2', 'drive', 'thrus 9', 'x', 'house 0157', 'north screen'];
+/**
+ * What is typed: a first word, more words, maybe a `?`, maybe spaces around. A first word either asks (a question or
+ * a request word, as "why are two screens behind" and "show me what plays" start) or does not (a command, a name, a
+ * number); the rest never decides.
+ */
+const ASKS = ['why', 'what', 'Which', 'is', 'show', 'tell'];
+const FINDS = ['pair', 'take', 'Lobby', '0157', 'screens', 'Bayside'];
+const MORE = ['are', 'two', 'screens', 'behind', 'me', 'now', 'over', 'the', 'lobby'];
 const TOOLS = ['save_schedule_entry', 'start_takeover', 'publish', 'screen_command'];
 const state = (kind: ScreenView['state']['kind'], reason: ScreenView['state']['reason'] = null): ScreenView['state'] => ({
   kind,
@@ -90,10 +94,15 @@ const historyArb = fc.record({
   }),
   groups: fc.uniqueArray(fc.nat(GROUP_NAMES.length - 1), { maxLength: 3 }),
   search: fc.constantFrom(...SEARCHES),
-  typed: fc.nat(TYPED.length - 1),
+  typed: fc.record({
+    asks: fc.boolean(),
+    first: fc.nat(ASKS.length - 1),
+    more: fc.array(fc.nat(MORE.length - 1), { maxLength: 4 }),
+    question: fc.boolean(),
+    padded: fc.boolean(),
+  }),
   /** Names listed beside the found screens: none, the typed text's start, or another. */
   listed: fc.constantFrom('none', 'starts', 'other'),
-  selection: fc.record({ pick: fc.option(fc.nat(5)), amongNow: fc.boolean(), moved: fc.boolean() }),
   target: fc.record({ group: fc.boolean(), tools: fc.subarray(TOOLS), checked: fc.boolean(), revoked: fc.boolean(), state: fc.nat(STATES.length - 1) }),
 });
 type History = typeof historyArb extends fc.Arbitrary<infer H> ? H : never;
@@ -146,19 +155,21 @@ function found(h: History): string[] {
   ];
 }
 
-const typedOf = (h: History) => TYPED[h.typed] ?? ['', false];
+/**
+ * The text typed, and whether #270 has it ask the agent first: three words or more that end with `?` or start by
+ * asking (the owner's decision: one or two words never do, a trailing `?` or not).
+ */
+function typedOf(h: History): [text: string, sentence: boolean] {
+  const t = h.typed;
+  const words = [(t.asks ? ASKS : FINDS)[t.first] ?? '', ...t.more.map((m) => MORE[m] ?? '')];
+  const pad = t.padded ? '  ' : '';
+  return [`${pad}${words.join(' ')}${t.question ? '?' : ''}${pad}`, words.length >= 3 && (t.question || t.asks)];
+}
 /** The names listed beside the typed text: one that is the text's start, one that is not, or none. */
 const listedOf = (h: History) => {
   const text = typedOf(h)[0].trim();
   return h.listed === 'starts' ? [`${text} and more`.toUpperCase()] : h.listed === 'other' ? ['Kiosk'] : [];
 };
-
-/** The item the selection is, from the found items now. */
-function selected(h: History, now: string[]) {
-  const pick = h.selection.pick === null ? null : (now[h.selection.pick] ?? `screen:gone_${h.selection.pick}`);
-  if (pick !== null && (h.selection.moved || h.selection.amongNow)) return pick;
-  return now[0] ?? pick ?? '';
-}
 
 /** What a found screen or group offers, by kind. */
 function offered(h: History): string[] {
@@ -183,7 +194,6 @@ function model(h: History) {
   return {
     found: found(h),
     ask: { first, entry: { label: `Ask agent: ${text.trim()}`, question: text.trim(), id: first ? 'ask:typed' : 'ask:typed:last' } },
-    selected: selected(h, found(h)),
     offered: offered(h),
   };
 }
@@ -203,10 +213,6 @@ function driver(h: History, observe: (checkpoint: string, value: unknown) => voi
     const first = asksFirst(text, listedOf(h));
     const entry = askEntry(text, first);
     observe('ask', { first, entry: { label: entry.label, question: entry.kind === 'ask' ? entry.question : undefined, id: entry.id } });
-    // A pick the member made: one of the found items now, or one found by an earlier search ("gone").
-    const pick = h.selection.pick === null ? null : (now[h.selection.pick] ?? `screen:gone_${h.selection.pick}`);
-    const among = h.selection.amongNow ? JSON.stringify(now) : JSON.stringify(['screen:before']);
-    observe('selected', selectedItem(pick === null ? null : { value: pick, among }, now, h.selection.moved));
     const t = h.target;
     const screen: ScreenView = {
       ...screenView({ id: 'scr_t', name: 'Target', labels: {} }),
@@ -242,7 +248,7 @@ function reached(h: History): string[] {
     list.some((v) => v.startsWith('group:')) && list.some((v) => v.startsWith('screen:')) && 'screens and groups found',
     typedOf(h)[1] && h.listed === 'starts' && 'a sentence a name starts with',
     typedOf(h)[1] && h.listed !== 'starts' && 'a sentence asked first',
-    h.selection.pick !== null && !h.selection.moved && !h.selection.amongNow && list.length > 0 && 'cmdk’s pick gives way',
+    h.typed.more.length === 1 && h.typed.question && h.typed.asks && 'two words with ?',
     !h.target.group &&
       !h.target.revoked &&
       h.target.checked &&
@@ -284,18 +290,17 @@ const constructed = [
   {
     name: 'a sentence that is a screen’s name',
     enters: ['a sentence a name starts with'],
-    build: (g: History): History => ({ ...g, typed: 0, listed: 'starts' }),
+    build: (g: History): History => ({ ...g, typed: { asks: true, first: 0, more: [0, 1, 2, 3], question: false, padded: false }, listed: 'starts' }),
   },
-  { name: 'a question asked', enters: ['a sentence asked first'], build: (g: History): History => ({ ...g, typed: 2, listed: 'other' }) },
   {
-    name: 'a pick from an earlier search',
-    enters: ['cmdk’s pick gives way'],
-    build: (g: History): History => ({
-      ...g,
-      search: 'deli 2',
-      screens: [{ name: 'deli 2', groups: [] }],
-      selection: { pick: 3, amongNow: false, moved: false },
-    }),
+    name: 'a question asked',
+    enters: ['a sentence asked first'],
+    build: (g: History): History => ({ ...g, typed: { asks: false, first: 2, more: [3, 5], question: true, padded: true }, listed: 'other' }),
+  },
+  {
+    name: 'why now?',
+    enters: ['two words with ?'],
+    build: (g: History): History => ({ ...g, typed: { asks: true, first: 0, more: [5], question: true, padded: false }, listed: 'other' }),
   },
   {
     name: 'an unreachable screen, checked',
@@ -314,15 +319,14 @@ const histories = {
     'screens and groups found',
     'a sentence a name starts with',
     'a sentence asked first',
-    'cmdk’s pick gives way',
+    'two words with ?',
     'a screen that cannot restart',
   ],
   constructed,
 };
 const SOURCE =
-  '#180 (⌘K finds screens and groups; search covers names and group names; sort by name everywhere); src/lib/targets.ts matchesQuery and byName; #270 with readsAsSentence and asksFirst (review of #406); selectedItem comment; targetActions comment with #181 and #253';
-const LIMITS =
-  'Names are ASCII letters, digits, spaces and -. Typed texts are the sources’ examples; no two-word text ending in ?. The order of a screen’s actions is not checked.';
+  '#180 (⌘K finds screens and groups; search covers names and group names; sort by name everywhere); src/lib/targets.ts matchesQuery and byName; #270 (a sentence asks first; one or two words still find first) with asksFirst (review of #406); targetActions comment with #181 and #253; apps/cms/README.md "Decided rules" (one name order; one or two words never ask first; a screen’s actions each act on it, in no promised order)';
+const LIMITS = 'Names are ASCII letters, digits, spaces and -. The order of a screen’s actions is not checked.';
 const common = { histories, model, reached, driver };
 oracleProperty({
   ...common,
@@ -365,27 +369,6 @@ oracleProperty({
         first: true,
         entry: { label: 'Ask agent: why are two screens behind', question: 'why are two screens behind', id: 'ask:typed' },
       }),
-    },
-  ],
-});
-
-oracleProperty({
-  ...common,
-  owns: ['src/lib/command-menu.ts#selectedItem'],
-  id: 'command-menu.selection',
-  law: {
-    statement:
-      'For every selection, the selected item is the member’s own pick when they moved to it, cmdk’s pick when it was made among the items found now, and otherwise the first found, else the pick, else nothing.',
-    authority: SOURCE,
-    limits: LIMITS,
-  },
-  check: checkAt<Owed>('selected', 'a stale pick gives way to the first found'),
-  calibrations: [
-    {
-      name: 'a stale pick kept',
-      law: 'a stale pick gives way to the first found',
-      history: { constructed: 'a pick from an earlier search' },
-      corrupt: replaced('selected', 'screen:gone_3'),
     },
   ],
 });

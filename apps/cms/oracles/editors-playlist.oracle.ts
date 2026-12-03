@@ -20,13 +20,15 @@
  * last save returned as `ifVersion`; a server refuses any other version, so a save that builds on the wrong version
  * is lost.
  *
- * The laws, from the module comment of src/state/playlist-editor.ts ("Every edit… changes the draft here at once";
- * the save "waits a second after the last edit and sends the whole order with the version the editor opened with as
- * ifVersion"; "a draft waiting to be saved is sent before another playlist is edited"; "A removed spot can be put back
- * from the toast"), `unsaveable` ("no name, or a transition length a screen would refuse": 1 to 10,000 ms in the
- * contract's validate.ts), the comments on `removeSpotFromPlaylist`'s Undo ("Back at its place in the order as it is by then,
- * so what was done since stays; only while this playlist is open"), `moveSpotByButton` and `moved`, and
- * docs/research/cms-ux.md:
+ * The laws, from apps/cms/README.md (the playlist e2e: reorder with the move buttons by keyboard, "focus stays on the
+ * moved spot and its new place is announced"; "remove a spot and put it back from the toast"; an editor's edit saves
+ * itself a second after the last, `AUTOSAVE_MS`, #366), the module comment of src/state/playlist-editor.ts ("Every
+ * edit… changes the draft here at once"; the save "sends the whole order with the version the editor opened with as
+ * ifVersion"; "a draft waiting to be saved is sent before another playlist is edited"), `unsaveable` ("no name, or a
+ * transition length a screen would refuse": 1 to 10,000 ms in the contract's validate.ts). Three parts of the first law
+ * come from src/state/playlist-editor.ts's comments alone, so they are new laws for the owner to approve: an Undo
+ * after another playlist was edited does nothing ("only while this playlist is open"), an Undo past the end puts the
+ * spot last ("back at its place in the order as it is by then"), and the words a move and a remove say.
  *
  * - For every run of adds, removes, moves by drag, by button or by index, renames, transition changes, Undos, waits
  *   and Publishes on two playlists, each playlist shows its order, name and transition with every edit applied in
@@ -54,27 +56,14 @@ import { QueryClient } from '@tanstack/react-query';
 import fc from 'fast-check';
 import { vi } from 'vitest';
 import type { Transition } from '@signforge/contract';
-import type { PlaylistView } from '../src/lib/playlists';
 import { playlistQuery } from '../src/queries/playlists';
 import { createAppStore } from '../src/state/store';
 import { shown } from '../src/state/versioned-draft';
+import { playlistView } from '../test/store-kit';
+import { toasts } from '../test/toast-stub';
 import { checkAll, ORG, settle, shell } from './editors-shell-model';
 
-// The page's server functions and the tab's org header need a running app; the store reaches neither here.
-vi.mock('~/lib/tab-org', () => ({ tabOrgHeaders: async () => ({}) }));
-vi.mock('~/server/playlists.functions', () => ({ getPlaylists: vi.fn(), getPlaylist: vi.fn() }));
-vi.mock('~/server/spots.functions', () => ({ getBrandKits: vi.fn(), getSpot: vi.fn(), getSpotPreview: vi.fn(), getSpots: vi.fn(), getTemplates: vi.fn() }));
-vi.mock('~/server/assets.functions', () => ({ getAssets: vi.fn() }));
-// The Worker's bindings, which the store's server modules import and never reach here.
-vi.mock('cloudflare:workers', () => ({ env: {} }));
-/** The toasts sonner was asked for, with each Undo. */
-const toasts: { message: string; undo: () => void }[] = [];
-vi.mock('sonner', () => ({
-  toast: (message: string, opts: { action: { onClick: () => void } }) => toasts.push({ message, undo: opts.action.onClick }),
-}));
-
-// `test` runs the random campaign at a pinned seed, so a run is repeatable; a nightly run sets ORACLE_SEED itself.
-process.env.ORACLE_SEED ??= '20261204';
+vi.mock('sonner', () => import('../test/toast-stub'));
 
 const SPOTS = ['s1', 's2', 's3', 's4'];
 const PLAYLISTS = { a: 'pls_a', b: 'pls_b' } as const;
@@ -225,21 +214,6 @@ function model(h: History) {
   });
   return owed;
 }
-
-const playlistView = (id: string, version: number, spotIds: string[]): PlaylistView => ({
-  id,
-  name: id,
-  transition: { type: 'cut' },
-  spotIds,
-  version,
-  isDefault: false,
-  published: false,
-  draftChanged: true,
-  publishedSpotCount: 0,
-  publishedAt: null,
-  createdAt: 0,
-  updatedAt: 0,
-});
 
 async function driver(h: History, observe: (checkpoint: string, value: unknown) => void) {
   const clock = controlledClock();
@@ -403,7 +377,10 @@ const histories = {
   constructed,
 };
 const SOURCE =
-  'src/state/playlist-editor.ts module comment (edits change the draft at once; the save waits a second, sends the whole order with ifVersion; a waiting draft is sent before another playlist is edited; a removed spot can be put back from the toast), removeSpotFromPlaylist’s Undo comment, moveSpotByButton and moved; docs/research/cms-ux.md';
+  'apps/cms/README.md (the playlist e2e: reorder with the move buttons by keyboard, focus staying on the moved spot and its new place announced; remove a spot and put it back from the toast; an edit saves itself a second after the last, AUTOSAVE_MS, #366; a waiting edit is sent before the tab switches org); src/state/playlist-editor.ts module comment (edits change the draft at once; the save sends the whole order with ifVersion; a waiting draft is sent before another playlist is edited); packages/contract validate.ts (a transition of 1 to 10,000 ms)';
+/** The parts of the shown law whose only source is src/state/playlist-editor.ts: for the owner to approve. */
+const NEW_LAW =
+  'New law, owner approves: an Undo after another playlist was edited does nothing, an Undo past the end puts the spot last, and the words said (“name, position of count”, “Removed name”) come from src/state/playlist-editor.ts’s comments alone.';
 const LIMITS =
   'One org, two playlists, a server that answers at once and refuses only a stale ifVersion. Each toast’s Undo at most once. The stage, creating and deleting playlists, and Reload are not reached.';
 const common = { histories, resolve, model, reached, driver };
@@ -419,7 +396,7 @@ oracleProperty({
   law: {
     statement:
       'For every run of adds, removes, moves by drag, by button or by index, renames, transition changes, Undos, waits and Publishes on two playlists, each playlist shows its order, name and transition with every edit applied in turn, an Undo putting its spot back at its index, or at the end when the order is shorter, and doing nothing once another playlist was edited; a move by button says “name, position of count” and keeps focus on the button pressed, or the other one at an end; a remove says “Removed name”.',
-    authority: SOURCE,
+    authority: `${NEW_LAW} ${SOURCE}`,
     limits: LIMITS,
   },
   check: checkAll(['shown', 'said', 'focus'], 'each playlist shows its edits'),

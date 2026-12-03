@@ -19,46 +19,52 @@
  *
  * The laws, from #188 ("Download CSV writes `screen_id, name, <every label key…>`", "Merge ignores empty cells;
  * Replace makes empty cells remove the label", rows matched "by `screen_id`, else by exact name"), the module comment
- * in src/lib/label-csv.ts ("a download is read back by the same parser") and the review of #612 (the formula guard):
+ * in src/lib/label-csv.ts ("a download is read back by the same parser"), the review of #612 (the formula guard), and
+ * the owner's decisions in apps/cms/README.md, "Decided rules" (the key columns in code-unit order; one name order;
+ * `screen_id` is no label key, #802; a refused column said once):
  *
  * - For every set of screens, reading their download gives the columns `screen_id`, `name` and each key any screen
- *   has, and one row per screen, in order, with its id, its name and each key's value, empty where it has none.
+ *   has in code-unit order, and one row per screen, in order, with its id, its name and each key's value, empty where
+ *   it has none.
  * - For every two sets of labels on the same screens, importing the first's download onto the second refuses and
  *   skips nothing, and plans for each screen exactly the labels to add, change and remove (Replace) or add and change
- *   (Merge) that make its labels the file's; a screen whose labels already are the file's is not in the plan.
+ *   (Merge) that make its labels the file's; a screen whose labels already are the file's is not in the plan; the
+ *   plan's screens are in name order (English, numbers by value, case ignored), then by id.
  * - For every file a person writes, an import says a file it cannot read is unreadable; otherwise it finds each row's
- *   screen by `screen_id`, else by its trimmed name; skips, and says, a row whose screen it cannot find, whose name two
- *   screens have, or whose screen an earlier row found; reports every column and cell the tools would refuse; and,
- *   with nothing refused, plans the labels that make each screen the file's.
+ *   screen by the first `screen_id` column in any case, else by its trimmed name; skips, and says, a row whose screen
+ *   it cannot find, whose name two screens have, or whose screen an earlier row found; reports every column the tools
+ *   would refuse once (another `screen_id` column among them), and every cell they would refuse under a column they
+ *   take; and, with nothing refused, plans the labels that make each screen the file's.
  *
  * For the first two laws, the model works the file out from the screens alone: the keys are the union of their labels, a missing label is
  * an empty cell, and the plan is a key-by-key comparison of the file's cell with the screen's label. The driver calls
  * the real functions; the check compares the read cell by cell and the plan screen by screen.
  *
- * Limits. Key columns after `name`, and the plan's screens, are compared as sets: their order is not checked. A
- * download's labels are ones the tools accept. No label is keyed `screen_id`: such a screen's download repeats that
- * column and cannot be imported (#802). A hand-written file is imported into one org of four screens; its problems
- * and skipped rows are compared by what they name, not by their words.
+ * Limits. A download's labels are ones the tools accept. A hand-written file is imported into one org of four
+ * screens; its problems and skipped rows are compared by what they name, not by their words.
  */
 import { differs, oracleProperty, pass, type Verdict } from '@tanstack/oracles';
 import fc from 'fast-check';
 import { importPlan, labelsCsv, readLabelCsv } from '../src/lib/label-csv';
-import { keyArb, nameArb, screenView, valueArb } from './editors-labels-model';
+import { nameArb, nameOrder, notALabelKey, SYSTEM_KEYS, screenView, unit } from './editors-labels-model';
 import { seen } from './editors-shell-model';
-
-// `test` runs the random campaign at a pinned seed, so a run is repeatable; a nightly run sets ORACLE_SEED itself.
-process.env.ORACLE_SEED ??= '20261204';
 
 type Labels = Record<string, string>;
 
-/** Labels as pairs, without `screen_id` (#802). */
-const pairsArb = fc.array(
-  fc.tuple(
-    keyArb.filter((k) => k !== 'screen_id'),
-    valueArb,
-  ),
-  { maxLength: 4 },
-);
+/**
+ * A label key: the words the tests and docs use, a few that sit at the grammar's edges (one character, `.` and `-`
+ * inside, digits only), and short generated ones; never one the tools refuse.
+ */
+const keyArb = fc
+  .oneof(
+    fc.constantFrom('region', 'store', 'type', 'note', 'floor_2', 'a', 'x.y', 'drive-thru', '0142'),
+    fc.string({ unit: fc.constantFrom(...'abxyz019._-'), minLength: 1, maxLength: 6 }),
+  )
+  .filter((k) => !notALabelKey(k) && !SYSTEM_KEYS.includes(k));
+/** A label value as the tools store it: trimmed, 1 to 63 UTF-16 code units (at most 24 here), printable. */
+const valueArb = fc.string({ unit, minLength: 1, maxLength: 12 }).filter((v) => v.length > 0 && v === v.trim());
+/** Labels as pairs. */
+const pairsArb = fc.array(fc.tuple(keyArb, valueArb), { maxLength: 4 });
 /** Each screen's name, the labels its download is made of (`file`), and the labels it has when the file comes back (`now`, null for the same). */
 const screenArb = fc.record({ name: nameArb, file: pairsArb, now: fc.option(pairsArb) });
 const historyArb = fc.record({ screens: fc.array(screenArb, { maxLength: 5 }), mode: fc.constantFrom('merge' as const, 'replace' as const) });
@@ -74,7 +80,7 @@ const nowOf = (s: Screen): Labels => Object.fromEntries(s.now ?? s.file);
 /** The keys the download has columns for: every key any screen's labels have. */
 const fileKeys = (h: History) => [...new Set(h.screens.flatMap((s) => Object.keys(fileOf(s))))];
 
-/** A read file as the laws compare it: the first two columns in place, the key columns as a set, each row by column. */
+/** A read file as the laws compare it: its columns in order, each row by column. */
 function readShape(read: unknown) {
   if (typeof read !== 'object' || read === null || !('ok' in read) || read.ok !== true || !('columns' in read) || !('rows' in read)) return read;
   const columns: string[] = Array.isArray(read.columns) ? read.columns : [];
@@ -82,19 +88,19 @@ function readShape(read: unknown) {
   return {
     ok: true,
     lead: columns.slice(0, 2),
-    keys: columns.slice(2).toSorted(),
+    keys: columns.slice(2),
     rows: rows.map((r) => Object.fromEntries(columns.map((c, i) => [c, r[i]]))),
     rowAt: 'rowAt' in read ? read.rowAt : undefined,
   };
 }
 
-/** The download read back, as the model owes it: every screen's row, each key's cell its value or empty. */
+/** The download read back, as the model owes it: the keys in code-unit order, every screen's row, each key's cell its value or empty. */
 function readOwed(h: History) {
-  const keys = fileKeys(h);
+  const keys = fileKeys(h).toSorted();
   return {
     ok: true,
     lead: ['screen_id', 'name'],
-    keys: keys.toSorted(),
+    keys,
     rows: h.screens.map((s, i) => ({ screen_id: idOf(i), name: s.name, ...Object.fromEntries(keys.map((k) => [k, fileOf(s)[k] ?? ''])) })),
     // Each row's number as a spreadsheet shows the file: the header is row 1, a quoted line break is no new row.
     rowAt: h.screens.map((_, i) => i + 2),
@@ -111,7 +117,7 @@ interface Change {
   remove: string[];
 }
 
-/** A plan as the laws compare it: each change by screen id. */
+/** A plan as the laws compare it: each change by screen id, and the screens in the plan's order. */
 function planShape(plan: ReturnType<typeof importPlan>) {
   const changes: Record<string, Change> = {};
   for (const c of plan.changes)
@@ -123,7 +129,7 @@ function planShape(plan: ReturnType<typeof importPlan>) {
       set: c.set,
       remove: c.remove.toSorted(),
     };
-  return { changes, problems: plan.problems, skipped: plan.skipped };
+  return { changes, order: plan.changes.map((c) => c.screenId), problems: plan.problems, skipped: plan.skipped };
 }
 
 /**
@@ -156,7 +162,8 @@ function planOwed(h: History) {
     if (c.added.length || c.changed.length || c.removed.length)
       changes[idOf(i)] = { ...c, added: c.added.toSorted(), changed: c.changed.toSorted(), removed: c.removed.toSorted(), remove: c.remove.toSorted() };
   });
-  return { changes, problems: [], skipped: [] };
+  const order = Object.keys(changes).toSorted((a, b) => nameOrder(changes[a]?.name ?? '', changes[b]?.name ?? '') || (a < b ? -1 : 1));
+  return { changes, order, problems: [], skipped: [] };
 }
 
 /** The download of the screens' `file` labels, read back. */
@@ -198,11 +205,12 @@ function reached(h: History): string[] {
     cells.some((c) => /[^\x20-\x7e]/.test(c)) && 'non-ASCII cell',
     h.screens.some((s) => keys.some((k) => has(s, k) && nowOf(s)[k] !== undefined && nowOf(s)[k] !== fileOf(s)[k])) && 'changed label',
     h.screens.some((s) => keys.some((k) => !has(s, k) && nowOf(s)[k] !== undefined)) && 'empty cell over a label',
+    planOwed(h).order.length > 1 && 'two screens planned',
   ];
   return states.filter((x) => typeof x === 'string');
 }
 
-const STATES = ['formula-led cell', 'quoted cell', 'empty cell', 'non-ASCII cell', 'changed label', 'empty cell over a label'];
+const STATES = ['formula-led cell', 'quoted cell', 'empty cell', 'non-ASCII cell', 'changed label', 'empty cell over a label', 'two screens planned'];
 
 /** The generated history with `extra` screens first, cut to the grammar's five screens. */
 const lead =
@@ -252,20 +260,24 @@ const constructed = [
     enters: ['empty cell', 'empty cell over a label'],
     build: lead({ name: 'One', file: [['region', 'north']], now: null }, { name: 'Two', file: [], now: [['region', 'south']] }),
   },
+  {
+    name: 'Screen 10 and screen 2, both changed',
+    enters: ['two screens planned'],
+    build: lead({ name: 'Screen 10', file: [['region', 'north']], now: [] }, { name: 'screen 2', file: [['region', 'south']], now: [] }),
+  },
 ] satisfies { name: string; enters: string[]; build: (g: History) => History }[];
 
 const histories = { arbitrary: historyArb, runs: 200, fixedSeeds: [20261203], states: STATES, constructed };
 
 const AUTHORITY =
-  '#188 (Download CSV writes `screen_id, name, <every label key…>`; Merge ignores empty cells, Replace makes empty cells remove the label; rows match by screen_id); src/lib/label-csv.ts module comment ("a download is read back by the same parser") and `cell` (the formula guard, review of #612); packages/tools/src/fields.ts `labelKey` and `labelValue` (the labels a screen can have)';
-const LIMITS =
-  'Rows are matched by screen_id, not name. Key columns after name, and the plan’s screens, are compared as sets. Labels are ones the tools accept; no label is keyed screen_id (#802).';
+  '#188 (Download CSV writes `screen_id, name, <every label key…>`; Merge ignores empty cells, Replace makes empty cells remove the label; rows match by screen_id); src/lib/label-csv.ts module comment ("a download is read back by the same parser") and `cell` (the formula guard, review of #612); packages/tools/README.md "Labels" and src/fields.ts `labelKey` and `labelValue` (the labels a screen can have); apps/cms/README.md "Decided rules" (key columns in code-unit order, one name order, screen_id is no label key, #802)';
+const LIMITS = 'Rows are matched by screen_id, not name. Labels are ones the tools accept.';
 
 oracleProperty({
   id: 'label-csv.download-reads-back',
   law: {
     statement:
-      'For every set of screens, reading their download gives the columns screen_id, name and each key any screen has, and one row per screen, in order, with its id, its name and each key’s value, empty where it has none.',
+      'For every set of screens, reading their download gives the columns screen_id, name and each key any screen has in code-unit order, and one row per screen, in order, with its id, its name and each key’s value, empty where it has none.',
     authority: AUTHORITY,
     limits: LIMITS,
   },
@@ -293,7 +305,7 @@ oracleProperty({
   id: 'label-csv.import-of-a-download',
   law: {
     statement:
-      'For every two sets of labels on the same screens, importing the first’s download onto the second refuses and skips nothing, and plans for each screen exactly the labels to add, change and remove (Replace) or add and change (Merge) that make its labels the file’s; a screen whose labels already are the file’s is not in the plan.',
+      'For every two sets of labels on the same screens, importing the first’s download onto the second refuses and skips nothing, and plans for each screen exactly the labels to add, change and remove (Replace) or add and change (Merge) that make its labels the file’s; a screen whose labels already are the file’s is not in the plan; the plan’s screens are in name order (English, numbers by value, case ignored), then by id.',
     authority: AUTHORITY,
     limits: LIMITS,
   },
@@ -321,15 +333,16 @@ oracleProperty({
 /*
  * A file a person wrote: the third law. The org has four screens, two of them named `Till` and one named ` Edge `
  * with spaces at its edges. A file has a `screen_id` column, a `name` column, both or neither, headed as a person
- * might type them (` Screen_ID `, `NAME`), and label columns from a pool that holds a system key (`orientation`), a
- * reserved one (`sf.x`), one that is not a key (`bad key`) and two that are one key once lowercased (`region`,
- * `REGION`). Each row names a screen by an id (one of the four, or one no screen has) and a name (unique, shared,
- * spaced, unknown or empty), with cells that are valid, padded, empty, blank, too long or hold a control character.
+ * might type them (` Screen_ID `, `NAME`), maybe a last `SCREEN_ID` column too, and label columns from a pool that
+ * holds a system key (`orientation`), a reserved one (`sf.x`), one that is not a key (`bad key`) and two that are one
+ * key once lowercased (`region`, `REGION`). Each row names a screen by an id (one of the four, or one no screen has)
+ * and a name (unique, shared, spaced, unknown or empty), with cells that are valid, padded, empty, blank, too long or
+ * hold a character that is not printable (a C0 or C1 control, a line separator, a lone surrogate).
  *
  * The model follows #188 and the comments of `importPlan`: a row finds its screen by `screen_id`, else by exact name
  * (trimmed, as a cell is); a name two screens have, a screen no row can find and a screen an earlier row found are
- * skipped and said; a header is a key as the editor takes one (trimmed, lowercased), and a column the tools would
- * refuse, or a cell value they would refuse, is a problem. While there is any problem nothing is written, so the
+ * skipped and said; a header is a key as the editor takes one (trimmed, lowercased); a column the tools would refuse
+ * is one problem, and a cell value they would refuse under a column they take is another. While there is any problem nothing is written, so the
  * plan's changes are owed only for a file with none. The driver writes the file with every cell quoted, so the
  * reader keeps each cell's spaces for the import to trim.
  */
@@ -344,9 +357,13 @@ const ORG: { id: string; name: string; labels: Labels }[] = [
 
 const tooLong = 'x'.repeat(64);
 const bell = `a${String.fromCodePoint(7)}b`;
+/** Characters `LABEL_VALUE` refuses beyond C0: a C1 control (NEL), a line separator, a lone surrogate. */
+const unprintable = ['a\u0085b', 'a\u2028b', 'a\ud800b'];
 const fileArb = fc.record({
   idColumn: fc.constantFrom(null, 'screen_id', ' Screen_ID '),
   nameColumn: fc.constantFrom(null, 'name', 'NAME'),
+  /** A last column `SCREEN_ID`, holding each row's id: the file's screen column when it has no other, else another (#802). */
+  twinId: fc.boolean(),
   keys: fc.uniqueArray(fc.constantFrom('region', 'store', 'note', 'Region ', 'REGION', 'orientation', 'sf.x', 'bad key', 'new-key'), {
     minLength: 1,
     maxLength: 3,
@@ -356,7 +373,7 @@ const fileArb = fc.record({
     fc.record({
       id: fc.constantFrom('scr_0', 'scr_1', 'scr_2', 'scr_3', 'scr_9', '', ' scr_0 '),
       name: fc.constantFrom('Lobby', 'Till', 'Edge', ' Lobby ', 'Nobody', ''),
-      cells: fc.array(fc.constantFrom('north', ' South ', '', '   ', 'x', tooLong, bell), { minLength: 3, maxLength: 3 }),
+      cells: fc.array(fc.constantFrom('north', ' South ', '', '   ', 'x', tooLong, bell, ...unprintable), { minLength: 3, maxLength: 3 }),
     }),
     { maxLength: 5 },
   ),
@@ -370,38 +387,55 @@ const quoted = (cell: string) => `"${cell.replaceAll('"', '""')}"`;
 
 /** The file as text: the header, then each row, every cell quoted, LF lines. */
 function fileText(f: File): string {
-  const header = [...(f.idColumn === null ? [] : [f.idColumn]), ...(f.nameColumn === null ? [] : [f.nameColumn]), ...f.keys];
+  const header = [
+    ...(f.idColumn === null ? [] : [f.idColumn]),
+    ...(f.nameColumn === null ? [] : [f.nameColumn]),
+    ...f.keys,
+    ...(f.twinId ? ['SCREEN_ID'] : []),
+  ];
   const rows = f.rows.map((r) => [
     ...(f.idColumn === null ? [] : [r.id]),
     ...(f.nameColumn === null ? [] : [r.name]),
     ...f.keys.map((_, k) => r.cells[k] ?? ''),
+    ...(f.twinId ? [r.id] : []),
   ]);
   return [header, ...rows].map((line) => line.map(quoted).join(',')).join('\n') + (f.broken ? '\n"' : '');
 }
 
-const SYSTEM = ['orientation', 'kind', 'timezone', 'locale'];
-/** Why the tools would refuse a key, from fields.ts: its grammar, a refused word, `sf.`, a system key. */
-const keyRefused = (k: string) =>
-  !/^[a-z0-9](?:[a-z0-9._-]{0,61}[a-z0-9])?$/.test(k) || ['name', 'id', 'status'].includes(k) || k.startsWith('sf.') || SYSTEM.includes(k);
-/** Why the tools would refuse a non-empty trimmed value: longer than 63, or a control character. */
-const valueRefused = (v: string) => v.length > 63 || [...v].some((c) => (c.codePointAt(0) ?? 0) < 0x20 || c.codePointAt(0) === 0x7f);
+/** Why the tools would refuse a key: its grammar, a refused word, `sf.`, a system key. */
+const keyRefused = (k: string) => notALabelKey(k) || SYSTEM_KEYS.includes(k);
+/**
+ * Why the tools would refuse a non-empty trimmed value: longer than 63 code units, or a character that is not
+ * printable, as packages/compiler's `LABEL_VALUE` words it: a control (C0, DEL or C1), a line or paragraph
+ * separator, or a lone surrogate (which D1 reads back as U+FFFD).
+ */
+const valueRefused = (v: string) =>
+  v.length > 63 ||
+  [...v].some((c) => {
+    const at = c.codePointAt(0) ?? 0;
+    return at < 0x20 || (at >= 0x7f && at <= 0x9f) || at === 0x2028 || at === 0x2029 || (at >= 0xd800 && at <= 0xdfff);
+  });
 
 /** What an import of a hand-written file owes: the problems, the rows skipped and why, and (with no problem) each screen's change. */
 function fileOwed(f: File) {
   // A file the reader refuses is said to be unreadable, and nothing is planned.
   if (f.broken) return { unreadable: true };
   const problems = new Set<string>();
-  if (f.idColumn === null && f.nameColumn === null) problems.add('no screen column');
+  // The screen's id is in the first column named screen_id in any case; a second such column is a refused key.
+  const ids = f.idColumn !== null || f.twinId;
+  if (!ids && f.nameColumn === null) problems.add('no screen column');
+  if (f.idColumn !== null && f.twinId) problems.add('column screen_id');
   const keys = f.keys.map((k) => k.trim().toLowerCase());
+  const refused = keys.map((k, i) => keys.indexOf(k) !== i || keyRefused(k));
   keys.forEach((k, i) => {
-    if (keys.indexOf(k) !== i || keyRefused(k)) problems.add(`column ${k}`);
+    if (refused[i]) problems.add(`column ${k}`);
   });
   const skipped: string[] = [];
   const found = new Set<string>();
   const changes: Record<string, { set: Labels; remove: string[] }> = {};
   f.rows.forEach((r, i) => {
     const line = i + 2;
-    const id = f.idColumn === null ? '' : r.id.trim();
+    const id = ids ? r.id.trim() : '';
     const name = f.nameColumn === null ? '' : r.name.trim();
     // A record whose every cell is blank is no row at all to the reader, though it is still a line of the file.
     if (!id && !name && f.keys.every((_, k) => !(r.cells[k] ?? '').trim())) return;
@@ -413,13 +447,13 @@ function fileOwed(f: File) {
     const now: Labels = screen.labels;
     const change: { set: Labels; remove: string[] } = { set: {}, remove: [] };
     keys.forEach((k, c) => {
+      // A refused column is one problem, its cells none (apps/cms/README.md, "Decided rules").
+      if (refused[c]) return;
       const v = (r.cells[c] ?? '').trim();
       if (!v) {
         if (f.mode === 'replace' && now[k] !== undefined) change.remove.push(k);
-      } else if (valueRefused(v)) {
-        // A cell under a refused column is that column's problem.
-        if (!problems.has(`column ${k}`)) problems.add(`row ${line} ${k}`);
-      } else if (now[k] !== v) change.set[k] = v;
+      } else if (valueRefused(v)) problems.add(`row ${line} ${k}`);
+      else if (now[k] !== v) change.set[k] = v;
     });
     if (Object.keys(change.set).length || change.remove.length) changes[screen.id] = { set: change.set, remove: change.remove.toSorted() };
   });
@@ -435,11 +469,8 @@ function fileShape(plan: ReturnType<typeof importPlan>) {
   };
   const why = (s: string) => (/screens are named/.test(s) ? 'a shared name' : /earlier row/.test(s) ? 'named twice' : 'no such screen');
   const changes = Object.fromEntries(plan.changes.map((c) => [c.screenId, { set: c.set, remove: c.remove.toSorted() }]));
-  const all = [...new Set(plan.problems.map(about))];
-  // A cell under a refused column is that column's problem, as the model counts it.
-  const refusedColumns = all.filter((p) => p.startsWith('column ')).map((p) => p.slice('column '.length));
   return {
-    problems: all.filter((p) => !refusedColumns.some((k) => p.startsWith('row ') && p.endsWith(` ${k}`))).toSorted(),
+    problems: [...new Set(plan.problems.map(about))].toSorted(),
     skipped: plan.skipped.map((s) => `${/^Row (\d+)/.exec(s)?.[1]} ${why(s)}`),
     changes: plan.problems.length ? 'not written' : changes,
   };
@@ -458,7 +489,7 @@ function fileDriver(f: File, observe: (checkpoint: string, value: unknown) => vo
 function fileReached(f: File): string[] {
   if (f.broken) return ['an unreadable file'];
   const keys = f.keys.map((k) => k.trim().toLowerCase());
-  const ids = f.idColumn !== null;
+  const ids = f.idColumn !== null || f.twinId;
   const names = f.nameColumn !== null;
   const states = [
     names && f.rows.some((r) => (!ids || !r.id.trim()) && r.name.trim() === 'Till') && 'a shared name',
@@ -472,6 +503,8 @@ function fileReached(f: File): string[] {
     keys.some((k, i) => keys.indexOf(k) !== i || keyRefused(k)) && 'a refused column',
     f.rows.some((r) => keys.some((_, c) => valueRefused((r.cells[c] ?? '').trim()) && (r.cells[c] ?? '').trim() !== '')) && 'a refused value',
     !ids && !names && 'no screen column',
+    f.idColumn !== null && f.twinId && 'two screen_id columns',
+    f.rows.some((r) => keys.some((k, c) => !keyRefused(k) && keys.indexOf(k) === c && unprintable.includes(r.cells[c] ?? ''))) && 'an unprintable value',
   ];
   return states.filter((x) => typeof x === 'string');
 }
@@ -514,26 +547,53 @@ const fileConstructed = [
   {
     name: 'no column to find a screen by',
     enters: ['no screen column'],
-    build: (g: File): File => ({ ...g, broken: false, idColumn: null, nameColumn: null }),
+    build: (g: File): File => ({ ...g, broken: false, idColumn: null, nameColumn: null, twinId: false }),
   },
   { name: 'a quote never closed', enters: ['an unreadable file'], build: (g: File): File => ({ ...g, broken: true }) },
+  {
+    name: 'screen_id and SCREEN_ID',
+    enters: ['two screen_id columns'],
+    build: (g: File): File => ({ ...g, broken: false, idColumn: 'screen_id', twinId: true }),
+  },
+  {
+    name: 'a value that is not printable',
+    enters: ['an unprintable value', 'a refused value'],
+    build: (g: File): File => ({
+      ...g,
+      broken: false,
+      idColumn: 'screen_id',
+      twinId: false,
+      keys: ['note', 'region', 'store'],
+      rows: [row('scr_1', '', unprintable), ...g.rows].slice(0, 5),
+    }),
+  },
 ];
 
 oracleProperty({
   id: 'label-csv.import-of-a-file',
   law: {
     statement:
-      'For every file a person writes, an import says a file it cannot read is unreadable and plans nothing; otherwise it finds each row’s screen by screen_id, else by its trimmed name; skips, and says, a row whose screen no row can find, whose name two screens have, or whose screen an earlier row found; reports every column and cell the tools would refuse; and, with nothing refused, plans for each screen the labels that make it the file’s.',
-    authority: `${AUTHORITY}; src/lib/label-csv.ts importPlan comment (a header is a key as the editor takes one; rows find their screen by screen_id, else by exact name)`,
+      'For every file a person writes, an import says a file it cannot read is unreadable and plans nothing; otherwise it finds each row’s screen by the first screen_id column in any case, else by its trimmed name; skips, and says, a row whose screen no row can find, whose name two screens have, or whose screen an earlier row found; reports once every column the tools would refuse, another screen_id column among them, and every cell they would refuse under a column they take; and, with nothing refused, plans for each screen the labels that make it the file’s.',
+    authority: `${AUTHORITY}; src/lib/label-csv.ts importPlan comment (a header is a key as the editor takes one; rows find their screen by screen_id, else by exact name); #802 (a second screen_id column, in any case, is refused)`,
     limits:
-      'One org of four screens. The only unreadable file is one with a quote never closed. Problems are compared by the column or the row and key they name, skipped rows by row number and reason kind, not by their words. With any problem, the plan’s changes are not compared: nothing is written. No blank line or quoted line break in the file, so row numbers are line numbers.',
+      'One org of four screens. The only unreadable file is one with a quote never closed. Problems are compared by the column or the row and key they name, skipped rows by row number and reason kind, not by their words. With any problem, the plan’s changes are not compared: nothing is written. No quoted line break in the file, so row numbers are line numbers.',
   },
   owns: ['src/lib/label-csv.ts#importPlan', 'src/lib/label-csv.ts#readLabelCsv'],
   histories: {
     arbitrary: fileArb,
     runs: 300,
     fixedSeeds: [20261203],
-    states: ['a shared name', 'a spaced name', 'a row repeated', 'a refused column', 'a refused value', 'no screen column', 'an unreadable file'],
+    states: [
+      'a shared name',
+      'a spaced name',
+      'a row repeated',
+      'a refused column',
+      'a refused value',
+      'no screen column',
+      'an unreadable file',
+      'two screen_id columns',
+      'an unprintable value',
+    ],
     constructed: fileConstructed,
   },
   model: fileOwed,

@@ -22,15 +22,19 @@
  * second after the last edit, sends the version the editor opened with as ifVersion, chains the version each save
  * returns"; "A save asked for while one runs (Publish…) waits for it and sends the latest edit"), its `unsaveable`
  * ("Whether the server would refuse the draft"), the save's kind fields, and packages/tools (`save_spot`'s name,
- * 1 to 100 characters trimmed; a URL spot's https page, `safeUrl` in packages/contract):
+ * 1 to 100 characters trimmed; a URL spot's https page, `safeUrl` in packages/contract), and the owner's decision in
+ * apps/cms/README.md, "Decided rules" (the editor holds back a name over 100 characters and saves a URL trimmed, as
+ * New spot does):
  *
  * - For every run of field edits, waits and Publishes on a spot, after each step the server holds the draft as it
  *   stood at its last save, a second after its last edit or at its Publish: the name trimmed, the duration, and the
- *   fields of the spot's own kind only; a draft with no name, or a URL spot whose page is not https, is not sent
- *   until it is edited again; and no save is refused.
+ *   fields of the spot's own kind only, a URL trimmed; a draft whose trimmed name is empty or over 100 characters, or
+ *   a URL spot whose page is not https, is not sent until it is edited again; no save is refused; and the page shows
+ *   the spot its last save returned.
  *
  * The model keeps the draft and what was sent. The driver runs the real app store with a TanStack router in one org,
- * the spot in the Query cache, and a fake `save_spot` that keeps what it was sent and refuses a stale `ifVersion`.
+ * the spot in the Query cache, and a fake `save_spot` that keeps what it was sent, returns the spot as saved, and
+ * refuses a stale `ifVersion`.
  *
  * Limits. A template spot's version is never moved, its template is not in the cache (so its fields are not checked
  * against a manifest), and its bindings stay empty. Video spots, the stage, creating and deleting spots are not
@@ -46,19 +50,10 @@ import { spotQuery } from '../src/queries/spots';
 import { createAppStore } from '../src/state/store';
 import { checkAll, ORG, settle, shell } from './editors-shell-model';
 
-// The page's server functions and the tab's org header need a running app; the store reaches neither here.
-vi.mock('~/lib/tab-org', () => ({ tabOrgHeaders: async () => ({}) }));
-vi.mock('~/server/spots.functions', () => ({ getBrandKits: vi.fn(), getSpot: vi.fn(), getSpotPreview: vi.fn(), getSpots: vi.fn(), getTemplates: vi.fn() }));
-vi.mock('~/server/assets.functions', () => ({ getAssets: vi.fn() }));
-// The Worker's bindings, which the store's server modules import and never reach here.
-vi.mock('cloudflare:workers', () => ({ env: {} }));
-
-// `test` runs the random campaign at a pinned seed, so a run is repeatable; a nightly run sets ORACLE_SEED itself.
-process.env.ORACLE_SEED ??= '20261204';
-
 const SPOT = 'spt_1';
-const NAMES = ['Pier 9', ' Pier 9 ', '', 'Menu'];
-const URLS = ['https://example.com/menu', 'http://example.com', 'javascript:alert(1)', ''];
+/** Names: short, padded, empty, and at the tools' 100-character edge (100 is saved, 101 is not, 100 padded is). */
+const NAMES = ['Pier 9', ' Pier 9 ', '', 'Menu', 'n'.repeat(100), 'n'.repeat(101), ` ${'p'.repeat(100)} `];
+const URLS = ['https://example.com/menu', 'http://example.com', 'javascript:alert(1)', '', ' https://example.com/menu '];
 const DATA: Record<string, unknown>[] = [{ headline: 'Hi' }, { headline: 'Hello', body: 'Fresh' }];
 
 const actionArb = fc.oneof(
@@ -121,37 +116,50 @@ function payload(kind: History['kind'], d: Draft) {
     kind === 'template'
       ? { data: d.data, assets: {}, bindings: {} }
       : kind === 'url'
-        ? { url: d.url }
+        ? { url: d.url.trim() }
         : { fit: d.fit, ...(d.assetId ? { assetId: d.assetId } : {}) };
   return { spotId: SPOT, name: d.name.trim(), durationMs: d.durationMs, ...own };
 }
 
-/** Whether the server would refuse the draft: no name, or a URL spot's page that is not https. */
+/** Whether the server would refuse the draft: a name not 1 to 100 characters once trimmed, or a URL spot's page that is not https. */
 function refused(kind: History['kind'], d: Draft) {
-  if (!d.name.trim()) return true;
+  const name = d.name.trim();
+  if (!name || name.length > 100) return true;
   if (kind !== 'url') return false;
   try {
-    return new URL(d.url).protocol !== 'https:';
+    return new URL(d.url.trim()).protocol !== 'https:';
   } catch {
     return true;
   }
 }
 
-/** What the server holds after each step: the draft at its last save, sent a second after its last edit or at Publish. */
+/** A spot as the page shows it: the fields a person edits here, and its version. */
+const shownOf = (s: SpotView | undefined) =>
+  s && { name: s.name, durationMs: s.durationMs, url: s.url, fit: s.fit, assetId: s.assetId, data: s.data, version: s.version };
+
+/**
+ * What the server holds after each step, the draft at its last save, sent a second after its last edit or at
+ * Publish; and what the page shows, the spot that save returned at its new version.
+ */
 function model(h: History) {
   let d = start(h.kind);
   let held: unknown = null;
+  let shown = shownOf(spotView(h.kind, 1, d));
   let waiting = false;
   const owed = new Map<string, unknown>();
   h.actions.forEach((a, i) => {
     if (a.kind === 'wait' || a.kind === 'publish') {
-      if (waiting && !refused(h.kind, d)) held = payload(h.kind, d);
+      if (waiting && !refused(h.kind, d)) {
+        held = payload(h.kind, d);
+        shown = shownOf(spotView(h.kind, (shown?.version ?? 1) + 1, { ...d, name: d.name.trim(), url: d.url.trim() }));
+      }
       waiting = false;
     } else {
       d = edit(d, a);
       waiting = true;
     }
     owed.set(`server ${i}`, held);
+    owed.set(`shown ${i}`, shown);
   });
   return owed;
 }
@@ -189,8 +197,23 @@ async function driver(h: History, observe: (checkpoint: string, value: unknown) 
     const { ifVersion: _, ...sent } = input;
     held = sent;
     version += 1;
-    const name = 'name' in sent && typeof sent.name === 'string' ? sent.name : '';
-    return new Response(JSON.stringify({ spot: spotView(h.kind, version, { ...start(h.kind), name }) }));
+    // The spot as saved: each field it was sent, the rest as it was.
+    const was = start(h.kind);
+    const got = (key: string): unknown => Reflect.get(sent, key);
+    const text = (key: string, or: string) => {
+      const v = got(key);
+      return typeof v === 'string' ? v : or;
+    };
+    const data = got('data');
+    const kept: Draft = {
+      name: text('name', was.name),
+      durationMs: typeof got('durationMs') === 'number' ? Number(got('durationMs')) : was.durationMs,
+      url: text('url', was.url),
+      fit: got('fit') === 'contain' ? 'contain' : 'cover',
+      assetId: text('assetId', was.assetId ?? '') || was.assetId,
+      data: typeof data === 'object' && data !== null ? Object.fromEntries(Object.entries(data)) : was.data,
+    };
+    return new Response(JSON.stringify({ spot: spotView(h.kind, version, kept) }));
   });
   try {
     const queryClient = new QueryClient();
@@ -206,6 +229,7 @@ async function driver(h: History, observe: (checkpoint: string, value: unknown) 
         });
       await settle();
       observe(`server ${i}`, held);
+      observe(`shown ${i}`, shownOf(queryClient.getQueryData(spotQuery(ORG, SPOT).queryKey)));
     }
   } catch (error) {
     observe('threw', String(error));
@@ -224,6 +248,8 @@ function reached(h: History): string[] {
     if (a.kind === 'url' && h.kind !== 'url') states.add('another kind’s field edited');
     if (a.kind === 'publish') states.add('a publish');
     if (a.kind === 'wait' && d.name !== d.name.trim() && !refused(h.kind, d)) states.add('a padded name saved');
+    if (a.kind === 'wait' && d.name.trim().length > 100) states.add('a long name held back');
+    if (a.kind === 'wait' && h.kind === 'url' && d.url !== d.url.trim() && !refused(h.kind, d)) states.add('a padded URL saved');
   }
   return [...states];
 }
@@ -251,15 +277,28 @@ const constructed = [
     enters: ['a padded name saved'],
     build: (g: History): History => ({ ...g, actions: [act({ kind: 'name', v: 1 }), act({ kind: 'wait' }), ...g.actions].slice(0, 10) }),
   },
+  {
+    name: '101 characters, then 100 padded',
+    enters: ['a long name held back', 'a padded name saved'],
+    build: (g: History): History => ({
+      ...g,
+      actions: [act({ kind: 'name', v: 5 }), act({ kind: 'wait' }), act({ kind: 'name', v: 6 }), act({ kind: 'wait' }), ...g.actions].slice(0, 10),
+    }),
+  },
+  {
+    name: 'a padded https page',
+    enters: ['a padded URL saved'],
+    build: (g: History): History => ({ kind: 'url', actions: [act({ kind: 'url', v: 4 }), act({ kind: 'wait' }), ...g.actions].slice(0, 10) }),
+  },
 ];
 
 oracleProperty({
   id: 'spot-editor.saved',
   law: {
     statement:
-      'For every run of field edits, waits and Publishes on a spot, after each step the server holds the draft as it stood at its last save, a second after its last edit or at its Publish: the name trimmed, the duration, and the fields of the spot’s own kind only; a draft with no name, or a URL spot whose page is not https, is not sent until it is edited again; and no save is refused.',
+      'For every run of field edits, waits and Publishes on a spot, after each step the server holds the draft as it stood at its last save, a second after its last edit or at its Publish: the name trimmed, the duration, and the fields of the spot’s own kind only, a URL trimmed; a draft whose trimmed name is empty or over 100 characters, or a URL spot whose page is not https, is not sent until it is edited again; no save is refused; and the page shows the spot its last save returned.',
     authority:
-      'src/state/spot-editor.ts module comment (the save waits a second after the last edit, sends ifVersion and chains versions; Publish sends the latest edit), unsaveable, and the save’s kind fields; packages/tools save_spot (name 1 to 100 characters, trimmed); packages/contract safeUrl (https only)',
+      'src/state/spot-editor.ts module comment (the save waits a second after the last edit, sends ifVersion and chains versions; Publish sends the latest edit), unsaveable, and the save’s kind fields; packages/tools save_spot (name 1 to 100 characters, trimmed); packages/contract safeUrl (https only); apps/cms/README.md "Decided rules" (names over 100 characters held back, a URL saved trimmed); apps/cms/README.md State (Query data set from what a save returns)',
     limits:
       'One spot, of the template, image or URL kind; a template spot’s version never moves and its template is not loaded; bindings stay empty; the server answers at once.',
   },
@@ -268,13 +307,13 @@ oracleProperty({
     arbitrary: historyArb,
     runs: 100,
     fixedSeeds: [20261203],
-    states: ['a draft held back', 'another kind’s field edited', 'a publish', 'a padded name saved'],
+    states: ['a draft held back', 'another kind’s field edited', 'a publish', 'a padded name saved', 'a long name held back', 'a padded URL saved'],
     constructed,
   },
   model,
   reached,
   driver,
-  check: checkAll(['server'], 'a save sends the draft’s own fields'),
+  check: checkAll(['server', 'shown'], 'a save sends the draft’s own fields'),
   calibrations: [
     {
       name: 'a url sent for an image spot',
