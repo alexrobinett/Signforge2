@@ -231,7 +231,7 @@ T3 holds a request that arrives while that machine is offline and runs it when i
 
 `master` has a ruleset, named `master` (Settings › Rules): no force push, no deletion, and every change through a pull request, with no approval required and no bypass, the owner's included. The player releases depend on it: their environment trusts `master` only (see [Player releases](#player-releases)).
 
-It requires `check`, the CI workflow's job, to have passed (the `e2e` jobs never run on a pull request, so they are not required) on the pull request's head; not that the branch is up to date with `master`. So the workflow has no `paths:` filter on pull requests: a required check that never starts sits pending forever. A draft's skipped job counts as passed, and a draft cannot be merged anyway.
+It requires `check`, the CI workflow's job, to have passed on the pull request's head, not that the branch is up to date with `master` (the `e2e` jobs never run on a pull request, so they are not required). So the workflow has no `paths:` filter on pull requests: a required check that never starts sits pending forever. A draft's skipped job counts as passed, and a draft cannot be merged anyway.
 
 ## Player releases
 
