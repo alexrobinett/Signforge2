@@ -120,16 +120,9 @@ const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 const ALSO: Record<string, string[]> = { name: ['item', 'title', 'dish', 'product'], price: ['cost', 'amount'], description: ['details', 'desc'] };
 
 /**
- * The shortest text property a first mapping cuts to fit (#732): one this long holds words, like a
- * name or a description; a shorter one is a price or a code, which a cut would make say something else.
- */
-const CUT_FROM = 20;
-
-/**
  * A first mapping for a list field from a table's columns: each item property to the column named
  * like it (its name, its label, or a usual other word), and a property without a default to the
- * first column not yet taken; mapped text properties of `CUT_FROM` characters or more are cut to
- * fit, so a long row stays on screen. The person changes it in the Source section.
+ * first column not yet taken. The person changes it in the Source section.
  */
 export function guessMapping(def: ListDef, columns: readonly string[]): TableMapping {
   const taken = new Set<string>();
@@ -149,11 +142,7 @@ export function guessMapping(def: ListDef, columns: readonly string[]): TableMap
     mapped[prop] = free;
     taken.add(free);
   }
-  const cut = Object.keys(mapped).filter((prop) => {
-    const d = def.item[prop];
-    return d?.type === 'text' && (d.maxLength ?? 0) >= CUT_FROM;
-  });
-  return { columns: mapped, ...(cut.length ? { cut } : {}) };
+  return { columns: mapped };
 }
 
 /** The items a table binding fills from a snapshot, as a screen in `locale` would, and what is wrong (the contract's `boundValue`). */

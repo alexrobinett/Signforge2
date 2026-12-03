@@ -1,6 +1,6 @@
 {
   "id": "menu-board",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "name": "Menu Board",
   "description": "A priced list in one or two columns with optional tags. For menus, service lists and price lists.",
   "fields": {
@@ -11,8 +11,8 @@
       "label": "Items",
       "maxItems": 12,
       "item": {
-        "name": { "type": "text", "label": "Name", "maxLength": 36 },
-        "description": { "type": "text", "label": "Description", "default": "", "maxLength": 70 },
+        "name": { "type": "text", "label": "Name", "maxLength": 36, "cut": true },
+        "description": { "type": "text", "label": "Description", "default": "", "maxLength": 70, "cut": true },
         "price": { "type": "text", "label": "Price", "maxLength": 10 },
         "tag": { "type": "select", "label": "Tag", "options": ["", "New", "Popular", "Vegan", "Spicy", "Limited"], "default": "" },
         "soldOut": { "type": "boolean", "label": "Sold out", "default": false }
