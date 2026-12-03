@@ -38,6 +38,17 @@ async function startPairing(request: APIRequestContext) {
   };
 }
 
+/** Signed in from `address` to an org of its own, with a screen named Lobby paired to it and synced once, nothing published. */
+async function pairedLobby(page: Page, request: APIRequestContext, address: string) {
+  await signInAs(page, `e2e-screens-${Date.now()}@example.com`, address);
+  await createOrg(page, 'Northside Arcade', address);
+  const pairing = await startPairing(request);
+  const { screen } = await tool(page, 'claim_screen', { code: pairing.code, name: 'Lobby', timezone: 'UTC', orientation: 'landscape' });
+  const credential = await pairing.credential();
+  await sync(request, credential);
+  return { id: screen.id, credential };
+}
+
 /** Chooses `name` from the screen page's Screen menu (UX audit B3). */
 async function screenAction(page: Page, name: string) {
   await page.getByRole('button', { name: 'Screen', exact: true }).click();
@@ -48,7 +59,7 @@ async function screenAction(page: Page, name: string) {
  * As if the screen stopped syncing `minutes` ago: its last sync moved back in the run's local D1,
  * which the dev API reads (`e2e/global-setup.ts`). Waiting out the org's 5-minute minimum would do the same, slowly.
  */
-test('pair a screen from the empty Screens page, watch it come online, wake, identify, set its hours and revoke it', async ({ page, request }) => {
+test('pair a screen from the empty Screens page, watch it come online, its fix, and its last-heard seconds', async ({ page, request }) => {
   await page.goto('/sign-in');
   await hydrated(page);
   await axe(page);
@@ -166,6 +177,11 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
   await shots(page, '13-screens-tile-nothing-published');
   await page.getByRole('link', { name: 'Lobby' }).click();
   await expect(page.getByRole('heading', { name: 'Lobby', level: 1 })).toBeVisible();
+});
+
+test('a paired screen sleeps and wakes, identifies, and keeps the display hours set for it', async ({ page, request }) => {
+  const { id, credential } = await pairedLobby(page, request, '192.0.2.24');
+  await page.goto(`/screens/${id}`);
   await hydrated(page);
 
   // Sleep now: stored, and carried by the next sync to the screen.
@@ -237,9 +253,15 @@ test('pair a screen from the empty Screens page, watch it come online, wake, ide
     ['12:30', '21:00'],
   ]);
   await hours.getByRole('button', { name: 'Cancel' }).click();
+});
+
+test('the Screens wall and table at desktop and phone width, then revoke a screen', async ({ page, request }) => {
+  const { credential } = await pairedLobby(page, request, '192.0.2.25');
+  await tool(page, 'save_playlist', { name: 'Arcade loop', spotIds: [] });
 
   // The wall, and the table.
-  await page.getByRole('link', { name: 'Screens', exact: true }).first().click();
+  await page.goto('/screens');
+  await hydrated(page);
   await expect(page.getByRole('link', { name: 'Lobby' })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: '1 screen' })).toBeVisible();
   await axe(page);
