@@ -394,6 +394,30 @@ export interface TemplateRuntimeReport {
   cost: { startMs: number; checkMs: number };
 }
 
+/**
+ * Template source sent for the server to build (`submit_template_source`, M4-14): the starter's four files, as text,
+ * at most `maxBytes` in all. It imports only `imports` (the SDK with its subpaths, and the frame contract): it is built
+ * in the org's check container with no network and no install step, so there is nothing else to import.
+ */
+export const TEMPLATE_SOURCE = {
+  files: ['template.json', 'index.html', 'style.css', 'main.ts'],
+  maxBytes: 128_000,
+  imports: ['@signforge/template-sdk', '@signforge/contract/frame'],
+} as const;
+
+/**
+ * What the check container's build of submitted source answers (`apps/template-check`, `POST /build`): the built
+ * template, or each problem that stopped it (a build error, an import outside `TEMPLATE_SOURCE.imports`, the lint).
+ */
+export interface TemplateBuildResult {
+  ok: boolean;
+  problems: string[];
+  /** The manifest with the bundled SDK's protocol, the one HTML file, and the sources as sent. Null when not ok. */
+  built: { manifest: TemplateManifest; html: string; sources: Record<string, string> } | null;
+  /** In ms: starting the container (0 when it was running) and the build in it. */
+  cost: { startMs: number; buildMs: number };
+}
+
 export interface TemplateRender {
   orientation: Orientation;
   viewport: { width: number; height: number };

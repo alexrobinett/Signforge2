@@ -73,6 +73,7 @@ import {
   type ListItemFieldDef,
   type LiveData,
   type PreviewHostMessage,
+  type TemplateBuildResult,
   type TemplateFit,
   type TemplateRuntimeReport,
   type Orientation,
@@ -2000,5 +2001,35 @@ export const templateRuntimeReportShape = checked(
   ),
 );
 assertSame<Same<Infer<typeof templateRuntimeReportShape>, TemplateRuntimeReport>>();
+/** A build of submitted template source, as the server receives it from the check Worker (M4-14). */
+export const templateBuildResultShape = checked(
+  (r) => {
+    if (!isObj(r)) return ['build result is not an object'];
+    const clean = Array.isArray(r.problems) && !r.problems.length;
+    return r.ok === clean && r.ok === (r.built !== null) ? [] : ['ok must be true exactly when there are no problems and the template was built'];
+  },
+  object(
+    {
+      ok: is(isBool, 'ok must be true or false'),
+      problems: texts('problems'),
+      built: custom<TemplateBuildResult['built']>((v) =>
+        v === null
+          ? accepted(null)
+          : object(
+              {
+                manifest: templateManifestShape,
+                html: text('html'),
+                sources: record(text('source'), (name) => `sources.${name}`, 'sources must be an object of file name to text'),
+              },
+              'built must be null or an object',
+            ).read(v),
+      ),
+      cost: object({ startMs: time('startMs'), buildMs: time('buildMs') }, 'cost must be an object'),
+    },
+    'build result is not an object',
+  ),
+);
+assertSame<Same<Infer<typeof templateBuildResultShape>, TemplateBuildResult>>();
+
 /** Check a runtime check's report. Returns problems; empty means it is valid. */
 export const validateTemplateRuntimeReport = (r: unknown): string[] => problemsOf(templateRuntimeReportShape, r);

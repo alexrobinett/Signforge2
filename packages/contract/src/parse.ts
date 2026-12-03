@@ -18,6 +18,7 @@ import {
   supervisorAliveResponseShape,
   syncRequestShape,
   syncResponseShape,
+  templateBuildResultShape,
   templateFitShape,
   templateManifestShape,
   templateRuntimeReportShape,
@@ -44,6 +45,7 @@ export const parseDeviceSocketMessage = deviceSocketMessageShape.read;
 export const parsePreviewHostMessage = previewHostMessageShape.read;
 export const parseTemplateFit = templateFitShape.read;
 export const parseTemplateRuntimeReport = templateRuntimeReportShape.read;
+export const parseTemplateBuildResult = templateBuildResultShape.read;
 export const parsePlayerReleaseManifest = playerReleaseManifestShape.read;
 export const parsePlayerReleaseOffer = playerReleaseOfferShape.read;
 export const parseSupervisorAliveResponse = supervisorAliveResponseShape.read;
