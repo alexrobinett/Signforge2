@@ -44,7 +44,19 @@ def score_text(r):
         return "0"
     # Held every step up to the top: the box's capacity is at least that, not that.
     top = r.get("steps", [None])[-1]
-    return f"≥{short(r['score'])}" if r["score"] == top and all(x["pass"] for x in results) else short(r["score"])
+    text = f"≥{short(r['score'])}" if r["score"] == top and all(x["pass"] for x in results) else short(r["score"])
+    slow = next((x for x in results if x.get("throttled")), None)
+    return text + (f" (throttled to {slow['throttled']['fps']} fps from {short(slow['step'])})" if slow else "")
+
+
+def step_text(r):
+    """A step's verdict as the summary prints it: a page Chromium ran at its videos' rate is throttled, not dropped."""
+    if not r["pass"]:
+        return "FAIL: " + "; ".join(r["reasons"])
+    if r.get("throttled"):
+        t = r["throttled"]
+        return f"throttled: the page ran at {t['fps']} fps ({t['displayDroppedPct']:g}% dropped at the display's rate), every decoded frame delivered"
+    return "pass"
 
 
 def decoders(events):
@@ -153,7 +165,7 @@ def main():
                     print(f"  {short(r['step']):>14}  frames {r['frames']:5d}  {r['droppedPct']:6.2f}%  worst {r['worstMs']:4d} ms  median {median} ms"
                           f"  entering {r['enterDroppedPct']:.2f}%"
                           f"  windows {len(r['windows'])}  {r['screen']}{' ' + str(r['outputMode']) if r.get('outputMode') else ''}{video}"
-                          f"  {'pass' if r['pass'] else 'FAIL: ' + '; '.join(r['reasons'])}", flush=True)
+                          f"  {step_text(r)}", flush=True)
                 if s.get("decoders"):
                     print("  decoders: " + ", ".join(sorted({f"{d.get('codec', '?')} on {d['decoder']} ({'platform' if d.get('platform') else 'software'})"
                                                              for d in s["decoders"]})), flush=True)

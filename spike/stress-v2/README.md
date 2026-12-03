@@ -5,7 +5,7 @@ A spike, not a shipped template. Three tools that tell x86 mini PCs apart where 
 | File | What it is |
 | --- | --- |
 | `ladder/index.html`, `ladder/ladder.js` | The ladder page: one track at a time adds load in steps, with a HUD whose step number reads across a room |
-| `ladder/verdict.js` | When a step holds, as a pure function the page loads: `node --test spike/stress-v2/ladder/verdict.test.mjs` |
+| `ladder/verdict.js` | How frames are counted and when a step holds, as pure functions the page loads: `node --test spike/stress-v2/ladder/` (`reels.test.mjs` checks the HEVC probe against the reels, once the media is fetched) |
 | `ladder.py` | Climbs every track on the kiosk's page and prints a score per track, for the output mode it runs in |
 | `soak.py` | Plays the torture playlist (`examples/stress-v2`) for hours and logs drops, temperatures, clocks and Chromium's memory |
 | `cdp.py` | A DevTools client with no `websocket` module, which the MeLE's OS and a stock Mac do not have |
@@ -19,6 +19,8 @@ Each step builds its scene, lets it settle for 4 s (the new load's entrance play
 - at most 1% are dropped and none is over 50 ms;
 - on a video or HDR step, the decoders drop at most 1% (`getVideoPlaybackQuality`) and deliver at least 95% of the frames their streams hold (tiles × fps × seconds);
 - the WebGL context or the WebGPU device was not lost, and WebGPU raised no error.
+
+**Throttled is not dropped.** With two or more videos slower than the display (30 fps on 60 Hz), Chromium runs the whole page at the videos' rate, CSS animations too: on the MeLE, 1 video gave 60 rAF/s and 2 or 3 gave 30. Counted at the display's interval that reads as 50% dropped. When every window's median frame is the content's interval and the decoders delivered their frames, the step is **throttled**: its frames are counted at the content's interval, so a missed 30 fps frame still fails it, and `throttled` keeps the rate and the display's own count. `ladder.py` prints such a step as throttled and the score with the step it started at. 60 fps video drawn at 30 is a drop. The throttling matters beyond the ladder: a playlist with two 30 fps videos on screen animates at 30 fps.
 
 A step that misses is measured once more (not on the HDR track, nor with `--all`, which measure each step once) and judged on both windows pooled, so a one-off hiccup is diluted but a second window never passes a step alone. A track stops at its first failure, and **its score is the last step that held**, "≥" when it held the top step. Each step records the screen as the page sees it and the output's mode from `wlr-randr`, read on the device or, from a Mac, over `--ssh`: a supervisor that sets the mode back (the N100 rig's holds 4K) turns a "1080p" run into 4K without a word otherwise. `ladder.jsonl` keeps each run's options (settle, measure, `--all`, `--size`). `ladder.py` parks the page on `about:blank` between tracks, so one track's GPU context is gone before the next measures, and prints each step's median frame time: a median far from the display's interval means the refresh rate changed (a Mac's ProMotion while video plays), not that frames were dropped. It prints every track's frame interval and flags one more than 10% from the others: those tracks are not comparable. Each step prints the measured window and the settle window apart ("entering").
 

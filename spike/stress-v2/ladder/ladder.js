@@ -5,9 +5,8 @@
 // Each step builds its scene, lets it settle (entrances play), then measures for `measure` seconds; verdict.js says
 // whether it held. A step that misses is measured once more and judged on both windows pooled. A track stops at its
 // first failure, and its score is the last step that held. The HDR track measures every step once and stops at none.
-// Frames are counted as the player counts them (packages/player/src/main.ts, the frame monitor): the display's interval
-// is the median of the first 120 frames, on the idle page before the track draws, and a frame d ms after the one before
-// misses round(d / interval) - 1. Results are in window.__ladder for ladder.py.
+// Frames are counted as the player counts them (verdict.js, frameWindow): the display's interval is the median of the
+// first 120 frames, on the idle page before the track draws. Results are in window.__ladder for ladder.py.
 const q = new URLSearchParams(location.search);
 const TRACK = q.get('track') || 'photo';
 const SETTLE = Number(q.get('settle') || 4) * 1000;
@@ -39,6 +38,7 @@ const state = (window.__ladder = {
 });
 
 // ------------------------------------------------------------------ frames
+// Each phase's frame times apart; verdict.js counts them.
 const frames = { phase: 'warmup', interval: 0, warm: [], last: 0, by: {} };
 function monitor(t) {
   if (frames.last) {
@@ -47,19 +47,15 @@ function monitor(t) {
       frames.warm.push(d);
       if (frames.warm.length === 120) frames.interval = frames.warm.slice().sort((a, b) => a - b)[60];
     } else {
-      const p = (frames.by[frames.phase] ??= { count: 0, dropped: 0, maxMs: 0, stalls: 0, deltas: [] });
-      p.count++;
-      p.deltas.push(d);
-      p.dropped += Math.max(0, Math.round(d / frames.interval) - 1);
-      p.maxMs = Math.max(p.maxMs, Math.round(d));
-      if (d > 50) p.stalls++;
+      (frames.by[frames.phase] ??= []).push(d);
     }
   }
   frames.last = t;
   requestAnimationFrame(monitor);
 }
 requestAnimationFrame(monitor);
-const pct = (p) => (p ? (100 * p.dropped) / Math.max(1, p.count + p.dropped) : 0);
+const counted = (phase) => frameWindow(frames.by[phase] ?? [], frames.interval);
+const pct = (p) => (100 * p.dropped) / Math.max(1, p.count + p.dropped);
 
 // -------------------------------------------------------------------- HUD
 const UNITS = { photo: 'cards', video: 'videos', canvas2d: 'particles', webgl: 'particles', webgpu: 'particles', html: 'cards', hdr: '' };
@@ -80,7 +76,7 @@ function hud(steps) {
   let lastCount = 0,
     lastAt = performance.now();
   setInterval(() => {
-    const p = frames.by[frames.phase];
+    const p = frames.by[frames.phase] && counted(frames.phase);
     const now = performance.now();
     const n = p ? p.count : 0;
     $('#hud .fps').textContent = n >= lastCount ? ((1000 * (n - lastCount)) / (now - lastAt)).toFixed(0) : '–';
@@ -692,21 +688,17 @@ async function run() {
   hud(steps);
   state.info.frameIntervalMs = Number(frames.interval.toFixed(3));
   state.state = 'running';
-  // One measured window: frames counted as the player counts them, and the decoders' counts over the same time.
+  // One measured window: frames counted as the player counts them, each frame's time apart for the verdict, and the
+  // decoders' counts over the same time. A median frame far from the display's interval is a page Chromium throttled
+  // to its videos' rate, or a display that changed its refresh rate (a Mac's ProMotion with video).
   const measure = async (phase) => {
     const q0 = t.quality?.();
     frames.phase = phase;
     await sleep(MEASURE);
-    const m = frames.by[phase] ?? { count: 0, dropped: 0, maxMs: 0, stalls: 0, deltas: [] };
     const q1 = t.quality?.();
     return {
-      count: m.count,
-      dropped: m.dropped,
-      maxMs: m.maxMs,
-      stalls: m.stalls,
-      // A display that changes its refresh rate while this plays (a Mac's ProMotion with video, say) shows here as a
-      // median frame far from the interval measured at the start; a kiosk's fixed 60 Hz does not.
-      medianMs: m.deltas.length ? Number(m.deltas.sort((a, b) => a - b)[m.deltas.length >> 1].toFixed(2)) : null,
+      ...counted(phase),
+      deltas: frames.by[phase] ?? [],
       ...(q0 ? { decoded: q1.decoded - q0.decoded, decoderDropped: q1.dropped - q0.dropped } : {}),
     };
   };
@@ -728,11 +720,11 @@ async function run() {
       windows.push(await measure(`again ${step}`));
       v = judge(step, windows);
     }
-    const e = frames.by[`enter ${step}`] ?? { count: 0, dropped: 0, maxMs: 0 };
+    const e = counted(`enter ${step}`);
     const r = {
       step,
       ...v,
-      windows,
+      windows: windows.map(({ deltas, ...w }) => w),
       enterDroppedPct: Number(pct(e).toFixed(2)),
       enterWorstMs: e.maxMs,
       // The output as the page sees it at this step: a supervisor that sets the mode back changes it mid-run.
