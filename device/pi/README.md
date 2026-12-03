@@ -1,6 +1,6 @@
 # The Pi player
 
-What runs on a Raspberry Pi 4 player, and how to set one up. The test rig is a Pi 400 (Pi 4 class, 4 GB) on Raspberry Pi OS Lite 64-bit (Trixie) with Chromium 156, at 1080p 60 Hz. Budgets and every measurement are in [`spike/pi-perf/RESULTS.md`](../../spike/pi-perf/RESULTS.md).
+What runs on a Raspberry Pi 4 player, and how to set one up: from the Pi image, or by hand. The test rig is a Pi 400 (Pi 4 class, 4 GB) on Raspberry Pi OS Lite 64-bit (Trixie) with Chromium 156, at 1080p 60 Hz. Budgets and every measurement are in [`spike/pi-perf/RESULTS.md`](../../spike/pi-perf/RESULTS.md).
 
 ## Services
 
@@ -9,6 +9,8 @@ What runs on a Raspberry Pi 4 player, and how to set one up. The test rig is a P
 | `signforge-kiosk` | cage (Wayland kiosk compositor) running `kiosk.sh`: forces 1080p 60 Hz, then Chromium in kiosk mode on the URL in `~/signforge/kiosk.env` |
 | `signforge-player-web` | `player_web.py`: serves `~/signforge/www` on 127.0.0.1:8090, standing in for the CDN: a link to the player build in use, `players/<version>/` (below), followed on each request, every reply `no-store` so Chromium keeps no build in its cache |
 | `signforge-supervisor` | `supervisor.py`: display power and the screen's credential, on 127.0.0.1:8091. It restarts `signforge-kiosk` when the player has not beaten `POST /alive` for 30 s, or within 120 s of the supervisor's start or a kiosk restart (a kiosk that hangs before its first beat), at most 3 times in a row with no beat between, allowed by the polkit rule `signforge-supervisor.rules` for that unit only. The player beats only after an animation frame while its panel is on and its page visible, so a renderer that runs its timers but draws nothing counts as hung. CEC runs outside the lock the mode check takes, each `cec-ctl` call at most 5 s, and a request that stalls for 10 s is dropped. While the panel is on it reads the output's mode once a minute and sets it back to 1080p 60 Hz when a hotplug or an input switch has brought the panel's own back, but not every minute for a panel that refuses it (see below) |
+| `signforge-wifi-setup` | `wifi_setup.py`, once at boot, before the supervisor and the kiosk, on a screen that was never paired and has no network 20 s into its boot: the Wi-Fi setup from a phone, as on the signage OS image (`device/bootc/README.md`, "Setup from a phone"), with `signforge-wifi-setup-screen` showing its page. The Pi image enables it; a Pi set up by hand does not |
+| `signforge-first-boot` | the Pi image only: `tune.sh` once, after cloud-init's first boot and any Wi-Fi setup, then a reboot ([The Pi image](#the-pi-image)) |
 | `signforge-datad`, `signforge-soak` | development stand-ins: a feed writer and a soak logger (`~/signforge/soak.csv`) |
 | `signforge-bootprobe` | measurement only, never enabled by a deploy: records kernel start to first spot (`bench.py boot`) |
 
@@ -32,10 +34,49 @@ What runs on a Raspberry Pi 4 player, and how to set one up. The test rig is a P
 
 None of them waits for the network. The player is offline-first and plays its cached manifest without one, and the supervisor listens only on 127.0.0.1.
 
-## Setting up a Pi
+## The Pi image
+
+A screen can be set up by writing the Pi image to a card: `signforge-pi-<version>.img.xz`. It is Raspberry Pi OS Lite 64-bit (Trixie) as Raspberry Pi builds it, so Raspberry Pi's kernel, firmware, GPU stack and Chromium, with one stage on top, `image/stage-signforge`, that does what the steps by hand below do:
+- installs `packages`, and the image's own: Plymouth, and the Wi-Fi setup's `python3-qrcode` and `dnsmasq-base`;
+- lays out `~/signforge` as `scripts/deploy-pi.sh` does, for the user `kiosk` (UID 1000): the same programs and units (named for `kiosk`, not `alex`), the polkit rule, the player build as `players/0`, the release key and floor, and `kiosk.env` with the kiosk URL;
+- enables the three services, the Wi-Fi setup and `signforge-first-boot`;
+- adds the signage OS image's boot splash, the same files from `device/bootc/rootfs`, with `quiet splash plymouth.ignore-serial-consoles` in `cmdline.txt`.
+
+`kiosk` has a locked password and is not in `sudo`. pi-gen's first-boot rename, which asks for a user name on the screen, is off: a screen boots unattended.
+
+**Getting it.** The `Pi image` workflow (`.github/workflows/pi-image.yml`, docs/ci.md, "Pi image") builds it on every pull request that changes `device/pi/`, and by hand from Actions, "Pi image", "Run workflow" (or `gh workflow run pi-image.yml --ref <branch>`). Each run keeps the image as its artifact `signforge-pi-ci-<run number>` for 3 days: download it from the run's page, or with `gh run download <run id>`. It is not released anywhere. Its kiosk URL is the repository variable `SIGNFORGE_KIOSK_URL`, or else the placeholder, whose API is `api.example.com` and pairs with none.
+
+**Writing a card.** In Raspberry Pi Imager, choose "Use custom" and the `.img.xz`. Its OS customisation is the site's own: a user with an SSH key for access, the Wi-Fi network and country, the host name (`signforge` otherwise) and the time zone (UTC otherwise). The image holds none of them, nor any secret, so one file serves every site. With no customisation the screen still pairs and plays, and sets its Wi-Fi up from a phone, but nobody can log in to it.
+
+**The first boot.** cloud-init applies Imager's settings; an unpaired screen with no network offers the Wi-Fi setup; then `signforge-first-boot` runs `tune.sh` and reboots, once. The first boot is untuned, as a Pi set up by hand is before its reboot; every later boot is tuned, with cloud-init off.
+
+**OS updates.** A Pi stays on the image it was written with: the supervisor updates its player, and nothing updates the OS. A newer image means writing the card again, which loses its pairing.
+
+**Building it** needs Docker on arm64 Linux, since pi-gen builds natively only. Colima on an Apple silicon Mac works. From the repository root:
+
+```sh
+pnpm install && pnpm build:player
+KIOSK_URL='http://127.0.0.1:8090/index.html?content=https://<api-host>/v1/device' ./device/pi/image/build.sh dev
+```
+
+It fetches pi-gen at the commit pinned in `image/build.sh` and prints the image's path. A new pi-gen commit is a new Raspberry Pi OS base, so it changes only there. The packages come from Raspberry Pi's and Debian's archives as they are on the day, so two builds of one commit can differ. `sudo ./device/pi/image/check.sh <image>` then checks it loop-mounted on Linux, without booting it: the units run as `kiosk`, the polkit rule names `kiosk`, nothing names `alex`, the services are enabled, `kiosk`'s password is locked and it has no sudo, and the boot settings and player build are in place. CI runs the same check.
+
+**Not yet tested on a Pi.** No image has booted on real hardware yet: it is checked only loop-mounted (above). Before it is called ready it must be booted and measured on the rig, since it is not the Pi everything here was measured on. What differs from the rig, set up by hand:
+- **Chromium and the kernel** are the archive's on the day of the build: in a build on 2026-11-28, Chromium 156.0.8078.114 and kernel 6.18.60. The rig runs Chromium 156 too, its exact version and kernel not recorded here. Run the stress playlist (`bench.sh`) and the transitions (`isolate.py`) on it.
+- **The boot**: Plymouth in the initramfs, `quiet splash plymouth.ignore-serial-consoles`, and the kiosk ordered after `plymouth-quit.service`. Measure kernel start to first spot (`bench.py boot`) against the rig's 21 to 22 s, and see that the splash hands over to cage with no text and no hang.
+- **The Wi-Fi setup** is enabled. On a paired screen its unit is skipped; on an unpaired one with no network it holds the kiosk for 20 s first. Not yet run on a Pi's radio or with a phone.
+- **The first boot** reboots once, after `tune.sh`. Not yet tried with and without Imager's customisation.
+- **The user** is `kiosk`, with no sudo, not `alex`.
+- **The defaults** are pi-gen's with SignForge's config: `en_US.UTF-8`, a US keyboard, UTC, Wi-Fi country `US` (`WPA_COUNTRY` to `build.sh`), until Imager sets them.
+- **`hdmi_enable_4kp60=1`** is added to `config.txt`, as on the rig; Raspberry Pi OS's own leaves it out. Check `vcgencmd measure_clock v3d` reads 550 MHz.
+- **Not in it**: the soak logger and the boot probe are installed, as by `deploy-pi.sh`, but not enabled; the opt-in ARM overclock is not applied.
+
+## Setting up a Pi by hand
+
+The test rig was set up this way, before the image. A Pi set up by hand runs what the image runs, less the boot splash, the Wi-Fi setup and the first-boot unit, as the user `alex`, whom `device/pi`'s units name.
 
 1. Flash Raspberry Pi OS Lite 64-bit with Raspberry Pi Imager (user, Wi-Fi and ssh set there) and boot it once.
-2. Install the packages: `sudo apt install cage chromium wlr-randr python3-websocket`.
+2. Install the packages in `packages`: from a checkout, `ssh <user>@<host> sudo apt install -y $(sed 's/#.*//' device/pi/packages)`.
 3. From a checkout: `pnpm build && PI=<user>@<host> sh scripts/deploy-pi.sh`. It copies the player, these scripts and the units, and enables and starts the services. Put the kiosk URL in `~/signforge/kiosk.env` (the cloud demo's is `kiosk.env.cloud`).
 4. On the Pi: `sh ~/signforge/tune.sh`, then `sudo systemctl reboot`. It is idempotent, and `sh tune.sh --undo` reverts it. Each setting has a comment saying what it does and what it measured:
    - CPU governor `performance` instead of `ondemand`, through a udev rule. Frames dropped during a 600 ms fade halved, for about 2 C.
@@ -48,7 +89,7 @@ None of them waits for the network. The player is offline-first and plays its ca
    `sh tune.sh --overclock` also runs the ARM at 2.0 GHz instead of 1.8 (`arm_freq=2000`, `over_voltage=6`). Prepares come 5 to 8% sooner for 3.4 C more; frames dropped while the next spot loads and boot time do not change. It is not the default: it was measured on one Pi 400, so check temperature (`vcgencmd measure_temp`, `get_throttled`) on a bare Pi 4 in its enclosure before leaving it on. Do not overclock the GPU: with `hdmi_enable_4kp60=1`, any `v3d_freq` above 550 leaves the screen dark, and with it off, 750 MHz measured slower.
 5. A portrait screen: add `rotate=90` to the kiosk URL for a panel turned anticlockwise, or `rotate=270` for one turned clockwise (`rotate=90` turns the picture clockwise, putting its top on the output's right edge, as `wlr-randr --transform 90` does) and leave the output untransformed. Don't turn it with `wlr-randr --transform`: then cage draws every changed frame again instead of scanning Chromium's out, and a crossfade drops about a fifth of its frames (RESULTS.md, A portrait crossfade, #709).
 
-Left as Raspberry Pi OS ships them, each for a measured reason given in RESULTS.md: `hdmi_enable_4kp60=1` (it also runs the GPU at 550 MHz rather than 500), the 512 MB CMA pool, zram swap, the persistent journal and the apt and man-db timers.
+Kept, each for a measured reason given in RESULTS.md: `hdmi_enable_4kp60=1` (it also runs the GPU at 550 MHz rather than 500; the rig has it, Raspberry Pi OS's own `config.txt` has not, and the image adds it), and as Raspberry Pi OS ships them, the 512 MB CMA pool, zram swap, the persistent journal and the apt and man-db timers.
 
 ## Measuring
 
