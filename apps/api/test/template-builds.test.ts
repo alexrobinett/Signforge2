@@ -136,7 +136,9 @@ describe('an agent submitting template source over /mcp', () => {
     const r = await mcpTool(token, 'submit_template_source', { files: clockFiles() }, down);
     expect(r.isError, JSON.stringify(r)).toBeFalsy();
     const id: string = r.structuredContent.submission.id;
-    const sent = (await scoped(env.DB, org.id).templateSubmissions.get(id))!.createdAt;
+    // Sent at noon UTC, so no run below is the midnight one, which leaves the sweep out.
+    const sent = Date.UTC(2026, 11, 3, 12);
+    await env.DB.prepare('UPDATE template_submissions SET created_at = ? WHERE id = ?').bind(sent, id).run();
 
     const cron = async (at: number) => {
       const ctx = createExecutionContext();

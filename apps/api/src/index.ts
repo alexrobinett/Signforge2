@@ -10,7 +10,7 @@
  * Two queue consumers: one tells the screens a publish switched (src/publish.ts), the other stores
  * the photos of news feeds' stories that the poller queues (src/data/feed-photos.ts).
  * Two Cron Triggers: the data-source poller (src/data) and the offline alert check (src/alerts.ts) with the
- * alert deliveries it queues (src/deliveries.ts) and the sweep of template submissions still building past their time, whose first run each UTC day also expires old idempotency
+ * alert deliveries it queues (src/deliveries.ts) and, but at midnight, the sweep of template submissions still building past their time, whose first run each UTC day also expires old idempotency
  * keys, audit rows and alert deliveries (packages/db retention.ts), and prunes OAuth clients nobody consented to. The poller's run at half
  * past each hour sweeps unneeded feed photos (src/data/feed-photos.ts), at 01:00 UTC ended limit counts, and at 02:00 UTC what an org stores that nothing needs (src/storage.ts).
  *
@@ -101,8 +101,9 @@ const CRON_JOBS: Record<string, (env: Env, now: number) => Promise<unknown>> = {
   // (M4-04), 14 on deliveries, and 4 on finding alerts and rollouts. One write per check leaves room for their
   // context reads and fallback writes (up to 5 calls each, 50 total). The remaining work is due again at 00:05.
   // Settled, not raced: a failed retention delete must not end the run before an alert's email goes.
-  // Every run also refuses the template submissions still building past their time (packages/db template-submissions.ts),
-  // one statement: a submission whose queue send failed after its commit would otherwise build for good.
+  // Every other run refuses the template submissions still building past their time (packages/db template-submissions.ts),
+  // one statement: a submission whose queue send failed after its commit would otherwise build for good. The midnight run
+  // has no call to spare for it, and five minutes are nothing against the sweep's 30.
   '*/5 * * * *': async (env, now) => {
     const daily = now % DAY_MS < FIVE_MIN_MS;
     const email = emailSenderFor(env);
@@ -121,8 +122,7 @@ const CRON_JOBS: Record<string, (env: Env, now: number) => Promise<unknown>> = {
             pruneUnconsentedClients(env.DB, now),
             expirePublishRequests(env.DB, now),
           ]
-        : []),
-      refuseStuckSubmissions(env.DB, now),
+        : [refuseStuckSubmissions(env.DB, now)]),
     ]);
     const audit = results[checks.length + 1];
     if (audit?.status === 'fulfilled' && audit.value === AUDIT_ROWS_PER_RUN)
