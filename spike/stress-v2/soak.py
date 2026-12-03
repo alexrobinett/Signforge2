@@ -40,7 +40,7 @@ for f in /sys/devices/system/cpu/cpu[0-9]*/thermal_throttle/core_throttle_count;
 for d in /sys/class/drm/card[0-9]; do
   [ -r $d/gt_cur_freq_mhz ] || continue
   echo "gpufreq $(cat $d/gt_cur_freq_mhz)"
-  [ -r $d/gt_RP0_freq_mhz ] && echo "gpumax $(cat $d/gt_RP0_freq_mhz)" || echo "gpumax $(cat $d/gt_max_freq_mhz)"
+  for m in $d/gt_RP0_freq_mhz $d/gt_max_freq_mhz; do [ -r $m ] && echo "gpumax $(cat $m)" && break; done
   for r in $d/gt/gt0/rc6_residency_ms $d/power/rc6_residency_ms; do [ -r $r ] && echo "gpurc6 $(cat $r)" && break; done
   break
 done
@@ -64,44 +64,50 @@ def parse_sensors(text):
         f = line.split()
         if not f:
             continue
-        if f[0] == "uptime":
-            out["uptimeS"] = float(f[1])
-        elif f[0] == "zone" and len(f) == 3:
-            c = int(f[2]) / 1000
-            # Intel's package sensor when there is one, else the hottest zone (the Pi's cpu-thermal, an x86 acpitz).
-            if f[1] == "x86_pkg_temp":
-                out["cpuTempC"], out["tempSource"] = c, "x86_pkg_temp"
-            elif out.get("tempSource") != "x86_pkg_temp" and c > out.get("cpuTempC", -1):
-                out["cpuTempC"], out["tempSource"] = c, f[1]
-        elif f[0] == "cpufreq":
-            cores[f[1]] = int(f[2]) // 1000
-        elif f[0] == "stat":
-            # cpuN user nice system idle iowait irq softirq steal: idle and iowait are not busy.
-            v = [int(x) for x in f[2:10]]
-            stat[f[1][3:]] = [sum(v) - v[3] - v[4], sum(v)]
-        elif f[0] == "cpumax":
-            out["cpuMaxMhz"] = int(f[1]) // 1000
-        elif f[0] == "pkgthrottle":
-            pkg.append(int(f[1]))
-        elif f[0] == "corethrottle":
-            core.append(int(f[1]))
-        elif f[0] == "gpufreq":
-            out["gpuMhz"] = int(f[1])
-        elif f[0] == "gpumax":
-            out["gpuMaxMhz"] = int(f[1])
-        elif f[0] == "gpurc6":
-            out["gpuRc6Ms"] = int(f[1])
-        elif f[0] == "pi":
-            kv = dict(x.split("=", 1) for x in f[1:] if "=" in x)
-            out["cpuTempC"], out["tempSource"] = float(kv["temp"].rstrip("'C")), "vcgencmd"
-            clocks = [int(x.split("=")[1]) // 1_000_000 for x in f[1:] if x.startswith("frequency(")]
-            if len(clocks) == 2:
-                out["armMhz"], out["gpuMhz"] = clocks
-            out["piThrottled"] = kv.get("throttled")
-        elif f[0] == "chromium":
-            out["chromiumRssMb"], out["chromiumProcs"] = round(int(f[1]) / 1024), int(f[2])
-        elif f[0] == "memavail":
-            out["memAvailableMb"] = round(int(f[1]) / 1024)
+        # A sensor that answers half a line (vcgencmd without /dev/vchiq, a file read mid-update) is left out of this
+        # sample: it must not end a two-hour soak.
+        try:
+            if f[0] == "uptime":
+                out["uptimeS"] = float(f[1])
+            elif f[0] == "zone":
+                c = int(f[2]) / 1000
+                # Intel's package sensor when there is one, else the hottest zone (the Pi's cpu-thermal, an x86 acpitz).
+                if f[1] == "x86_pkg_temp":
+                    out["cpuTempC"], out["tempSource"] = c, "x86_pkg_temp"
+                elif out.get("tempSource") != "x86_pkg_temp" and c > out.get("cpuTempC", -1):
+                    out["cpuTempC"], out["tempSource"] = c, f[1]
+            elif f[0] == "cpufreq":
+                cores[f[1]] = int(f[2]) // 1000
+            elif f[0] == "stat":
+                # cpuN user nice system idle iowait irq softirq steal: idle and iowait are not busy.
+                v = [int(x) for x in f[2:10]]
+                stat[f[1][3:]] = [sum(v) - v[3] - v[4], sum(v)]
+            elif f[0] == "cpumax":
+                out["cpuMaxMhz"] = int(f[1]) // 1000
+            elif f[0] == "pkgthrottle":
+                pkg.append(int(f[1]))
+            elif f[0] == "corethrottle":
+                core.append(int(f[1]))
+            elif f[0] == "gpufreq":
+                out["gpuMhz"] = int(f[1])
+            elif f[0] == "gpumax":
+                out["gpuMaxMhz"] = int(f[1])
+            elif f[0] == "gpurc6":
+                out["gpuRc6Ms"] = int(f[1])
+            elif f[0] == "pi":
+                kv = dict(x.split("=", 1) for x in f[1:] if "=" in x)
+                if "throttled" in kv:
+                    out["piThrottled"] = kv["throttled"]
+                clocks = [int(x.split("=")[1]) // 1_000_000 for x in f[1:] if x.startswith("frequency(")]
+                if len(clocks) == 2:
+                    out["armMhz"], out["gpuMhz"] = clocks
+                out["cpuTempC"], out["tempSource"] = float(kv["temp"].rstrip("'C")), "vcgencmd"
+            elif f[0] == "chromium":
+                out["chromiumRssMb"], out["chromiumProcs"] = round(int(f[1]) / 1024), int(f[2])
+            elif f[0] == "memavail":
+                out["memAvailableMb"] = round(int(f[1]) / 1024)
+        except (ValueError, IndexError, KeyError):
+            continue
     if cores:
         out["coreMhz"] = cores
         out["cpuMhzMean"], out["cpuMhzMin"] = round(sum(cores.values()) / len(cores)), min(cores.values())
@@ -129,7 +135,8 @@ def clocks(prev, cur):
         # The GPU is busy for the time it was not in RC6, its idle state.
         idle = (cur["gpuRc6Ms"] - prev["gpuRc6Ms"]) / (1000 * (cur["uptimeS"] - prev["uptimeS"]))
         out["gpuBusyPct"] = max(0, round(100 * (1 - idle)))
-        if cur.get("gpuMaxMhz"):
+        # An idle GPU sits at its lowest clock by design: only a busy one's clock says anything.
+        if cur.get("gpuMaxMhz") and "gpuMhz" in cur and out["gpuBusyPct"] > 100 * BUSY:
             out["gpuClockPct"] = round(100 * cur["gpuMhz"] / cur["gpuMaxMhz"])
     return out
 
@@ -140,7 +147,7 @@ def limited(cur):
     why = []
     if cur.get("busyCoreClockPct") is not None and cur["busyCoreClockPct"] < 100 * LIMIT:
         why.append(f"{cur['busyCores']} busy cores at {cur['busyCoreClockPct']}% of {cur['cpuMaxMhz']} MHz")
-    if cur.get("gpuBusyPct", 0) > 100 * BUSY and cur.get("gpuClockPct") is not None and cur["gpuClockPct"] < 100 * LIMIT:
+    if cur.get("gpuClockPct") is not None and cur["gpuClockPct"] < 100 * LIMIT:
         why.append(f"GPU {cur['gpuBusyPct']}% busy at {cur['gpuClockPct']}% of {cur['gpuMaxMhz']} MHz")
     flags = cur.get("piThrottled")
     # 0x1 under-voltage, 0x2 ARM frequency capped, 0x4 throttled, 0x8 soft temperature limit, all now (get_throttled).
@@ -167,15 +174,17 @@ def summary(rows):
     ok = [r for r in rows if r.get("frames") is not None]
     if not ok:
         return ["no samples"]
-    t0 = ok[0]["t"]
+    t0 = rows[0]["t"]  # the run's start, so an event before the first counted sample is not at a negative time
     mins = lambda r: f"{(r['t'] - t0) / 60:.1f} min"
     lines = [f"{len(ok)} samples over {mins(ok[-1])}; dropped {dropped_pct(ok)}% overall, worst frame {max(r['worstMs'] for r in ok)} ms"]
-    modes = sorted({str(r.get("outputMode") or r.get("screen")) for r in ok})
-    lines.append(f"Output mode: {', '.join(modes)}" + ("  (CHANGED during the run)" if len(modes) > 1 else ""))
+    # The compositor's mode when it was read; the page's screen only when it never was. Mixing the two would call a
+    # sample whose ssh failed a mode change.
+    modes = sorted({r["outputMode"] for r in ok if r.get("outputMode")}) or sorted({r["screen"] for r in ok if r.get("screen")})
+    lines.append(f"Output mode: {', '.join(modes) or 'unknown'}" + ("  (CHANGED during the run)" if len(modes) > 1 else ""))
     temps = [r["cpuTempC"] for r in ok if "cpuTempC" in r]
     if temps:
         lines.append(f"CPU temperature {min(temps):.1f} to {max(temps):.1f} C (from {ok[0].get('tempSource')})")
-    for key, name in (("busyCoreClockPct", "Busy cores' clock, % of max"), ("gpuClockPct", "GPU clock, % of max"), ("cpuMhzMean", "CPU clock, mean of cores, MHz")):
+    for key, name in (("busyCoreClockPct", "Busy cores' clock, % of max"), ("gpuClockPct", "Busy GPU's clock, % of max"), ("cpuMhzMean", "CPU clock, mean of cores, MHz")):
         v = [r[key] for r in ok if r.get(key) is not None]
         if v:
             q = max(1, len(v) // 10)
@@ -190,7 +199,12 @@ def summary(rows):
         lines.append(f"Clock-limited (power or heat): yes, first at {mins(first)} ({first['limited']}), in {n} of {len(ok)} samples")
         lines.append(f"Dropped before it {dropped_pct(before) if before else '-'}%, from it on {dropped_pct([r for r in ok if r['t'] >= first['t']])}%")
     elif any(r.get("busyCoreClockPct") is not None or r.get("gpuClockPct") is not None or r.get("piThrottled") for r in ok):
-        lines.append(f"Clock-limited (power or heat): no (busy cores and a busy GPU stayed at {round(100 * LIMIT)}% of their maximum or more)")
+        lines.append(f"Clock-limited (power or heat): no (what was over {round(100 * BUSY)}% busy stayed at {round(100 * LIMIT)}% of its maximum clock or more)")
+    elif any(r.get("gpuBusyPct", 0) > 100 * BUSY for r in ok):
+        top = max(r.get("gpuBusyPct", 0) for r in ok)
+        lines.append(f"Clock-limited (power or heat): not judged, the GPU was up to {top}% busy but its clock or maximum was not read")
+    elif any(r.get("cpuMaxMhz") or r.get("gpuMaxMhz") for r in ok):
+        lines.append(f"Clock-limited (power or heat): not judged, no core and no GPU was over {round(100 * BUSY)}% busy")
     else:
         lines.append("Clock-limited (power or heat): not judged, no clock or load readings (pass --ssh <device> from a Mac)")
     heat = [r for r in ok if r.get("thermal")]
@@ -202,6 +216,54 @@ def summary(rows):
     if errors:
         lines.append(f"Sensors unread in {len(errors)} samples (first: {errors[0]['sensorError']})")
     return lines
+
+
+def load(page, url):
+    """Load url, if there is one, and read and zero the counters, so the next sample counts from here: the read."""
+    if url:
+        page.call("Page.navigate", url=url)
+        time.sleep(10)
+    return json.loads(page.ev(PLAYER))
+
+
+def read_page(p, up, url, connect, first):
+    """One sample of the page: (the page, its uptime, the row's fields). `p` is None after a lost page, and `connect`
+    makes a new one; `up` is the uptime the last read saw, so a page whose uptime fell is a new page."""
+    row = {}
+    try:
+        if p is None:
+            # A new connection: its counters ran from before this run, or the page is new, so this sample reads
+            # none and the next reads the interval from here.
+            p = connect()
+            row["event"] = "connected" if first else "page back"
+            up = load(p, url)["up"]
+            if url:
+                row["event"] += f", loaded {url}"
+            return p, up, row
+        s = json.loads(p.ev(PLAYER))
+        if up is not None and s["up"] < up:
+            # A new page in the same tab: the kiosk restarted (its supervisor, a crash) and plays its own URL.
+            row["event"] = f"kiosk restarted, page up {s['up']} s"
+            if url:
+                # The counters now run from the load: this sample counts none, and the load's uptime is the baseline,
+                # so a restart right after it is caught too.
+                up = load(p, url)["up"]
+                row["event"] += f", loaded {url}"
+                return p, up, row
+        up = s["up"]
+        f = s["frames"]
+        row.update(spot=s["spot"], played=s["played"], skipped=s["skipped"], frames=f["count"], dropped=f["dropped"],
+                   droppedPct=round(100 * f["dropped"] / max(1, f["count"] + f["dropped"]), 2), worstMs=f["maxMs"],
+                   stalls=s["stalls"], heapMb=s["heap"], lastError=s["err"], screen=s["screen"],
+                   byPhase={k: round(100 * v["dropped"] / max(1, v["count"] + v["dropped"]), 2) for k, v in s["byPhase"].items()})
+    except RuntimeError as e:
+        # The page is there but the player is not up yet (__sf undefined while it loads): try again next sample.
+        row["event"] = f"player not ready: {e}"
+    except (ConnectionError, OSError, StopIteration, ValueError) as e:
+        # The page went away (a kiosk restart) or is not there yet: an event, then connect again next sample.
+        row["event"] = f"page lost: {e}"
+        p, up = None, None
+    return p, up, row
 
 
 def main():
@@ -216,43 +278,14 @@ def main():
     if running:
         sys.exit(f"soak.py: {', '.join(running)} running; hold them off for the run as root: {HOLD_OFF}")
 
-    def connect():
-        page = Page(":8090/")
-        if args.url:
-            page.call("Page.navigate", url=args.url)
-            time.sleep(10)
-        page.ev(PLAYER)
-        return page
-
-    p = connect()
-    rows, prev, up = [], {}, None
+    p, rows, prev, up = None, [], {}, None
     stop = []
     signal.signal(signal.SIGINT, lambda *_: stop.append(1))
     end = time.time() + args.hours * 3600
     while time.time() < end and not stop:
-        time.sleep(args.every)
         row = {"t": round(time.time(), 1), "time": time.strftime("%Y-%m-%dT%H:%M:%S")}
-        try:
-            if p is None:
-                p = connect()
-                row["event"] = "page back" + (f", loaded {args.url}" if args.url else "")
-            s = json.loads(p.ev(PLAYER))
-            if up is not None and s["up"] < up:
-                # A new page: the kiosk restarted (its supervisor, a crash) and plays its own URL.
-                row["event"] = f"kiosk restarted, page up {s['up']} s"
-                if args.url:
-                    p.call("Page.navigate", url=args.url)
-                    row["event"] += f", loaded {args.url}"
-            up = s["up"]
-            f = s["frames"]
-            row.update(spot=s["spot"], played=s["played"], skipped=s["skipped"], frames=f["count"], dropped=f["dropped"],
-                       droppedPct=round(100 * f["dropped"] / max(1, f["count"] + f["dropped"]), 2), worstMs=f["maxMs"],
-                       stalls=s["stalls"], heapMb=s["heap"], lastError=s["err"], screen=s["screen"],
-                       byPhase={k: round(100 * v["dropped"] / max(1, v["count"] + v["dropped"]), 2) for k, v in s["byPhase"].items()})
-        except (ConnectionError, OSError, RuntimeError, StopIteration, ValueError) as e:
-            # The page went away (a kiosk restart) or is not there yet: an event, then try again next sample.
-            row["event"] = f"page lost: {e}"
-            p, up = None, None
+        p, up, fields = read_page(p, up, args.url, lambda: Page(":8090/"), not rows)
+        row.update(fields)
         out, err = run_sh(SENSORS, args.ssh)
         if err:
             row["sensorError"] = err
@@ -268,6 +301,8 @@ def main():
               f"  {row.get('outputMode') or row.get('screen', '')}  chromium {row.get('chromiumRssMb', '-')} MB"
               f"{'  LIMITED ' + row['limited'] if row['limited'] else ''}{'  THERMAL ' + row['thermal'] if row['thermal'] else ''}"
               f"{'  ' + row['event'] if row.get('event') else ''}{'  ' + row['sensorError'] if row.get('sensorError') else ''}", flush=True)
+        if not stop:
+            time.sleep(args.every)
     print("\n".join(["", "SUMMARY"] + summary(rows)))
 
 
