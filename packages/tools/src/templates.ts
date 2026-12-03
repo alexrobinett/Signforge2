@@ -216,7 +216,7 @@ const registerTemplateVersion = defineSharedTool({
     sourcesId: '1'.repeat(64),
   },
   target: (_input, output) => (output ? { kind: 'template_version', id: output.version.id } : undefined),
-  handler: async ({ org, blobs, input, write, services: { templateCheck, rateLimit } }) => {
+  handler: async ({ org, blobs, input, write, onDiscard, services: { templateCheck, rateLimit } }) => {
     // Before any file is read: what the sweep deletes from here on refuses storing an upload (review of #434).
     const since = Date.now();
     const [bundle, sourcesFile] = await Promise.all([
@@ -320,10 +320,16 @@ const registerTemplateVersion = defineSharedTool({
     }
 
     if (uploaded.length && 'storage' in org) {
+      const stored: string[] = [];
+      // A batch that fails leaves what this call stored to the sweep, which deletes it once nothing names it. Not deleted
+      // here: a concurrent register of the same bytes may have found it stored and named it in a batch that committed.
+      onDiscard(() => org.commit(org.storage.stage.queue(stored, Date.now()).writes));
       for (const f of uploaded) {
         // R2 checks the hash again as it writes, so the content-addressed key never holds other bytes.
-        if (!(await blobs.head(orgBlobKey(org.orgId, f.sha256))))
+        if (!(await blobs.head(orgBlobKey(org.orgId, f.sha256)))) {
           await blobs.put(orgBlobKey(org.orgId, f.sha256), f.bytes, { httpMetadata: { contentType: f.type }, sha256: f.sha256 });
+          stored.push(f.sha256);
+        }
       }
       await blobs.delete(uploaded.map((f) => templateUploadKey(org.orgId, f.sha256)));
       // Stored again since `since`: a tombstone from before goes (review of #434, 3).
