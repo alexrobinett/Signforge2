@@ -539,6 +539,42 @@ describe('write safety', () => {
     expect(undone).toEqual(['outside_then_refuse']);
   });
 
+  it('does what a handler asked once its writes are committed, and only when the call succeeds (#733)', async () => {
+    const seen: string[] = [];
+    const tool = (name: string, refuse: boolean) =>
+      defineTool({
+        name,
+        description: 'A test tool that asks for something after its commit, then succeeds or refuses.',
+        scope: 'screens:manage',
+        minRole: 'editor',
+        mutates: true,
+        input: z.object({ groupId: z.string() }),
+        output: z.object({ ok: z.boolean() }),
+        example: { groupId: 'grp_example' },
+        handler: async ({ org, input, write, onCommit }) => {
+          onCommit(async () => {
+            seen.push(`${name}: ${(await org.screenGroups.get(input.groupId))?.name}`);
+            throw new Error('the provider is down');
+          });
+          const group = await org.screenGroups.get(input.groupId);
+          if (group) write(org.screenGroups.stage.update(group, { name: `${name} committed` }));
+          if (refuse) throw new ToolError('conflict', 'refused after staging');
+          return { ok: true };
+        },
+      });
+    const results = [];
+    for (const [name, refuse] of [
+      ['commit_then_ok', false],
+      ['commit_then_refuse', true],
+    ] as const) {
+      const t = tool(name, refuse);
+      results.push(await dispatch(new Map([[t.name, t]]), t.name, { groupId: o.group }, caller('owner')));
+    }
+    // It saw the committed write; its failure is logged, and the call still succeeds.
+    expect(seen).toEqual(['commit_then_ok: commit_then_ok committed']);
+    expect(results.map((r) => r.ok)).toEqual([true, false]);
+  });
+
   it('rolls the change back when its audit row cannot be written', async () => {
     const org = testScope(env.DB, o.orgId);
     const before = await org.screenGroups.get(o.group);

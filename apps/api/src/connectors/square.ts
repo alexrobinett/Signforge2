@@ -18,8 +18,9 @@
  *   refusal is `invalid_grant`, so a refused client (a wrong application, a disabled one) does not mark connections
  *   for reconnecting.
  * - Revocation (`/oauth2/revoke`) authenticates as `Client <application secret>`. By default it ends every token the
- *   seller granted this application, so while another connection (another org's, too) holds a grant from the same
- *   seller, only this access token is revoked (`revoke_only_access_token`). Its refresh token is deleted with the
+ *   seller granted this application, so while another active connection (another org's, too) holds a grant from the
+ *   same seller, only this access token is revoked (`revoke_only_access_token`); a disconnect asks once its own
+ *   credentials are deleted (#733). Its refresh token is deleted with the
  *   credentials, and the authorization stays listed at Square until the last connection to the seller disconnects.
  * - The redirect URI is the application's registered one.
  * - `session=false` makes a seller with several Square accounts pick one (production; the sandbox ignores it).

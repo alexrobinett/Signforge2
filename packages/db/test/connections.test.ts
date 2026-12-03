@@ -175,16 +175,17 @@ describe('a connection', () => {
     expect(await ds.claimForConnection(conn.id, NOW + 2_400_000 + 1_200_000, lease)).toEqual(['menu-dead']);
   });
 
-  it('says whether another connection, in any org, holds a grant from the same account, and nothing else (#89)', async () => {
+  it('says whether a connection, in any org, holds a live grant from an account, and nothing else (#89, #733)', async () => {
     const conn = { provider: 'square', account: 'Café', scopesJson: '[]', status: 'active' as const, createdBy: 'user-a', externalId: 'M-HOLD' };
-    const a = await s.a.scope.connections.insert({ ...conn, credentialsSealed: 'sealed-a' });
-    expect(await othersHoldGrant(env.DB, 'square', 'M-HOLD', { orgId: s.a.orgId, id: a.id })).toBe(false);
+    expect(await othersHoldGrant(env.DB, 'square', 'M-HOLD')).toBe(false);
     // Disconnected, its credentials gone: it holds none.
     await s.b.scope.connections.insert({ ...conn, status: 'disconnected' });
-    expect(await othersHoldGrant(env.DB, 'square', 'M-HOLD', { orgId: s.a.orgId, id: a.id })).toBe(false);
-    const b = await s.b.scope.connections.insert({ ...conn, credentialsSealed: 'sealed-b' });
-    expect(await othersHoldGrant(env.DB, 'square', 'M-HOLD', { orgId: s.a.orgId, id: a.id })).toBe(true);
-    expect(await othersHoldGrant(env.DB, 'square', 'M-HOLD', { orgId: s.b.orgId, id: b.id })).toBe(true);
-    expect(await othersHoldGrant(env.DB, 'fake', 'M-HOLD', { orgId: s.a.orgId, id: a.id })).toBe(false);
+    expect(await othersHoldGrant(env.DB, 'square', 'M-HOLD')).toBe(false);
+    // Refused by the provider, its credentials kept until a person reconnects: the grant is dead, so it holds none.
+    await s.a.scope.connections.insert({ ...conn, status: 'needs_reconnect', credentialsSealed: 'sealed-refused' });
+    expect(await othersHoldGrant(env.DB, 'square', 'M-HOLD')).toBe(false);
+    await s.b.scope.connections.insert({ ...conn, credentialsSealed: 'sealed-b' });
+    expect(await othersHoldGrant(env.DB, 'square', 'M-HOLD')).toBe(true);
+    expect(await othersHoldGrant(env.DB, 'fake', 'M-HOLD')).toBe(false);
   });
 });

@@ -417,6 +417,43 @@ describe('two orgs connected to the same Square seller (#89)', () => {
   });
 });
 
+describe('two connections to one Square seller disconnecting at once (#733)', () => {
+  const seller = fakeSquare({ now: () => clock, merchant: 'MERCHANT-RACE' });
+  let revokes = 0;
+  const both = Promise.withResolvers<void>();
+  // Each revoke waits for the other's, so the two disconnects overlap however their requests interleave.
+  const held: typeof fetch = async (input, init) => {
+    const req = new Request(input, init);
+    if (new URL(req.url).pathname === '/oauth2/revoke') {
+      if (++revokes === 2) both.resolve();
+      await both.promise;
+    }
+    return seller.fetch(req);
+  };
+  const raceConnectors = { adapters: [adapter], fetch: held };
+
+  const connect = async (who: Client, name: string) => {
+    await who.signIn(email(name));
+    await who.createOrg(name);
+    const { authorizeUrl } = await json(await who.tool('start_connection', { provider: 'square' }));
+    const back = seller.consent(authorizeUrl, CALLBACK);
+    const res = await who.get(`${back.pathname}${back.search}`);
+    return new URL(res.headers.get('location') ?? '', 'https://x').searchParams.get('connected') ?? '';
+  };
+
+  it("leaves no authorization at Square that no connection holds", async () => {
+    const c = new Client(testApp({ connectors: raceConnectors }));
+    const d = new Client(testApp({ connectors: raceConnectors }));
+    const [cc, cd] = [await connect(c, 'square-race-c'), await connect(d, 'square-race-d')];
+    expect(seller.liveTokens()).toBe(4);
+    const answers = await Promise.all([c.tool('disconnect', { connectionId: cc }), d.tool('disconnect', { connectionId: cd })]);
+    for (const res of answers) expect(await json(res)).toEqual({ deleted: true, dataSourceIds: [] });
+    // The last to disconnect saw no other holder, and revoked the seller's whole authorization.
+    expect(seller.requests.filter((r) => r.path === '/oauth2/revoke')).toContainEqual({ path: '/oauth2/revoke', onlyToken: false });
+    expect(seller.liveTokens()).toBe(0);
+  });
+});
+
 describe("Square's token endpoint refusals (#89)", () => {
   const answering = (status: number, body: unknown) => {
     const http = providerFetch(adapter, async () => new Response(JSON.stringify(body), { status }));

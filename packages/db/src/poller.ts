@@ -85,16 +85,17 @@ export async function findConnections(d1: D1Database, provider: string, external
 }
 
 /**
- * Whether a connection other than `except`, in any org, holds a grant (sealed credentials) at `provider` for the
- * account it calls `externalId` (#89): disconnecting then revokes only its own token, not the account's whole
- * authorization. Says nothing of which connection or org.
+ * Whether an active connection, in any org, holds a grant (sealed credentials) at `provider` for the account it calls
+ * `externalId` (#89). Disconnecting asks once its own credentials are deleted (#733), so of two disconnecting at once
+ * the later sees none and revokes the account's whole authorization; while one holds, it revokes its own token only. A
+ * `needs_reconnect` connection's grant was refused, so it holds none. Says nothing of which connection or org.
  */
-export async function othersHoldGrant(d1: D1Database, provider: string, externalId: string, except: { orgId: string; id: string }) {
+export async function othersHoldGrant(d1: D1Database, provider: string, externalId: string) {
   const t = s.connections;
   const other = await drizzle(d1)
     .select({ one: sql`1` })
     .from(t)
-    .where(and(eq(t.provider, provider), eq(t.externalId, externalId), isNotNull(t.credentialsSealed), or(ne(t.orgId, except.orgId), ne(t.id, except.id))))
+    .where(and(eq(t.provider, provider), eq(t.externalId, externalId), eq(t.status, 'active'), isNotNull(t.credentialsSealed)))
     .limit(1)
     .get();
   return other !== undefined;

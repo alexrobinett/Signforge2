@@ -4,7 +4,7 @@
  * secret, that a code is used once, and answers a refresh with the same reusable refresh token), revocation as
  * `Client <secret>` of the seller's whole authorization or, with `revoke_only_access_token`, of one access token, and
  * the reads the connector makes (the seller, its locations, the catalog a page at a time, the inventory counts), each
- * refused without `Square-Version: 2026-11-18`. One seller, one café, two locations. `signedEvent` makes a webhook as
+ * refused without `Square-Version: 2026-11-18`. One seller (`MERCHANT` unless named), one café, two locations. `signedEvent` makes a webhook as
  * Square signs it.
  *
  * Square does not document the error code its token endpoint gives a revoked refresh token: this one answers
@@ -26,7 +26,7 @@ const variation = (id: string, item: string, name: string, cents: number, extra:
   item_variation_data: { item_id: item, name, pricing_type: 'FIXED_PRICING', price_money: { amount: cents, currency: 'USD' }, ...extra },
 });
 
-export function fakeSquare({ now }: { now: () => number }) {
+export function fakeSquare({ now, merchant = MERCHANT }: { now: () => number; merchant?: string }) {
   let n = 0;
   const codes = new Set<string>();
   const refreshTokens = new Map<string, boolean>();
@@ -67,8 +67,8 @@ export function fakeSquare({ now }: { now: () => number }) {
   ];
   const counts = new Map([['SCONE-R', 6]]);
   const locations = [
-    { id: 'L1MAIN', name: 'Main St', status: 'ACTIVE', language_code: 'en-US', currency: 'USD', merchant_id: MERCHANT },
-    { id: 'L2OLD', name: 'Old Town (closed)', status: 'INACTIVE', language_code: 'en-US', currency: 'USD', merchant_id: MERCHANT },
+    { id: 'L1MAIN', name: 'Main St', status: 'ACTIVE', language_code: 'en-US', currency: 'USD', merchant_id: merchant },
+    { id: 'L2OLD', name: 'Old Town (closed)', status: 'INACTIVE', language_code: 'en-US', currency: 'USD', merchant_id: merchant },
   ];
 
   const issue = (refresh = `sq-refresh-${++n}-${crypto.randomUUID()}`) => {
@@ -76,7 +76,7 @@ export function fakeSquare({ now }: { now: () => number }) {
     const expiresAt = now() + 30 * 86_400_000;
     accessTokens.set(access, { live: true, expiresAt });
     refreshTokens.set(refresh, true);
-    return json({ access_token: access, token_type: 'bearer', expires_at: new Date(expiresAt).toISOString(), merchant_id: MERCHANT, refresh_token: refresh });
+    return json({ access_token: access, token_type: 'bearer', expires_at: new Date(expiresAt).toISOString(), merchant_id: merchant, refresh_token: refresh });
   };
 
   /** Every token the seller granted this application. */
@@ -125,7 +125,7 @@ export function fakeSquare({ now }: { now: () => number }) {
     if (!token) return refused(401, 'UNAUTHORIZED');
     if (!token.live) return refused(401, 'ACCESS_TOKEN_REVOKED');
     if (token.expiresAt <= now()) return refused(401, 'ACCESS_TOKEN_EXPIRED');
-    if (url.pathname === '/v2/merchants/me') return json({ merchant: { id: MERCHANT, business_name: 'Corner Café', main_location_id: 'L1MAIN' } });
+    if (url.pathname === '/v2/merchants/me') return json({ merchant: { id: merchant, business_name: 'Corner Café', main_location_id: 'L1MAIN' } });
     if (url.pathname === '/v2/locations') return json({ locations });
     const location = locations.find((l) => url.pathname === `/v2/locations/${l.id}`);
     if (location) return json({ location });
