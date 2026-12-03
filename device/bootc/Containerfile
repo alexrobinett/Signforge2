@@ -7,7 +7,7 @@ RUN dnf -y install gcc meson patch wlroots-devel wayland-devel wayland-protocols
  && echo 'edafc173b6f56a3e1564933e272a54aaa9fe158d330e6a415d57b44ab880fe2b  /tmp/cage.tar.gz' | sha256sum -c \
  && tar -C /tmp -xzf /tmp/cage.tar.gz && cd /tmp/cage-0.3.1 \
  && patch -p1 < /tmp/cage-hdr.patch \
- && meson setup -Dman-pages=disabled build && ninja -C build
+ && meson setup -Dbuildtype=release -Dman-pages=disabled build && ninja -C build
 
 FROM quay.io/fedora/fedora-bootc:44
 
@@ -18,7 +18,7 @@ ARG KIOSK_URL=http://127.0.0.1:8090/index.html?content=https://api.example.com/v
 RUN dnf -y install \
       https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm \
       https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm \
- && dnf -y install intel-media-driver libva-utils mesa-dri-drivers mesa-va-drivers-freeworld cage chromium \
+ && dnf -y install intel-media-driver libva-utils mesa-dri-drivers mesa-vulkan-drivers mesa-va-drivers-freeworld cage chromium \
       NetworkManager NetworkManager-wifi iwlwifi-mvm-firmware greenboot openssh-server \
       python3 python3-cryptography wlr-randr v4l-utils polkit plymouth plymouth-plugin-script \
       dnsmasq python3-qrcode \
@@ -30,8 +30,9 @@ COPY rootfs/ /
 # and `player` (dist/player). Its content link is what players/<v>/content is on a Pi.
 COPY --from=pi supervisor.py updater.py player_web.py wifi_setup.py player-release.pub player-release.floor /usr/lib/signforge/
 COPY --from=player . /usr/share/signforge/player/
-# The Fedora cage package stays for its libraries (wlroots); the kiosk runs this one.
-COPY --from=cage /tmp/cage-0.3.1/build/cage /usr/lib/signforge/cage
+# The Fedora cage package stays for its libraries (wlroots); the kiosk runs this one. Under libexec, not lib: SELinux
+# labels it bin_t there, so systemd runs it in a service domain rather than init_t.
+COPY --from=cage /tmp/cage-0.3.1/build/cage /usr/libexec/signforge/cage
 RUN ln -s /var/home/kiosk/signforge/content /usr/share/signforge/player/content
 
 # printf, not sed: a SignForge URL carries ? and &.

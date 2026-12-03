@@ -150,9 +150,9 @@ export interface Connectors {
   ): Promise<{ credentialsSealed: string; account: string; externalId: string | null; scopes: string[]; expiresAt: number | null }>;
   /**
    * Revoke the sealed grant at the provider, where it can. `token`: this grant's access token only. `account`: the
-   * account's whole authorization of SignForge, unless another connection, in any org, holds a grant from the same
-   * account (`externalId`): then this token only, so that one keeps working (#89). A failure there is logged, not
-   * thrown: the credentials are deleted anyway.
+   * account's whole authorization of SignForge, unless an active connection, in any org, holds a grant from the same
+   * account (`externalId`): then this token only, so that one keeps working (#89). `disconnect` asks once its own
+   * credentials are deleted (#733). A failure there is logged, not thrown: the credentials are deleted anyway.
    */
   revoke(
     provider: string,
@@ -325,6 +325,11 @@ export interface ToolContext<I, D extends DataScope = OrgScope, N extends Servic
    * provider issued). Run after the refusal or failure, its own failure logged: best effort.
    */
   onDiscard: (undo: () => Promise<void>) => void;
+  /**
+   * Do, once this call's writes are committed, something outside the batch that must follow them (revoking a grant once
+   * no connection stores it, #733). Its failure is logged, not returned: the change is made.
+   */
+  onCommit: (then: () => Promise<void>) => void;
   /**
    * For a change of a lesser scope that reaches screens all the same (a live feed's address, an entry screens play):
    * refused `forbidden` with `why` unless the caller may publish now, and the right held to the commit as a publish's is.

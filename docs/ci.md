@@ -1,6 +1,6 @@
 # CI
 
-One job, `check`, in `.github/workflows/ci.yml`, on pull requests that are ready for review, on pushes to `master`, nightly and by hand. (The player release workflows, run by hand only, are in [Player releases](#player-releases), the signage OS image's and its weekly scan in [Device OS image](#device-os-image), and the dependency scan in [CVE scan](#cve-scan).) It runs Turbo's tasks (typecheck, test, the CMS end-to-end run and the CMS ESLint) and the repo-wide checks.
+One job, `check`, in `.github/workflows/ci.yml`, on pull requests that are ready for review, on pushes to `master`, nightly and by hand. (The player release workflows, run by hand only, are in [Player releases](#player-releases), the signage OS image's and its weekly scan in [Device OS image](#device-os-image), the Pi image's in [Pi image](#pi-image), and the dependency scan in [CVE scan](#cve-scan).) It runs Turbo's tasks (typecheck, test, the CMS end-to-end run and the CMS ESLint) and the repo-wide checks.
 
 - **A pull request** runs typecheck, test and lint for the packages its diff affects. It does not run the CMS end-to-end run (`test:e2e`): run that locally before marking the pull request ready or pushing to it, on your own ports (`E2E_API_PORT=... E2E_CMS_PORT=... pnpm --filter @signforge/cms test:e2e`), and say in the pull request that it passed.
 - **A draft pull request** runs nothing: the job is skipped. Marking it ready (`gh pr ready <n>`) starts the run.
@@ -272,3 +272,9 @@ A run's log and summary are public, like the repository. The workflows print rel
 - **Weekly**, `device-os-scan.yml` (Mondays 07:00 UTC, and by hand: `gh workflow run device-os-scan.yml`) scans what `:canary` and `:stable` point at now, since new CVEs land against images already published; a tag not pushed yet is skipped. When one has a critical or high with a fix in Fedora's packages, it opens that tag's issue labelled `security` ("Signage OS image :<tag> has vulnerabilities a rebuild fixes"), or updates the open one, and closes it when a later scan finds none. The fix is a rebuild, and a rebuild ships to screens, so the workflow never starts one: a person does, by a push to `master` that touches the image or a manual run of `device-os.yml`, then promotes the canary.
 
 A scan step that fails, a registry or database download say, fails its job: a broken scan never reads as clean.
+
+## Pi image
+
+`pi-image.yml` builds the Raspberry Pi 4 image ([device/pi/image](../device/pi/README.md#the-pi-image)) on an `ubuntu-24.04-arm` runner, since pi-gen builds an arm64 root natively only. It runs on a pull request that changes `device/pi/` or the workflow, and by hand (Actions, "Pi image", "Run workflow"). A newer push to the same pull request cancels the older run.
+
+It runs `pnpm build:player`, then `device/pi/image/build.sh ci-<run number>`, with the kiosk URL from the repository variable `SIGNFORGE_KIOSK_URL` when set, then `device/pi/image/check.sh` on the image, loop-mounted read only: the units run as `kiosk`, the polkit rule names `kiosk`, nothing names `alex`, the services are enabled, `kiosk`'s password is locked and it has no sudo. The build's time and size and the checks' lines are on the run's summary page. The image is kept as the run's artifact `signforge-pi-ci-<run number>` for 3 days. It publishes nothing and holds only a read token.
