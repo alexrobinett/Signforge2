@@ -383,6 +383,8 @@ const registerTemplateVersion = defineSharedTool({
 /** Submissions an org may send in a UTC day: each starts its check container and runs a build and a check. */
 export const TEMPLATE_SUBMISSIONS_PER_DAY = 50;
 const DAY_MS = 24 * 60 * 60_000;
+/** The start of `now`'s UTC day, in ms. */
+const utcDay = (now: number) => now - (now % DAY_MS);
 
 const submissionView = (s: TemplateSubmission): TemplateSubmissionView => ({
   id: s.id,
@@ -415,15 +417,18 @@ const submitTemplateSource = defineTool({
     },
   },
   target: (_input, output) => (output ? { kind: 'template_submission', id: output.submission.id } : undefined),
+  refuseFailedCommit: async ({ org }) => {
+    const now = Date.now();
+    const day = utcDay(now);
+    if ((await org.templateSubmissions.countSince(day)) < TEMPLATE_SUBMISSIONS_PER_DAY) return undefined;
+    return new ToolError('rate_limited', `the org has sent ${TEMPLATE_SUBMISSIONS_PER_DAY} template submissions today (UTC); try again tomorrow`, {
+      retryAfterSeconds: Math.ceil((day + DAY_MS - now) / 1000),
+    });
+  },
   handler: async ({ org, actor, input, write, onCommit, services: { templateBuilds } }) => {
     if (actor.kind !== 'user' && actor.kind !== 'agent') throw new ToolError('forbidden', 'only a person or an agent submits template source');
-    const now = Date.now();
-    const day = now - (now % DAY_MS);
-    if ((await org.templateSubmissions.countSince(day)) >= TEMPLATE_SUBMISSIONS_PER_DAY) {
-      throw new ToolError('rate_limited', `the org has sent ${TEMPLATE_SUBMISSIONS_PER_DAY} template submissions today (UTC); try again tomorrow`, {
-        retryAfterSeconds: Math.ceil((day + DAY_MS - now) / 1000),
-      });
-    }
+    // Counted as the batch commits: submissions racing in the org cannot pass the cap between them.
+    write(org.templateSubmissions.under(utcDay(Date.now()), TEMPLATE_SUBMISSIONS_PER_DAY));
     const submission = write(
       org.templateSubmissions.stage.insert({
         actorKind: actor.kind,

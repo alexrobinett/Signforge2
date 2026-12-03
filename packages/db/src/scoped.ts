@@ -1393,6 +1393,12 @@ export function scoped(d1: D1Database, orgId: string) {
         return found?.n ?? 0;
       },
       /**
+       * A guard (`StaleVersionError`, id `template_submissions`) that the org has sent fewer than `limit` since `since`
+       * as the batch commits, so submissions racing in one org cannot pass the cap between them.
+       */
+      under: (since: number, limit: number): Staged =>
+        holdsGuard('template_submissions', sql`(SELECT count(*) FROM ${ts} WHERE ${ts.orgId} = ${orgId} AND ${ts.createdAt} >= ${since}) < ${limit}`),
+      /**
        * Settle one still building, its sources dropped: registered with its version, or refused with its problems. The
        * build queue's, written at once, outside a tool's batch. False when it was settled already: a message delivered again.
        */

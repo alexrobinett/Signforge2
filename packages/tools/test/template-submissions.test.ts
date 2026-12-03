@@ -5,7 +5,7 @@ import { scoped } from '@signforge/db';
 import { seedOrg, type SeededOrg } from '@signforge/db/testing';
 import { TEMPLATE_SOURCE } from '@signforge/contract';
 import { env } from 'cloudflare:workers';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Caller, dispatch, registry, SCOPES, TEMPLATE_SUBMISSIONS_PER_DAY } from '../src';
 import { unlimited } from './calls';
 import { fakeServices } from './services';
@@ -74,17 +74,45 @@ describe('submit_template_source', () => {
     expect(r).toMatchObject({ ok: false, error: 'forbidden', message: expect.stringContaining('template builds') });
   });
 
-  it(`takes ${TEMPLATE_SUBMISSIONS_PER_DAY} a UTC day from an org, then refuses until midnight; another org is not counted`, async () => {
-    const c = await seedOrg(env.DB, 'submit-cap');
-    const org = scoped(env.DB, c.orgId);
-    const count = await org.templateSubmissions.countSince(0);
-    const rows = Array.from({ length: TEMPLATE_SUBMISSIONS_PER_DAY - count }, () =>
-      org.templateSubmissions.stage.insert({ actorKind: 'user', actorId: 'u', sourcesJson: '{}' }),
-    );
-    await org.commit(rows.flatMap((r) => r.writes));
-    const r = await dispatch(registry, 'submit_template_source', { files }, agentOf(c.orgId));
-    expect(r).toMatchObject({ ok: false, error: 'rate_limited', details: { retryAfterSeconds: expect.any(Number) } });
-    expect(await dispatch(registry, 'submit_template_source', { files }, agentOf(b.orgId))).toMatchObject({ ok: true });
+  describe('the daily cap', () => {
+    // Noon UTC, so the cap's day cannot turn between the rows the test stores and the calls it makes.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.UTC(2026, 11, 3, 12));
+    });
+    afterEach(() => vi.useRealTimers());
+
+    /** A fresh org with `n` submissions sent today, the one its seed sends included. */
+    async function sentToday(name: string, n: number) {
+      const c = await seedOrg(env.DB, name);
+      const org = scoped(env.DB, c.orgId);
+      const rows = Array.from({ length: n - (await org.templateSubmissions.countSince(0)) }, () =>
+        org.templateSubmissions.stage.insert({ actorKind: 'user', actorId: 'u', sourcesJson: '{}' }),
+      );
+      await org.commit(rows.flatMap((r) => r.writes));
+      return c;
+    }
+
+    it(`takes ${TEMPLATE_SUBMISSIONS_PER_DAY} a UTC day from an org, then refuses until midnight; another org is not counted`, async () => {
+      const c = await sentToday('submit-cap', TEMPLATE_SUBMISSIONS_PER_DAY);
+      const before = queued.length;
+      const r = await dispatch(registry, 'submit_template_source', { files }, agentOf(c.orgId));
+      expect(r).toMatchObject({ ok: false, error: 'rate_limited', details: { retryAfterSeconds: 12 * 60 * 60 } });
+      expect(queued.length).toBe(before);
+      expect(await scoped(env.DB, c.orgId).templateSubmissions.countSince(0)).toBe(TEMPLATE_SUBMISSIONS_PER_DAY);
+      expect(await dispatch(registry, 'submit_template_source', { files }, agentOf(b.orgId))).toMatchObject({ ok: true });
+      // The next UTC day starts a new count.
+      vi.setSystemTime(Date.UTC(2026, 11, 4));
+      expect(await dispatch(registry, 'submit_template_source', { files }, agentOf(c.orgId))).toMatchObject({ ok: true });
+    });
+
+    it('lets one of two submissions racing for the last place through', async () => {
+      const c = await sentToday('submit-race', TEMPLATE_SUBMISSIONS_PER_DAY - 1);
+      const results = await Promise.all([0, 1].map(() => dispatch(registry, 'submit_template_source', { files }, agentOf(c.orgId))));
+      expect(results.filter((r) => r.ok)).toHaveLength(1);
+      expect(results.find((r) => !r.ok)).toMatchObject({ error: 'rate_limited' });
+      expect(await scoped(env.DB, c.orgId).templateSubmissions.countSince(0)).toBe(TEMPLATE_SUBMISSIONS_PER_DAY);
+    });
   });
 });
 
