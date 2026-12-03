@@ -31,9 +31,9 @@ const TOKEN_NOT_FOUND = { error: 'invalid_request', error_description: 'token no
 
 /**
  * The API's OAuth side: metadata, a code for the PKCE challenge it was shown, tokens naming org
- * `org_1`, refresh and revoke. `revoke` answers by refresh token: a status, or no answer at all.
+ * `org_1`, refresh and revoke. `revoke` answers by refresh token: a status, a response, or no answer at all.
  */
-function fakeApi(opts: { refresh?: number; revoke?: Record<string, number | 'no answer'>; authorize?: string; tokenAfter?: Promise<unknown> } = {}) {
+function fakeApi(opts: { refresh?: number; revoke?: Record<string, number | Response | 'no answer'>; authorize?: string; tokenAfter?: Promise<unknown> } = {}) {
   const calls: Call[] = [];
   let challenge = '';
   let issued = 0;
@@ -64,6 +64,7 @@ function fakeApi(opts: { refresh?: number; revoke?: Record<string, number | 'no 
       case '/api/auth/oauth2/revoke': {
         const answer = opts.revoke?.[body.get('token')!] ?? 200;
         if (answer === 'no answer') throw new TypeError('fetch failed');
+        if (answer instanceof Response) return answer;
         return answer === 400 ? json(TOKEN_NOT_FOUND, 400) : new Response(null, { status: answer });
       }
       default:
@@ -298,6 +299,24 @@ describe('sf logout', () => {
     expect(await logout({ api: API, store: s, fetch: api.fetch })).toEqual({
       signedOut: ['Org 3'],
       kept: ['Org 1: the site answered 503', 'Org 2: the site did not answer'],
+    });
+    expect(s.list(API)).toEqual({ org_1: kept(1), org_2: kept(2) });
+  });
+
+  it('keeps, and names, a sign-in the site refused for another reason than an ended token', async () => {
+    const api = fakeApi({
+      revoke: {
+        'rt-1': new Response(JSON.stringify({ error: 'invalid_client', error_description: 'client not found' }), { status: 400 }),
+        'rt-2': new Response('<html><body>400 Bad Request</body></html>', { status: 400, headers: { 'content-type': 'text/html' } }),
+      },
+    });
+    const s = store();
+    s.set(API, 'org_1', kept(1));
+    s.set(API, 'org_2', kept(2));
+    s.set(API, 'org_3', kept(3));
+    expect(await logout({ api: API, store: s, fetch: api.fetch })).toEqual({
+      signedOut: ['Org 3'],
+      kept: ['Org 1: the site answered 400 invalid_client', 'Org 2: the site answered 400'],
     });
     expect(s.list(API)).toEqual({ org_1: kept(1), org_2: kept(2) });
   });
