@@ -1,0 +1,109 @@
+/**
+ * What the Screens page and Overview say about screens, as the comments of src/lib/screen-status.ts and
+ * src/lib/overview.ts (#253, #334, #357, #397) and docs/research/cms-ux.md state it, written from them and not from
+ * `src/`. Local times come from the schedule model's zone table. No clock, no randomness, no `Intl`.
+ */
+import { localTime } from './schedule-week-model';
+
+type Kind = 'online' | 'updating' | 'asleep' | 'unreachable' | 'needs_you';
+type Reason = 'behind' | 'revoked' | 'nothing_published' | 'fallback' | null;
+
+export interface Screen {
+  kind: Kind;
+  reason: Reason;
+  /** What it reports showing: a spot (id and name), the playlist it is in, and whether the display sleeps. */
+  showing: { spot: { id: string; name: string } | null; playlist: string; asleep: boolean } | null;
+  desiredManifestId: string | null;
+  reportedManifestId: string | null;
+}
+
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The line under the Screens heading: how many screens; how many play now (online, updating, and unreachable, which
+ * still plays from its cache); then, only when there are some, how many sleep on purpose, are unreachable, and need
+ * someone.
+ */
+export function summary(screens: readonly Pick<Screen, 'kind'>[]): string {
+  const n = (...kinds: Kind[]) => screens.filter((s) => kinds.includes(s.kind)).length;
+  const parts = [count(screens.length, 'screen'), `${n('online', 'updating', 'unreachable')} playing now`];
+  if (n('asleep')) parts.push(`${n('asleep')} asleep on purpose`);
+  if (n('unreachable')) parts.push(`${n('unreachable')} unreachable, still playing`);
+  if (n('needs_you')) parts.push(`${n('needs_you')} ${n('needs_you') === 1 ? 'needs' : 'need'} you`);
+  return parts.join(' · ');
+}
+
+/** Retired: its credential was revoked, so it plays nothing until paired again. */
+export const retired = (s: Pick<Screen, 'kind' | 'reason'>) => s.kind === 'needs_you' && s.reason === 'revoked';
+
+/** In touch, so a restart reaches it (#253): not unreachable, and not unreachable and behind. */
+export const inTouch = (s: Pick<Screen, 'kind' | 'reason'>) => s.kind !== 'unreachable' && !(s.kind === 'needs_you' && s.reason === 'behind');
+
+/** How many screens need someone, retired ones left out. */
+export const needing = (screens: readonly Pick<Screen, 'kind' | 'reason'>[]) => screens.filter((s) => s.kind === 'needs_you' && !retired(s)).length;
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** An instant in the screen's zone: "07:00" when it is today there, "Thu 07:00" on another day. */
+export function clockThere(at: number, timezone: string, now: number): string {
+  const t = localTime(at, timezone);
+  const time = `${pad(Math.floor(t.minute / 60))}:${pad(t.minute % 60)}`;
+  return t.date === localTime(now, timezone).date ? time : `${WEEKDAYS[t.weekday]} ${time}`;
+}
+
+/** Whether a screen has taken the publish meant for it: it reports the manifest it should play. */
+const took = (s: Screen) => s.desiredManifestId !== null && s.reportedManifestId === s.desiredManifestId;
+
+/**
+ * Overview's Playing now (#357, #397): one row per spot the counted screens show, with how many show it, most first,
+ * then by the spot's name. A screen counts when it has taken its publish and shows a spot, and is not asleep (by its
+ * state or what it shows), retired, or one that needs someone.
+ */
+export function playingRows(screens: readonly Screen[]) {
+  const rows = new Map<string, { spot: string; playlist: string; screens: number }>();
+  for (const s of screens) {
+    const spot = s.showing?.spot;
+    if (!spot || !s.showing || s.showing.asleep || s.kind === 'asleep' || s.kind === 'needs_you' || !took(s)) continue;
+    const row = rows.get(spot.id) ?? { spot: spot.name, playlist: s.showing.playlist, screens: 0 };
+    row.screens += 1;
+    rows.set(spot.id, row);
+  }
+  return [...rows.values()].toSorted((a, b) => b.screens - a.screens || (a.spot < b.spot ? -1 : a.spot > b.spot ? 1 : 0));
+}
+
+/**
+ * The setup checklist (#334), as screens see it: a spot from a template; a default playlist published with spots; with
+ * that, a screen that is not retired and reports a manifest.
+ */
+export function checklist(d: { templateSpot: boolean; publishedSpotCount: number | null; screens: readonly Screen[] }) {
+  const published = (d.publishedSpotCount ?? 0) > 0;
+  return { spot: d.templateSpot, default: published, screen: published && d.screens.some((s) => !retired(s) && s.reportedManifestId !== null) };
+}
+
+export interface Draft {
+  kind: 'spot' | 'playlist' | 'entry';
+  id: string;
+  name: string;
+  published: boolean;
+  deleted: boolean;
+  takeover: boolean;
+  updatedAt: number;
+}
+
+/**
+ * Overview's unpublished drafts: the five newest edits of all three lists, newest first, each saying what screens have
+ * of it: removed, not published; changes not published; or never published. An entry is named "Schedule: <playlist>"
+ * or "Takeover: <playlist>", "a playlist" when the name is missing.
+ */
+export function newestDrafts(drafts: readonly Draft[]) {
+  return drafts
+    .toSorted((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, 5)
+    .map((d) => ({
+      kind: d.kind,
+      id: d.id,
+      name: d.kind === 'entry' ? `${d.takeover ? 'Takeover' : 'Schedule'}: ${d.name || 'a playlist'}` : d.name,
+      word: d.deleted ? 'removed, not published' : d.published ? 'changes not published' : 'never published',
+    }));
+}

@@ -1,0 +1,232 @@
+/**
+ * What a screen plays, as the documents state the rule, written from them and not from `src/` or player-core: the
+ * schedule rule of docs/architecture.md (Schedule rules) and the contract's `ScheduleEntry`, and which entries reach a
+ * screen as drafted, from packages/tools/README.md (Schedule) and the Schedule page's header in src/lib/schedule.ts.
+ * The CMS's week view, its entry preview and the player are all judged against this. It reads only what it is given:
+ * no clock, no randomness, and no time-zone database.
+ *
+ * Local time comes from the table below, the 2026 offsets of a few zones, written out by hand (checked once against the
+ * tz database while writing it). A zone with a clock change in it is in the table so the week of a change can be
+ * generated; nothing outside 2026 is.
+ */
+
+const MINUTE = 60_000;
+const DAY = 86_400_000;
+
+/** Minutes east of UTC from the start of 2026, and each change in 2026: the instant it happens and the new offset. */
+export const ZONES: Readonly<Record<string, { offset: number; changes: readonly (readonly [at: number, offset: number])[] }>> = {
+  UTC: { offset: 0, changes: [] },
+  'Asia/Kolkata': { offset: 330, changes: [] },
+  'Asia/Kathmandu': { offset: 345, changes: [] },
+  'America/New_York': {
+    offset: -300,
+    changes: [
+      [Date.UTC(2026, 2, 8, 7), -240],
+      [Date.UTC(2026, 10, 1, 6), -300],
+    ],
+  },
+  'America/St_Johns': {
+    offset: -210,
+    changes: [
+      [Date.UTC(2026, 2, 8, 5, 30), -150],
+      [Date.UTC(2026, 10, 1, 4, 30), -210],
+    ],
+  },
+  // Lord Howe Island moves its clocks by half an hour.
+  'Australia/Lord_Howe': {
+    offset: 660,
+    changes: [
+      [Date.UTC(2026, 3, 4, 15), 630],
+      [Date.UTC(2026, 9, 3, 15, 30), 660],
+    ],
+  },
+};
+
+function zoneOf(timezone: string) {
+  const zone = ZONES[timezone];
+  if (!zone) throw new Error(`the model has no offsets for ${timezone}`);
+  return zone;
+}
+
+/** The zone's offset at `instant`, in minutes east of UTC. */
+export function offsetAt(timezone: string, instant: number): number {
+  const zone = zoneOf(timezone);
+  let offset = zone.offset;
+  for (const [at, next] of zone.changes) if (instant >= at) offset = next;
+  return offset;
+}
+
+/** A local minute: its date, weekday (0 = Sunday) and whole minutes since local midnight. */
+export interface Local {
+  date: string;
+  weekday: number;
+  minute: number;
+}
+
+const dateOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const weekdayOf = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`)).getUTCDay();
+export const addDays = (date: string, n: number) => dateOf(Date.parse(`${date}T00:00:00Z`) + n * DAY);
+
+export function localTime(instant: number, timezone: string): Local {
+  const shifted = instant + offsetAt(timezone, instant) * MINUTE;
+  const midnight = Math.floor(shifted / DAY) * DAY;
+  return { date: dateOf(midnight), weekday: new Date(midnight).getUTCDay(), minute: Math.floor((shifted - midnight) / MINUTE) };
+}
+
+/** The first instant the screen's clock reads `minute` on the date whose midnight UTC is `day`, or undefined when a clock change skips it. */
+function instantOf(day: number, minute: number, timezone: string): number | undefined {
+  const wall = day + minute * MINUTE;
+  const zone = zoneOf(timezone);
+  let first: number | undefined;
+  for (const o of [zone.offset, ...zone.changes.map(([, next]) => next)]) {
+    const t = wall - o * MINUTE;
+    if (offsetAt(timezone, t) === o && (first === undefined || t < first)) first = t;
+  }
+  return first;
+}
+
+// ------------------------------------------------------------------------------------------------ the schedule rule
+
+/** A schedule entry as the CMS lists it (`list_schedule_entries`), the fields the rule and the drafting read. */
+export interface Entry {
+  id: string;
+  playlistId: string;
+  priority: number;
+  target: 'org' | 'group' | 'screen';
+  groupId: string | null;
+  screenId: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  days: number[] | null;
+  from: string | null;
+  to: string | null;
+  startsAt: string | null;
+  endsAt: string | null;
+}
+
+const hhmm = (text: string) => Number(text.slice(0, 2)) * 60 + Number(text.slice(3, 5));
+
+/**
+ * The local day an entry's daily window holds `t` for, or undefined outside it: `from` inclusive, `to` exclusive,
+ * none meaning midnight and the end of the day. A window whose `to` is at or before its `from` runs past midnight, and
+ * its morning part belongs to the day it opened on (`TimeWindow`, `ScheduleEntry`).
+ */
+function windowDay(e: Entry, t: Local): { date: string; weekday: number } | undefined {
+  const from = e.from === null ? 0 : hhmm(e.from);
+  const to = e.to === null ? 1440 : hhmm(e.to);
+  if (e.from === null || e.to === null || to > from) return from <= t.minute && t.minute < to ? t : undefined;
+  if (t.minute >= from) return t;
+  if (t.minute < to) return { date: addDays(t.date, -1), weekday: (t.weekday + 6) % 7 };
+  return undefined;
+}
+
+/** Whether `e` applies at the local minute `t`, which is the instant `at`: its window, then its dates and days, then its bounds. */
+function applies(e: Entry, bounds: { start: number; end: number }, t: Local, at: number): boolean {
+  const day = windowDay(e, t);
+  if (!day) return false;
+  if (e.startDate !== null && day.date < e.startDate) return false;
+  if (e.endDate !== null && day.date > e.endDate) return false;
+  if (e.days !== null && !e.days.includes(day.weekday)) return false;
+  return bounds.start <= at && at < bounds.end;
+}
+
+const LEVEL = { org: 0, group: 1, screen: 2 } as const;
+
+function outranks(a: readonly number[], b: readonly number[]): boolean {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return (a[i] ?? 0) > (b[i] ?? 0);
+  return false;
+}
+
+/**
+ * The rule over `schedule`, a screen's entries in publish order: at a local minute, the entry that plays, or undefined
+ * for the default. Ranked left to right, higher wins: priority, target, the later `startsAt` (none is earliest), the
+ * later in the list. Each entry's bounds are read once.
+ */
+export function ruleOver<E extends Entry>(schedule: readonly E[]): (t: Local, at: number) => E | undefined {
+  const ranked = schedule.map((e, position) => {
+    const start = e.startsAt === null ? Number.NEGATIVE_INFINITY : Date.parse(e.startsAt);
+    const end = e.endsAt === null ? Number.POSITIVE_INFINITY : Date.parse(e.endsAt);
+    return { e, bounds: { start, end }, key: [e.priority, LEVEL[e.target], start, position] };
+  });
+  return (t, at) => {
+    let best: (typeof ranked)[number] | undefined;
+    for (const r of ranked) if (applies(r.e, r.bounds, t, at) && (!best || outranks(r.key, best.key))) best = r;
+    return best?.e;
+  };
+}
+
+// ------------------------------------------------------------------------------------------------ which entries, in what order
+
+/** The screen the CMS shows: its id, zone, and the groups it is in. */
+export interface ModelScreen {
+  id: string;
+  timezone: string;
+  groups: readonly string[];
+}
+
+/** Whether `e` reaches `screen`: every screen, one of its groups, or it (Screen group, Schedule). */
+export const reaches = (e: Pick<Entry, 'target' | 'groupId' | 'screenId'>, screen: ModelScreen) =>
+  e.target === 'org' ||
+  (e.target === 'group' && e.groupId !== null && screen.groups.includes(e.groupId)) ||
+  (e.target === 'screen' && e.screenId === screen.id);
+
+/** Where an entry stands: published and unchanged at `publishedAt`, else a draft the next publish takes. */
+export interface Drafted extends Entry {
+  deleted: boolean;
+  published: boolean;
+  draftChanged: boolean;
+  publishedAt: number | null;
+}
+
+/**
+ * The screen's entries as drafted, in the order the next publish gives them: removed ones left out; published ones by
+ * when they were published; then the drafts, which that publish promotes after them (in id order, as the publish
+ * promotes drafts); of equal times, by id. A manifest lists entries in publish order (`ScreenManifest.schedule`).
+ */
+export function asDrafted<E extends Drafted>(entries: readonly E[], screen: ModelScreen): E[] {
+  const when = (e: E) => (e.published && !e.draftChanged && e.publishedAt !== null ? e.publishedAt : Number.POSITIVE_INFINITY);
+  return entries
+    .filter((e) => !e.deleted && reaches(e, screen))
+    .toSorted((a, b) => (when(a) === when(b) ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : when(a) < when(b) ? -1 : 1));
+}
+
+/** What plays: the winner's playlist, else the default, and whether a takeover (an entry with `endsAt`) plays it. */
+export function playsOver(schedule: readonly Entry[], defaultPlaylistId: string): (t: Local, at: number) => { playlistId: string; takeover: boolean } {
+  const winner = ruleOver(schedule);
+  return (t, at) => {
+    const e = winner(t, at);
+    return { playlistId: e?.playlistId ?? defaultPlaylistId, takeover: e !== undefined && e.endsAt !== null };
+  };
+}
+
+// ------------------------------------------------------------------------------------------------ the week
+
+/** One local hour of the week: its first instant, and each minute's local time and instant (undefined where skipped). */
+export interface ModelHour {
+  first: number | undefined;
+  minutes: ({ local: Local; at: number } | undefined)[];
+}
+
+/**
+ * The local week holding `at` in the screen's zone, Monday first: seven dates, and for each its 24 hours, each with
+ * the instants its minutes happen. A minute a clock change skips has none; one it repeats has its first.
+ */
+export function weekHolding(at: number, timezone: string): { dates: string[]; hours: ModelHour[][] } {
+  const now = localTime(at, timezone);
+  const monday = addDays(now.date, -((now.weekday + 6) % 7));
+  const dates = Array.from({ length: 7 }, (_, d) => addDays(monday, d));
+  const hours = dates.map((date) => {
+    const weekday = weekdayOf(date);
+    const day = Date.parse(`${date}T00:00:00Z`);
+    return Array.from({ length: 24 }, (_, h): ModelHour => {
+      const minutes = Array.from({ length: 60 }, (_, m) => {
+        const minute = h * 60 + m;
+        const instant = instantOf(day, minute, timezone);
+        return instant === undefined ? undefined : { local: { date, weekday, minute }, at: instant };
+      });
+      const first = minutes.reduce<number | undefined>((a, m) => (m && (a === undefined || m.at < a) ? m.at : a), undefined);
+      return { first, minutes };
+    });
+  });
+  return { dates, hours };
+}
