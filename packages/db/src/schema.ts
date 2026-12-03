@@ -1658,6 +1658,21 @@ export const feedPhotoQueueUsage = sqliteTable('feed_photo_queue_usage', {
 });
 
 /**
+ * Counts by key, each in a window that starts at the key's first count, for limits that must hold across isolates and
+ * locations: sign-in codes sent and tried for an email (apps/api/src/auth/code-limits.ts). Holds no org's data. Read
+ * and written through ./limit-counts.ts; rows whose windows ended are deleted at 01:00 UTC (apps/api/src/index.ts).
+ */
+export const limitCounts = sqliteTable(
+  'limit_counts',
+  {
+    key: text('key').primaryKey(),
+    count: integer('count').notNull(),
+    resetsAt: integer('resets_at').notNull(),
+  },
+  (t) => [index('limit_counts_resets_at_idx').on(t.resetsAt)],
+);
+
+/**
  * Player builds a device supervisor may install (#628), platform-wide: not a tenant table, no org reads or writes it.
  * CI registers each release on `canary` with the exact manifest text it signed and the Ed25519 signature; promoting it
  * moves it to `stable`. The tarball is in R2 at `sys/player/<sha256>` (`playerReleaseKey` in packages/tools). Read
