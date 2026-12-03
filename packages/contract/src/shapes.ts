@@ -62,9 +62,12 @@ export type Sha256 = string;
 export type ScalarFieldDef =
   /**
    * Text. `maxMarks` bounds the combining marks (accents, vowel signs, tone marks) on any one character, a grapheme
-   * cluster: Zalgo text stacks dozens, whose ink stands far past its line, over whatever is near (#230).
+   * cluster: Zalgo text stacks dozens, whose ink stands far past its line, over whatever is near (#230). `cut`, on a
+   * list row's text with a `maxLength`, says a table row's longer text is cut to fit at a word, with an ellipsis,
+   * rather than the row left out (`tableItems`, #732): for text a cut leaves meaning the same, such as a name or a
+   * description, never a price, allergens, hours or a code.
    */
-  | { type: 'text'; label: string; default?: string; maxLength?: number; maxMarks?: number }
+  | { type: 'text'; label: string; default?: string; maxLength?: number; maxMarks?: number; cut?: boolean }
   | { type: 'number'; label: string; default?: number; min?: number; max?: number /** Counted from `min`, or from 0 without one. */; step?: number }
   | { type: 'boolean'; label: string; default?: boolean }
   | { type: 'color'; label: string; default?: string }
@@ -760,8 +763,8 @@ export const TABLE_ROWS_PATH = 'rows';
  * How a table's rows fill a list field (`Binding.table`). Each row becomes an item: the column
  * named for each item property fills it, converted to the property's type (a number written as
  * text in the screen's locale, as a price: 4.5 is "4.50"; a select matched to its options in any
- * case). A property with no column takes its default. A text property named in `cut` is cut to its
- * `maxLength` first. A row that does not fit the item, or leaves a property with no default empty, is left out; when every row the filter keeps is left out, the
+ * case). A property with no column takes its default. A row that does not fit the item, or leaves
+ * a property with no default empty, is left out; when every row the filter keeps is left out, the
  * binding has no value, so the last good snapshot or the fallback stays. The rows kept are
  * filtered, then sorted, then cut to the field's `maxItems`.
  */
@@ -772,11 +775,6 @@ export interface TableMapping {
   filter?: { column: string; equals: string };
   /** Rows in the order of `column`: numbers by value, text in the screen's locale with its digits as numbers. Absent: the file's order. */
   sort?: { column: string; descending?: boolean };
-  /**
-   * Text properties cut to fit their `maxLength` instead of leaving the row out (#732): at the last
-   * word that fits, with an ellipsis. Text whose first word alone is too long is not cut.
-   */
-  cut?: string[];
 }
 
 export interface Binding {

@@ -620,6 +620,20 @@ describe('validateTemplateManifest', () => {
     ]);
   });
 
+  it("allows cut only on a list row's text with a maxLength (#732)", () => {
+    const m = structuredClone(template) as unknown as { fields: Record<string, unknown> };
+    const row = (name: unknown) => ({ type: 'list', label: 'Items', item: { name } });
+    m.fields.ok = row({ type: 'text', label: 'Name', maxLength: 36, cut: true });
+    m.fields.top = { type: 'text', label: 'Title', maxLength: 32, cut: true };
+    m.fields.unbounded = row({ type: 'text', label: 'Name', cut: true });
+    m.fields.word = row({ type: 'text', label: 'Name', maxLength: 36, cut: 'yes' });
+    expect(validateTemplateManifest(m)).toEqual([
+      'field "top": cut is for a list row\'s text',
+      'field "unbounded.name": cut needs a maxLength to cut to',
+      'field "word.name": cut must be true or false',
+    ]);
+  });
+
   it('allows an image property in list items, holding an optional NewsImage (#196)', () => {
     const shaA = 'a'.repeat(64);
     const shaB = 'b'.repeat(64);
@@ -1044,14 +1058,14 @@ describe('table bindings', () => {
     });
   });
 
-  it('cuts the text properties named in cut to fit, at a word, instead of leaving their rows out (#732)', () => {
+  it('cuts the text properties the template marks cut to fit, at a word, instead of leaving their rows out (#732)', () => {
     const board: Extract<FieldDef, { type: 'list' }> = {
       type: 'list',
       label: 'Items',
       item: {
-        name: { type: 'text', label: 'Name', maxLength: 36 },
-        description: { type: 'text', label: 'Description', default: '', maxLength: 70 },
-        price: { type: 'text', label: 'Price', maxLength: 10 },
+        name: { type: 'text', label: 'Name', maxLength: 36, cut: true },
+        description: { type: 'text', label: 'Description', default: '', maxLength: 70, cut: true },
+        price: { type: 'text', label: 'Price', maxLength: 24 },
       },
     };
     const square = {
@@ -1060,16 +1074,11 @@ describe('table bindings', () => {
         ['Latte', 'Double shot', '$4.50'],
         ['Cold Brew Concentrate (Large, Oat Milk)', 'Steeped for eighteen hours in small batches, then poured over ice, with your choice of milk', '$6.25'],
         ['Pneumonoultramicroscopicsilicovolcanoconiosis Tart', 'Flaky', '$3.00'],
-        ['Scone', 'Cream and jam', 'Market price'],
+        ['Breakfast Platter', 'Eggs', '$12 per person plus gratuity'],
       ],
     };
     const columns = { name: 'Name', description: 'Description', price: 'Price' };
     expect(tableItems(board, { columns }, square, 'en-US')).toEqual({
-      items: [{ name: 'Latte', description: 'Double shot', price: '$4.50' }],
-      problems: ['row 2: name is longer than 36', 'row 3: name is longer than 36', 'row 4: price is longer than 10'],
-    });
-    const cut = tableItems(board, { columns, cut: ['name', 'description'] }, square, 'en-US');
-    expect(cut).toEqual({
       items: [
         { name: 'Latte', description: 'Double shot', price: '$4.50' },
         {
@@ -1078,21 +1087,15 @@ describe('table bindings', () => {
           price: '$6.25',
         },
       ],
-      // A first word too long to cut keeps its row out, and so does a column not named in cut.
-      problems: ['row 3: name is longer than 36', 'row 4: price is longer than 10'],
+      // A first word too long to cut keeps its row out, and so does a property the template does not mark cut: a price.
+      problems: ['row 3: name is longer than 36', 'row 4: price is longer than 24'],
     });
-    expect(cut.items?.every((i) => String(i.name).length <= 36 && String(i.description).length <= 70)).toBe(true);
-  });
-
-  it("holds a table binding's cut to its items' text properties", () => {
-    const fields = { items: { ...menuItems, default: [] } };
-    const binding = (cut: unknown) => ({ ...tableBinding(), table: { columns: { name: 'Item', price: 'Price' }, cut } });
-    expect(validateSpotData(fields, {}, {}, { items: binding(['name', 'price']) })).toEqual([]);
-    expect(validateSpotData(fields, {}, {}, { items: binding(['hot', 'colour']) })).toEqual([
-      'binding for "items": cut names "hot", which is not a text property of its items',
-      'binding for "items": cut names "colour", which is not a text property of its items',
-    ]);
-    expect(validateSpotData(fields, {}, {}, { items: binding('name') })).toEqual(['binding for "items": cut must be a list of item properties']);
+    // A comma at the limit goes, so the word before it still fits.
+    const tight: typeof board = { ...board, item: { ...board.item, name: { type: 'text', label: 'Name', maxLength: 17, cut: true } } };
+    expect(tableItems(tight, { columns }, { columns: square.columns, rows: [['Pain au chocolat, croissant', '', '$4']] }, 'en-US')).toEqual({
+      items: [{ name: 'Pain au chocolat…', description: '', price: '$4' }],
+      problems: [],
+    });
   });
 
   it('gives no items for a table without a mapped column, or not a table at all', () => {

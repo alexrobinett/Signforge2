@@ -312,6 +312,10 @@ function fieldDefProblems(name: string, def: unknown, inList = false): string[] 
     case 'text':
       optional('maxLength', (v) => Number.isSafeInteger(v) && (v as number) > 0, 'a whole number above 0');
       optional('maxMarks', (v) => Number.isSafeInteger(v) && (v as number) > 0, 'a whole number above 0');
+      optional('cut', isBool, 'true or false');
+      // Only a table's rows are cut: a person's typed text that is too long is refused, so they see it.
+      if (def.cut === true && !inList) out.push(`${where}: cut is for a list row's text`);
+      else if (def.cut === true && !has('maxLength')) out.push(`${where}: cut needs a maxLength to cut to`);
       break;
     case 'url':
       optional('maxLength', (v) => Number.isSafeInteger(v) && (v as number) > 0, 'a whole number above 0');
@@ -425,7 +429,14 @@ function templateManifestRules(m: unknown): string[] {
 const label = text('label');
 const scalarCases = {
   text: object(
-    { type: literal('text', ''), label, default: optional(text('default')), maxLength: optional(number('maxLength')), maxMarks: optional(number('maxMarks')) },
+    {
+      type: literal('text', ''),
+      label,
+      default: optional(text('default')),
+      maxLength: optional(number('maxLength')),
+      maxMarks: optional(number('maxMarks')),
+      cut: optional(is(isBool, 'cut must be true or false')),
+    },
     '',
   ),
   number: object(
@@ -609,13 +620,6 @@ function tableBindingProblems(name: string, def: FieldDef, path: unknown, t: unk
     out.push(`${where}: filter needs a column and the text it equals`);
   if (t.sort !== undefined && !(isObj(t.sort) && isText(t.sort.column) && (t.sort.descending === undefined || typeof t.sort.descending === 'boolean')))
     out.push(`${where}: sort needs a column, and descending true or false`);
-  if (t.cut !== undefined) {
-    if (!Array.isArray(t.cut)) out.push(`${where}: cut must be a list of item properties`);
-    else
-      for (const prop of t.cut)
-        if (!isStr(prop) || !Object.hasOwn(def.item, prop) || def.item[prop]!.type !== 'text')
-          out.push(`${where}: cut names ${JSON.stringify(prop)}, which is not a text property of its items`);
-  }
   return out;
 }
 
@@ -741,18 +745,20 @@ export function missingColumns(columns: readonly string[], t: TableMapping): str
 }
 
 /**
- * Text cut to `max` characters at the last word that fits, with an ellipsis, and the punctuation
- * that would hang before it dropped: "Butter croissant, laminated…". Text that fits, or whose first
- * word alone does not, comes back as it was.
+ * Text cut to fit `max` characters with an ellipsis, at the end of the last word that fits, and
+ * the punctuation that would hang before the ellipsis dropped: "Butter croissant, laminated…".
+ * Text that fits, or whose first word alone does not, comes back as it was.
  */
 function cutToFit(text: string, max: number): string {
   if (text.length <= max) return text;
-  // The partial word at the end goes, and with it at least one character: room for the ellipsis.
-  const words = text
-    .slice(0, max)
-    .replace(/\s*\S*$/u, '')
-    .replace(/[\s,;:.\-–—(&]+$/u, '');
-  return words ? `${words}…` : text;
+  let cut = '';
+  // A word ends at a space. The words up to one, less the punctuation at their end, grow with each space.
+  for (const { index } of text.matchAll(/\s/gu)) {
+    const words = text.slice(0, index).replace(/[\s,;:.\-–—(&]+$/u, '');
+    if (words.length >= max) break;
+    cut = words;
+  }
+  return cut ? `${cut}…` : text;
 }
 
 const TRUE = new Set(['true', 'yes', 'y', '1']);
@@ -845,7 +851,7 @@ export function tableItems(
       const cell = isStr(column) ? cells[at(column)] : undefined;
       // A cell that does not convert is checked as written, so the problem names what is wrong with it.
       const read = cell === undefined ? d.default : (cellValue(d, cell, locale) ?? (isStr(cell) ? cell.trim() : cell));
-      const v = d.type === 'text' && d.maxLength && isStr(read) && t.cut?.includes(prop) ? cutToFit(read, d.maxLength) : read;
+      const v = d.type === 'text' && d.cut && d.maxLength && isStr(read) ? cutToFit(read, d.maxLength) : read;
       problem ??=
         v === undefined || (d.default === undefined && v === '')
           ? `row ${line} has no ${prop}`
@@ -1228,7 +1234,6 @@ const bindingShape = object(
           columns: textMap('column'),
           filter: optional(object({ column: text('column'), equals: text('equals') }, 'filter must be an object')),
           sort: optional(object({ column: text('column'), descending: optional(is(isBool, 'descending must be true or false')) }, 'sort must be an object')),
-          cut: optional(listOf('cut', text('property'))),
         },
         'table must be an object',
       ),
