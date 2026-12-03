@@ -101,9 +101,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 26
+      # Into apps/: with several paths, upload-artifact drops their common folder, so the artifact holds
+      # template-check/, api/ and cms/ at its root.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: deploy
+          path: apps
 
       # The version pnpm-lock.yaml has for the apps.
       - name: Install Wrangler
