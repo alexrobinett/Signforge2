@@ -137,6 +137,7 @@ test('a menu board fed by a CSV link: read it, map its columns, see its rows; th
       columns: { name: 'Item', price: 'Price', description: 'Description' },
       filter: { column: 'Section', equals: 'mains' },
       sort: { column: 'Price', descending: true },
+      cut: ['name', 'description'],
     },
   });
   await stageSettled(page);
