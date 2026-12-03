@@ -1696,13 +1696,16 @@ export const validatePreviewHostMessage = (msg: unknown): string[] => problemsOf
 
 /** The most fields one fit report names: a template's own fields, far fewer. A frame is untrusted, so the work is bounded. */
 const MAX_FIT_FIELDS = 100;
+/** The longest field name a fit report may carry: the CMS shows a name it knows, but the frame's text is bounded here too. */
+const MAX_FIT_FIELD_NAME = 100;
 
 /** A template's `fit` report (#456), as the player takes it from the frame and the CMS from the preview. */
 export const templateFitShape = object(
   {
     fields: is(
-      (v): v is string[] => Array.isArray(v) && v.length > 0 && v.length <= MAX_FIT_FIELDS && v.every((f) => isStr(f) && f !== ''),
-      `fit fields must be a list of 1 to ${MAX_FIT_FIELDS} field names`,
+      (v): v is string[] =>
+        Array.isArray(v) && v.length > 0 && v.length <= MAX_FIT_FIELDS && v.every((f) => isStr(f) && f !== '' && f.length <= MAX_FIT_FIELD_NAME),
+      `fit fields must be a list of 1 to ${MAX_FIT_FIELDS} field names, each at most ${MAX_FIT_FIELD_NAME} characters`,
     ),
     scale: is((v): v is number => isNum(v) && v >= 0 && v <= 1, 'fit scale must be a number from 0 to 1'),
   },

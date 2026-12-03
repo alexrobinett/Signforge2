@@ -1573,14 +1573,16 @@ describe('template fit (#456)', () => {
     for (const scale of [0, 1]) expect(validateTemplateFit({ fields: ['headline', 'instructions'], scale })).toEqual([]);
   });
 
-  it('refuses no fields, a field that is not a name, and a scale outside 0 to 1', () => {
-    const fields = 'fit fields must be a list of 1 to 100 field names';
+  it('refuses no fields, a field that is not a name or is over 100 characters, and a scale outside 0 to 1', () => {
+    const fields = 'fit fields must be a list of 1 to 100 field names, each at most 100 characters';
     const scale = 'fit scale must be a number from 0 to 1';
     expect(validateTemplateFit({ fields: [], scale: 0.5 })).toEqual([fields]);
     expect(validateTemplateFit({ fields: [''], scale: 0.5 })).toEqual([fields]);
     expect(validateTemplateFit({ fields: [3], scale: 0.5 })).toEqual([fields]);
     expect(validateTemplateFit({ fields: 'instructions', scale: 0.5 })).toEqual([fields]);
     expect(validateTemplateFit({ fields: Array.from({ length: 101 }, (_, i) => `f${i}`), scale: 0.5 })).toEqual([fields]);
+    expect(validateTemplateFit({ fields: ['f'.repeat(100)], scale: 0.5 })).toEqual([]);
+    expect(validateTemplateFit({ fields: ['f'.repeat(101)], scale: 0.5 })).toEqual([fields]);
     for (const bad of [-0.1, 1.01, Number.NaN, Infinity, '0.5', undefined])
       expect(validateTemplateFit({ fields: ['instructions'], scale: bad }), String(bad)).toEqual([scale]);
     expect(validateTemplateFit(null)).toEqual(['fit is not an object']);
