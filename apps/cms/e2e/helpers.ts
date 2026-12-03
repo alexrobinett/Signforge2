@@ -537,6 +537,8 @@ export async function testScreenToPair(browser: Browser): Promise<{ screen: Page
 export async function deleteQuestionGivesFocusBack(page: Page) {
   const more = page.getByRole('button', { name: 'More actions: delete' });
   const question = page.getByRole('alertdialog');
+  // ⋯ is disabled until the editor's own part hydrates, after `body[data-hydrated]`: focused before, it keeps no focus.
+  await expect(more).toBeEnabled();
   for (const close of ['Escape', 'Cancel'] as const) {
     await more.focus();
     await page.keyboard.press('Enter');
