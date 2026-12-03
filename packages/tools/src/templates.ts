@@ -360,6 +360,20 @@ const registerTemplateVersion = defineSharedTool({
     );
     return { template: templateView(template, [version]), version: versionView(version), changed: true };
   },
+  // Another register of the same version committed first: its template or version insert failed this batch (#774).
+  refuseFailedCommit: async ({ org, input }) => {
+    // Parsed by the handler, or there would be no batch.
+    const parsed = parseTemplateManifest(input.manifest);
+    if (!parsed.ok) return undefined;
+    const manifest = parsed.value;
+    const existing = await org.templates.ownByKey(manifest.id);
+    const prior = existing && (await org.templates.versions.ownVersion(existing.id, manifest.version));
+    if (!prior) return undefined;
+    return new ToolError('conflict', `${templateKey(manifest, org.orgId ?? 'base')} was registered by another call meanwhile; read it before trying again`, {
+      versionId: prior.id,
+      bundleSha256: prior.bundleSha256,
+    });
+  },
 });
 
 const setTemplateVersionStatus = defineSharedTool({
