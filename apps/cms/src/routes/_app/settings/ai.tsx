@@ -291,7 +291,7 @@ function Choices({ provider, canEdit }: { provider: AiProvider; canEdit: boolean
     capableModel: edit?.capableModel ?? provider.capableModel ?? '',
     dailyTurnCeiling: edit?.dailyTurnCeiling ?? String(provider.dailyTurnCeiling ?? ''),
   };
-  const saveNow = (change: Partial<typeof choices> = {}) => void save(orgId, provider.provider, { ...choices, ...change }, provider.version);
+  const saveNow = (change: Partial<typeof choices> = {}) => void save(orgId, provider.provider, { ...choices, ...change }, provider);
   const submit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (edit) saveNow();
