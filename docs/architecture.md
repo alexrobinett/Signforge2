@@ -126,7 +126,7 @@ A template can still behave differently in the check than on a screen (wait it o
 
 An org may send 50 submissions a UTC day (`TEMPLATE_SUBMISSIONS_PER_DAY`) beside the check's 10 a minute. Submission is off where the API gives no `templateBuilds` service: the public demo's sandbox orgs (#266) must not get it.
 
-**What a submission costs** (measured locally, Colima on an Apple Silicon Mac, `pnpm test:container`, which prints it): from a stopped container about 4.9 s (2.0 s to start the container and Chromium, 40 ms to build, 2.8 s to check); with the org's container running, about 2.8 s, nearly all of it the check. The deployed cost on Cloudflare Containers is not measured yet.
+**What a submission costs** (measured locally, Colima on an Apple Silicon Mac, `pnpm test:container`, which prints it): from a stopped container 4.9 to 5.3 s over two runs (2.0 to 2.3 s to start the container and Chromium, about 40 ms to build, 2.9 s to check); with the org's container running, about 2.9 s, nearly all of it the check. The deployed cost on Cloudflare Containers is not measured yet.
 
 ## Content delivery
 
