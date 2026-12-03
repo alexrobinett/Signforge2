@@ -206,7 +206,7 @@ An update applied while the site's network is down fails the check and rolls bac
 
 ## Channels
 
-CI pushes every build to `ghcr.io/alexrobinett/signforge-os:canary` and promotes a tested one to `:stable`. Move a device between them with:
+CI pushes every build to `ghcr.io/alexrobinett/signforge-os:canary` and promotes a tested one to `:stable`. Each build is scanned for vulnerabilities, a promotion fails while the image has a critical with a fix in a Fedora package, and both tags are scanned weekly (docs/ci.md, "Image scan"). Move a device between them with:
 
 ```sh
 sudo bootc switch ghcr.io/alexrobinett/signforge-os:canary   # or :stable

@@ -1,5 +1,6 @@
-# Builds the signage OS image (device/bootc) and pushes it to GHCR as :canary and :<commit SHA>. A manual run with
-# `promote` set tags that commit's image :stable instead: the same bytes, never a rebuild. docs/ci.md, "Device OS image".
+# Builds the signage OS image (device/bootc), pushes it to GHCR as :canary and :<commit SHA>, and scans it. A manual run
+# with `promote` set tags that commit's image :stable instead, once its scan finds nothing that blocks: the same bytes,
+# never a rebuild. docs/ci.md, "Device OS image".
 name: Device OS image
 
 on:
@@ -45,6 +46,8 @@ jobs:
     if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.promote == '')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       # No credential left in .git/config: the steps below run third-party install scripts in a job that can push.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -68,23 +71,58 @@ jobs:
           podman build "${args[@]}" -t "$image:canary" -t "$image:$GITHUB_SHA" \
             --build-context pi=device/pi --build-context player=dist/player -f device/bootc/Containerfile device/bootc
       - name: Push
+        id: push
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           image="ghcr.io/${OWNER,,}/signforge-os"
           printf '%s' "$GITHUB_TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          podman push "$image:$GITHUB_SHA"
+          podman push --digestfile digest "$image:$GITHUB_SHA"
           podman push "$image:canary"
+          echo "digest=$(cat digest)" >> "$GITHUB_OUTPUT"
 
-  stable:
+  # Reports and never blocks: a canary is how a fix gets tried. It holds no write token, since it runs the scanners.
+  scan:
+    needs: canary
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install syft and grype
+        run: |
+          ./device/release/tools.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Scan
+        env:
+          DIGEST: ${{ needs.canary.outputs.digest }}
+        run: ./device/release/scan.sh report "ghcr.io/${OWNER,,}/signforge-os@$DIGEST" scan >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: signforge-os-${{ github.sha }}-scan
+          path: scan/
+
+  # Before :stable moves: what blocks fails the run here. Read-only, as `scan` is.
+  gate:
     if: github.event_name == 'workflow_dispatch' && inputs.promote != ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.resolve.outputs.digest }}
     steps:
-      - name: Promote
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # The digest is resolved once: the gate scans those bytes and `stable` copies them, whatever the tag does between.
+      - name: Resolve
+        id: resolve
         env:
           PROMOTE: ${{ inputs.promote }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # Only a commit's own tag: :canary may have moved on since it was tested.
           if [[ ! $PROMOTE =~ ^[0-9a-f]{40}$ ]]; then
@@ -92,5 +130,34 @@ jobs:
             exit 1
           fi
           image="ghcr.io/${OWNER,,}/signforge-os"
+          digest=sha256:$(skopeo inspect --raw "docker://$image:$PROMOTE" | sha256sum | cut -d' ' -f1)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Install syft and grype
+        run: |
+          ./device/release/tools.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # Against grype's database as it is now, not as it was at the canary's scan: a canary may wait days.
+      - name: Scan
+        env:
+          DIGEST: ${{ steps.resolve.outputs.digest }}
+        run: ./device/release/scan.sh report "ghcr.io/${OWNER,,}/signforge-os@$DIGEST" scan >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: signforge-os-${{ inputs.promote }}-promotion-scan
+          path: scan/
+      - name: Gate
+        run: ./device/release/scan.sh gate scan/signforge-os.vulns.json
+
+  stable:
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Promote
+        env:
+          DIGEST: ${{ needs.gate.outputs.digest }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${OWNER,,}/signforge-os"
           printf '%s' "$GITHUB_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          skopeo copy --all --preserve-digests "docker://$image:$PROMOTE" "docker://$image:stable"
+          skopeo copy --all --preserve-digests "docker://$image@$DIGEST" "docker://$image:stable"

@@ -2,8 +2,9 @@
 
   python3 -m unittest discover -s spike/stress-v2 -p 'test_*.py'
 """
-import unittest
-from soak import clocks, limited, parse_sensors, summary, thermal
+import json, unittest
+from unittest import mock
+from soak import clocks, limited, parse_sensors, read_page, summary, thermal
 
 
 def x86(uptime, freqs, stat, rc6, gpu=750, pkg=12):
@@ -35,6 +36,12 @@ class Sensors(unittest.TestCase):
     def test_a_box_with_no_sensors_reads_nothing(self):
         self.assertEqual(parse_sensors(""), {"outputMode": None})
 
+    def test_a_half_answered_sensor_is_left_out_not_fatal(self):
+        # vcgencmd without /dev/vchiq prints nothing after "pi"; a GPU with no maximum file prints a bare "gpumax".
+        s = parse_sensors("pi \ngpumax\ngpufreq 300\nzone cpu-thermal 50000\n")
+        self.assertEqual((s["cpuTempC"], s["gpuMhz"]), (50.0, 300))
+        self.assertNotIn("gpuMaxMhz", s)
+
 
 class Verdict(unittest.TestCase):
     def test_power_limit_counts_though_no_thermal_counter_moves(self):
@@ -59,6 +66,16 @@ class Verdict(unittest.TestCase):
         idle = x86(15.0, [800] * 4, [(0, 500)] * 4, 4900, gpu=300)
         idle.update(clocks(a, idle))
         self.assertIsNone(limited(idle))
+        self.assertNotIn("gpuClockPct", idle)  # an idle GPU's low clock is not a reading of its limit
+
+    def test_a_busy_gpu_whose_clock_was_not_read_is_not_fatal(self):
+        # i915 answered a bare "gpufreq" mid-update: the sample has a maximum and a busy RC6 reading but no clock.
+        a = parse_sensors("uptime 10.0\ngpufreq 300\ngpumax 750\ngpurc6 0\n")
+        b = parse_sensors("uptime 15.0\ngpufreq\ngpumax 750\ngpurc6 0\n")
+        b.update(clocks(a, b))
+        self.assertEqual(b["gpuBusyPct"], 100)
+        self.assertNotIn("gpuClockPct", b)
+        self.assertIsNone(limited(b))
 
     def test_thermal_events_apart(self):
         a = x86(10.0, [800] * 4, [(0, 0)] * 4, 0, pkg=12)
@@ -88,11 +105,65 @@ class Summary(unittest.TestCase):
         rows = [{"t": 0, "frames": 300, "dropped": 0, "worstMs": 10}]
         self.assertIn("Clock-limited (power or heat): not judged, no clock or load readings (pass --ssh <device> from a Mac)", summary(rows))
 
+    def test_a_sample_whose_mode_was_not_read_is_no_mode_change(self):
+        rows = [self.row(0, 0), self.row(60, 0, outputMode=None, screen="1920x1080@1", sensorError="ssh timed out"), self.row(120, 0)]
+        self.assertIn("Output mode: 1920x1080@60.000000", summary(rows))
+
+    def test_sensors_that_never_saw_load_are_not_judged(self):
+        rows = [{"t": 0, "frames": 300, "dropped": 0, "worstMs": 10, "cpuMaxMhz": 3400, "gpuMaxMhz": 750}]
+        self.assertIn("Clock-limited (power or heat): not judged, no core and no GPU was over 50% busy", summary(rows))
+
+    def test_a_busy_gpu_with_no_clock_percentage_is_not_called_idle(self):
+        rows = [{"t": 0, "frames": 300, "dropped": 0, "worstMs": 10, "cpuMaxMhz": 3400, "gpuBusyPct": 100}]
+        lines = summary(rows)
+        self.assertIn("Clock-limited (power or heat): not judged, the GPU was up to 100% busy but its clock or maximum was not read", lines)
+
     def test_a_mode_change_and_a_kiosk_restart_are_said(self):
         rows = [self.row(0, 0), self.row(60, 0, outputMode="3840x2160@60.000000", event="kiosk restarted, page up 3 s")]
         lines = summary(rows)
         self.assertIn("Output mode: 1920x1080@60.000000, 3840x2160@60.000000  (CHANGED during the run)", lines)
         self.assertIn("Events: 1.0 min kiosk restarted, page up 3 s", lines)
+
+    def test_events_are_timed_from_the_start_of_the_run(self):
+        rows = [{"t": 0, "event": "connected"}, self.row(12, 0), self.row(72, 0)]
+        self.assertIn("Events: 0.0 min connected", summary(rows))
+
+
+
+class Page:
+    """A DevTools page whose player answers these uptimes in turn, as soak.PLAYER reads them; it records navigations."""
+
+    def __init__(self, *ups):
+        self.ups, self.navigated = list(ups), []
+
+    def call(self, method, **params):
+        self.navigated.append(params["url"])
+
+    def ev(self, expression):
+        return json.dumps({"spot": "a", "played": 1, "skipped": 0, "frames": {"count": 300, "dropped": 0, "maxMs": 17},
+                           "byPhase": {}, "stalls": 0, "heap": 50, "err": None, "up": self.ups.pop(0), "screen": "1920x1080@1"})
+
+
+@mock.patch("soak.time.sleep")
+class Reconnect(unittest.TestCase):
+    URL = "http://127.0.0.1:8090/index.html?content=./content/stress-v2"
+
+    def test_a_restart_right_after_a_reload_is_caught_and_reloads_again(self, _sleep):
+        # The kiosk restarts, the soak reloads --url (the player is up 10 s by the read that zeroes it), then the kiosk
+        # restarts again and its page is up 2 s: the soak must see that and load --url again.
+        page = Page(3, 10, 2, 12)
+        p, up, row = read_page(page, 595, self.URL, None, False)
+        self.assertEqual((up, row["event"]), (10, f"kiosk restarted, page up 3 s, loaded {self.URL}"))
+        p, up, row = read_page(p, up, self.URL, None, False)
+        self.assertEqual((up, row["event"]), (12, f"kiosk restarted, page up 2 s, loaded {self.URL}"))
+        self.assertEqual(page.navigated, [self.URL, self.URL])
+
+    def test_a_reconnect_starts_counting_from_the_load_and_logs_no_frames(self, _sleep):
+        page = Page(10, 4, 11)
+        p, up, row = read_page(None, None, self.URL, lambda: page, True)
+        self.assertEqual((up, row), (10, {"event": f"connected, loaded {self.URL}"}))
+        p, up, row = read_page(p, up, self.URL, None, False)
+        self.assertEqual(row["event"], f"kiosk restarted, page up 4 s, loaded {self.URL}")
 
 
 if __name__ == "__main__":
