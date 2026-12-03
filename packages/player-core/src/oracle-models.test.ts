@@ -9,7 +9,8 @@ import { describe, expect, it } from 'vitest';
  */
 const dir = new URL('../oracles/', import.meta.url);
 const models = readdirSync(dir).filter((file) => file.endsWith('-model.ts'));
-const AMBIENT = /\bDate\.now\b|new Date\(\s*\)|\bDate\(\s*\)|\bMath\.random\b|\bperformance\b|\bset(?:Timeout|Interval|Immediate)\b|\brequestAnimationFrame\b|\bqueueMicrotask\b|\bprocess\.hrtime\b/;
+const AMBIENT =
+  /\bDate\.now\b|new Date\(\s*\)|\bDate\(\s*\)|\bMath\.random\b|\bperformance\b|\bset(?:Timeout|Interval|Immediate)\b|\brequestAnimationFrame\b|\bqueueMicrotask\b|\bprocess\.hrtime\b/;
 
 describe('oracle models', () => {
   it('are found', () => {
