@@ -333,6 +333,15 @@ describe('Sequencer', () => {
     expect(s.next(at('12:00'))?.spot.id).toBe('b');
   });
 
+  it('forgets the place of a playlist a new manifest lacks, so it starts from the top when it comes back', () => {
+    const s = new Sequencer(manifest());
+    expect(s.next(at('12:00'))?.spot.id).toBe('a');
+    const { all, ...rest } = manifest().playlists;
+    s.setManifest(manifest({ playlists: { ...rest, other: { ...all!, id: 'other' } }, defaultPlaylist: 'other' }));
+    s.setManifest(manifest());
+    expect(s.next(at('12:00'))?.spot.id).toBe('a');
+  });
+
   it('does nothing on `again` before any step, and repeats one place when called twice', () => {
     const s = new Sequencer(manifest());
     s.again();

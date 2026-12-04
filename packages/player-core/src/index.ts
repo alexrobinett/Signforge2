@@ -283,9 +283,11 @@ export class Sequencer {
 
   constructor(private manifest: ScreenManifest) {}
 
-  /** Swap in a new manifest. Each playlist's place carries over, found by its spot. */
+  /** Swap in a new manifest. Each playlist's place carries over, found by its spot; a playlist the manifest lacks loses its place. */
   setManifest(manifest: ScreenManifest): void {
     this.manifest = manifest;
+    // A screen stays up through years of publishes: places of playlists gone from the manifest would pile up.
+    for (const id of this.places.keys()) if (!Object.hasOwn(manifest.playlists, id)) this.places.delete(id);
   }
 
   get manifestId(): string {
