@@ -1,10 +1,10 @@
 /**
- * Finding and ordering screens and groups, as #180, #186, #181 and the CMS README's rules state it, written from them
+ * Finding and ordering screens and groups, as #180, #186, #181 and the CMS README's Decided rules state it, written from them
  * and not from `src/`: a search over names, name order as people read it, the sorts of the Screens table, and whom a
  * group or an entry reaches. No clock, no randomness, and no `Intl`.
  */
 
-/** A text with case and accents set aside: "Café" reads as "cafe" (README, Name order and search). */
+/** A text with case and accents set aside: "Café" reads as "cafe" (README, Decided rules: One name order, Search). */
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /** Every word of the query is in one of the texts, case and accents aside; an empty query matches. */
@@ -21,7 +21,7 @@ const fold = (name: string) => name.toLowerCase();
 const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '9';
 
 /**
- * Name order as people read it, one English order whatever the locale (README, Name order and search): character by
+ * Name order as people read it, one English order whatever the locale (README, Decided rules: One name order, Search): character by
  * character with case aside, a run of digits by its value ("Screen 2" before "Screen 10"); of names that read alike,
  * the lower id. So `i 2` and `I 2` read alike, as English reads them and Turkish does not. Only names of a word and a
  * number are generated, so no other kind of character meets a letter or a digit.

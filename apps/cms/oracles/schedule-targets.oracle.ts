@@ -17,7 +17,7 @@
  * Two parts decide the answers. The match: every word of a query, in any case, inside one of a thing's texts. The name
  * order: case and accents aside, digit runs by value, then id; the sorts order by their column first.
  *
- * The laws, from #180, #186, #181 and the CMS README's rules (Name order and search). Where a law's detail has no
+ * The laws, from #180, #186, #181 and the CMS README's Decided rules (One name order, Search). Where a law's detail has no
  * source but the code, its authority says "new law, owner approves":
  *
  * - For every query, the picker finds every screen exactly when each word is in "Every screen" or "all", the groups
@@ -220,7 +220,7 @@ const constructed = {
 const histories = declare(historyArb, STATES, constructed);
 const LIMITS =
   'Names from a set of English words, one accent, a hyphen and numbers with a leading zero; how a space, a hyphen, an accent or a digit sorts against a letter is not generated.';
-const RULES = 'apps/cms/README.md, The rules the oracles cite (Name order and search; owner, 2026-12-03, #807)';
+const RULES = 'apps/cms/README.md, Decided rules (One name order; Search; owner, 2026-12-03, #807)';
 const shared = { resolve, model, reached, driver };
 
 oracleProperty({

@@ -24,7 +24,7 @@
  * The clock: each local minute of the week, in the screen's zone, which a clock change can skip or repeat.
  *
  * The laws, from docs/architecture.md (Schedule rules, Player), the contract's `ScheduleEntry` and `TimeWindow`,
- * packages/tools/README.md (Schedule), M3-19, #181, #801's window rules and the CMS README's rules. Where a law's
+ * packages/tools/README.md (Schedule), M3-19, #181, #801's window rules and the CMS README's Decided rules. Where a law's
  * detail has no source but the code, its authority says "new law, owner approves":
  *
  * - For every schedule, screen and instant, the week view's dates are the seven local dates, Monday first, of the week
@@ -713,7 +713,7 @@ function reach<S extends string, H>(required: readonly S[], all: readonly S[], m
 }
 const RULE =
   'docs/architecture.md, Schedule rules; packages/contract/src/shapes.ts, ScheduleEntry and TimeWindow; #801 (owner, 2026-12-03: `from` equal to `to` is 24 hours, a missing `from` 00:00 and `to` 24:00)';
-const RULES = 'apps/cms/README.md, The rules the oracles cite';
+const RULES = 'apps/cms/README.md, Decided rules';
 const LIMITS = "The zones in the model's table, in 2026 only. Windows on quarter hours, takeovers' bounds on them or 30 s past.";
 
 // ------------------------------------------------------------------------------------------------ the week view, as drafted

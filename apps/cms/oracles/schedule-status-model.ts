@@ -1,6 +1,6 @@
 /**
  * What the Screens page and Overview say about screens, as #253, #334, #357, #397, docs/research/cms-ux.md and the CMS
- * README's rules state it, written from them and not from `src/`. Local times come from the schedule model's zone
+ * README's Decided rules state it, written from them and not from `src/`. Local times come from the schedule model's zone
  * table. No clock, no randomness, no `Intl`.
  */
 import { localTime } from './schedule-week-model';

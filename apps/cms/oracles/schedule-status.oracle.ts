@@ -19,7 +19,7 @@
  * the manifest it should). The clock: an instant read in the screen's zone, whose local date says "today".
  *
  * The laws, from #253, #334, #357, #397, docs/research/cms-ux.md ("offline usually means unreachable, still playing")
- * and the CMS README's rules (Playing now). Where a law's detail has no source but the code, its authority says "new
+ * and the CMS README's Decided rules (Playing now). Where a law's detail has no source but the code, its authority says "new
  * law, owner approves":
  *
  * - For every fleet, the summary counts the screens, those playing now (online, updating, unreachable and behind), and
@@ -276,7 +276,7 @@ const constructed = {
 const histories = declare(historyArb, STATES, constructed);
 const LIMITS = "Zones of the schedule model's table, instants in 2026; spot names and drafts' edit times differ.";
 const shared = { resolve, model, reached, driver };
-const RULES = 'apps/cms/README.md, The rules the oracles cite (Playing now; owner, 2026-12-03)';
+const RULES = 'apps/cms/README.md, Decided rules (Playing now; owner, 2026-12-03)';
 /** The README's Retired filter: "Retired shows the revoked screens, kept out of the list and its counts otherwise". */
 const RETIRED = 'apps/cms/README.md, Layout (Screens: the Retired filter)';
 
