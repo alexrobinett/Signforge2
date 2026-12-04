@@ -149,6 +149,7 @@ const asList = (v: unknown) => (Array.isArray(v) ? v : undefined);
 const STATES = [
   'names alike',
   'i and I',
+  'alike but an accent',
   'found without its accent',
   'a number by value',
   'a query by a group',
@@ -165,6 +166,8 @@ function reached(plan: Plan): State[] {
   if (plan.screens.some((a, i) => plan.screens.some((b, j) => i < j && nameOrder(a.name, b.name) === 0))) out.add('names alike');
   const lower = plan.screens.filter((s) => s.name.startsWith('i ')).map((s) => s.name.slice(2));
   if (plan.screens.some((s) => s.name.startsWith('I ') && lower.includes(s.name.slice(2)))) out.add('i and I');
+  const plainCafe = plan.screens.filter((s) => s.name.startsWith('cafe')).map((s) => s.name.slice(4));
+  if (plan.screens.some((s) => s.name.startsWith('Café') && plainCafe.includes(s.name.slice(4)))) out.add('alike but an accent');
   if (/\bcafe\b/.test(plan.query) && found(plan.query, plan.screens, plan.groups).screens.length > 0) out.add('found without its accent');
   const word = (s: Screen) => s.name.split(' ')[0]?.toLowerCase();
   if (plan.screens.some((a) => a.name.endsWith(' 10') && plan.screens.some((b) => word(a) === word(b) && /\b0?2$/.test(b.name)))) out.add('a number by value');
@@ -188,6 +191,8 @@ const constructed = {
   'names alike': (h: History): History => ({ ...h, screens: [{ ...base(h), name: nm(0, 2) }, { ...base(h), name: nm(1, 1) }, ...h.screens.slice(2)] }),
   // "i 2" then "I 2": alike in English, so by id; Turkish puts "I 2" (dotless) first.
   'i and I': (h: History): History => ({ ...h, screens: [{ ...base(h), name: nm(6, 1) }, { ...base(h), name: nm(7, 1) }, ...h.screens.slice(2)] }),
+  // "Café 1" then "cafe 1": alike, so by id; an order that weighs accents puts "cafe 1" first.
+  'alike but an accent': (h: History): History => ({ ...h, screens: [{ ...base(h), name: nm(3, 0) }, { ...base(h), name: nm(8, 0) }, ...h.screens.slice(2)] }),
   // "Café 1", found by "cafe".
   'found without its accent': (h: History): History => ({ ...h, screens: [{ ...base(h), name: nm(3, 0) }, ...h.screens.slice(1)], query: [3] }),
   // "Screen 10", "screen 2", "Screen 1".
@@ -263,7 +268,7 @@ oracleProperty({
     limits: LIMITS,
   },
   owns: ['src/lib/targets.ts#byName'],
-  histories: histories(['names alike', 'a number by value', 'i and I']),
+  histories: histories(['names alike', 'a number by value', 'i and I', 'alike but an accent']),
   ...shared,
   check: at('byName', 'name order'),
   calibrations: [
