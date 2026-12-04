@@ -89,6 +89,9 @@ jobs:
       # A commit that changes packages/contract changes nothing else (AGENTS.md, "The contract leads"); .githooks/pre-commit checks the same locally.
       - name: Contract commits
         run: sh scripts/check-contract-commits.sh ${{ github.event.pull_request.base.sha || github.event.before }}
+      # The oracles' gap baseline only goes down (docs/ci.md, "Oracles nightly").
+      - name: Oracle baseline
+        run: sh scripts/check-oracle-baseline.sh ${{ github.event.pull_request.base.sha || github.event.before }}
       # Every template is a devDependency of the API, the cli and the runtime check, whose tests use it, and has browser tests of its own (docs/ci.md).
       - name: Template dependencies
         run: sh scripts/check-template-deps.sh
