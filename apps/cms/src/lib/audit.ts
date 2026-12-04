@@ -6,6 +6,7 @@
  */
 
 import type { CmsAgentClientId, ToolOutput } from '@signforge/tools/outputs';
+import { FORMULA } from './label-csv';
 
 /** A `list_audit_log` page. */
 export type AuditPage = ToolOutput<'list_audit_log'>;
@@ -544,12 +545,13 @@ export const csvRow = (e: AuditEntry, names: ReadonlyMap<string, string>): strin
 
 /**
  * One CSV line (RFC 4180, CRLF). A cell a spreadsheet would run as a formula (`=`, `+`, `-`, `@`,
- * tab or CR first) gets a leading `'`: inputs are whatever a person or an agent typed.
+ * tab or CR first), or that starts with the `'` a spreadsheet would hide, gets a leading `'`, as the
+ * label download's do (`FORMULA`): inputs are whatever a person or an agent typed.
  */
 export function csvLine(cells: readonly string[]): string {
   return `${cells
     .map((c) => {
-      const safe = /^[=+\-@\t\r]/.test(c) ? `'${c}` : c;
+      const safe = FORMULA.test(c) ? `'${c}` : c;
       return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
     })
     .join(',')}\r\n`;

@@ -7,6 +7,7 @@
 import { labelProblem, SYSTEM_KEYS } from '@signforge/compiler/selector';
 import { FeedError, readCsv } from '@signforge/feeds';
 import type { ScreenView } from './screen-types';
+import { compareNames } from './targets';
 
 /** The columns every file has: which screen a row is, by id, else by name. */
 export const ID_COLUMN = 'screen_id';
@@ -14,9 +15,10 @@ export const NAME_COLUMN = 'name';
 
 /**
  * A value a spreadsheet would run as a formula, or a cell that starts with the `'` that guards one (review of #612):
- * labels and names are anyone's text, an agent's included, and a download is opened in Excel or Sheets.
+ * labels and names are anyone's text, an agent's included, and a download is opened in Excel or Sheets. The audit
+ * export guards the same cells (owner's decision, 2026-12-03).
  */
-const FORMULA = /^[=+\-@\t\r']/;
+export const FORMULA = /^[=+\-@\t\r']/;
 
 /**
  * A cell as the file writes it: a formula's first character guarded by a `'`, which a spreadsheet shows as text and
@@ -96,18 +98,20 @@ export function importPlan({ columns, rows, rowAt }: LabelFile, screens: readonl
   const idAt = at(ID_COLUMN);
   const nameAt = at(NAME_COLUMN);
   if (idAt < 0 && nameAt < 0) problems.push(`The file needs a ${ID_COLUMN} or a ${NAME_COLUMN} column to find each row's screen.`);
-  // Label columns: every other, as the editor reads a key.
-  const keyed = columns.flatMap((c, i) => (i === idAt || i === nameAt ? [] : [{ i, key: c.trim().toLowerCase() }]));
+  // Label columns: every other, as the editor reads a key. A refused column is one problem, its cells none (owner, 2026-12-03).
   const seen = new Set<string>();
-  for (const { key } of keyed) {
-    if (SYSTEM_KEYS.some((k) => k === key)) problems.push(`Column ${key}: a system label, set by the screen's settings.`);
-    else if (seen.has(key)) problems.push(`Column ${key}: two columns are this key once lowercased. Keep one.`);
-    else {
-      const why = labelProblem(key, 'x');
-      if (why) problems.push(`Column ${key}: ${why}.`);
-    }
+  const keyed = columns.flatMap((c, i) => {
+    if (i === idAt || i === nameAt) return [];
+    const key = c.trim().toLowerCase();
+    const why = SYSTEM_KEYS.some((k) => k === key)
+      ? "a system label, set by the screen's settings"
+      : seen.has(key)
+        ? 'two columns are this key once lowercased. Keep one'
+        : labelProblem(key, 'x');
     seen.add(key);
-  }
+    if (why) problems.push(`Column ${key}: ${why}.`);
+    return why ? [] : [{ i, key }];
+  });
   const byId = new Map(screens.map((s) => [s.id, s]));
   const byName = new Map<string, ScreenView[]>();
   // Trimmed, as a cell is: a name with a space at an edge is found by it.
@@ -158,5 +162,6 @@ export function importPlan({ columns, rows, rowAt }: LabelFile, screens: readonl
     }
     if (plan.added.length || plan.changed.length || plan.removed.length) changes.push(plan);
   });
-  return { changes: changes.toSorted((a, b) => a.name.localeCompare(b.name)), problems: [...new Set(problems)], skipped };
+  const order = (a: ScreenImport, b: ScreenImport) => compareNames(a.name, b.name) || (a.screenId < b.screenId ? -1 : 1);
+  return { changes: changes.toSorted(order), problems: [...new Set(problems)], skipped };
 }

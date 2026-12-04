@@ -20,11 +20,14 @@ interface GroupLike extends Named {
   selector?: object | null;
 }
 
-// One fixed English order, never the browser's locale: under Turkish, `i 2` and `I 2` would sort apart (README).
-const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+/**
+ * Names as people read them ("Screen 2" before "Screen 10", case ignored), in English whatever the browser's locale,
+ * so every list, browser and person sees one order (owner's decision, 2026-12-03, in the README).
+ */
+export const compareNames = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare;
 
-/** By name as people read it ("Screen 2" before "Screen 10"), then by id, so a tie reads the same every time. */
-export const byName = (a: Named, b: Named) => collator.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+/** By name as people read it, then by id, so a tie reads the same every time. */
+export const byName = (a: Named, b: Named) => compareNames(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /** Text with case and accents set aside: "Café" reads as "cafe". */
 const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();

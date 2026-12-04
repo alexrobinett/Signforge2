@@ -136,12 +136,21 @@ src/components/app-shell.tsx  the signed-in frame: the sidebar (with counts, #36
 
 It opens with no motion (docs/research/cms-ux.md). State is the `commandMenu` slice (`src/state/command-menu.ts`): what is typed, the form or the screen or group showing, and the call running. The schedule's target picker keeps its search in the `targetPicker` slice (`src/state/target-picker.ts`).
 
-## The rules the oracles cite
+## Decided rules
 
-Rules for scheduling, finding screens and screen status that no other document states. The owner set them on 2026-12-03; the oracles in `oracles/` cite them by name.
+The owner's decisions of 2026-12-03 (#807, #809), which the oracles in `oracles/` cite:
 
+- **One name order.** ⌘K's screens and groups, the target picker, the Screens table, a label import's screens and the Screens page's "Group by" sections sort in English as people read them: numbers by value ("Screen 2" before "Screen 10"), case ignored, whatever the browser's locale (`compareNames` in `src/lib/targets.ts`).
+- **The label download's columns** are `screen_id`, `name`, then each label key in code-unit order, the same in every browser. `screen_id` is no label key (#802), so no label repeats that column.
+- **A label import** says a refused column once, not each of its cells as well.
+- **⌘K's agent row goes first** only for three words or more (#270): one or two words, "why broken?" included, still find pages, records and tools first.
+- **A found screen's ⌘K actions** each act on that screen; their order is not a promise.
+- **The audit export** guards a cell that starts with `'`, as the label download does (`FORMULA` in `src/lib/label-csv.ts`).
+- **A search typed `key=value`** becomes a chip only when the key is one a label may have (`LABEL_KEY`, not one of `REFUSED_LABEL_KEYS` or an `sf.` one); any other is searched as typed.
+- **The spot editor** holds back a name over 100 characters, and saves a URL trimmed, as New spot does.
+- **A spot name copied from its template's** is cut only between whole characters (#806).
+- **Search** sets case and accents aside: `cafe` finds "Café". Screens and groups found sort in the one name order, then by id, so `i 2` and `I 2` tie, though Turkish sorts them apart.
 - **Draft ties.** Of entries for a screen tied on everything the schedule rule reads (priority, target, `startsAt`), the later in the schedule's order wins. Unpublished entries come after every published one, in id order, as a publish promotes them. An edit keeps its entry's place (#803). A new entry in the entry dialog has no id yet and goes last, so the preview shows it winning a full tie. Once saved it has a random id, which places it among the drafts at the next publish.
-- **Name order and search.** Screens and groups sort by name in one English order, whatever the browser's locale: numbers by value ("Screen 2" before "Screen 10"), case and accents aside, then by id (#807). So `i 2` and `I 2` tie, though Turkish sorts them apart. Search sets case and accents aside: `cafe` finds "Café".
 - **Playing now.** The Screens summary's "N playing now" counts online, updating and unreachable screens, and one behind, which plays an older version from its cache. It does not count one that went back to its fallback. Overview's Playing now has a row per spot and playlist: a spot two playlists show has a row for each, named by the playlist the screens' schedules play it from, whatever order the screens come in.
 - **Clock changes.** The week view draws each local hour from the first instant the screen's clock reads it, after half-hour changes too (Lord Howe Island, #804). An hour whose start a change skips begins at its first minute left.
 - **Which week a view shows.** The week as drafted reads today's entries, group membership and screen settings: what the next publish would send. A screen plays the manifest of its last publish, compiled from the entries as published (`publishedEntries`) and the membership and settings as they were then. The week view over `publishedEntries` matches it only when given that membership and those settings; with today's, it shows what the published entries would do now.

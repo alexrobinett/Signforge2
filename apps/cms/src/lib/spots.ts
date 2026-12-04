@@ -271,7 +271,20 @@ export const spotWhat = (s: Pick<SpotView, 'kind' | 'templateVersionId'>, versio
   s.kind === 'template' ? (versions.get(s.templateVersionId ?? '')?.manifest.name ?? 'Template') : KIND_WORD[s.kind];
 
 /** A spot's name, as `save_spot` takes it: at most this many characters. */
-const NAME_MAX = 100;
+/** The longest name `save_spot` takes, in UTF-16 code units, as the tools count it. */
+export const NAME_MAX = 100;
+
+const characters = new Intl.Segmenter('en', { granularity: 'grapheme' });
+
+/** The longest start of `text` of whole characters (graphemes) that fits in `max` code units: never half an emoji (#806). */
+function cut(text: string, max: number) {
+  let end = 0;
+  for (const { segment } of characters.segment(text)) {
+    if (end + segment.length > max) break;
+    end += segment.length;
+  }
+  return text.slice(0, end);
+}
 
 /**
  * A new spot's name from its template's (#360): the name itself while no spot has it, else the
@@ -280,7 +293,7 @@ const NAME_MAX = 100;
 export function nextName(template: string, spots: readonly { name: string }[]): string {
   const base = template.trim();
   const taken = new Set(spots.map((s) => s.name));
-  const named = (suffix: string) => `${base.slice(0, NAME_MAX - suffix.length).trimEnd()}${suffix}`;
+  const named = (suffix: string) => `${cut(base, NAME_MAX - suffix.length).trimEnd()}${suffix}`;
   if (!taken.has(named(''))) return named('');
   let n = 2;
   while (taken.has(named(` ${n}`))) n += 1;
