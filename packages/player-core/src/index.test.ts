@@ -248,7 +248,7 @@ describe('takeovers (M3-19)', () => {
 });
 
 describe('display hours', () => {
-  const ny = (iso: string) => localTime(new Date(iso), 'America/New_York');
+  const ny = (iso: string) => ['America/New_York', new Date(iso)] as const;
   const hours = {
     weekly: [
       { days: [1, 2, 3, 4, 5], from: '07:00', to: '19:00' },
@@ -261,36 +261,36 @@ describe('display hours', () => {
   };
 
   it('is always on with no hours set', () => {
-    expect(displayOn(undefined, ny('2026-11-16T03:00:00-05:00'))).toBe(true);
+    expect(displayOn(undefined, ...ny('2026-11-16T03:00:00-05:00'))).toBe(true);
   });
 
   it('follows the weekly hours, including the edges', () => {
-    expect(displayOn(hours, ny('2026-11-16T06:59:00-05:00'))).toBe(false);
-    expect(displayOn(hours, ny('2026-11-16T07:00:00-05:00'))).toBe(true);
-    expect(displayOn(hours, ny('2026-11-16T19:00:00-05:00'))).toBe(false);
-    expect(displayOn(hours, ny('2026-11-15T12:00:00-05:00'))).toBe(false); // Sunday
+    expect(displayOn(hours, ...ny('2026-11-16T06:59:00-05:00'))).toBe(false);
+    expect(displayOn(hours, ...ny('2026-11-16T07:00:00-05:00'))).toBe(true);
+    expect(displayOn(hours, ...ny('2026-11-16T19:00:00-05:00'))).toBe(false);
+    expect(displayOn(hours, ...ny('2026-11-15T12:00:00-05:00'))).toBe(false); // Sunday
   });
 
   it('keeps an overnight window on into the next morning', () => {
-    expect(displayOn(hours, ny('2026-11-21T01:30:00-05:00'))).toBe(true); // Friday night into Saturday
-    expect(displayOn(hours, ny('2026-11-21T02:00:00-05:00'))).toBe(false);
+    expect(displayOn(hours, ...ny('2026-11-21T01:30:00-05:00'))).toBe(true); // Friday night into Saturday
+    expect(displayOn(hours, ...ny('2026-11-21T02:00:00-05:00'))).toBe(false);
   });
 
   it('lets a dated exception replace the week', () => {
-    expect(displayOn(hours, ny('2026-11-26T12:00:00-05:00'))).toBe(false); // closed all day
-    expect(displayOn(hours, ny('2026-11-27T09:00:00-05:00'))).toBe(false); // short day
-    expect(displayOn(hours, ny('2026-11-27T13:59:00-05:00'))).toBe(true);
-    expect(displayOn(hours, ny('2026-11-27T14:00:00-05:00'))).toBe(false);
+    expect(displayOn(hours, ...ny('2026-11-26T12:00:00-05:00'))).toBe(false); // closed all day
+    expect(displayOn(hours, ...ny('2026-11-27T09:00:00-05:00'))).toBe(false); // short day
+    expect(displayOn(hours, ...ny('2026-11-27T13:59:00-05:00'))).toBe(true);
+    expect(displayOn(hours, ...ny('2026-11-27T14:00:00-05:00'))).toBe(false);
   });
 
   it('lets an exception close the morning tail of the night before', () => {
     const fri = { weekly: [{ days: [5], from: '18:00', to: '02:00' }], exceptions: [{ date: '2026-11-20', on: [] }] };
-    expect(displayOn(fri, ny('2026-11-21T01:00:00-05:00'))).toBe(false); // Friday closed, so no Saturday-morning tail
-    expect(displayOn({ weekly: fri.weekly }, ny('2026-11-21T01:00:00-05:00'))).toBe(true);
+    expect(displayOn(fri, ...ny('2026-11-21T01:00:00-05:00'))).toBe(false); // Friday closed, so no Saturday-morning tail
+    expect(displayOn({ weekly: fri.weekly }, ...ny('2026-11-21T01:00:00-05:00'))).toBe(true);
   });
 
   it('accepts 24:00 as the end of the day', () => {
-    expect(displayOn({ weekly: [{ days: [1], from: '20:00', to: '24:00' }] }, ny('2026-11-16T23:59:00-05:00'))).toBe(true);
+    expect(displayOn({ weekly: [{ days: [1], from: '20:00', to: '24:00' }] }, ...ny('2026-11-16T23:59:00-05:00'))).toBe(true);
   });
 });
 
@@ -860,5 +860,60 @@ describe('nextDisplayChange', () => {
     // London goes to BST on Sun 29 Mar 2026; 07:00 local that Monday is 06:00Z.
     const daily = { weekly: [{ days: [0, 1, 2, 3, 4, 5, 6], from: '07:00', to: '19:00' }] };
     expect(next(daily, 'Europe/London', '2026-03-29T20:00:00Z')).toBe('2026-03-30T06:00:00.000Z');
+  });
+});
+
+describe('a window across a daylight-saving change (#808)', () => {
+  // New York reads 01:00–02:00 twice on Sun 1 Nov 2026, as EDT (05:00–06:00Z) then EST (06:00–07:00Z), and jumps
+  // from 02:00 EST to 03:00 EDT at 07:00Z on Sun 8 Mar 2026. Lord Howe Island reads 01:30–02:00 twice on Sun 5 Apr
+  // 2026 (14:30–15:00Z, then 15:00–15:30Z) and jumps from 02:00 to 02:30 at 15:30Z on Sat 3 Oct 2026.
+  const playsAt = (timezone: string, from: string, to: string, ...instants: string[]) => {
+    const m = manifest({
+      screen: { id: 's1', name: 'Counter', timezone, orientation: 'landscape' },
+      schedule: [{ id: 'w', playlist: 'breakfast', priority: 1, target: 'screen', from, to }],
+    });
+    return instants.map((iso) => resolvePlaylist(m, new Date(iso)).id === 'breakfast');
+  };
+  const ny = 'America/New_York';
+  const lordHowe = 'Australia/Lord_Howe';
+
+  it('plays a window inside a repeated hour once', () => {
+    const at = ['05:00:00', '05:29:59', '05:30:00', '06:00:00', '06:15:00'].map((t) => `2026-11-01T${t}Z`);
+    expect(playsAt(ny, '01:00', '01:30', ...at)).toEqual([true, true, false, false, false]);
+  });
+
+  it('ends a window at the first time the clock reads its end', () => {
+    const at = ['04:00:00', '05:29:59', '05:30:00', '06:00:00', '06:29:59'].map((t) => `2026-11-01T${t}Z`);
+    expect(playsAt(ny, '00:00', '01:30', ...at)).toEqual([true, true, false, false, false]);
+  });
+
+  it('plays a window that was playing when the clock went back on through the repeated hour', () => {
+    const at = ['05:29:59', '05:30:00', '06:00:00', '06:59:59', '07:59:59', '08:00:00'].map((t) => `2026-11-01T${t}Z`);
+    expect(playsAt(ny, '01:30', '03:00', ...at)).toEqual([false, true, true, true, true, false]);
+  });
+
+  it('moves an edge the clock skips to the jump, and skips a window inside the skipped hour', () => {
+    const at = ['05:00:00', '06:59:59', '07:00:00', '07:59:59', '08:00:00'].map((t) => `2026-03-08T${t}Z`);
+    expect(playsAt(ny, '02:30', '04:00', ...at)).toEqual([false, false, true, true, false]);
+    expect(playsAt(ny, '00:00', '02:30', ...at)).toEqual([true, true, false, false, false]);
+    expect(playsAt(ny, '02:00', '02:30', ...at)).toEqual([false, false, false, false, false]);
+  });
+
+  it("follows Lord Howe Island's half-hour changes", () => {
+    const back = ['14:30:00', '14:45:00', '15:00:00', '15:29:59', '15:30:00'].map((t) => `2026-04-04T${t}Z`);
+    expect(playsAt(lordHowe, '01:30', '02:00', ...back)).toEqual([true, true, true, true, false]);
+    expect(playsAt(lordHowe, '01:00', '01:45', ...back)).toEqual([true, false, false, false, false]);
+    const forward = ['15:29:59', '15:30:00', '15:45:00'].map((t) => `2026-10-03T${t}Z`);
+    expect(playsAt(lordHowe, '02:00', '02:15', ...forward)).toEqual([false, false, false]);
+    expect(playsAt(lordHowe, '02:15', '03:00', ...forward)).toEqual([false, true, true]);
+  });
+
+  it('holds display hours to the same rule, and finds when they change across the clock change', () => {
+    const daily = (from: string, to: string) => ({ weekly: [{ days: [0, 1, 2, 3, 4, 5, 6], from, to }] });
+    expect(displayOn(daily('01:00', '01:30'), ny, new Date('2026-11-01T06:15:00Z'))).toBe(false);
+    expect(displayOn(daily('01:30', '03:00'), ny, new Date('2026-11-01T06:15:00Z'))).toBe(true);
+    expect(nextDisplayChange(daily('01:30', '03:00'), ny, new Date('2026-11-01T05:00:00Z'))?.toISOString()).toBe('2026-11-01T05:30:00.000Z');
+    expect(nextDisplayChange(daily('01:30', '03:00'), ny, new Date('2026-11-01T05:45:00Z'))?.toISOString()).toBe('2026-11-01T08:00:00.000Z');
+    expect(nextDisplayChange(daily('02:30', '04:00'), ny, new Date('2026-03-08T05:00:00Z'))?.toISOString()).toBe('2026-03-08T07:00:00.000Z');
   });
 });

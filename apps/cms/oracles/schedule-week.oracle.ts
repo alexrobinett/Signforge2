@@ -17,11 +17,14 @@
  *
  * Does an entry for 03:00–04:00 play at 03:30? On Lord Howe Island, on the Sunday its clocks go forward by half an
  * hour, the hour cell labelled 2 holds only 02:30–03:00, and the cell labelled 3 runs 03:00–04:00 and plays it (#804).
+ * In New York on the night the clocks go back, 01:00–01:30 plays once: the week view draws the first 01:00–02:00,
+ * and through the second the player keeps what it played at 01:59 (#808).
  *
  * Three parts decide the answer. The draft order: which entries reach the screen (every screen, its groups, it) and in
  * what order a publish would list them, the order they were added, then id, and a new entry last (#811). The rule:
  * priority, then screen over group over org, then the later `startsAt`, then the later in that order; else the default.
- * The clock: each local minute of the week, in the screen's zone, which a clock change can skip or repeat.
+ * The clock: each local minute of the week, in the screen's zone, which a clock change can skip or repeat; a window
+ * is one span per local date, from the first reading of `from` to the first reading of `to` after it (#808).
  *
  * The laws, from docs/architecture.md (Schedule rules, Player), the contract's `ScheduleEntry` and `TimeWindow`,
  * packages/tools/README.md (Schedule), M3-19, #181, #801's window rules and the CMS README's Decided rules. Where a law's
@@ -293,11 +296,12 @@ const asPublished = (entries: readonly ScheduleEntryView[], then: Settings): Dra
 
 /**
  * Where the player is asked over the published week: each quarter hour (and an hour's first minute left), each minute
- * at which the rule's answer changes, and each takeover bound in the week and the millisecond before it.
+ * at which the rule's answer changes, each quarter hour of the second reading of a stretch the clock repeats, which the
+ * week view does not draw (#808), and each takeover bound in the week and the millisecond before it.
  */
 function askedAt(at: number, entries: readonly ScheduleEntryView[], then: Settings): number[] {
   const schedule = asPublished(entries, then);
-  const plays = playsOver(schedule, DEFAULT);
+  const plays = playsOver(schedule, DEFAULT, then.timezone);
   const { hours } = weekHolding(at, then.timezone);
   const out = new Set<number>();
   let before: string | undefined;
@@ -305,13 +309,15 @@ function askedAt(at: number, entries: readonly ScheduleEntryView[], then: Settin
     for (const hour of day)
       for (const [m, minute] of hour.minutes.entries()) {
         if (!minute) continue;
-        const p = plays(minute.local, minute.at);
+        const p = plays(minute.at);
         const now = `${p.playlistId} ${p.takeover}`;
         if (m % 15 === 0 || minute.at === hour.first || now !== before) out.add(minute.at);
         before = now;
       }
   const first = Math.min(...out);
   const last = Math.max(...out) + 60_000;
+  for (const [change, offset] of ZONES[then.timezone]?.changes ?? [])
+    for (let t = change; t < change + (offsetAt(then.timezone, change - 1) - offset) * 60_000; t += QUARTER) if (t > first && t < last) out.add(t);
   for (const e of schedule)
     for (const b of [e.startsAt, e.endsAt]) {
       const t = b === null ? Number.NaN : Date.parse(b);
@@ -355,10 +361,10 @@ const weekIn = (trace: readonly Observation[], checkpoint: string): ObservedWeek
 /** The expected week in `timezone`: its dates and hours, and at each local minute what the rule says plays. */
 function expectWeek(at: number, timezone: string, schedule: readonly Entry[]) {
   const shape = weekHolding(at, timezone);
-  const plays = playsOver(schedule, DEFAULT);
+  const plays = playsOver(schedule, DEFAULT, timezone);
   return {
     dates: shape.dates,
-    hours: shape.hours.map((day) => day.map((h) => ({ first: h.first, minutes: h.minutes.map((m) => m && plays(m.local, m.at)) }))),
+    hours: shape.hours.map((day) => day.map((h) => ({ first: h.first, minutes: h.minutes.map((m) => m && plays(m.at)) }))),
   };
 }
 type ExpectedWeek = ReturnType<typeof expectWeek>;
@@ -439,8 +445,31 @@ const STATES = [
   'nothing scheduled',
   'groups changed since the publish',
   'zone changed since the publish',
+  'an edge in a repeated hour',
+  'an edge in a skipped hour',
 ] as const;
 type State = (typeof STATES)[number];
+
+const minutesOf = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+
+/**
+ * A clock change in the published week with a published entry's edge in the readings it changes: in the stretch it
+ * repeats or at its end, or in the time it skips. Read in the screen's zone at the publish.
+ */
+function changeStates(plan: Plan, firstAt: number, lastAt: number): State[] {
+  const zone = plan.then.timezone;
+  const out: State[] = [];
+  for (const [at, next] of ZONES[zone]?.changes ?? []) {
+    if (at < firstAt || at >= lastAt) continue;
+    const before = offsetAt(zone, at - 1);
+    const midnight = Date.parse(`${localTime(at, zone).date}T00:00:00Z`);
+    const [low, high] = [at + Math.min(before, next) * 60_000, at + Math.max(before, next) * 60_000];
+    const edges = plan.entries.flatMap((e) => [e.live?.from, e.live?.to].flatMap((x) => (x ? [midnight + minutesOf(x) * 60_000] : [])));
+    if (next < before && edges.some((w) => w >= low && w <= high)) out.push('an edge in a repeated hour');
+    if (next > before && edges.some((w) => w >= low && w < high)) out.push('an edge in a skipped hour');
+  }
+  return out;
+}
 
 /** The model's entries for a plan's schedule as drafted. */
 const drafted = (plan: Plan): Drafted[] => asDrafted(plan.entries, modelScreen(plan.now));
@@ -450,13 +479,13 @@ const isDraft = (e: Drafted) => !e.published || e.draftChanged;
 function ties(schedule: readonly Drafted[], at: number, timezone: string): State[] {
   const out = new Set<State>();
   const { hours } = weekHolding(at, timezone);
-  const alone = schedule.map((e) => ({ e, applies: ruleOver([e]) }));
+  const alone = schedule.map((e) => ({ e, applies: ruleOver([e], timezone) }));
   for (const day of hours)
     for (const hour of day)
       for (const q of [0, 15, 30, 45]) {
         const m = hour.minutes[q];
         if (!m) continue;
-        const live = alone.filter((a) => a.applies(m.local, m.at)).map((a) => a.e);
+        const live = alone.filter((a) => a.applies(m.at)).map((a) => a.e);
         const top = Math.max(...live.map((e) => e.priority));
         const tied = live.filter((e) => e.priority === top);
         for (const a of tied)
@@ -488,6 +517,7 @@ function reachedWeek(plan: Plan): State[] {
   const firstAt = shape.hours[0]?.[0]?.first ?? plan.at;
   const lastAt = firstAt + 7 * 86_400_000;
   if (offsetAt(plan.now.timezone, firstAt) !== offsetAt(plan.now.timezone, lastAt)) out.add('clock change in the week');
+  for (const state of changeStates(plan, firstAt, lastAt)) out.add(state);
   const screen = modelScreen(plan.now);
   if (plan.entries.length === 0) out.add('nothing scheduled');
   if (plan.now.timezone !== plan.then.timezone) out.add('zone changed since the publish');
@@ -554,7 +584,32 @@ const CHANGES: readonly (readonly [zone: string, week: number])[] = [
   ['Australia/Lord_Howe', 2],
 ];
 
+const NEW_YORK = ZONE_NAMES.indexOf('America/New_York');
+const LORD_HOWE = ZONE_NAMES.indexOf('Australia/Lord_Howe');
+/**
+ * The cases #808 decides, each one published entry for every screen: the zone, the week of its change, and the window
+ * in quarter hours. New York reads 01:00–02:00 twice on 2026-11-01 and skips 02:00–03:00 on 2026-03-08; Lord Howe
+ * Island reads 01:30–02:00 twice on 2026-04-05 and skips 02:00–02:30 on 2026-10-04.
+ */
+const SPANS: readonly (readonly [name: string, zone: number, week: number, from: number, to: number, repeats: boolean])[] = [
+  ['New York, clocks back: 01:00–01:30 plays once', NEW_YORK, 3, 4, 6, true],
+  ['New York, clocks back: 00:00–01:30 ends at the first 01:30', NEW_YORK, 3, 0, 6, true],
+  ['New York, clocks back: 01:30–03:00 plays through the repeated hour', NEW_YORK, 3, 6, 12, true],
+  ['New York, clocks forward: 02:30–04:00 starts at the jump', NEW_YORK, 0, 10, 16, false],
+  ['New York, clocks forward: 00:00–02:30 ends at the jump', NEW_YORK, 0, 0, 10, false],
+  ['New York, clocks forward: 02:00–02:30 does not play', NEW_YORK, 0, 8, 10, false],
+  ['Lord Howe Island, clocks back: 01:30–02:00 plays through the repeated half hour', LORD_HOWE, 1, 6, 8, true],
+  ['Lord Howe Island, clocks forward: 02:00–02:30 does not play', LORD_HOWE, 2, 8, 10, false],
+];
+
 const constructed: ConstructedHistory<History>[] = [
+  ...SPANS.map(
+    ([name, zone, week, from, to, repeats]): ConstructedHistory<History> => ({
+      name,
+      enters: [repeats ? 'an edge in a repeated hour' : 'an edge in a skipped hour'],
+      build: (h): History => ({ ...h, zone, zoneThen: null, week, at: THURSDAY + 48, entries: [entry(sched({ from, to, playlist: 1 }))] }),
+    }),
+  ),
   ...CHANGES.map(
     ([zone, week]): ConstructedHistory<History> => ({
       name: `${zone}'s clock change in the week of ${WEEKS[week]}`,
@@ -730,7 +785,7 @@ function reach<S extends string, H>(required: readonly S[], all: readonly S[], m
   };
 }
 const RULE =
-  'docs/architecture.md, Schedule rules; packages/contract/src/shapes.ts, ScheduleEntry and TimeWindow; #801 (owner, 2026-12-03: `from` equal to `to` is 24 hours, a missing `from` 00:00 and `to` 24:00)';
+  'docs/architecture.md, Schedule rules; packages/contract/src/shapes.ts, ScheduleEntry and TimeWindow; #801 (owner, 2026-12-03: `from` equal to `to` is 24 hours, a missing `from` 00:00 and `to` 24:00); #808 (owner, 2026-12-04: a window is one span per local date across a clock change)';
 const RULES = 'apps/cms/README.md, Decided rules';
 const ADDED =
   "packages/contract/src/shapes.ts, ScheduleEntry and ScreenManifest.schedule (a screen's entries in the order they were added; an edit keeps an entry's place; owner, 2026-12-04, #811)";
@@ -926,17 +981,19 @@ const liveDriver = async (plan: Plan, observe: (checkpoint: string, value: unkno
 
 function expectPublished(plan: Plan) {
   const schedule = asPublished(plan.entries, plan.then);
-  const plays = playsOver(schedule, DEFAULT);
+  const plays = playsOver(schedule, DEFAULT, plan.then.timezone);
   return {
     ...expectWeek(plan.at, plan.then.timezone, schedule),
     player: plan.asked.map((at): [number, string, boolean] => {
-      const owed = plays(localTime(at, plan.then.timezone), at);
+      const owed = plays(at);
       return [at, owed.playlistId, owed.takeover];
     }),
   };
 }
 
 const PUBLISHED_STATES: State[] = [
+  'an edge in a repeated hour',
+  'an edge in a skipped hour',
   'removed entry',
   'tie: added later',
   'published version aimed or timed otherwise',
@@ -952,7 +1009,7 @@ oracleProperty({
     statement:
       "For every publish, given its own snapshot (each entry as published, a removal or a change not yet published left as it was, a draft never published left out; group membership and the screen's zone as they were at that publish): every whole minute the week view over publishedEntries draws, and the player's pick (player-core's playing over the manifest compileScreen makes from that snapshot) at each instant the plan samples, play what the schedule rule picks among those published versions. The player must answer at every sampled instant.",
     authority: `${RULE}; ${ADDED}; packages/tools/README.md, Schedule ("Entry views carry live, the published version"); docs/architecture.md, Player; #181 (Save and publish); ${RULES} (Which week a view shows; owner, 2026-12-03)`,
-    limits: `${LIMITS} The player is sampled at each quarter hour, each minute what plays changes, and each takeover bound and the millisecond before it. Not compared: a screen's older or fallback manifest, an untrusted clock (#801's alert takeovers), and drafts the next publish may promote.`,
+    limits: `${LIMITS} The player is sampled at each quarter hour, each minute what plays changes, each quarter hour of a repeated hour's second reading, and each takeover bound and the millisecond before it. Not compared: a screen's older or fallback manifest, an untrusted clock (#801's alert takeovers), and drafts the next publish may promote.`,
   },
   owns: ['src/lib/schedule.ts#weekOf', 'src/lib/schedule.ts#publishedEntries'],
   histories: { arbitrary: historyArb, ...campaign, ...reach(PUBLISHED_STATES, STATES, constructed) },
@@ -990,6 +1047,20 @@ oracleProperty({
       law: 'as published',
       history: { constructed: 'nothing scheduled: the default all week' },
       corrupt: (trace) => trace.filter((o) => o.checkpoint !== 'player'),
+    },
+    {
+      name: 'the player plays 01:00–01:30 again in the repeated hour',
+      law: 'as published',
+      history: { constructed: 'New York, clocks back: 01:00–01:30 plays once' },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === 'player' && isAsked(o.value)
+            ? {
+                ...o,
+                value: o.value.map(([at, p, t]) => (at >= Date.UTC(2026, 10, 1, 6) && at < Date.UTC(2026, 10, 1, 6, 30) ? [at, 'p1', false] : [at, p, t])),
+              }
+            : o,
+        ),
     },
   ],
 });
@@ -1048,8 +1119,8 @@ function expectPreview(plan: PreviewPlan) {
   const screen = modelScreen(plan.now);
   const others = plan.entries.filter((e) => e.id !== plan.draft.replaces?.id);
   const schedule = asDrafted([...others, mine], screen);
-  const winner = ruleOver(schedule);
-  const draftPlays = ruleOver([mine]);
+  const winner = ruleOver(schedule, plan.now.timezone);
+  const draftPlays = ruleOver([mine], plan.now.timezone);
   const { hours } = weekHolding(plan.at, plan.now.timezone);
   let alone = 0;
   let lost = 0;
@@ -1057,9 +1128,9 @@ function expectPreview(plan: PreviewPlan) {
   for (const day of hours)
     for (const hour of day)
       for (const m of hour.minutes) {
-        if (!m || !draftPlays(m.local, m.at)) continue;
+        if (!m || !draftPlays(m.at)) continue;
         alone++;
-        const w = winner(m.local, m.at);
+        const w = winner(m.at);
         if (!w || w === mine) continue;
         lost++;
         if (w.endsAt !== null) continue;
@@ -1375,9 +1446,9 @@ function resolveSaved(h: SavedHistory): SavedPlan {
         updatedAt: createdAt,
       };
   const savedEntries = replaced ? plan.entries.map((e) => (e.id === replaced.id ? saved : e)) : [...plan.entries, saved];
-  const plays = ruleOver([draftEntry(plan)]);
+  const plays = ruleOver([draftEntry(plan)], plan.now.timezone);
   const alone = weekHolding(plan.at, plan.now.timezone).hours.flatMap((day) =>
-    day.flatMap((hour) => hour.minutes.flatMap((m) => (m && plays(m.local, m.at) ? [m.at] : []))),
+    day.flatMap((hour) => hour.minutes.flatMap((m) => (m && plays(m.at) ? [m.at] : []))),
   );
   return { ...plan, saved, savedEntries, alone };
 }

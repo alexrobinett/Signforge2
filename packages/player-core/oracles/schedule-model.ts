@@ -3,13 +3,37 @@
  * written from those documents and not from `src/`. The oracles compare the player's answer with
  * this one. It reads only the instant it is given: no clock and no randomness.
  *
- * Local time is computed for fixed-offset zones only, from the table below, so the model needs no
- * time-zone database: a daylight-saving zone is outside what the oracles generate (#808).
+ * Local time comes from the table below, written out by hand, so the model needs no time-zone database: three
+ * fixed-offset zones, and New York's and Lord Howe Island's 2026 clock changes (#808), checked once against the tz
+ * database while writing it.
  */
 import type { ScheduleEntry, ScreenManifest } from '@signforge/contract';
 
-/** Minutes east of UTC. `Etc/GMT-3` is three hours ahead of UTC: the sign in IANA's `Etc` names is reversed. */
-export const ZONE_OFFSET_MINUTES: Readonly<Record<string, number>> = { UTC: 0, 'Etc/GMT-3': 180, 'Etc/GMT+5': -300 };
+/**
+ * Minutes east of UTC from the start of 2026, and each change in 2026: the instant it happens and the new offset.
+ * `Etc/GMT-3` is three hours ahead of UTC: the sign in IANA's `Etc` names is reversed.
+ */
+export const ZONES: Readonly<Record<string, { offset: number; changes: readonly (readonly [at: number, offset: number])[] }>> = {
+  UTC: { offset: 0, changes: [] },
+  'Etc/GMT-3': { offset: 180, changes: [] },
+  'Etc/GMT+5': { offset: -300, changes: [] },
+  // 02:00 EST jumps to 03:00 EDT; 02:00 EDT goes back to 01:00 EST, so 01:00–02:00 is read twice.
+  'America/New_York': {
+    offset: -300,
+    changes: [
+      [Date.UTC(2026, 2, 8, 7), -240],
+      [Date.UTC(2026, 10, 1, 6), -300],
+    ],
+  },
+  // Half-hour changes: 02:00 goes back to 01:30 in April, and 02:00 jumps to 02:30 in October.
+  'Australia/Lord_Howe': {
+    offset: 660,
+    changes: [
+      [Date.UTC(2026, 3, 4, 15), 630],
+      [Date.UTC(2026, 9, 3, 15, 30), 660],
+    ],
+  },
+};
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
@@ -28,42 +52,76 @@ interface LocalTime extends LocalDay {
 
 const hhmm = (text: string) => Number(text.slice(0, 2)) * 60 + Number(text.slice(3, 5));
 
+function zoneOf(timezone: string) {
+  const zone = ZONES[timezone];
+  if (!zone) throw new Error(`the model has no offsets for ${timezone}`);
+  return zone;
+}
+
+/** The zone's offset at `instant`, in minutes east of UTC. */
+export function offsetAt(timezone: string, instant: number): number {
+  const zone = zoneOf(timezone);
+  let offset = zone.offset;
+  for (const [at, next] of zone.changes) if (instant >= at) offset = next;
+  return offset;
+}
+
 export function localTime(instant: number, timezone: string): LocalTime {
-  const offset = ZONE_OFFSET_MINUTES[timezone];
-  if (offset === undefined) throw new Error(`the model has no offset for ${timezone}`);
-  const shifted = instant + offset * MINUTE_MS;
+  const shifted = instant + offsetAt(timezone, instant) * MINUTE_MS;
   const midnight = Math.floor(shifted / DAY_MS) * DAY_MS;
   const day = new Date(midnight);
   return { date: day.toISOString().slice(0, 10), weekday: day.getUTCDay(), minute: Math.floor((shifted - midnight) / MINUTE_MS) };
 }
 
-function dayBefore(day: LocalDay): LocalDay {
-  const previous = new Date(Date.parse(`${day.date}T00:00:00Z`) - DAY_MS);
-  return { date: previous.toISOString().slice(0, 10), weekday: previous.getUTCDay() };
+const dayOf = (date: string, days: number): LocalDay => {
+  const day = new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS);
+  return { date: day.toISOString().slice(0, 10), weekday: day.getUTCDay() };
+};
+
+/**
+ * The first instant at or after `after` at which the clock reads `wall` or later, `wall` being a local date and time
+ * written as if it were UTC. Between changes the clock runs on one offset; each stretch is tried in order.
+ */
+function firstReading(timezone: string, wall: number, after: number): number {
+  const zone = zoneOf(timezone);
+  const stretches: (readonly [at: number, offset: number])[] = [[Number.NEGATIVE_INFINITY, zone.offset], ...zone.changes];
+  for (const [i, [start, offset]] of stretches.entries()) {
+    const t = Math.max(start, after, wall - offset * MINUTE_MS);
+    if (t < (stretches[i + 1]?.[0] ?? Number.POSITIVE_INFINITY)) return t;
+  }
+  return Number.POSITIVE_INFINITY;
 }
 
 /**
- * The local day whose window `t` is in, or undefined outside the window. `from` is inclusive and
- * `to` exclusive; a missing `from` is 00:00 and a missing `to` 24:00. A window with both whose `to`
- * is at or before its `from` runs past midnight, 24 hours when they are equal, and its morning part
- * belongs to the day it opened on.
+ * An entry's span on a local date (`ScheduleEntry`'s `from`, #808): from the first moment the clock reads `from` or
+ * later on that date to the first moment after that when it reads `to` or later. A missing `from` is 00:00 and a
+ * missing `to` 24:00; a window with both whose `to` is at or before its `from` ends on the next date, so `from` equal
+ * to `to` is a day of the clock (#801).
  */
-function windowDay(e: ScheduleEntry, t: LocalTime): LocalDay | undefined {
+function spanOn(e: ScheduleEntry, date: string, timezone: string): [start: number, end: number] {
+  const midnight = Date.parse(`${date}T00:00:00Z`);
   const from = e.from === undefined ? 0 : hhmm(e.from);
   const to = e.to === undefined ? DAY_MINUTES : hhmm(e.to);
-  if (e.from === undefined || e.to === undefined || to > from) return from <= t.minute && t.minute < to ? t : undefined;
-  if (t.minute >= from) return t;
-  if (t.minute < to) return dayBefore(t);
-  return undefined;
+  const nextDay = e.from !== undefined && e.to !== undefined && to <= from;
+  const start = firstReading(timezone, midnight + from * MINUTE_MS, Number.NEGATIVE_INFINITY);
+  return [start, firstReading(timezone, midnight + ((nextDay ? DAY_MINUTES : 0) + to) * MINUTE_MS, start)];
 }
 
-/** The local part of the rule: the window, then the dates and days of the day it opened on. */
-export function appliesLocally(e: ScheduleEntry, t: LocalTime): boolean {
-  const day = windowDay(e, t);
-  if (!day) return false;
-  if (e.startDate !== undefined && day.date < e.startDate) return false;
-  if (e.endDate !== undefined && day.date > e.endDate) return false;
-  return e.days === undefined || e.days.includes(day.weekday);
+/**
+ * The local part of the rule: an instant within the entry's span on some local date, and that date within its dates
+ * and days. A span starts no earlier than its date's midnight and ends by the next day's, so the dates a day either
+ * side of the clock's reading are all a span holding `now` can be for.
+ */
+export function appliesLocally(e: ScheduleEntry, now: number, timezone: string): boolean {
+  const read = localTime(now, timezone).date;
+  return [-1, 0, 1].some((d) => {
+    const day = dayOf(read, d);
+    const [start, end] = spanOn(e, day.date, timezone);
+    if (now < start || now >= end) return false;
+    if (e.startDate !== undefined && day.date < e.startDate) return false;
+    if (e.endDate !== undefined && day.date > e.endDate) return false;
+    return e.days === undefined || e.days.includes(day.weekday);
+  });
 }
 
 /** How far the screen trusts its clock, as `Clock.trust()` reports it. */
@@ -87,7 +145,7 @@ function alertsOnly(manifest: ScreenManifest, playlistId: string): boolean {
  * its start and before its end, its local part unread: the local time is unknown.
  */
 function applies(manifest: ScreenManifest, e: ScheduleEntry, now: number, trust: Trust): boolean {
-  const local = () => appliesLocally(e, localTime(now, manifest.screen.timezone));
+  const local = () => appliesLocally(e, now, manifest.screen.timezone);
   const start = e.startsAt === undefined ? undefined : Date.parse(e.startsAt);
   const end = e.endsAt === undefined ? undefined : Date.parse(e.endsAt);
   if (start === undefined && end === undefined) return local();

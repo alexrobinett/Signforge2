@@ -50,7 +50,7 @@ import {
   type TemplateFit,
   type Transition,
 } from '@signforge/contract';
-import { displayOn, localTime, manifestSnapshotFiles, spotSnapshotFiles } from '@signforge/player-core';
+import { displayOn, manifestSnapshotFiles, spotSnapshotFiles } from '@signforge/player-core';
 import { openSpareFrame } from '@signforge/player-core/frame-host';
 import { clock, now, synced } from './clock';
 import { BrowserCredential } from './browser-credential';
@@ -591,7 +591,7 @@ async function displayLoop(): Promise<never> {
       const { manifest } = playback;
       const at = new Date(now());
       const override = activeOverride(at);
-      on = override ? override.state === 'on' : displayOn(manifest.screen.displayHours, localTime(at, manifest.screen.timezone));
+      on = override ? override.state === 'on' : displayOn(manifest.screen.displayHours, manifest.screen.timezone, at);
     }
     if (on !== undefined && on !== applied) {
       applied = on;

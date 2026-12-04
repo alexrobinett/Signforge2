@@ -16,8 +16,12 @@
  * Monday's 22:00–02:00 entry plays at 01:00 on Tuesday, and not at 01:00 on Monday: the morning
  * part of an overnight window belongs to the day it opened on, for its days and its dates alike.
  *
- * Three parts decide the answer. The window: an entry's local `from`–`to`, days and dates, read in
- * the screen's zone. The bounds: `startsAt` and `endsAt`, absolute instants, read on the corrected
+ * In New York on the night the clock goes back, 01:00–01:30 plays once, and 01:30–03:00 plays on through the repeated
+ * hour: a window is one span per local date, from the first reading of `from` to the first reading of `to` after it.
+ *
+ * Three parts decide the answer. The window: an entry's span on a local date, from the first moment
+ * the screen's clock reads `from` or later to the first moment after that when it reads `to` or later
+ * (#808), and that date's days and dates. The bounds: `startsAt` and `endsAt`, absolute instants, read on the corrected
  * clock when it is trusted and on `notBefore`, the earliest the real time can be, when it is not.
  * The ranking among the entries that pass both.
  *
@@ -25,7 +29,8 @@
  * docs/architecture.md (Schedule rules; Player > Clock):
  *
  * - For every schedule and instant on a trusted clock, the playlist is the highest-ranked entry's
- *   whose window holds the local time and whose bounds hold the instant, else the default.
+ *   whose span on some local date holds the instant, with that date in its days and dates, and whose
+ *   bounds hold the instant, else the default.
  * - For every schedule on an untrusted clock, entries without bounds still follow their window on
  *   the clock's reading; an entry with a bound plays only when it is a takeover whose playlist plays
  *   base alerts alone and `notBefore` is within its bounds, and then whatever its local window,
@@ -39,27 +44,32 @@
  *
  * The model (`schedule-model.ts`) recomputes the answer from the manifest data, with no code from
  * `src/`. Histories draw up to six entries over nine days on a half-hour grid, in three fixed-offset
- * zones, with the instant a millisecond either side of a grid line or a minute past it. Constructed
+ * zones and two with clock changes (New York, and Lord Howe Island's half-hour ones), from a Sunday
+ * a week before one of the 2026 changes or a plain week, with the instant a millisecond either side
+ * of a grid line or a minute past it, half the time in the day around the change. Constructed
  * histories put the instant (or `notBefore`) exactly on a window's or a bound's edge, an entry on each
- * weekday alone, and two entries in each kind of tie, so every edge and tie-break is reached on every
- * run. The driver builds the manifest, calls the production entry once and records its answer, or
+ * weekday alone, two entries in each kind of tie, and the instant in a repeated hour or at a jump with
+ * an entry's edge in it, so every edge, tie-break and clock change is reached on every run. The driver builds the manifest, calls the production entry once and records its answer, or
  * the error it threw: every law says it returns.
  *
- * Limits. Zones are fixed-offset: a daylight-saving change is not generated, a documented limit
- * (#808). Instants come from a half-hour grid, so other minutes are reached only by the nudges. A
- * manifest without its default playlist is not generated: the contract refuses one.
+ * Limits. Clock changes are New York's and Lord Howe Island's in 2026 only, from the model's table.
+ * Instants and window edges come from a half-hour grid, so other minutes are reached only by the
+ * nudges. A manifest without its default playlist is not generated: the contract refuses one.
  */
 import type { ScheduleEntry, ScreenManifest, Spot, TargetLevel } from '@signforge/contract';
 import { MANIFEST_SCHEMA } from '@signforge/contract';
 import { type ConstructedHistory, differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
 import fc from 'fast-check';
 import { playing, scheduleOf } from '../src/index';
-import { applying, appliesLocally, expectedPlaying, localTime, type Trust, ZONE_OFFSET_MINUTES } from './schedule-model';
+import { applying, appliesLocally, expectedPlaying, localTime, offsetAt, type Trust, ZONES as ZONE_TABLE } from './schedule-model';
 
-/** 2026-11-15, a Sunday, at 00:00 UTC: slot 0 of the grid. */
-const BASE = Date.UTC(2026, 10, 15);
+/**
+ * Slot 0 of the grid, a Sunday at 00:00 UTC: 2026-11-15, a plain week, and a week before each 2026 change of the
+ * model's zones, which falls on day 6 or 7 (`CHANGES`).
+ */
+const BASES = [Date.UTC(2026, 10, 15), Date.UTC(2026, 2, 1), Date.UTC(2026, 2, 29), Date.UTC(2026, 8, 27), Date.UTC(2026, 9, 25)];
 const SLOT_MS = 30 * 60_000;
-const ZONES = Object.keys(ZONE_OFFSET_MINUTES);
+const ZONES = Object.keys(ZONE_TABLE);
 const TARGETS: readonly TargetLevel[] = ['org', 'group', 'screen'];
 /** A millisecond either side of a grid line, and a minute past it. */
 const NUDGES = [0, -1, 1, 60_000];
@@ -83,6 +93,8 @@ const SPOTS: Record<string, Spot> = {
 };
 
 const slot = fc.integer({ min: 0, max: DAYS * 48 - 1 });
+/** Slots 312 to 360: the day around each change, which falls in slots 318 to 350. */
+const nowSlot = fc.oneof(slot, fc.integer({ min: 312, max: 360 }));
 const boundSlot = fc.integer({ min: -48, max: (DAYS + 1) * 48 });
 const nudge = fc.integer({ min: 0, max: NUDGES.length - 1 });
 
@@ -94,7 +106,7 @@ const entryArb = fc.record({
   from: fc.option(fc.integer({ min: 0, max: 48 })),
   to: fc.option(fc.integer({ min: 0, max: 48 })),
   days: fc.option(fc.subarray([0, 1, 2, 3, 4, 5, 6])),
-  /** Days after 2026-11-14. */
+  /** Days after the Saturday before slot 0. */
   startDate: fc.option(fc.integer({ min: 0, max: DAYS + 1 })),
   endDate: fc.option(fc.integer({ min: 0, max: DAYS + 1 })),
   /** Grid slots, from a day before slot 0 to a day after the last `now`. */
@@ -109,6 +121,8 @@ interface At {
 }
 interface History {
   zone: number;
+  /** Which of `BASES` slot 0 is. */
+  period: number;
   contents: [number, number, number];
   entries: EntryHistory[];
   now: At;
@@ -121,9 +135,10 @@ const content = fc.integer({ min: 0, max: CONTENTS.length - 1 });
 const historiesOn = (untrusted: fc.Arbitrary<At | null>): fc.Arbitrary<History> =>
   fc.record({
     zone: fc.integer({ min: 0, max: ZONES.length - 1 }),
+    period: fc.integer({ min: 0, max: BASES.length - 1 }),
     contents: fc.tuple(content, content, content),
     entries: fc.array(entryArb, { maxLength: 6 }),
-    now: fc.record({ slot, nudge }),
+    now: fc.record({ slot: nowSlot, nudge }),
     untrusted,
   });
 const notBefore = fc.record({ slot: boundSlot, nudge });
@@ -137,16 +152,17 @@ interface Plan {
   trust: Trust;
 }
 
-const instant = (at: { slot: number; nudge: number }) => BASE + at.slot * SLOT_MS + (NUDGES[at.nudge] ?? 0);
+const baseOf = (h: { period: number }) => BASES[h.period] ?? Date.UTC(2026, 10, 15);
+const instant = (h: { period: number }, at: { slot: number; nudge: number }) => baseOf(h) + at.slot * SLOT_MS + (NUDGES[at.nudge] ?? 0);
 const clockTime = (half: number) => (half === 48 ? '24:00' : `${String(Math.floor(half / 2)).padStart(2, '0')}:${half % 2 ? '30' : '00'}`);
-const date = (day: number) => new Date(Date.UTC(2026, 10, 14 + day)).toISOString().slice(0, 10);
-const iso = (s: number) => new Date(BASE + s * SLOT_MS).toISOString();
 
 /**
  * One generated entry as a legal `ScheduleEntry`. Legality lives here: bounds out of order are
  * swapped, one slot apart at least, since the contract refuses an `endsAt` at or before `startsAt`.
  */
-function entry(h: EntryHistory, i: number): ScheduleEntry {
+function entry(h: EntryHistory, i: number, base: number): ScheduleEntry {
+  const date = (day: number) => new Date(base + (day - 1) * 86_400_000).toISOString().slice(0, 10);
+  const iso = (s: number) => new Date(base + s * SLOT_MS).toISOString();
   const e: ScheduleEntry = { id: `e${i}`, playlist: PLAYLISTS[h.playlist] ?? 'gone', priority: h.priority, target: TARGETS[h.target] ?? 'org' };
   if (h.from !== null) e.from = clockTime(h.from);
   if (h.to !== null) e.to = clockTime(h.to);
@@ -181,11 +197,11 @@ function resolve(h: History): Plan {
       spots: SPOTS,
       playlists,
       dataSources: {},
-      schedule: h.entries.map(entry),
+      schedule: h.entries.map((e, i) => entry(e, i, baseOf(h))),
       defaultPlaylist: 'pd',
     },
-    now: instant(h.now),
-    trust: h.untrusted === null ? { kind: 'trusted' } : { kind: 'untrusted', notBefore: instant(h.untrusted) },
+    now: instant(h, h.now),
+    trust: h.untrusted === null ? { kind: 'trusted' } : { kind: 'untrusted', notBefore: instant(h, h.untrusted) },
   };
 }
 
@@ -233,12 +249,13 @@ const at = (s: number): At => ({ slot: s, nudge: 0 });
 const overnight = {
   name: 'an overnight window plays its morning part on the next day',
   // Monday 22:00–02:00; Tuesday 01:00 is slot 48 + 48 + 2.
-  history: { zone: 0, contents: [0, 0, 0], entries: [{ ...quiet, from: 44, to: 4, days: [1] }], now: at(98), untrusted: null },
+  history: { zone: 0, period: 0, contents: [0, 0, 0], entries: [{ ...quiet, from: 44, to: 4, days: [1] }], now: at(98), untrusted: null },
 } satisfies { name: string; history: History };
 const newestTakeover = {
   name: 'of two tied takeovers the later startsAt wins, wherever it is in the schedule',
   history: {
     zone: 1,
+    period: 0,
     contents: [0, 0, 0],
     entries: [
       { ...quiet, playlist: 1, startsAt: 10, endsAt: 30 },
@@ -250,12 +267,13 @@ const newestTakeover = {
 } satisfies { name: string; history: History };
 const liveAlert = {
   name: 'an alert takeover plays on an untrusted clock while notBefore is within its bounds',
-  history: { zone: 0, contents: [1, 0, 0], entries: [{ ...quiet, priority: 2, startsAt: 20, endsAt: 22 }], now: at(0), untrusted: at(21) },
+  history: { zone: 0, period: 0, contents: [1, 0, 0], entries: [{ ...quiet, priority: 2, startsAt: 20, endsAt: 22 }], now: at(0), untrusted: at(21) },
 } satisfies { name: string; history: History };
 const alertOffDay = {
   name: 'an alert takeover plays on an untrusted clock whatever its local days say',
   history: {
     zone: 0,
+    period: 0,
     contents: [1, 0, 0],
     entries: [{ ...quiet, priority: 2, days: [6], from: 6, to: 8, startsAt: 20, endsAt: 22 }],
     now: at(0),
@@ -264,8 +282,29 @@ const alertOffDay = {
 } satisfies { name: string; history: History };
 const heldBack = {
   name: 'a takeover of an alert and a plain spot is held back on an untrusted clock',
-  history: { zone: 0, contents: [2, 0, 0], entries: [{ ...quiet, priority: 2, startsAt: 20, endsAt: 22 }], now: at(21), untrusted: at(21) },
+  history: { zone: 0, period: 0, contents: [2, 0, 0], entries: [{ ...quiet, priority: 2, startsAt: 20, endsAt: 22 }], now: at(21), untrusted: at(21) },
 } satisfies { name: string; history: History };
+
+const NEW_YORK = ZONES.indexOf('America/New_York');
+const LORD_HOWE = ZONES.indexOf('Australia/Lord_Howe');
+/** The cases #808 decides, one entry each: its window in half hours, and the instant as a slot and nudge of the period. */
+const change = (name: string, period: number, zone: number, from: number, to: number, now: At) => ({
+  name,
+  history: { zone, period, contents: [0, 0, 0], entries: [{ ...quiet, from, to }], now, untrusted: null } satisfies History,
+});
+const CHANGE_CASES = [
+  // 06:01Z is the second 01:01 in New York on 2026-11-01.
+  change('New York, clocks back: 01:00–01:30 does not play again in the repeated hour', 4, NEW_YORK, 2, 3, { slot: 348, nudge: 3 }),
+  change('New York, clocks back: 00:00–01:30 stays over through the repeated hour', 4, NEW_YORK, 0, 3, { slot: 348, nudge: 3 }),
+  change('New York, clocks back: 01:30–03:00 plays on through the repeated hour', 4, NEW_YORK, 3, 6, { slot: 348, nudge: 0 }),
+  // 07:00Z on 2026-03-08 is the jump from 02:00 to 03:00.
+  change('New York, clocks forward: 02:30–04:00 starts at the jump', 1, NEW_YORK, 5, 8, { slot: 350, nudge: 0 }),
+  change('New York, clocks forward: 00:00–02:30 ends at the jump', 1, NEW_YORK, 0, 5, { slot: 350, nudge: 0 }),
+  change('New York, clocks forward: 02:00–02:30 does not play', 1, NEW_YORK, 4, 5, { slot: 350, nudge: 2 }),
+  // 15:01Z on 2026-04-04 is the second 01:31 on Lord Howe Island; 15:30Z on 2026-10-03 its jump from 02:00 to 02:30.
+  change('Lord Howe Island, clocks back: 01:30–02:00 plays on through the repeated half hour', 2, LORD_HOWE, 3, 4, { slot: 318, nudge: 3 }),
+  change('Lord Howe Island, clocks forward: 02:00–02:30 does not play', 3, LORD_HOWE, 4, 5, { slot: 319, nudge: 2 }),
+];
 
 /**
  * Reach. Random histories seldom put the instant on an edge or tie two entries, so constructed
@@ -283,11 +322,35 @@ const STATES = [
   'tie: target',
   'tie: startsAt',
   'tie: order',
+  'repeated hour',
+  'skipped hour',
 ] as const;
 type State = (typeof STATES)[number];
 
 const hhmmMinutes = (text: string | undefined) => (text === undefined ? undefined : Number(text.slice(0, 2)) * 60 + Number(text.slice(3, 5)));
 const nearBound = (t: number, e: ScheduleEntry) => [e.startsAt, e.endsAt].some((b) => b !== undefined && Math.abs(Date.parse(b) - t) <= 60_000);
+
+/**
+ * A clock change the instant meets, with an entry's edge in the readings it changes: 'repeated hour' when the instant
+ * is in the second reading of a stretch the clock goes back over, and an edge is in that stretch or at its end;
+ * 'skipped hour' when the instant is within a minute of a jump, and an edge is in the readings it skips.
+ */
+function changeStates(plan: Plan): State[] {
+  const { schedule, screen } = plan.manifest;
+  const zone = ZONE_TABLE[screen.timezone];
+  const out: State[] = [];
+  for (const [at, next] of zone?.changes ?? []) {
+    const before = offsetAt(screen.timezone, at - 1);
+    const midnight = Date.parse(`${localTime(at, screen.timezone).date}T00:00:00Z`);
+    const [low, high] = [at + Math.min(before, next) * 60_000, at + Math.max(before, next) * 60_000];
+    const edgeIn = (inside: (wall: number) => boolean) =>
+      schedule.some((e) => [e.from, e.to].some((x) => x !== undefined && inside(midnight + (hhmmMinutes(x) ?? 0) * 60_000)));
+    const repeated = next < before && plan.now >= at && plan.now < at + (before - next) * 60_000;
+    if (repeated && edgeIn((wall) => wall >= low && wall <= high)) out.push('repeated hour');
+    if (next > before && Math.abs(plan.now - at) <= 60_000 && edgeIn((wall) => wall >= low && wall < high)) out.push('skipped hour');
+  }
+  return out;
+}
 
 function reached(plan: Plan): State[] {
   const out = new Set<State>();
@@ -303,9 +366,10 @@ function reached(plan: Plan): State[] {
     if (plan.trust.kind === 'trusted' && nearBound(plan.now, e)) out.add('bound edge');
     if (plan.trust.kind === 'untrusted' && nearBound(plan.trust.notBefore, e)) out.add('notBefore edge');
   }
+  for (const state of changeStates(plan)) out.add(state);
   const live = applying(plan.manifest, plan.now, plan.trust).map(({ entry: e }) => e);
-  const local = localTime(plan.now, screen.timezone);
-  if (plan.trust.kind === 'untrusted' && live.some((e) => e.endsAt !== undefined && !appliesLocally(e, local))) out.add('alert outside its window');
+  if (plan.trust.kind === 'untrusted' && live.some((e) => e.endsAt !== undefined && !appliesLocally(e, plan.now, screen.timezone)))
+    out.add('alert outside its window');
   const top = Math.max(...live.map((e) => e.priority));
   const tied = live.filter((e) => e.priority === top);
   if (new Set(tied.map((e) => e.target)).size > 1) out.add('tie: target');
@@ -314,7 +378,8 @@ function reached(plan: Plan): State[] {
 }
 
 const odd = (n: number) => ((n % 2) + 2) % 2;
-const zoneSlots = (h: History) => (ZONE_OFFSET_MINUTES[ZONES[h.zone] ?? 'UTC'] ?? 0) / 30;
+/** The zone's offset in slots through the plain week, period 0, where every zone keeps one offset. */
+const zoneSlots = (h: History) => offsetAt(ZONES[h.zone] ?? 'UTC', BASES[0] ?? 0) / 30;
 /** Moves a slot a day either way to keep it on the grid, so a constructed history is one the arbitrary could draw. */
 const onGrid = (slot: number) => (slot < 0 ? slot + 48 : slot >= DAYS * 48 ? slot - 48 : slot);
 /** An edge hit exactly half the time, a millisecond before or after it otherwise. */
@@ -336,7 +401,8 @@ const always = (e: EntryHistory): EntryHistory => ({
   endsAt: null,
 });
 
-const constructed: ConstructedHistory<History>[] = [
+/** Histories built in the plain week, period 0, where the grid arithmetic below assumes one offset per zone. */
+const plainWeek: ConstructedHistory<History>[] = [
   {
     name: "the instant on an entry's from or to",
     enters: ['window edge'],
@@ -367,7 +433,7 @@ const constructed: ConstructedHistory<History>[] = [
       const edge = firstEntry(h).from ?? 18;
       const now = onLocal(h, h.now.slot % 2 ? edge - 1 : edge);
       // The weekday the instant is on: at `from` the window is that day's, a minute before it the day before's.
-      const e = { ...always(firstEntry(h)), from: edge, to: edge, days: [localTime(instant(now), ZONES[h.zone] ?? 'UTC').weekday] };
+      const e = { ...always(firstEntry(h)), from: edge, to: edge, days: [localTime(instant(h, now), ZONES[h.zone] ?? 'UTC').weekday] };
       return { ...h, entries: [e, ...h.entries.slice(1)], now };
     },
   },
@@ -376,7 +442,7 @@ const constructed: ConstructedHistory<History>[] = [
     enters: ['alert outside its window'],
     build: (h): History => {
       const nb = { slot: Math.min(Math.max(h.untrusted?.slot ?? h.now.slot, -47), (DAYS + 1) * 48 - 1), nudge: 0 };
-      const weekday = localTime(instant(h.now), ZONES[h.zone] ?? 'UTC').weekday;
+      const weekday = localTime(instant(h, h.now), ZONES[h.zone] ?? 'UTC').weekday;
       const e = { ...always(firstEntry(h)), playlist: 0, priority: 2, days: [(weekday + 1) % 7], startsAt: nb.slot - 1, endsAt: nb.slot + 1 };
       return { ...h, contents: [ALERTS_ONLY, h.contents[1], h.contents[2]], entries: [e], untrusted: nb };
     },
@@ -405,7 +471,8 @@ const constructed: ConstructedHistory<History>[] = [
     name: 'notBefore on the bounds of an alert takeover',
     enters: ['notBefore edge'],
     build: (h): History => {
-      const nb = { slot: h.untrusted?.slot ?? h.now.slot, nudge: edgeNudge(h) };
+      // Within the bounds' grid, so `endsAt` one slot on is one too.
+      const nb = { slot: Math.min(Math.max(h.untrusted?.slot ?? h.now.slot, -47), (DAYS + 1) * 48 - 1), nudge: edgeNudge(h) };
       const e = { ...always(firstEntry(h)), playlist: 0, startsAt: nb.slot - odd(nb.slot), endsAt: nb.slot + 1 - odd(nb.slot) };
       return { ...h, contents: [ALERTS_ONLY, h.contents[1], h.contents[2]], entries: [e, ...h.entries.slice(1)], untrusted: nb };
     },
@@ -449,6 +516,36 @@ const constructed: ConstructedHistory<History>[] = [
   },
 ];
 
+/**
+ * Each 2026 change of the model's zones: its period, zone, the slot it happens at, the slots the clock reads twice
+ * after it (none for a jump), and the half hours of the day it repeats or skips.
+ */
+const CHANGES = [
+  { name: "New York's jump forward", period: 1, zone: NEW_YORK, slot: 350, repeats: 0, edges: [4, 5] },
+  { name: "Lord Howe Island's half hour back", period: 2, zone: LORD_HOWE, slot: 318, repeats: 1, edges: [3, 4] },
+  { name: "Lord Howe Island's half-hour jump", period: 3, zone: LORD_HOWE, slot: 319, repeats: 0, edges: [4] },
+  { name: "New York's hour back", period: 4, zone: NEW_YORK, slot: 348, repeats: 2, edges: [2, 3, 4] },
+];
+
+const constructed: ConstructedHistory<History>[] = [
+  ...plainWeek.map((c): ConstructedHistory<History> => ({ ...c, build: (h) => c.build({ ...h, period: 0 }) })),
+  ...CHANGES.map(
+    (c): ConstructedHistory<History> => ({
+      name: `${c.name}, the instant ${c.repeats ? 'in the repeated readings' : 'at the jump'} and an entry's edge in them`,
+      enters: [c.repeats ? 'repeated hour' : 'skipped hour'],
+      build: (h): History => {
+        const first = firstEntry(h);
+        const edge = c.edges[h.now.slot % c.edges.length] ?? 4;
+        // The edge as `from` or `to`, the other edge the history's own.
+        const e = { ...always(first), ...(h.now.slot % 2 ? { from: edge, to: first.to ?? edge + 2 } : { from: first.from ?? 0, to: edge }) };
+        // In the repeated readings: on a slot after the change, never a millisecond before it.
+        const now = c.repeats ? { slot: c.slot + (h.now.slot % c.repeats), nudge: [0, 2, 3][h.now.nudge % 3] ?? 0 } : { slot: c.slot, nudge: h.now.nudge };
+        return { ...h, zone: c.zone, period: c.period, entries: [e, ...h.entries.slice(1)], now };
+      },
+    }),
+  ),
+];
+
 const campaign = { runs: 200, fixedSeeds: [20261203] };
 /** The states a property requires, the rest counted. */
 const reach = (required: readonly State[]) => ({
@@ -457,15 +554,15 @@ const reach = (required: readonly State[]) => ({
   constructed: constructed.filter((c) => c.enters.every((s) => required.some((r) => r === s))),
 });
 const AUTHORITY =
-  'packages/contract/src/shapes.ts, ScheduleEntry and TimeWindow (owner, 2026-12-03); docs/architecture.md, Schedule rules and Player > Clock (#200)';
+  "packages/contract/src/shapes.ts, ScheduleEntry and TimeWindow (owner, 2026-12-03; a window's span across a clock change, owner, 2026-12-04, #808); docs/architecture.md, Schedule rules and Player > Clock (#200)";
 const LIMITS =
-  'Fixed-offset zones only: a daylight-saving change is a documented limit (#808); instants on a half-hour grid with nudges of a millisecond and a minute.';
+  "Clock changes are New York's and Lord Howe Island's in 2026, from the model's table; instants and window edges on a half-hour grid with nudges of a millisecond and a minute.";
 
 oracleProperty({
   id: 'schedule.trusted-winner',
   law: {
     statement:
-      "For every schedule and instant on a trusted clock, the playlist that plays is the playlist of the highest-ranked entry whose window, days and dates hold the screen's local time (an overnight window's morning part belonging to the day it opened on), whose startsAt (inclusive) and endsAt (exclusive) hold the instant, and whose playlist the screen has; ranked by priority, then screen over group over org, then the later startsAt with none earliest, then the later in the schedule. With none, the default playlist.",
+      "For every schedule and instant on a trusted clock, the playlist that plays is the playlist of the highest-ranked entry whose span on some local date holds the instant (from the first moment the screen's clock reads its from or later on that date to the first moment after that when it reads its to or later, on the next date for a window that crosses midnight, so a repeated hour plays a window once and an edge the clock skips falls at the jump), with that date in its days and dates, whose startsAt (inclusive) and endsAt (exclusive) hold the instant, and whose playlist the screen has; ranked by priority, then screen over group over org, then the later startsAt with none earliest, then the later in the schedule. With none, the default playlist.",
     authority: AUTHORITY,
     limits: LIMITS,
   },
@@ -473,22 +570,36 @@ oracleProperty({
   histories: {
     arbitrary: trustedArb,
     ...campaign,
-    ...reach(['window edge', 'overnight edge', 'whole-day window', 'one weekday', 'bound edge', 'tie: target', 'tie: startsAt', 'tie: order']),
-    fixed: [overnight, newestTakeover],
+    ...reach([
+      'window edge',
+      'overnight edge',
+      'whole-day window',
+      'one weekday',
+      'bound edge',
+      'tie: target',
+      'tie: startsAt',
+      'tie: order',
+      'repeated hour',
+      'skipped hour',
+    ]),
+    fixed: [overnight, newestTakeover, ...CHANGE_CASES],
   },
   resolve,
   model,
   reached,
   driver,
   check: (_plan, trace, expected: Expected) => differs('playing', 'trusted winner', field(trace, 'playlist'), expected.playlist) ?? pass,
-  calibrations: [{ name: 'another playlist', law: 'trusted winner', corrupt: otherPlaylist, history: { fixed: overnight.name } }],
+  calibrations: [
+    { name: 'another playlist', law: 'trusted winner', corrupt: otherPlaylist, history: { fixed: overnight.name } },
+    { name: 'a window played again in the repeated hour', law: 'trusted winner', corrupt: otherPlaylist, history: { fixed: CHANGE_CASES[0]?.name ?? '' } },
+  ],
 });
 
 oracleProperty({
   id: 'schedule.untrusted-clock',
   law: {
     statement:
-      "For every schedule on a clock the screen does not trust, an entry without startsAt or endsAt follows its window, days and dates on the clock's reading as on a trusted clock; an entry with either plays only when it has an endsAt, its playlist has at least one item and every item is a base alert template, and notBefore is at or after its startsAt (if any) and before its endsAt, and then whatever its local window, days and dates say. The ranking and the default are as on a trusted clock.",
+      "For every schedule on a clock the screen does not trust, an entry without startsAt or endsAt follows its span, days and dates on the clock's reading as on a trusted clock; an entry with either plays only when it has an endsAt, its playlist has at least one item and every item is a base alert template, and notBefore is at or after its startsAt (if any) and before its endsAt, and then whatever its local window, days and dates say. The ranking and the default are as on a trusted clock.",
     authority: AUTHORITY,
     limits: LIMITS,
   },
@@ -506,6 +617,8 @@ oracleProperty({
       'tie: target',
       'tie: startsAt',
       'tie: order',
+      'repeated hour',
+      'skipped hour',
     ]),
     fixed: [liveAlert, alertOffDay, heldBack],
   },
