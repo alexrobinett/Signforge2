@@ -1116,7 +1116,13 @@ const previewConstructed: ConstructedHistory<PreviewHistory>[] = [
   {
     name: 'a draft whose dates miss the week',
     enters: ['draft never plays'],
-    build: (h): PreviewHistory => ({ ...h, draft: { ...quietDraft, startDate: 8 + Math.abs(h.at % 2), endDate: 9 } }),
+    // `at` reaches into the local week before the drawn one only from its first half, and the week after only from its
+    // second, so dates on the far side of the drawn week miss whichever week holds `at` (#813).
+    build: (h): PreviewHistory => {
+      const odd = Math.abs(h.at % 2);
+      const dates = h.at > SPAN / 2 ? { startDate: -2, endDate: -1 - odd } : { startDate: 8 + odd, endDate: 9 };
+      return { ...h, draft: { ...quietDraft, ...dates } };
+    },
   },
   {
     name: 'a draft under an entry for every screen, always, a priority above',
