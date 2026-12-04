@@ -255,10 +255,10 @@ const constructed = {
     ...h,
     screens: [one(0), one(1, { spot: 1 }), one(0, { spot: 0, reported: 1 }), one(2), one(4, { reason: 0 }), one(0, { asleep: true })],
   }),
-  // Spot A from Loop 0 on one screen and from Loop 1 on two, the one first.
+  // Spot A from Loop 1 and from Loop 0 on two screens each, Loop 1 listed first: equal counts, so the playlist's name orders them.
   'one spot from two playlists': (h: History): History => ({
     ...h,
-    screens: [one(0), one(0, { playlist: 1 }), one(1, { playlist: 1 }), ...h.screens.slice(3)],
+    screens: [one(0, { playlist: 1 }), one(0), one(1), one(1, { playlist: 1 }), ...h.screens.slice(4)],
   }),
   // Needs you: behind (still playing an older version), and gone back to its fallback.
   'behind and fallback': (h: History): History => ({ ...h, screens: [one(4, { reason: 0 }), one(4, { reason: 3 }), ...h.screens.slice(2)] }),
@@ -376,7 +376,7 @@ oracleProperty({
       law: 'playing now',
       history: { constructed: 'one spot from two playlists' },
       corrupt: replaced('playing', (v) => {
-        const wrong = [{ spot: 'Spot A', playlist: 'Loop 0', screens: 3 }];
+        const wrong = [{ spot: 'Spot A', playlist: 'Loop 1', screens: 4 }];
         return typeof v === 'object' && v !== null ? { ...v, reversed: wrong } : v;
       }),
     },
