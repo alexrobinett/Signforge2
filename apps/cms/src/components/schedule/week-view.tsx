@@ -5,7 +5,7 @@
  * starts, with the time when that is not on the hour, and is read for every hour.
  */
 import type { PlaylistView } from '~/lib/playlists';
-import { weekOf, type ScheduleEntryView } from '~/lib/schedule';
+import { minuteNow, weekOf, type ScheduleEntryView } from '~/lib/schedule';
 import { byName } from '~/lib/targets';
 import type { GroupView, ScreenView } from '~/lib/screen-types';
 import { cn } from '~/lib/utils';
@@ -118,10 +118,9 @@ export function WeekView({
                   const starts = cell.segments.filter((g, i) => i > 0 || !before || before.playlistId !== g.playlistId || before.takeover !== g.takeover);
                   const label = (g: (typeof cell.segments)[number]) =>
                     `${g.from ? `${hhmm(hour, g.from)} ` : ''}${g.takeover ? 'Takeover: ' : ''}${name(g.playlistId)}`;
-                  const into = (now - cell.at.getTime()) / 60_000;
-                  const current = into >= 0 && into < 60;
+                  const into = minuteNow(cell, now);
                   return (
-                    <td key={d.date} aria-current={current ? 'time' : undefined} className="relative h-8 p-0 align-top">
+                    <td key={d.date} aria-current={into !== null ? 'time' : undefined} className="relative h-8 p-0 align-top">
                       {cell.segments.map((g) => (
                         <div
                           key={g.from}
@@ -136,7 +135,7 @@ export function WeekView({
                           }}
                         />
                       ))}
-                      {current && (
+                      {into !== null && (
                         <div aria-hidden className="absolute inset-x-0 h-0.5 bg-foreground" style={{ top: `${(into / 60) * 100}%` }}>
                           <span className="absolute -top-2 right-0.5 rounded bg-foreground px-1 text-2xs font-semibold leading-4 text-background">Now</span>
                         </div>
@@ -148,7 +147,7 @@ export function WeekView({
                             {label(g)}
                           </span>
                         ))}
-                        {current && <span className="sr-only"> (now)</span>}
+                        {into !== null && <span className="sr-only"> (now)</span>}
                       </span>
                     </td>
                   );

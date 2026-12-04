@@ -104,7 +104,8 @@ export interface PublishingSlice {
    * Publishes schedule entries (`entryIds`, else every one with a changed draft, removals too) with
    * their changed playlists and those playlists' changed spots. `withDefault`: from a dialog that
    * shows the default choice only (`DefaultChoice`). `acks`: the sample text the person already
-   * said Publish anyway to (`checkSampleText`). Whether it was published.
+   * said Publish anyway to (`checkSampleText`). With no entry to publish it sends nothing and says
+   * so. Whether it was published.
    */
   publishSchedule: (orgId: string, entryIds?: string[], withDefault?: DefaultChoice, acks?: SampleSpot[]) => Promise<boolean>;
   /**
@@ -689,6 +690,13 @@ export const createPublishingSlice: SliceCreator<PublishingSlice> = (set, get, {
         return false;
       }
       const chosen = entries.filter((e) => (entryIds ? entryIds.includes(e.id) : e.draftChanged));
+      // Nothing changed since the page read it (another tab published first): no publish, which would compile every
+      // screen unseen; the sidebar sends none either (review of #621). The page reads again, so its Publish says so.
+      if (!chosen.length) {
+        toast('Nothing to publish', { description: 'Every change in the schedule is on its screens already.' });
+        void refresh(orgId);
+        return false;
+      }
       const needed = new Set(chosen.filter((e) => !e.deleted).map((e) => e.playlistId));
       const pins = [
         ...chosen.map((e): Pin => ({ kind: 'schedule_entry', id: e.id, version: e.version })),

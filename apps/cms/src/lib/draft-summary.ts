@@ -136,7 +136,7 @@ export function summarize(call: ProposedCall, d: DraftContext): DraftSummary | {
           : null;
       // The data replaces the draft's whole; a move alone writes the content it planned.
       const after = data ?? plan?.data;
-      const changes = after && fields ? fillChanges(fields, was, after) : [];
+      const changes = after && fields ? fillChanges(fields, was, after, from?.manifest.fields) : [];
       // The fields the version moved to has not, `list.item` too: their values go.
       const dropped = plan?.dropped ?? [];
       const droppedValue = (f: string) => {

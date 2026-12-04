@@ -22,7 +22,7 @@
     // one changes, and build the player before the CMS.
     // The fixture templates are built and pushed by the e2e's global setup.
     "apps/cms": {
-      "entry": ["e2e/fixtures/*/main.ts", "e2e/fixtures/*/style.css"],
+      "entry": ["e2e/fixtures/*/main.ts", "e2e/fixtures/*/style.css", "oracles/**/*.oracle.ts"],
       "ignoreIssues": { "src/components/ui/**": ["exports"] },
       "ignoreDependencies": ["@signforge/player", "@signforge/template-.*"]
     },

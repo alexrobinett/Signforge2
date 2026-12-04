@@ -31,13 +31,16 @@ export const LABEL_KEY = /^[a-z0-9](?:[a-z0-9._-]{0,61}[a-z0-9])?$/;
 export const LABEL_VALUE = /^[^\p{Cc}\p{Zl}\p{Zp}\p{Cs}]*$/u;
 /** The longest label value, trimmed. */
 export const MAX_LABEL_VALUE = 63;
-/** A screen's name, id and live status are not labels, so no label or selector names them; `sf.` keys are SignForge's. */
-export const REFUSED_LABEL_KEYS: readonly string[] = ['name', 'id', 'status'];
+/**
+ * A screen's name, id and live status are not labels, so no label or selector names them; `sf.` keys are SignForge's.
+ * `screen_id` is the label download's own first column, so a label keyed so would make the file unimportable (#802).
+ */
+export const REFUSED_LABEL_KEYS: readonly string[] = ['name', 'id', 'status', 'screen_id'];
 
 /** Why the tools refuse a label, in their words: the one place they are written (packages/tools fields.ts uses them). */
 export const LABEL_WORDS = {
   key: 'a label key is 1 to 63 lowercase letters, digits, - _ or ., starting and ending with a letter or digit',
-  refused: 'name, id and status are not labels',
+  refused: 'name, id, status and screen_id are not labels',
   reserved: 'keys starting sf. are reserved',
   empty: 'a label value cannot be empty',
   long: `a label value is at most ${MAX_LABEL_VALUE} characters`,

@@ -24,7 +24,7 @@ import {
 } from '@signforge/contract';
 import type { CompileInput } from '@signforge/compiler';
 import { z } from 'zod';
-import { displayHours, draftOutput, orientation, screenPlace, selector, version } from './fields';
+import { displayHours, draftOutput, orientation, screenPlace, storedSelector, version } from './fields';
 import { NEEDS_YOU_REASONS, STATE_KINDS } from './screen-state';
 
 /** What a caller's grant allows. Sessions get every scope their role allows; an agent's OAuth grant names its own (Milestone 4). */
@@ -136,7 +136,7 @@ const groupOutput = z.object({
   id: z.string(),
   name: z.string(),
   screenIds: z.array(z.string()).describe("Its screens, by id: a rule group's are those its selector matches now"),
-  selector: selector.nullable().describe("A smart group's rule; null for a group of listed screens"),
+  selector: storedSelector.nullable().describe("A smart group's rule; null for a group of listed screens"),
   version: version.describe('Moves on when its name, rule or screens change; pass it as ifVersion'),
   createdAt: z.number(),
   updatedAt: z.number(),

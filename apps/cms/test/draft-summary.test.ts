@@ -112,7 +112,7 @@ describe('summarize', () => {
     expect(s.lines).toEqual([
       { label: 'Template version', before: '1.0.0', after: '1.1.0', check: false },
       { label: 'QR code link, which 1.1.0 does not have', before: 'https://order.example', after: '(empty)', check: false },
-      { label: 'Badge', before: '(empty)', after: 'Hot', check: false },
+      { label: 'Badge', before: '(not set)', after: 'Hot', check: false },
     ]);
   });
 
@@ -145,7 +145,7 @@ describe('summarize', () => {
       { label: 'Template version', before: '1.0.0', after: '2.0.0', check: false },
       { label: 'Items: Note, which 2.0.0 does not have', before: 'Oat milk', after: '(empty)', check: false },
       { label: 'Headline', before: "Today's specials", after: 'Fresh today', check: false },
-      { label: 'Footer', before: '(empty)', after: 'Open 7 to 11', check: false },
+      { label: 'Footer', before: '(not set)', after: 'Open 7 to 11', check: false },
     ]);
   });
 
@@ -182,7 +182,7 @@ describe('summarize', () => {
       { label: 'Template version', before: '1.0.0', after: '2.0.0', check: false },
       { label: 'Items: Note, which 2.0.0 does not have', before: 'Oat milk', after: '(empty)', check: false },
       { label: 'Headline', before: "Today's specials", after: 'Fresh today', check: false },
-      { label: 'Footer', before: '(empty)', after: 'Open late', check: false },
+      { label: 'Footer', before: '(not set)', after: 'Open late', check: false },
     ]);
   });
 

@@ -6,7 +6,7 @@ import { reaches, targetIdOf } from '@signforge/compiler/schedule';
 import type { ScheduleEntry, ScreenManifest } from '@signforge/contract';
 import { resolvePlaylist } from '@signforge/player-core';
 import { describe, expect, it } from 'vitest';
-import { describeWhen, entryPreview, publishedEntries, weekOf, type ScheduleEntryView } from '../src/lib/schedule';
+import { describeWhen, entryPreview, minuteNow, publishedEntries, weekOf, type ScheduleEntryView } from '../src/lib/schedule';
 import { scheduleEntry } from './schedule-entry';
 
 const entry = (id: string, over: Partial<ScheduleEntryView>) => scheduleEntry(id, { playlistId: 'main', ...over });
@@ -105,6 +105,32 @@ describe('the week view', () => {
       '2026-11-01T07:00:00.000Z',
       '2026-11-01T08:00:00.000Z',
     ]);
+  });
+
+  it("draws Lord Howe Island's hours where its clock reads them after a half-hour change (#804)", () => {
+    const howe = { id: 's', timezone: 'Australia/Lord_Howe' };
+    const early = [scheduleEntry('e', { playlistId: 'x', from: '03:00', to: '04:00' })];
+    // Sunday 4 October 2026: at 02:00 (+10:30) the clock goes to 02:30 (+11:00).
+    const sunday = weekOf({ screen: howe, groups: [], entries: early, defaultPlaylistId: 'm', at: new Date('2026-10-01T00:00:00Z') }).find(
+      (d) => d.date === '2026-10-04',
+    )!;
+    expect(sunday.hours[2]!.at.toISOString()).toBe('2026-10-03T15:30:00.000Z');
+    expect(sunday.hours[2]!.segments.map((g) => [g.from, g.to])).toEqual([[30, 60]]);
+    expect(sunday.hours[3]!.at.toISOString()).toBe('2026-10-03T16:00:00.000Z');
+    expect(sunday.hours[3]!.segments.map((g) => g.playlistId)).toEqual(['x']);
+    expect(sunday.hours[4]!.segments.map((g) => g.playlistId)).toEqual(['m']);
+  });
+
+  it('puts now in the hour a half-hour change cuts at the minute its clock reads (#804)', () => {
+    const howe = { id: 's', timezone: 'Australia/Lord_Howe' };
+    const sunday = weekOf({ screen: howe, groups: [], entries: [], defaultPlaylistId: 'm', at: new Date('2026-10-01T00:00:00Z') }).find(
+      (d) => d.date === '2026-10-04',
+    )!;
+    // 02:45 local (15:45Z) is 45 minutes into hour 2, which begins at 02:30; 03:00 (16:00Z) is hour 3's, not hour 2's.
+    expect(minuteNow(sunday.hours[2]!, Date.parse('2026-10-03T15:45:00Z'))).toBe(45);
+    expect(minuteNow(sunday.hours[2]!, Date.parse('2026-10-03T16:00:00Z'))).toBeNull();
+    expect(minuteNow(sunday.hours[3]!, Date.parse('2026-10-03T16:00:00Z'))).toBe(0);
+    expect(minuteNow(sunday.hours[2]!, Date.parse('2026-10-03T15:29:00Z'))).toBeNull();
   });
 });
 
@@ -293,6 +319,29 @@ describe('entryPreview after Save and publish, over what screens have (#181 revi
     const unpublished = { ...breakfast, published: false, draftChanged: true, publishedAt: null, live: null };
     expect(preview([unpublished]).raise).toEqual({ priority: 11, above: 'Breakfast' });
     expect(live([unpublished])).toEqual({ text: 'Plays Holiday promo all day.', raise: null });
+  });
+
+  it('ranks an edited entry among the drafts by its own id, as the week view does (#803)', () => {
+    const a = scheduleEntry('sch_a', { playlistId: 'A', target: 'screen', screenId: 's' });
+    const m = scheduleEntry('sch_m', { playlistId: 'M', target: 'screen', screenId: 's' });
+    const screen = { id: 's', timezone: 'UTC' };
+    const week = weekOf({ screen, groups: [], entries: [a, m], defaultPlaylistId: 'd', at });
+    expect(new Set(week.flatMap((d) => d.hours.flatMap((h) => h!.segments.map((g) => g.playlistId))))).toEqual(new Set(['M']));
+    const p = entryPreview({ screen, groups: [], entries: [a, m], draft: { ...draft, playlistId: 'M', replaces: 'sch_m' }, defaultPlaylistId: 'd', names, at });
+    expect(p).toEqual({ text: 'Plays M all day.', raise: null });
+  });
+
+  it('keeps an edited entry in its own place when its id sorts first, so the tied draft after it wins (#803)', () => {
+    const a = scheduleEntry('sch_a', { playlistId: 'A', target: 'screen', screenId: 's' });
+    const m = scheduleEntry('sch_m', { playlistId: 'M', target: 'screen', screenId: 's' });
+    const screen = { id: 's', timezone: 'UTC' };
+    const p = entryPreview({ screen, groups: [], entries: [a, m], draft: { ...draft, playlistId: 'A', replaces: 'sch_a' }, defaultPlaylistId: 'd', names, at });
+    expect(p).toEqual({ text: 'A would not play: M on this screen wins whenever it would (priority 0).', raise: { priority: 1, above: 'M' } });
+  });
+
+  it('puts a new entry last among the drafts, so it wins a full tie with one', () => {
+    const a = scheduleEntry('sch_zz', { playlistId: 'A', target: 'screen', screenId: 'scr_lobby' });
+    expect(preview([a])).toEqual({ text: 'Plays Holiday promo all day.', raise: null });
   });
 
   it('wins a full tie with a published entry for the same screen: it publishes last, the newest', () => {

@@ -6,7 +6,7 @@
 import { groupsOf, matches, systemLabels, type Selector } from '@signforge/compiler/selector';
 import type { OrgScope, Screen, ScreenGroup } from '@signforge/db';
 import type { z } from 'zod';
-import { selector } from './fields';
+import { storedSelector } from './fields';
 
 /** Each screen's labels, by screen id: a screen without any is absent. */
 export function labelsByScreen(rows: readonly { screenId: string; key: string; value: string }[]): Map<string, Record<string, string>> {
@@ -15,9 +15,9 @@ export function labelsByScreen(rows: readonly { screenId: string; key: string; v
   return by;
 }
 
-/** A group's rule, read as the tools check it where it went in; null for a group of listed screens. */
-export const ruleOf = (g: Pick<ScreenGroup, 'selectorJson'>): z.infer<typeof selector> | null =>
-  g.selectorJson === null ? null : selector.parse(JSON.parse(g.selectorJson));
+/** A group's rule, read as the tools check it where it went in, less a key refused since (`storedSelector`); null for a group of listed screens. */
+export const ruleOf = (g: Pick<ScreenGroup, 'selectorJson'>): z.infer<typeof storedSelector> | null =>
+  g.selectorJson === null ? null : storedSelector.parse(JSON.parse(g.selectorJson));
 
 /** Each screen's groups, from the org's rows as read: screens in no group are absent. */
 export function resolveGroups(

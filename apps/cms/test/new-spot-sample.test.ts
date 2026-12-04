@@ -60,6 +60,13 @@ describe('a new spot’s name', () => {
     expect(second).toHaveLength(100);
     expect(nextName('y'.repeat(120), [])).toHaveLength(100);
   });
+
+  it('cuts only between whole characters, never half an emoji (#806)', () => {
+    const base = `${'a'.repeat(97)}😀`;
+    expect(nextName(base, [{ name: base }])).toBe(`${'a'.repeat(97)} 2`);
+    const family = `${'b'.repeat(95)}👩‍👩‍👧`;
+    expect(nextName(family, [])).toBe('b'.repeat(95));
+  });
 });
 
 describe('what Publish says of sample text', () => {

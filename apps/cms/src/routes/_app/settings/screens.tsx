@@ -19,7 +19,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
 import { withStatus } from '~/lib/fleet-status';
-import { targetsOf } from '~/lib/groups';
+import { checklistFound, targetsOf } from '~/lib/groups';
 import { byName } from '~/lib/targets';
 import { useCanManage, useNow, useOrgId, useRole } from '~/lib/live';
 import { describeWhen, type ScheduleEntryView } from '~/lib/schedule';
@@ -567,8 +567,7 @@ function ScreenChecklist({ group, screens }: { group: Pick<GroupView, 'screenIds
   const search = useAppStore((s) => s.searchGroupMembers);
   const choose = useAppStore((s) => s.chooseGroupMember);
   if (dialog?.kind !== 'members' && dialog?.kind !== 'new') return null;
-  const q = dialog.query.trim().toLowerCase();
-  const listed = screens.filter((s) => s.name.toLowerCase().includes(q)).toSorted(byName);
+  const listed = checklistFound(screens, dialog.query);
   return (
     <>
       <div className="relative">
@@ -587,7 +586,8 @@ function ScreenChecklist({ group, screens }: { group: Pick<GroupView, 'screenIds
         />
       </div>
       <p id={`${id}-count`} className="text-meta text-muted-foreground" aria-live="polite">
-        {screens.filter((s) => memberChecked(dialog, group, s.id)).length} of {plural(screens.length, 'screen')} chosen{q && ` · ${listed.length} shown`}
+        {screens.filter((s) => memberChecked(dialog, group, s.id)).length} of {plural(screens.length, 'screen')} chosen
+        {dialog.query.trim() && ` · ${listed.length} shown`}
       </p>
       <fieldset className={cn('max-h-[50dvh] overflow-y-auto rounded-lg border', pending && 'opacity-60')}>
         <legend className="sr-only">Screens</legend>

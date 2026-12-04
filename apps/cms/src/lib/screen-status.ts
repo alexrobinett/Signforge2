@@ -98,10 +98,14 @@ export const URGENCY: StateKind[] = ['needs_you', 'unreachable', 'updating', 'on
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** The line under the Screens heading. */
-export function summarise(screens: readonly { state: { kind: StateKind } }[]): string {
+/**
+ * The line under the Screens heading. Playing now counts a screen behind, which plays an older version from its cache,
+ * and not one that went back to its fallback (README).
+ */
+export function summarise(screens: readonly { state: Pick<ScreenView['state'], 'kind' | 'reason'> }[]): string {
   const count = (...kinds: StateKind[]) => screens.filter((s) => kinds.includes(s.state.kind)).length;
-  const parts = [plural(screens.length, 'screen'), `${count('online', 'updating', 'unreachable')} playing now`];
+  const behind = screens.filter((s) => s.state.kind === 'needs_you' && s.state.reason === 'behind').length;
+  const parts = [plural(screens.length, 'screen'), `${count('online', 'updating', 'unreachable') + behind} playing now`];
   const asleep = count('asleep');
   if (asleep) parts.push(`${asleep} asleep on purpose`);
   const away = count('unreachable');

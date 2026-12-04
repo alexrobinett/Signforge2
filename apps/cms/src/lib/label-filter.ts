@@ -4,8 +4,9 @@
  * a selector (`@signforge/compiler/selector`: one value `eq`, several `in`), matched with its own `matches`, so what the
  * page shows is what a smart group saved from it will pick (#186). Group by any label key, with a "no <key>" section.
  */
-import { foldValue, matches, type Selector } from '@signforge/compiler/selector';
+import { foldValue, LABEL_KEY, matches, REFUSED_LABEL_KEYS, type Selector } from '@signforge/compiler/selector';
 import type { ScreenView } from './screen-types';
+import { compareNames, finds } from './targets';
 
 /** One chip: a key and the values any of which a screen may have. */
 export interface LabelTerm {
@@ -70,18 +71,20 @@ export const factsOf = (s: Pick<ScreenView, 'labels' | 'systemLabels'>): Record<
 /** Whether `s` has every chip's key at one of its values. */
 export const matchesTerms = (s: Pick<ScreenView, 'labels' | 'systemLabels'>, terms: readonly LabelTerm[]) => matches(selectorOf(terms), factsOf(s));
 
-/** A search typed as `key=value`, which becomes a chip; undefined for any other search. */
+/**
+ * A search typed as `key=value`, which becomes a chip; undefined for any other search. The key, lowercased, is one
+ * `LABEL_KEY` takes, not a refused or an `sf.` one; any other is a plain search (owner's decision, 2026-12-03).
+ */
 export function typedTerm(q: string): LabelTerm | undefined {
-  const m = /^\s*([a-zA-Z0-9][a-zA-Z0-9._-]*)\s*=\s*(\S.*?)\s*$/.exec(q);
-  return m ? { key: m[1]!.toLowerCase(), values: [m[2]!] } : undefined;
+  const m = /^\s*([^=]*?)\s*=\s*(\S.*?)\s*$/.exec(q);
+  if (!m) return undefined;
+  const key = m[1]!.toLowerCase();
+  return LABEL_KEY.test(key) && !REFUSED_LABEL_KEYS.includes(key) && !key.startsWith('sf.') ? { key, values: [m[2]!] } : undefined;
 }
 
 /** Whether the search finds `s`: by its name, the spot it shows, a label's value or one of its groups' names. */
 export function searchFinds(s: ScreenView, q: string, groupNames: readonly string[]): boolean {
-  const needle = foldValue(q);
-  if (!needle) return true;
-  const hay = [s.name, s.showing?.spot?.name ?? '', ...Object.values(s.labels), ...groupNames];
-  return hay.some((h) => foldValue(h).includes(needle));
+  return finds(q, [s.name, s.showing?.spot?.name ?? '', ...Object.values(s.labels), ...groupNames]);
 }
 
 /**
@@ -98,7 +101,7 @@ export interface LabelSection<S> {
 
 /**
  * `screens` in sections by their value of `key`, values compared as selectors compare them and named as most of the
- * section spells them, in order; the screens without the key last. Each section keeps the screens' order.
+ * section spells them, in name order (`compareNames`); the screens without the key last. Each section keeps the screens' order.
  */
 export function sectionsBy<S extends Pick<ScreenView, 'labels' | 'systemLabels'>>(screens: readonly S[], key: string): LabelSection<S>[] {
   const by = new Map<string, { spellings: Map<string, number>; screens: S[] }>();
@@ -118,7 +121,7 @@ export function sectionsBy<S extends Pick<ScreenView, 'labels' | 'systemLabels'>
     section.spellings.set(value, (section.spellings.get(value) ?? 0) + 1);
     section.screens.push(s);
   }
-  for (const [, section] of [...by.entries()].toSorted(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })))
+  for (const [, section] of [...by.entries()].toSorted(([a], [b]) => compareNames(a, b)))
     named.push({ value: shownAs(section.spellings), screens: section.screens });
   return none.length ? [...named, { value: null, screens: none }] : named;
 }

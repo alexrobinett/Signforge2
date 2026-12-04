@@ -74,6 +74,16 @@ interface WeekHour {
   segments: Segment[];
 }
 
+/**
+ * How many minutes into the week view's `hour` the instant `now` is, from the top of the hour as its clock reads it, or
+ * null when `now` is outside it: an hour a half-hour clock change cuts begins at its first minute left (#804).
+ */
+export function minuteNow(hour: WeekHour, now: number): number | null {
+  if (now < hour.at.getTime()) return null;
+  const into = (hour.segments[0]?.from ?? 0) + (now - hour.at.getTime()) / 60_000;
+  return into < 60 ? into : null;
+}
+
 export interface WeekDay {
   /** The screen's local date, `YYYY-MM-DD`. */
   date: string;
@@ -108,25 +118,27 @@ const minutesOf = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.
 
 /**
  * What `screen` plays through the week holding `at`, Monday first, in its own time zone, as
- * drafted: from the `entries` that reach it, else `defaultPlaylistId`. Each hour is the instant its
- * local hour starts, so a day the clocks change keeps the hours it has. What plays can change only
- * at an entry's daily start or end, a takeover's start or end, or midnight, so each hour is read at
- * its start and at each of those inside it: exact to the minute.
+ * drafted: from the `entries` that reach it, else `defaultPlaylistId`. Each hour is the first instant
+ * its local hour is read, so a day the clocks change keeps the hours it has; an hour a half-hour change
+ * skips the start of (Lord Howe Island, #804) starts at its first minute left, and its segments start
+ * there too. What plays can change only at an entry's daily start or end, a takeover's start or end,
+ * or midnight, so each hour is read at its start and at each of those inside it: exact to the minute.
  */
 export function weekOf(s: ScreenSchedule & { at: Date }): WeekDay[] {
   const { screen, at } = s;
   const view = scheduleView(s);
   const daily = view.schedule.flatMap((e) => [e.from, e.to].flatMap((t) => (t ? [minutesOf(t)] : [])));
   const instants = view.schedule.flatMap((e) => [e.startsAt, e.endsAt].flatMap((t) => (t ? [Date.parse(t)] : [])));
-  /** The hour starting at `start`, local hour `hour`, cut where what plays changes. */
-  const hourAt = (start: number, hour: number): WeekHour => {
-    const cuts = new Set([0]);
-    for (const m of daily) if (Math.floor(m / 60) === hour) cuts.add(m % 60);
-    for (const t of instants) if (t > start && t < start + HOUR) cuts.add(Math.ceil((t - start) / 60_000));
+  /** Local hour `hour` from its minute `first`, which is the instant `start`, cut where what plays changes. */
+  const hourAt = (start: number, hour: number, first: number): WeekHour => {
+    const end = start + (60 - first) * 60_000;
+    const cuts = new Set([first]);
+    for (const m of daily) if (Math.floor(m / 60) === hour && m % 60 > first) cuts.add(m % 60);
+    for (const t of instants) if (t > start && t < end) cuts.add(first + Math.ceil((t - start) / 60_000));
     const minutes = [...cuts].filter((m) => m < 60).sort((a, b) => a - b);
     const segments: Segment[] = [];
     minutes.forEach((from, i) => {
-      const when = new Date(start + from * 60_000);
+      const when = new Date(start + (from - first) * 60_000);
       const now = playing(view, when);
       const playlistId = now.playlist;
       const takeover = now.takeover !== undefined;
@@ -142,13 +154,15 @@ export function weekOf(s: ScreenSchedule & { at: Date }): WeekDay[] {
   const monday = Math.floor(at.getTime() / 60_000) * 60_000 - (((now.day + 6) % 7) * 1440 + now.minutes) * 60_000;
   const dates = Array.from({ length: 7 }, (_, d) => localTime(new Date(monday + d * 24 * HOUR + 12 * HOUR), screen.timezone).date);
   const week: WeekDay[] = dates.map((date) => ({ date, hours: Array.from({ length: 24 }, () => null) }));
-  for (let t = monday - 2 * HOUR; t <= monday + (7 * 24 + 2) * HOUR; t += HOUR) {
+  for (let t = monday - 2 * HOUR; t <= monday + (7 * 24 + 2) * HOUR; ) {
     const local = localTime(new Date(t), screen.timezone);
     const day = week[dates.indexOf(local.date)];
     const hour = Math.floor(local.minutes / 60);
+    const into = local.minutes % 60;
     // A repeated hour (clocks going back) keeps its first instant.
-    if (!day || day.hours[hour]) continue;
-    day.hours[hour] = hourAt(t, hour);
+    if (day && !day.hours[hour]) day.hours[hour] = hourAt(t, hour, into);
+    // On to the next local hour: across a half-hour change, an hour later reads half past.
+    t += HOUR - into * 60_000;
   }
   return week;
 }
@@ -214,7 +228,11 @@ export interface EntryPreview {
   raise: { priority: number; above: string } | null;
 }
 
-const DRAFT = 'draft';
+/**
+ * The draft's id when it is a new entry: after every id (`newId` writes lowercase letters and digits), so the new entry is
+ * last among the drafts and wins a full tie with one (README, The schedule's rules).
+ */
+const DRAFT = '~draft';
 const MAX_PRIORITY = 99;
 const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
@@ -248,7 +266,8 @@ export function entryPreview(s: {
   const { screen, groups, draft, names, at } = s;
   const asSelf = (e: ScheduleEntryView): ScheduleEntryView => ({ ...e, playlistId: e.id });
   const mine: ScheduleEntryView = {
-    id: DRAFT,
+    // An edit keeps its entry's id, so it ties with other drafts as the week view and the publish rank it (#803).
+    id: draft.replaces ?? DRAFT,
     playlistId: DRAFT,
     target: 'screen',
     groupId: null,

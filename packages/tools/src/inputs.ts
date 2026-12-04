@@ -28,7 +28,7 @@ import {
   id,
   idempotencyKey,
   ifVersion,
-  labelKey,
+  removableKey,
   labels,
   locale,
   MAX_PAGE_LIMIT,
@@ -558,7 +558,7 @@ export const change = z
   .object({
     screenIds: z.array(id('screen')).min(1).max(1000).describe('The screens to change, up to 1000'),
     set: labels.default({}).describe('Labels to set, by key: a key a screen has takes the new value'),
-    remove: z.array(labelKey).default([]).describe('Keys to remove; a key a screen does not have is ignored'),
+    remove: z.array(removableKey).default([]).describe('Keys to remove; a key a screen does not have is ignored'),
   })
   .refine((v) => Object.keys(v.set).length > 0 || v.remove.length > 0, 'give labels to set or keys to remove')
   .refine((v) => !v.remove.some((k) => Object.hasOwn(v.set, k)), 'a key cannot be both set and removed');
@@ -824,7 +824,7 @@ export const inputs = {
     screens: z
       .array(
         z
-          .object({ screenId: id('screen'), set: labels.default({}), remove: z.array(labelKey).default([]) })
+          .object({ screenId: id('screen'), set: labels.default({}), remove: z.array(removableKey).default([]) })
           .refine((c) => !c.remove.some((k) => Object.hasOwn(c.set, k)), 'a key cannot be both set and removed'),
       )
       .min(1)

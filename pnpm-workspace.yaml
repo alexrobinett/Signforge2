@@ -21,6 +21,7 @@ minimumReleaseAgeExclude:
   - workerd@1.20261117.1
   - wrangler@4.164.0
   - "@cloudflare/vitest-plugin@1.8.4"
+  # Published 2026-12-03, for the Oracles pilot (#801): drop both once a day has passed.
   - "@tanstack/oracles@0.0.1"
   - "@tanstack/eslint-plugin-oracles@0.0.1"
 # cmdk 1.1.1 leaves the search's aria-activedescendant unset at opening and, after a filter, on a row it removed
