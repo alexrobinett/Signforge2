@@ -188,6 +188,41 @@ jobs:
           TURBO_SCM_BASE: ${{ steps.plan.outputs.base }}
           NIGHTLY_SKIPPED: ${{ steps.plan.outcome == 'success' && steps.plan.outputs.tasks == '' }}
 
+  # The oracles on a fresh seed, and the gap ratchet (docs/ci.md, "Oracles nightly"). Nightly and by hand only.
+  oracles:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    # The ratchet took 31.5 min and the campaign 1.5 on the runner (47249909639).
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0, version from package.json's packageManager
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+      - name: pnpm store path
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - name: Restore pnpm store
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Plan # skips the nightly when the last one passed on this commit
+        id: plan
+        run: sh scripts/ci-plan.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Oracle campaign
+        if: steps.plan.outputs.tasks != ''
+        run: sh scripts/oracle-campaign.sh
+      - name: Gap ratchet
+        if: ${{ !cancelled() && steps.plan.outputs.tasks != '' }}
+        run: sh scripts/oracle-gaps.sh
+
   # The CMS e2e, split across runners beside `check` (docs/ci.md, "The CMS e2e's shards"). Each job starts its
   # own API and CMS. Never on a pull request: run it locally before marking one ready.
   e2e:
