@@ -897,8 +897,9 @@ export interface ScheduleEntry {
   /**
    * Local `HH:MM`. `from` is inclusive, `to` exclusive; a missing `from` is 00:00 and a missing `to`
    * 24:00. A window with both, whose `to` is at or before its `from`, crosses midnight, and its part
-   * after midnight belongs to the day and date it started on; so `from` equal to `to` is 24 hours
-   * from `from` (owner, 2026-12-03). Only a window with both crosses midnight: one with only
+   * after midnight belongs to the day and date it started on; so `from` equal to `to` runs
+   * until the clock reads `from` again on the next date: 24 hours, or 23 or 25 across a daylight-saving change
+   * (owner, 2026-12-03). Only a window with both crosses midnight: one with only
    * `to: '00:00'`, or only `from: '24:00'`, never plays. `from: '24:00'` is the end of its day, so with
    * a `to` its window is only the next morning's part, before `to`: Monday's 24:00–02:00 plays from
    * 00:00 to 02:00 on Tuesday, as Monday's.
@@ -954,7 +955,7 @@ export interface ManifestFile {
 /** Everything one screen needs. Immutable; a change produces a new manifest with a new id. */
 /**
  * A daily window in the screen's time zone. A `to` at or before `from` crosses midnight and belongs to the day it starts on,
- * so `from` equal to `to` is 24 hours (owner, 2026-12-03). `24:00` is end of day. A dated display-hours exception is
+ * so `from` equal to `to` runs until the clock reads `from` again on the next date (owner, 2026-12-03). `24:00` is end of day. A dated display-hours exception is
  * stricter: its window must end after it starts, so it refuses equal edges and never crosses midnight. Across a
  * daylight-saving change a window is one span per date, as a schedule entry's is (`ScheduleEntry`'s `from`, #808).
  */
