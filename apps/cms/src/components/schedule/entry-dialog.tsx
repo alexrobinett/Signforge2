@@ -69,13 +69,16 @@ export function EntryDialog({
   const screen = d.target === 'screen' ? screens.find((s) => s.id === d.screenId) : undefined;
   const names = new Map(playlists.map((p) => [p.id, p.name]));
   const playlist = playlists.find((p) => p.id === d.playlistId);
+  // The entry it changes as drafted, published or not, so both previews keep its place. A new entry just saved and not
+  // yet listed is the newest, as it is once listed.
+  const replaces = entries.find((e) => e.id === draft.record) ?? null;
   const week = (over: ScheduleEntryView[]) =>
     screen && playlist
       ? entryPreview({
           screen,
           groups,
           entries: over,
-          draft: { ...entryWhen(d), playlistId: d.playlistId, replaces: draft.record },
+          draft: { ...entryWhen(d), playlistId: d.playlistId, replaces },
           defaultPlaylistId: playlists.find((p) => p.isDefault)?.id ?? '',
           names: (id) => names.get(id) ?? 'a removed playlist',
           at: new Date(now),

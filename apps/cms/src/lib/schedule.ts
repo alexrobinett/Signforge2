@@ -215,8 +215,11 @@ interface DraftEntry {
   to: string | null;
   startDate: string | null;
   endDate: string | null;
-  /** The entry it changes, left out of the others; null for a new one. */
-  replaces: string | null;
+  /**
+   * The entry it changes, as listed: its id leaves it out of the others and its creation time keeps its place, published
+   * or not (#811). Null for a new one, which counts as the newest.
+   */
+  replaces: Pick<ScheduleEntryView, 'id' | 'createdAt'> | null;
 }
 
 /** The entry dialog's preview line, and the priority that would make it win where it loses (null where nothing can: a takeover, or priority 99). */
@@ -259,10 +262,9 @@ export function entryPreview(s: {
 }): EntryPreview {
   const { screen, groups, draft, names, at } = s;
   const asSelf = (e: ScheduleEntryView): ScheduleEntryView => ({ ...e, playlistId: e.id });
-  const replaced = s.entries.find((e) => e.id === draft.replaces);
   const mine: ScheduleEntryView = {
     // An edit keeps its entry's place; a new entry, once saved, is the newest (#803, #811).
-    id: draft.replaces ?? DRAFT,
+    id: draft.replaces?.id ?? DRAFT,
     playlistId: DRAFT,
     target: 'screen',
     groupId: null,
@@ -282,10 +284,10 @@ export function entryPreview(s: {
     published: false,
     draftChanged: true,
     publishedAt: null,
-    createdAt: replaced?.createdAt ?? Number.POSITIVE_INFINITY,
+    createdAt: draft.replaces?.createdAt ?? Number.POSITIVE_INFINITY,
     updatedAt: 0,
   };
-  const others = s.entries.filter((e) => e.id !== draft.replaces && !e.deleted);
+  const others = s.entries.filter((e) => e.id !== draft.replaces?.id && !e.deleted);
   const alone = winnersByMinute(weekOf({ screen, groups, entries: [mine], defaultPlaylistId: '', at }));
   const week = weekOf({ screen, groups, entries: [...others.map(asSelf), mine], defaultPlaylistId: '', at });
   const all = winnersByMinute(week);
