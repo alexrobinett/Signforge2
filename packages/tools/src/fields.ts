@@ -83,17 +83,30 @@ export const displayHours = z
     for (const message of displayHoursProblems(hours)) ctx.addIssue({ code: 'custom', message });
   });
 
-const anyKey = z
-  .string()
-  .regex(LABEL_KEY, LABEL_WORDS.key)
-  .refine((k) => !REFUSED_LABEL_KEYS.includes(k), LABEL_WORDS.refused)
-  .refine((k) => !k.startsWith('sf.'), LABEL_WORDS.reserved);
+const keyRefusing = (refused: readonly string[]) =>
+  z
+    .string()
+    .regex(LABEL_KEY, LABEL_WORDS.key)
+    .refine((k) => !refused.includes(k), LABEL_WORDS.refused)
+    .refine((k) => !k.startsWith('sf.'), LABEL_WORDS.reserved);
+const anyKey = keyRefusing(REFUSED_LABEL_KEYS);
 const SYSTEM = new Set<string>(SYSTEM_KEYS);
+const notSystem = (key: z.ZodString) =>
+  key
+    .refine((k) => !SYSTEM.has(k), `${SYSTEM_KEYS.join(', ')} are system labels, from the screen's settings: change them with update_screen`)
+    .describe('A label key, such as region or store: lowercase letters, digits, - _ and .');
 
 /** A key a label may have: not a system label's, which the screen's settings give. */
-export const labelKey = anyKey
-  .refine((k) => !SYSTEM.has(k), `${SYSTEM_KEYS.join(', ')} are system labels, from the screen's settings: change them with update_screen`)
-  .describe('A label key, such as region or store: lowercase letters, digits, - _ and .');
+export const labelKey = notSystem(anyKey);
+
+/**
+ * A key a stored label or rule may name: `screen_id` too, a label key until #802 refused it, so a label set before then
+ * can be removed and a rule naming it still reads.
+ */
+const storedKey = keyRefusing(REFUSED_LABEL_KEYS.filter((k) => k !== 'screen_id'));
+
+/** A key to remove. */
+export const removableKey = notSystem(storedKey);
 
 /** Stored as typed, less the spaces around it; compared case-insensitively. */
 const labelValue = z
@@ -132,10 +145,10 @@ const quietly = <T extends z.ZodType<unknown, string>>(field: T) =>
   });
 
 /** A selector's term, checked: `eq` and `neq` take one value, `in` and `notin` one or more, `exists` and `missing` none. */
-const term = (described: boolean) =>
+const term = (described: boolean, key = anyKey) =>
   z
     .object({
-      key: described ? anyKey.describe('A label key, or a system label: orientation, kind (device or browser), timezone, locale') : quietly(anyKey),
+      key: described ? key.describe('A label key, or a system label: orientation, kind (device or browser), timezone, locale') : quietly(key),
       op: z.enum(SELECTOR_OPS),
       values: described
         ? z.array(labelValue).default([]).describe('One for eq and neq, one or more for in and notin, none for exists and missing')
@@ -153,14 +166,20 @@ export const rule = z.object({
     .refine((terms) => terms.length > 0, 'a rule needs at least one term'),
 });
 
+const selectorOf = (key: z.ZodString) =>
+  z
+    .object({
+      all: z.array(term(true, key)).max(MAX_TERMS, `a selector has at most ${MAX_TERMS} terms`),
+    })
+    .describe(
+      'Screens whose labels match every term: { all: [{ key, op, values }] }. Values match case-insensitively; a screen without the key matches only missing, so neq and notin need it. System labels count: { key: "orientation", op: "eq", values: ["portrait"] }',
+    );
+
 /** `@signforge/compiler/selector`'s `Selector`, checked. */
-export const selector = z
-  .object({
-    all: z.array(term(true)).max(MAX_TERMS, `a selector has at most ${MAX_TERMS} terms`),
-  })
-  .describe(
-    'Screens whose labels match every term: { all: [{ key, op, values }] }. Values match case-insensitively; a screen without the key matches only missing, so neq and notin need it. System labels count: { key: "orientation", op: "eq", values: ["portrait"] }',
-  );
+export const selector = selectorOf(anyKey);
+
+/** A smart group's rule as stored, checked as it went in but for `storedKey`: what `ruleOf` reads and a group shows. */
+export const storedSelector = selectorOf(storedKey);
 
 export const DEFAULT_PAGE_LIMIT = 50;
 export const MAX_PAGE_LIMIT = 200;

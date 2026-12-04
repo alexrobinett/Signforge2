@@ -141,7 +141,7 @@ It opens with no motion (docs/research/cms-ux.md). State is the `commandMenu` sl
 The owner's decisions of 2026-12-03 (#805, #807, #809), which the oracles in `oracles/` cite:
 
 - **One name order.** ⌘K's screens and groups, the target picker, the Screens table, a label import's screens and the Screens page's "Group by" sections sort in English as people read them: numbers by value ("Screen 2" before "Screen 10"), case ignored, whatever the browser's locale (`compareNames` in `src/lib/targets.ts`).
-- **The label download's columns** are `screen_id`, `name`, then each label key in code-unit order, the same in every browser. `screen_id` is no label key (#802), so no label repeats that column.
+- **The label download's columns** are `screen_id`, `name`, then each label key in code-unit order, the same in every browser. `screen_id` is no label key (#802): `set` and a smart group's rule refuse it as they come in. A label or rule stored before #802 still reads, publishes and can be removed, and the download leaves that label out, saying on how many screens, so no file repeats the column.
 - **A label import** says a refused column once, not each of its cells as well.
 - **⌘K's agent row goes first** only for three words or more (#270): one or two words, "why broken?" included, still find pages, records and tools first.
 - **A found screen's ⌘K actions** each act on that screen; their order is not a promise.

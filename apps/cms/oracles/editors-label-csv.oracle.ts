@@ -167,7 +167,7 @@ function planOwed(h: History) {
 }
 
 /** The download of the screens' `file` labels, read back. */
-const readOf = (h: History) => readLabelCsv(labelsCsv(h.screens.map((s, i) => ({ id: idOf(i), name: s.name, labels: fileOf(s) }))));
+const readOf = (h: History) => readLabelCsv(labelsCsv(h.screens.map((s, i) => ({ id: idOf(i), name: s.name, labels: fileOf(s) }))).text);
 
 /** The plan for importing a read download onto the screens' labels `now`. */
 const planOf = (h: History, read: Parameters<typeof importPlan>[0], mode: History['mode']) =>

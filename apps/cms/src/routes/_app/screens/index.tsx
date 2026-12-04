@@ -83,6 +83,7 @@ import { withStatus } from '~/lib/fleet-status';
 import { byName, isScreenSort, sortScreens, type ScreenSort } from '~/lib/targets';
 import { labelKeysQuery, screensQuery, screenStatusQuery } from '~/queries/screens';
 import { getOrgSettings } from '~/server/settings.functions';
+import { toast } from 'sonner';
 import { useAppStore } from '~/state/provider';
 import { NEXT_PUBLISH } from '~/state/labels';
 import { ID_COLUMN, importPlan, labelsCsv, NAME_COLUMN } from '~/lib/label-csv';
@@ -980,10 +981,15 @@ function MoreMenu({
   const orgId = useOrgId();
   const openLabelImport = useAppStore((s) => s.openLabelImport);
   const download = () => {
-    const url = URL.createObjectURL(new Blob([labelsCsv(screens)], { type: 'text/csv;charset=utf-8' }));
+    const { text, leftOut } = labelsCsv(screens);
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
     const a = Object.assign(document.createElement('a'), { href: url, download: 'screen-labels.csv' });
     a.click();
     URL.revokeObjectURL(url);
+    if (leftOut)
+      toast.message(`Left out the ${ID_COLUMN} label on ${leftOut === 1 ? '1 screen' : `${leftOut} screens`}`, {
+        description: `The file's ${ID_COLUMN} column names each row's screen, so no label can use it. Remove that label from the screen.`,
+      });
   };
   return (
     <DropdownMenu>
