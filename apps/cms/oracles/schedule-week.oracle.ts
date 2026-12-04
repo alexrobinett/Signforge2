@@ -1164,6 +1164,16 @@ const previewConstructed: ConstructedHistory<PreviewHistory>[] = [
     }),
   },
   {
+    // The mirror of #803's case: A is edited. Its id sorts before M's, so it keeps that place, and M wins.
+    name: '#803: an edit of A, tied with the draft M',
+    enters: ['edits an entry', 'an edit tied with another draft', 'draft always loses'],
+    build: (h): PreviewHistory => ({
+      ...h,
+      entries: [entry(sched({ aim: 3, playlist: 0 }), { state: 0, idKey: 0 }), entry(sched({ aim: 3, playlist: 1 }), { state: 0, idKey: 5 })],
+      draft: { ...quietDraft, playlist: 0, replaces: 0 },
+    }),
+  },
+  {
     name: 'a new entry tied with a draft: the new one is last, so it wins',
     enters: ['a new entry tied with a draft', 'draft never loses'],
     build: (h): PreviewHistory => ({ ...h, entries: [entry(sched({ aim: 3, playlist: 1 }), { state: 0, idKey: 5 })], draft: { ...quietDraft, playlist: 0 } }),
@@ -1223,6 +1233,12 @@ oracleProperty({
             ? { ...o, value: { text: 'Lunch would not play: Breakfast on this screen wins whenever it would (priority 0).', raise: null } }
             : o,
         ),
+    },
+    {
+      name: '#803 mirrored: says the edited entry plays, as a draft last in the order would',
+      law: 'preview says',
+      history: { constructed: '#803: an edit of A, tied with the draft M' },
+      corrupt: (trace) => trace.map((o) => (o.checkpoint === 'preview' ? { ...o, value: { text: 'Plays Breakfast all day.', raise: null } } : o)),
     },
   ],
 });

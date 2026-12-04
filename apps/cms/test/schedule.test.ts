@@ -319,6 +319,14 @@ describe('entryPreview after Save and publish, over what screens have (#181 revi
     expect(p).toEqual({ text: 'Plays M all day.', raise: null });
   });
 
+  it('keeps an edited entry in its own place when its id sorts first, so the tied draft after it wins (#803)', () => {
+    const a = scheduleEntry('sch_a', { playlistId: 'A', target: 'screen', screenId: 's' });
+    const m = scheduleEntry('sch_m', { playlistId: 'M', target: 'screen', screenId: 's' });
+    const screen = { id: 's', timezone: 'UTC' };
+    const p = entryPreview({ screen, groups: [], entries: [a, m], draft: { ...draft, playlistId: 'A', replaces: 'sch_a' }, defaultPlaylistId: 'd', names, at });
+    expect(p).toEqual({ text: 'A would not play: M on this screen wins whenever it would (priority 0).', raise: null });
+  });
+
   it('puts a new entry last among the drafts, so it wins a full tie with one', () => {
     const a = scheduleEntry('sch_zz', { playlistId: 'A', target: 'screen', screenId: 'scr_lobby' });
     expect(preview([a])).toEqual({ text: 'Plays Holiday promo all day.', raise: null });
