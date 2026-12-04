@@ -97,7 +97,7 @@ const notSystem = (key: z.ZodString) =>
     .describe('A label key, such as region or store: lowercase letters, digits, - _ and .');
 
 /** A key a label may have: not a system label's, which the screen's settings give. */
-export const labelKey = notSystem(anyKey);
+const labelKey = notSystem(anyKey);
 
 /**
  * A key a stored label or rule may name: `screen_id` too, a label key until #802 refused it, so a label set before then
