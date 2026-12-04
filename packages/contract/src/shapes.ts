@@ -880,7 +880,9 @@ export type TargetLevel = 'org' | 'group' | 'screen';
 /**
  * Where entries that apply overlap, the highest `priority` plays; of equal priority the more
  * specific target; then the later `startsAt` (an entry without one counts as earliest), so the
- * newest of two takeovers wins; then the one later in the manifest's `schedule`. An entry whose
+ * newest of two takeovers wins; then the one later in the manifest's `schedule`, which lists a
+ * screen's entries in the order they were added: of two tied on everything, the one added later
+ * plays, and an edit keeps an entry's place (owner, 2026-12-04, #811). An entry whose
  * playlist the manifest lacks never applies: a stored manifest is played even when this release's
  * validator would refuse it (docs/architecture.md, Last known good).
  */
@@ -978,7 +980,7 @@ export interface ScreenManifest {
   spots: Record<string, Spot>;
   playlists: Record<string, Playlist>;
   dataSources: Record<string, DataSource>;
-  /** In the order the entries were published, oldest first: of two otherwise tied, the later wins. */
+  /** In the order the entries were added, oldest first, then by id: of two otherwise tied, the one added later wins (#811). */
   schedule: ScheduleEntry[];
   /** Plays when no schedule entry applies, so a screen is never blank. */
   defaultPlaylist: string;
