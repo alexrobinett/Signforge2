@@ -74,6 +74,16 @@ interface WeekHour {
   segments: Segment[];
 }
 
+/**
+ * How many minutes into the week view's `hour` the instant `now` is, from the top of the hour as its clock reads it, or
+ * null when `now` is outside it: an hour a half-hour clock change cuts begins at its first minute left (#804).
+ */
+export function minuteNow(hour: WeekHour, now: number): number | null {
+  if (now < hour.at.getTime()) return null;
+  const into = (hour.segments[0]?.from ?? 0) + (now - hour.at.getTime()) / 60_000;
+  return into < 60 ? into : null;
+}
+
 export interface WeekDay {
   /** The screen's local date, `YYYY-MM-DD`. */
   date: string;

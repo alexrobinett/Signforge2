@@ -6,7 +6,7 @@ import { reaches, targetIdOf } from '@signforge/compiler/schedule';
 import type { ScheduleEntry, ScreenManifest } from '@signforge/contract';
 import { resolvePlaylist } from '@signforge/player-core';
 import { describe, expect, it } from 'vitest';
-import { describeWhen, entryPreview, publishedEntries, weekOf, type ScheduleEntryView } from '../src/lib/schedule';
+import { describeWhen, entryPreview, minuteNow, publishedEntries, weekOf, type ScheduleEntryView } from '../src/lib/schedule';
 import { scheduleEntry } from './schedule-entry';
 
 const entry = (id: string, over: Partial<ScheduleEntryView>) => scheduleEntry(id, { playlistId: 'main', ...over });
@@ -119,6 +119,18 @@ describe('the week view', () => {
     expect(sunday.hours[3]!.at.toISOString()).toBe('2026-10-03T16:00:00.000Z');
     expect(sunday.hours[3]!.segments.map((g) => g.playlistId)).toEqual(['x']);
     expect(sunday.hours[4]!.segments.map((g) => g.playlistId)).toEqual(['m']);
+  });
+
+  it('puts now in the hour a half-hour change cuts at the minute its clock reads (#804)', () => {
+    const howe = { id: 's', timezone: 'Australia/Lord_Howe' };
+    const sunday = weekOf({ screen: howe, groups: [], entries: [], defaultPlaylistId: 'm', at: new Date('2026-10-01T00:00:00Z') }).find(
+      (d) => d.date === '2026-10-04',
+    )!;
+    // 02:45 local (15:45Z) is 45 minutes into hour 2, which begins at 02:30; 03:00 (16:00Z) is hour 3's, not hour 2's.
+    expect(minuteNow(sunday.hours[2]!, Date.parse('2026-10-03T15:45:00Z'))).toBe(45);
+    expect(minuteNow(sunday.hours[2]!, Date.parse('2026-10-03T16:00:00Z'))).toBeNull();
+    expect(minuteNow(sunday.hours[3]!, Date.parse('2026-10-03T16:00:00Z'))).toBe(0);
+    expect(minuteNow(sunday.hours[2]!, Date.parse('2026-10-03T15:29:00Z'))).toBeNull();
   });
 });
 
