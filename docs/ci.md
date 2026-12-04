@@ -166,7 +166,7 @@ The oracle tests (TanStack Oracles: `packages/player-core/oracles/`, `apps/cms/o
 
 `oracle-gaps` (`@tanstack/oracles` 0.0.1) bundles each workspace dependency into its state folder in the OS temp directory and leaves `@signforge/contract` out of the bundle, so the CMS's `@signforge/feeds` and `@signforge/media-check` bundles cannot find it and every mutant comes back blocked (#807). The script gives each package a temp directory of its own with the package's `node_modules` linked into it, which Node's lookup reaches from the state folder.
 
-Measured locally on an 18-core Mac, 2026-12-03: the ratchet 10 m 06 s to 10 m 20 s for its 18 files (about 3,100 CPU-seconds), the counts the same in both runs; the campaign 25 s.
+Measured locally on an 18-core Mac, 2026-12-03: the ratchet 10 m 06 s to 10 m 20 s for its 18 files (about 3,100 CPU-seconds), the counts the same in both runs; the campaign 25 s. On the runner (manual run 47249909639, 2026-12-04): the job 33 m 31 s, the campaign 1 m 25 s, the ratchet 31 m 31 s with the same counts. The job's 60-minute limit leaves room for a slower runner and a few more files.
 
 ## Measured
 
