@@ -598,10 +598,8 @@ const constructed: ConstructedHistory<History>[] = [
   {
     name: 'two entries of one priority, every screen and the screen',
     enters: ['tie: target'],
-    build: (h): History => ({
-      ...h,
-      entries: [entry(sched({ aim: 3, playlist: 1 })), entry(sched({ aim: 0, playlist: 2 }), { idKey: 1 }), ...h.entries.slice(2)],
-    }),
+    // Alone: a generated entry above them at every hour would leave no tie (seed 2161436436).
+    build: (h): History => ({ ...h, entries: [entry(sched({ aim: 3, playlist: 1 })), entry(sched({ aim: 0, playlist: 2 }), { idKey: 1 })] }),
   },
   {
     name: 'two takeovers, the later started listed first',
