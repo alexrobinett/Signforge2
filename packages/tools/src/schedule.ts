@@ -169,7 +169,7 @@ const daysJson = (days: number[] | null | undefined) => (days ? JSON.stringify([
 const listEntries = defineTool({
   name: 'list_schedule_entries',
   description:
-    "List the organization's schedule entries and takeovers, the drafts as last edited, ordered by id, a page at a time: which playlist each plays where and when. Each says whether it is published and whether its draft differs. Filtered to the unpublished ones (removals waiting for a publish included), they come most recently edited first. Returns { entries: ScheduleEntry[], next, total }: total counts every entry the filter matches; pass next as cursor for the following page.",
+    "List the organization's schedule entries and takeovers, the drafts as last edited, oldest first as they were added (the order screens get them in), a page at a time: which playlist each plays where and when. Each says whether it is published and whether its draft differs. Filtered to the unpublished ones (removals waiting for a publish included), they come most recently edited first. Returns { entries: ScheduleEntry[], next, total }: total counts every entry the filter matches; pass next as cursor for the following page.",
   scope: 'content:read',
   minRole: 'viewer',
   mutates: false,
@@ -178,7 +178,7 @@ const listEntries = defineTool({
   example: {},
   handler: async ({ org, input }) => {
     const views = (await org.scheduleEntries.list()).map(entryView).filter((e) => !input.unpublished || e.draftChanged);
-    const { rows, next } = page(views, (e) => (input.unpublished ? [-e.updatedAt, e.id] : [e.id]), input);
+    const { rows, next } = page(views, (e) => (input.unpublished ? [-e.updatedAt, e.id] : [e.createdAt, e.id]), input);
     return { entries: rows, next, total: views.length };
   },
 });

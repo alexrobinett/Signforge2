@@ -45,7 +45,7 @@ SignForge 2 is a ground-up rebuild of a digital signage platform: a CMS, a playe
 ### Schedule rules
 
 - Times are local to each screen.
-- When schedules overlap, higher priority wins. On a tie the more specific target wins: screen, then group, then org; then the later `startsAt`, so the newest of two takeovers wins; then the entry published later (a manifest lists its entries in publish order).
+- When schedules overlap, higher priority wins. On a tie the more specific target wins: screen, then group, then org; then the later `startsAt`, so the newest of two takeovers wins; then the entry added later: a manifest lists a screen's entries in the order they were added, oldest first, and an edit keeps an entry's place (owner, 2026-12-04, #811). Entries added in the same millisecond go by id. The CMS's preview counts an entry not saved yet as the newest.
 - Every org has a default playlist, so a screen is never blank.
 - An instant send is a takeover: a top-priority schedule with an expiry that falls back automatically.
 

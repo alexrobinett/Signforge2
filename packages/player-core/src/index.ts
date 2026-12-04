@@ -174,7 +174,7 @@ const startOf = (e: ScheduleEntry) => (e.startsAt === undefined ? Number.NEGATIV
 
 /**
  * The entry that plays at `now` (`ScheduleEntry`'s rule): highest priority, then the more specific
- * target, then the later `startsAt`, then the later in `schedule` (publish order), so of two
+ * target, then the later `startsAt`, then the later in `schedule` (the order entries were added), so of two
  * takeovers the newest wins. Undefined: the default playlist.
  */
 function winningEntry(view: ScheduleView, now: Date, trust: ClockTrust): ScheduleEntry | undefined {

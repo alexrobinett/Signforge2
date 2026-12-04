@@ -11,8 +11,9 @@ export type TargetedEntry = ScheduleEntry & {
   /** The group or screen id for `group` and `screen` entries; unused for `org`. */
   targetId?: string;
   /**
-   * Where it sorts: when it was published, for the publish; a project's own order, for `sf build`; and after every
-   * published one for a draft, in the CMS. Of two otherwise tied entries a screen plays the later (`ScheduleEntry`).
+   * Where it sorts: when it was added, for the publish and the CMS, where an entry not saved yet sorts after every
+   * other; a project's own order, for `sf build`. Of two otherwise tied entries a screen plays the later
+   * (`ScheduleEntry`, #811).
    */
   order: number;
 };

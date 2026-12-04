@@ -46,7 +46,7 @@ describe("a screen's schedule", () => {
     expect(ids).toEqual(['b', 'd', 'a', 'c']);
   });
 
-  it('puts a CMS draft, ordered after every published entry, last, and drafts among themselves by id', () => {
+  it("puts an entry ordered after every other (the CMS's unsaved one) last, and entries of one order by id", () => {
     const draft = Number.POSITIVE_INFINITY;
     const ids = screenSchedule(
       [entry('z-draft', 'org', undefined, draft), entry('a-draft', 'org', undefined, draft), entry('published', 'org', undefined, 5)],

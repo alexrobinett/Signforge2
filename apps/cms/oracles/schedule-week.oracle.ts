@@ -19,7 +19,7 @@
  * hour, the hour cell labelled 2 holds only 02:30–03:00, and the cell labelled 3 runs 03:00–04:00 and plays it (#804).
  *
  * Three parts decide the answer. The draft order: which entries reach the screen (every screen, its groups, it) and in
- * what order a publish would list them, published ones by when, then drafts by id, and a new entry last. The rule:
+ * what order a publish would list them, the order they were added, then id, and a new entry last (#811). The rule:
  * priority, then screen over group over org, then the later `startsAt`, then the later in that order; else the default.
  * The clock: each local minute of the week, in the screen's zone, which a clock change can skip or repeat.
  *
@@ -37,6 +37,7 @@
  *   from the manifest that publish compiles, play what the rule picks.
  * - For every draft aimed at a screen, the preview says which of three cases holds over the minutes of the week the
  *   draft would play alone, and offers the raise above the highest priority that beats it.
+ * - For every new entry, the preview's case holds once it is saved, whatever id it gets, and once it is published.
  *
  * Which claim each view makes: the week as drafted is about the current schedule, membership and settings, what the
  * next publish would send. The week over `publishedEntries` agrees with a screen only when it is given the membership
@@ -136,6 +137,8 @@ type Version = ScheduleVersion | TakeoverVersion;
 interface EntryHistory {
   /** Sets the id's order apart from the list's. */
   idKey: number;
+  /** When it was added: entries added at once go by id (#811). */
+  createdAt: number;
   draft: Version;
   /** What screens have of it once published; the draft too unless the draft changed. */
   live: Version;
@@ -172,6 +175,7 @@ const takeoverArb: fc.Arbitrary<TakeoverVersion> = fc.record({
 const entryArbOf = (version: fc.Arbitrary<Version>): fc.Arbitrary<EntryHistory> =>
   fc.record({
     idKey: fc.integer({ min: 0, max: 5 }),
+    createdAt: fc.integer({ min: 1, max: 3 }),
     draft: version,
     live: version,
     state: fc.integer({ min: 0, max: 2 }),
@@ -196,10 +200,9 @@ const weekFields = {
 const historyArb = fc.record(weekFields);
 type History = typeof historyArb extends fc.Arbitrary<infer H> ? H : never;
 
+const draftFields = { playlist: fc.integer({ min: 0, max: 2 }), priority: fc.integer({ min: 0, max: 2 }), ...windows };
 const draftArb = fc.record({
-  playlist: fc.integer({ min: 0, max: 2 }),
-  priority: fc.integer({ min: 0, max: 2 }),
-  ...windows,
+  ...draftFields,
   /** The entry it changes, by its place in the list, or none for a new one. */
   replaces: fc.option(fc.integer({ min: 0, max: 5 }), { freq: 2 }),
 });
@@ -253,7 +256,7 @@ function viewOf(h: EntryHistory, i: number, base: number, monday: string): Sched
     published,
     draftChanged: h.state !== 1,
     publishedAt: published ? h.publishedAt : null,
-    createdAt: 0,
+    createdAt: h.createdAt,
     updatedAt: 0,
   };
 }
@@ -425,8 +428,9 @@ const STATES = [
   'tie: target',
   'tie: later startsAt',
   'tie: takeovers alike',
-  'tie: draft after published',
-  'tie: drafts by id',
+  'tie: added later',
+  'tie: added at once, by id',
+  'tie: a draft added before a published entry',
   'removed entry',
   'entry for another screen',
   'last date in the week',
@@ -461,8 +465,9 @@ function ties(schedule: readonly Drafted[], at: number, timezone: string): State
             else if (a.startsAt !== b.startsAt) out.add('tie: later startsAt');
             else {
               if (a.startsAt !== null) out.add('tie: takeovers alike');
-              if (isDraft(a) && isDraft(b)) out.add('tie: drafts by id');
-              else if (isDraft(a) !== isDraft(b)) out.add('tie: draft after published');
+              if (a.createdAt === b.createdAt) out.add('tie: added at once, by id');
+              else out.add('tie: added later');
+              if (isDraft(a) && !isDraft(b) && a.createdAt < b.createdAt) out.add('tie: a draft added before a published entry');
             }
           }
       }
@@ -529,6 +534,7 @@ const takeover = (over: Partial<TakeoverVersion> = {}): TakeoverVersion => ({
 /** A published entry, its draft unchanged unless `over` says otherwise. */
 const entry = (draft: Version, over: Partial<EntryHistory> = {}): EntryHistory => ({
   idKey: 0,
+  createdAt: 1,
   draft,
   live: draft,
   state: 1,
@@ -605,8 +611,8 @@ const constructed: ConstructedHistory<History>[] = [
       ...h,
       at: THURSDAY,
       entries: [
-        entry(takeover({ playlist: 1, aim: 3 }), { idKey: 5, publishedAt: 1 }),
-        entry(takeover({ startsAt: 2 * 96 + 36, length: 16, aim: 3 }), { publishedAt: 2 }),
+        entry(takeover({ playlist: 1, aim: 3 }), { idKey: 5, createdAt: 1 }),
+        entry(takeover({ startsAt: 2 * 96 + 36, length: 16, aim: 3 }), { createdAt: 2 }),
       ],
     }),
   },
@@ -616,26 +622,39 @@ const constructed: ConstructedHistory<History>[] = [
     build: (h): History => ({
       ...h,
       at: THURSDAY,
-      entries: [entry(takeover({ playlist: 1, aim: 1 }), { idKey: 3, publishedAt: 2 }), entry(takeover({ playlist: 0, aim: 1 }), { publishedAt: 1, idKey: 4 })],
+      entries: [entry(takeover({ playlist: 1, aim: 1 }), { idKey: 3, createdAt: 2 }), entry(takeover({ playlist: 0, aim: 1 }), { createdAt: 1, idKey: 4 })],
       groupsNow: ['grp_front'],
     }),
   },
   {
-    name: 'a draft and a published entry alike',
-    enters: ['tie: draft after published'],
-    // The draft's id sorts first, so only the draft order puts it last.
+    name: 'a draft and a published entry alike, the published one added later',
+    enters: ['tie: added later', 'tie: a draft added before a published entry'],
+    // The draft's id sorts last, and drafts went after published entries before #811: only the order added puts it first.
     build: (h): History => ({
       ...h,
-      entries: [entry(sched({ aim: 3, playlist: 1 }), { idKey: 5 }), entry(sched({ aim: 3, playlist: 2 }), { idKey: 0, state: 0 })],
+      entries: [entry(sched({ aim: 3, playlist: 1 }), { idKey: 0, createdAt: 2 }), entry(sched({ aim: 3, playlist: 2 }), { idKey: 5, state: 0, createdAt: 1 })],
     }),
   },
   {
-    name: 'two drafts alike',
-    enters: ['tie: drafts by id'],
+    name: 'two published entries alike, the one added later published first',
+    enters: ['tie: added later'],
+    // Its id sorts first and it was published first: only the order added puts it last, so it wins (#811).
+    build: (h): History => ({
+      ...h,
+      entries: [
+        entry(sched({ aim: 0, playlist: 1 }), { idKey: 5, createdAt: 1, publishedAt: 3 }),
+        entry(sched({ aim: 0, playlist: 2 }), { createdAt: 2, publishedAt: 1 }),
+      ],
+    }),
+  },
+  {
+    name: 'two entries alike, added at once',
+    enters: ['tie: added at once, by id'],
+    // The later id wins, though it was published first.
     build: (h): History => ({
       ...h,
       groupsNow: ['grp_front'],
-      entries: [entry(sched({ aim: 1, playlist: 1 }), { idKey: 4, state: 2 }), entry(sched({ aim: 1, playlist: 2 }), { idKey: 1, state: 0 })],
+      entries: [entry(sched({ aim: 1, playlist: 1 }), { idKey: 4, publishedAt: 1 }), entry(sched({ aim: 1, playlist: 2 }), { idKey: 1, publishedAt: 3 })],
     }),
   },
   {
@@ -714,6 +733,8 @@ function reach<S extends string, H>(required: readonly S[], all: readonly S[], m
 const RULE =
   'docs/architecture.md, Schedule rules; packages/contract/src/shapes.ts, ScheduleEntry and TimeWindow; #801 (owner, 2026-12-03: `from` equal to `to` is 24 hours, a missing `from` 00:00 and `to` 24:00)';
 const RULES = 'apps/cms/README.md, Decided rules';
+const ADDED =
+  "packages/contract/src/shapes.ts, ScheduleEntry and ScreenManifest.schedule (a screen's entries in the order they were added; an edit keeps an entry's place; owner, 2026-12-04, #811)";
 const LIMITS = "The zones in the model's table, in 2026 only. Windows on quarter hours, takeovers' bounds on them or 30 s past.";
 
 // ------------------------------------------------------------------------------------------------ the week view, as drafted
@@ -781,8 +802,9 @@ const DRAFT_STATES: State[] = [
   'tie: target',
   'tie: later startsAt',
   'tie: takeovers alike',
-  'tie: draft after published',
-  'tie: drafts by id',
+  'tie: added later',
+  'tie: added at once, by id',
+  'tie: a draft added before a published entry',
   'removed entry',
   'entry for another screen',
   'last date in the week',
@@ -792,8 +814,8 @@ oracleProperty({
   id: 'schedule.week-plays',
   law: {
     statement:
-      "For every schedule as drafted (the current entries, group membership and screen zone), every whole minute the week view draws plays what the schedule rule picks at that local minute in the screen's zone among the entries that reach the screen and are not removed, in the order a publish lists them (published ones by when, then drafts, by id): the highest priority, then screen over group over org, then the later startsAt (none earliest), then the later in that order; else the default playlist. It is marked a takeover exactly when the entry that wins has an endsAt.",
-    authority: `${RULE}; packages/tools/README.md, Schedule; ${RULES} (Draft ties; owner, 2026-12-03); M3-19 (to the minute)`,
+      "For every schedule as drafted (the current entries, group membership and screen zone), every whole minute the week view draws plays what the schedule rule picks at that local minute in the screen's zone among the entries that reach the screen and are not removed, in the order a publish lists them (the order they were added, drafts and published alike, then id): the highest priority, then screen over group over org, then the later startsAt (none earliest), then the later in that order; else the default playlist. It is marked a takeover exactly when the entry that wins has an endsAt.",
+    authority: `${RULE}; ${ADDED}; packages/tools/README.md, Schedule; ${RULES} (Draft ties; owner, 2026-12-03); M3-19 (to the minute)`,
     limits: LIMITS,
   },
   owns: ['src/lib/schedule.ts#weekOf'],
@@ -807,7 +829,12 @@ oracleProperty({
     return checkLayout('week plays', week, expected) ?? (week && checkMinutes('week plays', week, expected)) ?? pass;
   },
   calibrations: [
-    { name: 'another playlist for a minute', law: 'week plays', history: { constructed: 'two drafts alike' }, corrupt: anotherPlaylist('week') },
+    {
+      name: 'another playlist for a minute',
+      law: 'week plays',
+      history: { constructed: 'two entries alike, added at once' },
+      corrupt: anotherPlaylist('week'),
+    },
     {
       name: 'plays the day after its last date',
       law: 'week plays',
@@ -828,8 +855,11 @@ oracleProperty({
 
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 
-/** What the publish compiles for the screen: each live version, ordered by when it was published, over the screen as it was then. */
-async function compiled(plan: Plan) {
+/**
+ * What the publish compiles for the screen: each live version, ordered by when it was added, over the screen as it was
+ * then, with `playlistIds` and the default as the playlists it has.
+ */
+async function compiled(plan: Plan, playlistIds: readonly string[] = PLAYLISTS) {
   const schedule = plan.entries.flatMap((e): TargetedEntry[] => {
     const v = e.live;
     if (!v) return [];
@@ -840,7 +870,7 @@ async function compiled(plan: Plan) {
         playlist: v.playlistId,
         priority: v.priority,
         target: v.target,
-        order: e.publishedAt ?? 0,
+        order: e.createdAt,
         ...(targetId === undefined ? {} : { targetId }),
         ...(v.startDate ? { startDate: v.startDate } : {}),
         ...(v.endDate ? { endDate: v.endDate } : {}),
@@ -859,7 +889,7 @@ async function compiled(plan: Plan) {
       templates: {},
       files: {},
       spots: [],
-      playlists: [DEFAULT, ...PLAYLISTS].map((id) => ({ id, name: id, transition: { type: 'cut' as const }, items: [] })),
+      playlists: [DEFAULT, ...playlistIds].map((id) => ({ id, name: id, transition: { type: 'cut' as const }, items: [] })),
       dataSources: [],
       schedule,
       defaultPlaylist: DEFAULT,
@@ -909,7 +939,7 @@ function expectPublished(plan: Plan) {
 
 const PUBLISHED_STATES: State[] = [
   'removed entry',
-  'tie: draft after published',
+  'tie: added later',
   'published version aimed or timed otherwise',
   'nothing scheduled',
   'groups changed since the publish',
@@ -922,7 +952,7 @@ oracleProperty({
   law: {
     statement:
       "For every publish, given its own snapshot (each entry as published, a removal or a change not yet published left as it was, a draft never published left out; group membership and the screen's zone as they were at that publish): every whole minute the week view over publishedEntries draws, and the player's pick (player-core's playing over the manifest compileScreen makes from that snapshot) at each instant the plan samples, play what the schedule rule picks among those published versions. The player must answer at every sampled instant.",
-    authority: `${RULE}; packages/tools/README.md, Schedule ("Entry views carry live, the published version"); docs/architecture.md, Player; #181 (Save and publish); ${RULES} (Which week a view shows; owner, 2026-12-03)`,
+    authority: `${RULE}; ${ADDED}; packages/tools/README.md, Schedule ("Entry views carry live, the published version"); docs/architecture.md, Player; #181 (Save and publish); ${RULES} (Which week a view shows; owner, 2026-12-03)`,
     limits: `${LIMITS} The player is sampled at each quarter hour, each minute what plays changes, and each takeover bound and the millisecond before it. Not compared: a screen's older or fallback manifest, an untrusted clock (#801's alert takeovers), and drafts the next publish may promote.`,
   },
   owns: ['src/lib/schedule.ts#weekOf', 'src/lib/schedule.ts#publishedEntries'],
@@ -986,9 +1016,13 @@ function resolvePreview(h: PreviewHistory): PreviewPlan {
   return { ...plan, draft };
 }
 
-/** The draft as the model's entry: aimed at the screen, a draft with the id of the entry it changes. */
+/**
+ * The draft as the model's entry: aimed at the screen, a draft with the id and place of the entry it changes, or a new
+ * one, which is the newest (README, Draft ties).
+ */
 function draftEntry(plan: PreviewPlan): Drafted {
   const { replaces, playlistId, ...rest } = plan.draft;
+  const replaced = plan.entries.find((e) => e.id === replaces);
   return {
     id: replaces ?? 'new',
     playlistId,
@@ -1002,6 +1036,7 @@ function draftEntry(plan: PreviewPlan): Drafted {
     published: false,
     draftChanged: true,
     publishedAt: null,
+    createdAt: replaced?.createdAt ?? Number.POSITIVE_INFINITY,
   };
 }
 
@@ -1013,7 +1048,7 @@ function expectPreview(plan: PreviewPlan) {
   const mine = draftEntry(plan);
   const screen = modelScreen(plan.now);
   const others = plan.entries.filter((e) => e.id !== plan.draft.replaces);
-  const schedule = plan.draft.replaces === null ? [...asDrafted(others, screen), mine] : asDrafted([...others, mine], screen);
+  const schedule = asDrafted([...others, mine], screen);
   const winner = ruleOver(schedule);
   const draftPlays = ruleOver([mine]);
   const { hours } = weekHolding(plan.at, plan.now.timezone);
@@ -1078,20 +1113,14 @@ const PREVIEW_STATES = [
   'beaten at 99',
   'beaten by a takeover',
   'edits an entry',
-  'an edit tied with another draft',
-  'a new entry tied with a draft',
+  'an edit tied with another entry',
+  'a new entry tied with another entry',
 ] as const;
 type PreviewState = (typeof PREVIEW_STATES)[number];
 
-/** Whether `e` ties the draft on everything but the draft order: an unpublished entry for the screen at its priority, no `startsAt`. */
+/** Whether `e` ties the draft on everything but the draft order: another entry for the screen at its priority, no `startsAt`. */
 const tiesDraft = (plan: PreviewPlan) => (e: ScheduleEntryView) =>
-  e.id !== plan.draft.replaces &&
-  !e.deleted &&
-  (!e.published || e.draftChanged) &&
-  e.target === 'screen' &&
-  e.screenId === SCREEN.id &&
-  e.startsAt === null &&
-  e.priority === plan.draft.priority;
+  e.id !== plan.draft.replaces && !e.deleted && e.target === 'screen' && e.screenId === SCREEN.id && e.startsAt === null && e.priority === plan.draft.priority;
 
 function reachedPreview(plan: PreviewPlan, _trace: readonly Observation[], expected: ExpectedPreview): PreviewState[] {
   const out: PreviewState[] = [];
@@ -1107,7 +1136,7 @@ function reachedPreview(plan: PreviewPlan, _trace: readonly Observation[], expec
   if (plan.entries.some((e) => e.priority === 99 && !e.deleted)) out.push('beaten at 99');
   if (plan.entries.some((e) => e.endsAt !== null && !e.deleted && e.priority > plan.draft.priority)) out.push('beaten by a takeover');
   if (plan.draft.replaces !== null) out.push('edits an entry');
-  if (plan.entries.some(tiesDraft(plan))) out.push(plan.draft.replaces === null ? 'a new entry tied with a draft' : 'an edit tied with another draft');
+  if (plan.entries.some(tiesDraft(plan))) out.push(plan.draft.replaces === null ? 'a new entry tied with another entry' : 'an edit tied with another entry');
   return out;
 }
 
@@ -1160,33 +1189,44 @@ const previewConstructed: ConstructedHistory<PreviewHistory>[] = [
     build: (h): PreviewHistory => ({ ...h, entries: [entry(sched({ aim: 3 })), ...h.entries.slice(1)], draft: { ...h.draft, replaces: 0 } }),
   },
   {
-    // #803's case: A and M, unpublished, for the screen, always, priority 0; M is edited. Its id sorts after A's, so it wins.
+    // #803's case: A and M, unpublished, for the screen, always, priority 0; M, added after A, is edited. It keeps its
+    // place after A, though its id sorts first, so it wins (#811).
     name: '#803: an edit of M, tied with the draft A',
-    enters: ['edits an entry', 'an edit tied with another draft', 'draft never loses'],
+    enters: ['edits an entry', 'an edit tied with another entry', 'draft never loses'],
     build: (h): PreviewHistory => ({
       ...h,
-      entries: [entry(sched({ aim: 3, playlist: 0 }), { state: 0, idKey: 0 }), entry(sched({ aim: 3, playlist: 1 }), { state: 0, idKey: 5 })],
+      entries: [
+        entry(sched({ aim: 3, playlist: 0 }), { state: 0, idKey: 5, createdAt: 1 }),
+        entry(sched({ aim: 3, playlist: 1 }), { state: 0, idKey: 0, createdAt: 2 }),
+      ],
       draft: { ...quietDraft, playlist: 1, replaces: 1 },
     }),
   },
   {
-    // The mirror of #803's case: A is edited. Its id sorts before M's, so it keeps that place, and M wins.
+    // The mirror of #803's case: A is edited. It keeps its place before M, though its id sorts last, and M wins.
     name: '#803: an edit of A, tied with the draft M',
-    enters: ['edits an entry', 'an edit tied with another draft', 'draft always loses'],
+    enters: ['edits an entry', 'an edit tied with another entry', 'draft always loses'],
     build: (h): PreviewHistory => ({
       ...h,
-      entries: [entry(sched({ aim: 3, playlist: 0 }), { state: 0, idKey: 0 }), entry(sched({ aim: 3, playlist: 1 }), { state: 0, idKey: 5 })],
+      entries: [
+        entry(sched({ aim: 3, playlist: 0 }), { state: 0, idKey: 5, createdAt: 1 }),
+        entry(sched({ aim: 3, playlist: 1 }), { state: 0, idKey: 0, createdAt: 2 }),
+      ],
       draft: { ...quietDraft, playlist: 0, replaces: 0 },
     }),
   },
   {
-    name: 'a new entry tied with a draft: the new one is last, so it wins',
-    enters: ['a new entry tied with a draft', 'draft never loses'],
-    build: (h): PreviewHistory => ({ ...h, entries: [entry(sched({ aim: 3, playlist: 1 }), { state: 0, idKey: 5 })], draft: { ...quietDraft, playlist: 0 } }),
+    name: 'a new entry tied with a published entry: the new one is the newest, so it wins',
+    enters: ['a new entry tied with another entry', 'draft never loses'],
+    build: (h): PreviewHistory => ({
+      ...h,
+      entries: [entry(sched({ aim: 3, playlist: 1 }), { idKey: 5, createdAt: 3 })],
+      draft: { ...quietDraft, playlist: 0 },
+    }),
   },
 ];
 
-const PREVIEW_AUTHORITY = `#181 ("What this screen will play": computed over the drafted entries plus this one; "Raise priority above"); ${RULES} (Draft ties; owner, 2026-12-03, #803); packages/tools/src/inputs.ts (priority 0 to 99, takeovers above)`;
+const PREVIEW_AUTHORITY = `#181 ("What this screen will play": computed over the drafted entries plus this one; "Raise priority above"); ${RULES} (Draft ties; owner, 2026-12-03, #803); ${ADDED}; packages/tools/src/inputs.ts (priority 0 to 99, takeovers above)`;
 
 oracleProperty({
   id: 'schedule.preview-says',
@@ -1207,8 +1247,8 @@ oracleProperty({
         'draft loses sometimes',
         'draft never loses',
         'edits an entry',
-        'an edit tied with another draft',
-        'a new entry tied with a draft',
+        'an edit tied with another entry',
+        'a new entry tied with another entry',
       ],
       PREVIEW_STATES,
       previewConstructed,
@@ -1262,7 +1302,7 @@ oracleProperty({
     arbitrary: previewArb,
     ...campaign,
     ...reach(
-      ['draft loses sometimes', 'beaten at 99', 'beaten by a takeover', 'edits an entry', 'draft never loses', 'an edit tied with another draft'],
+      ['draft loses sometimes', 'beaten at 99', 'beaten by a takeover', 'edits an entry', 'draft never loses', 'an edit tied with another entry'],
       PREVIEW_STATES,
       previewConstructed,
     ),
@@ -1284,6 +1324,161 @@ oracleProperty({
       history: { constructed: 'a draft all day under a morning entry a priority above' },
       corrupt: (trace) =>
         trace.map((o) => (o.checkpoint === 'preview' && typeof o.value === 'object' && o.value !== null ? { ...o, value: { ...o.value, raise: null } } : o)),
+    },
+  ],
+});
+
+// ------------------------------------------------------------------------------------------------ the preview, once saved and published
+
+/** Ids a new entry may get once saved: one sorting before every id `viewOf` writes (`sch_<a-f><n>`), one after. */
+const SAVED_IDS = ['sch_0new', 'sch_znew'];
+const savedArb = fc.record({ ...weekFields, draft: fc.record({ ...draftFields, replaces: fc.constant(null) }), savedId: fc.constantFrom(...SAVED_IDS) });
+type SavedHistory = typeof savedArb extends fc.Arbitrary<infer H> ? H : never;
+
+interface SavedPlan extends PreviewPlan {
+  /** The new entry as `list_schedule_entries` lists it once saved: its id, and added after every other entry. */
+  saved: ScheduleEntryView;
+  /** The instants of the week's local minutes at which the draft alone would play. */
+  alone: number[];
+}
+
+function resolveSaved(h: SavedHistory): SavedPlan {
+  const plan = resolvePreview(h);
+  const { replaces: _r, ...fields } = plan.draft;
+  const createdAt = Math.max(0, ...plan.entries.map((e) => e.createdAt)) + 1;
+  const saved: ScheduleEntryView = {
+    id: h.savedId,
+    ...fields,
+    target: 'screen',
+    groupId: null,
+    screenId: SCREEN.id,
+    startsAt: null,
+    endsAt: null,
+    takeover: false,
+    deleted: false,
+    live: null,
+    version: 1,
+    published: false,
+    draftChanged: true,
+    publishedAt: null,
+    createdAt,
+    updatedAt: createdAt,
+  };
+  const plays = ruleOver([draftEntry(plan)]);
+  const alone = weekHolding(plan.at, plan.now.timezone).hours.flatMap((day) =>
+    day.flatMap((hour) => hour.minutes.flatMap((m) => (m && plays(m.local, m.at) ? [m.at] : []))),
+  );
+  return { ...plan, saved, alone };
+}
+
+/** Every entry published as drafted, removals applied, each playing a playlist named by its own id, so the player says which entry wins. */
+function publishedAsSelf(entries: readonly ScheduleEntryView[]): ScheduleEntryView[] {
+  return entries.flatMap((e) => {
+    if (e.deleted) return [];
+    const { id, deleted: _d, live: _l, version: _v, published: _p, draftChanged: _c, publishedAt: _a, createdAt: _t, updatedAt: _u, ...fields } = e;
+    return [{ ...e, live: { ...fields, playlistId: id }, published: true, draftChanged: false }];
+  });
+}
+
+const savedDriver = async (plan: SavedPlan, observe: (checkpoint: string, value: unknown) => void) => {
+  const step = stepper(observe);
+  const shown = { screen: { id: SCREEN.id, timezone: plan.now.timezone }, groups: cmsGroups(plan.now), defaultPlaylistId: DEFAULT, names: nameOf };
+  step('preview', () => entryPreview({ ...shown, entries: plan.entries, draft: plan.draft, at: new Date(plan.at) }).text);
+  const entries = [...plan.entries, plan.saved];
+  step('saved', () => entryPreview({ ...shown, entries, draft: { ...plan.draft, replaces: plan.saved.id }, at: new Date(plan.at) }).text);
+  // Published now: over the screen as it is.
+  const then = plan.now;
+  const { manifest, problems } = await compiled(
+    { ...plan, then, entries: publishedAsSelf(entries) },
+    entries.map((e) => e.id),
+  );
+  if (!manifest) return observe('player', { problems });
+  const view = scheduleOf(manifest);
+  step('player', () => plan.alone.map((at) => playing(view, new Date(at)).playlist));
+};
+
+/** The case the player's picks make of the minutes the draft would play alone, as the preview names them. */
+function playerKind(picks: unknown, saved: string): string | undefined {
+  if (!Array.isArray(picks)) return undefined;
+  const lost = picks.filter((p) => p !== saved).length;
+  return picks.length === 0 ? 'does not play' : lost === picks.length ? 'would not play' : lost ? 'plays, except' : 'plays';
+}
+
+const SAVED_STATES = [...PREVIEW_STATES, 'tied, its id sorting first', 'tied, its id sorting last'] as const;
+type SavedState = (typeof SAVED_STATES)[number];
+
+function reachedSaved(plan: SavedPlan, trace: readonly Observation[], expected: ExpectedPreview): SavedState[] {
+  const tied = plan.entries.filter(tiesDraft(plan));
+  const order: SavedState[] = !tied.length
+    ? []
+    : tied.every((e) => plan.saved.id < e.id)
+      ? ['tied, its id sorting first']
+      : tied.every((e) => plan.saved.id > e.id)
+        ? ['tied, its id sorting last']
+        : [];
+  return [...reachedPreview(plan, trace, expected), ...order];
+}
+
+/** A new entry for the screen, always, tied with a draft never published: added later, so it wins, whatever id it gets. */
+const savedConstructed: ConstructedHistory<SavedHistory>[] = SAVED_IDS.map((savedId, i) => ({
+  name: `a new entry tied with a draft, saved with an id sorting ${i ? 'last' : 'first'}`,
+  enters: ['a new entry tied with another entry', 'draft never loses', i ? 'tied, its id sorting last' : 'tied, its id sorting first'],
+  build: (h): SavedHistory => ({
+    ...h,
+    entries: [entry(sched({ aim: 3, playlist: 1 }), { state: 0, idKey: 5, createdAt: 3 })],
+    draft: { ...quietDraft, playlist: 0, replaces: null },
+    savedId,
+  }),
+}));
+
+oracleProperty({
+  id: 'schedule.preview-once-saved',
+  law: {
+    statement:
+      "For every new entry aimed at a screen, the case its preview says ('does not play this week', 'would not play', 'Plays … , except …' or 'Plays …') is the case once it is saved, whatever id it gets, added after every other entry: the preview of the saved entry says it too, and once every draft is published, the player's picks (player-core's playing over the manifest compileScreen makes) at the minutes it would play alone make that case.",
+    authority: `${ADDED}; ${RULES} (Draft ties: a new entry counts as the newest, and once saved it wins the tie the preview showed); #181 ("What this screen will play")`,
+    limits: `${LIMITS} Saved after every other entry, as a save made from the dialog is (two saved in one millisecond go by id). Published all at once, at the week's own zone and membership.`,
+  },
+  owns: ['src/lib/schedule.ts#entryPreview'],
+  histories: {
+    arbitrary: savedArb,
+    ...campaign,
+    ...reach(
+      ['a new entry tied with another entry', 'tied, its id sorting first', 'tied, its id sorting last', 'draft never loses'],
+      SAVED_STATES,
+      savedConstructed,
+    ),
+  },
+  resolve: resolveSaved,
+  model: expectPreview,
+  reached: reachedSaved,
+  driver: savedDriver,
+  check: (plan, trace, expected) => {
+    const preview = seen(trace, 'preview');
+    const saved = seen(trace, 'saved');
+    const said = typeof preview === 'string' ? kindOf(preview, expected.name) : undefined;
+    return (
+      differs('preview', 'once saved', said, expected.kind) ??
+      differs('saved', 'once saved', typeof saved === 'string' ? kindOf(saved, expected.name) : undefined, said, "the saved entry's preview says otherwise") ??
+      differs('player', 'once saved', playerKind(seen(trace, 'player'), plan.saved.id), said, 'the published screen plays otherwise') ??
+      pass
+    );
+  },
+  calibrations: [
+    {
+      name: '#811: the published screen plays the tied draft, as an id order would',
+      law: 'once saved',
+      history: { constructed: 'a new entry tied with a draft, saved with an id sorting first' },
+      corrupt: (trace) => trace.map((o) => (o.checkpoint === 'player' && Array.isArray(o.value) ? { ...o, value: o.value.map(() => 'sch_f0') } : o)),
+    },
+    {
+      name: "#811: the saved entry's preview says it would not play",
+      law: 'once saved',
+      history: { constructed: 'a new entry tied with a draft, saved with an id sorting first' },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === 'saved' ? { ...o, value: 'Breakfast would not play: Lunch on this screen wins whenever it would (priority 0).' } : o,
+        ),
     },
   ],
 });

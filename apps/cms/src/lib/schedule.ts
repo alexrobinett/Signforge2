@@ -27,10 +27,7 @@ export function describeWhen(e: Pick<ScheduleEntryView, 'days' | 'from' | 'to' |
   return parts.length ? parts.join(', ') : 'Always';
 }
 
-/**
- * An entry as drafted, as the Screen schedule takes it: published ones by when, then the drafts the next publish takes,
- * after every published one.
- */
+/** An entry as drafted, as the Screen schedule takes it: in the order entries were added, as the publish sorts them (#811). */
 function toEntry(e: ScheduleEntryView): TargetedEntry {
   const targetId = targetIdOf(e);
   return {
@@ -39,7 +36,7 @@ function toEntry(e: ScheduleEntryView): TargetedEntry {
     priority: e.priority,
     target: e.target,
     ...(targetId === undefined ? {} : { targetId }),
-    order: e.draftChanged ? Number.POSITIVE_INFINITY : (e.publishedAt ?? Number.POSITIVE_INFINITY),
+    order: e.createdAt,
     ...(e.startDate ? { startDate: e.startDate } : {}),
     ...(e.endDate ? { endDate: e.endDate } : {}),
     ...(e.days ? { days: e.days } : {}),
@@ -228,10 +225,7 @@ export interface EntryPreview {
   raise: { priority: number; above: string } | null;
 }
 
-/**
- * The draft's id when it is a new entry: after every id (`newId` writes lowercase letters and digits), so the new entry is
- * last among the drafts and wins a full tie with one (README, The schedule's rules).
- */
+/** The draft's id when it is a new entry, and the playlist the preview gives it. */
 const DRAFT = '~draft';
 const MAX_PRIORITY = 99;
 const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -265,8 +259,9 @@ export function entryPreview(s: {
 }): EntryPreview {
   const { screen, groups, draft, names, at } = s;
   const asSelf = (e: ScheduleEntryView): ScheduleEntryView => ({ ...e, playlistId: e.id });
+  const replaced = s.entries.find((e) => e.id === draft.replaces);
   const mine: ScheduleEntryView = {
-    // An edit keeps its entry's id, so it ties with other drafts as the week view and the publish rank it (#803).
+    // An edit keeps its entry's place; a new entry, once saved, is the newest (#803, #811).
     id: draft.replaces ?? DRAFT,
     playlistId: DRAFT,
     target: 'screen',
@@ -287,7 +282,7 @@ export function entryPreview(s: {
     published: false,
     draftChanged: true,
     publishedAt: null,
-    createdAt: 0,
+    createdAt: replaced?.createdAt ?? Number.POSITIVE_INFINITY,
     updatedAt: 0,
   };
   const others = s.entries.filter((e) => e.id !== draft.replaces && !e.deleted);

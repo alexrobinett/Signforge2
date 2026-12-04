@@ -2,7 +2,7 @@
  * What a screen plays, as the documents state the rule, written from them and not from `src/` or player-core: the
  * schedule rule of docs/architecture.md (Schedule rules) and the contract's `ScheduleEntry` and `TimeWindow`, with the
  * window rules #801 writes down (owner, 2026-12-03); which entries reach a screen and in what order, from
- * packages/tools/README.md (Schedule) and the CMS README's rules (Draft ties). The CMS's week view, its entry preview
+ * packages/tools/README.md (Schedule), the contract's `ScreenManifest.schedule` and the CMS README's rules (Draft ties). The CMS's week view, its entry preview
  * and the player are all judged against this. It reads only what it is given: no clock, no randomness, and no
  * time-zone database.
  *
@@ -140,7 +140,7 @@ function outranks(a: readonly number[], b: readonly number[]): boolean {
 }
 
 /**
- * The rule over `schedule`, a screen's entries in publish order: at a local minute, the entry that plays, or undefined
+ * The rule over `schedule`, a screen's entries in the order they were added: at a local minute, the entry that plays, or undefined
  * for the default. Ranked left to right, higher wins: priority, target, the later `startsAt` (none is earliest), the
  * later in the list. Each entry's bounds are read once.
  */
@@ -172,24 +172,23 @@ export const reaches = (e: Pick<Entry, 'target' | 'groupId' | 'screenId'>, scree
   (e.target === 'group' && e.groupId !== null && screen.groups.includes(e.groupId)) ||
   (e.target === 'screen' && e.screenId === screen.id);
 
-/** Where an entry stands: published and unchanged at `publishedAt`, else a draft the next publish takes. */
+/** Where an entry stands: published and unchanged, else a draft the next publish takes; and when it was added. */
 export interface Drafted extends Entry {
   deleted: boolean;
   published: boolean;
   draftChanged: boolean;
   publishedAt: number | null;
+  createdAt: number;
 }
 
 /**
- * The screen's entries as drafted, in the order the next publish gives them: removed ones left out; published ones by
- * when they were published; then the drafts, which that publish promotes after them, in id order (README, Draft ties);
- * of equal times, by id. A manifest lists entries in publish order (`ScreenManifest.schedule`).
+ * The screen's entries as drafted, in the order a publish gives them: removed ones left out; the rest, drafts and
+ * published alike, in the order they were added, and of those added at once, by id. A manifest lists a screen's
+ * entries in the order they were added, and an edit or a publish keeps an entry's place (`ScreenManifest.schedule`,
+ * README Draft ties, #811).
  */
 export function asDrafted<E extends Drafted>(entries: readonly E[], screen: ModelScreen): E[] {
-  const when = (e: E) => (e.published && !e.draftChanged && e.publishedAt !== null ? e.publishedAt : Number.POSITIVE_INFINITY);
-  return entries
-    .filter((e) => !e.deleted && reaches(e, screen))
-    .toSorted((a, b) => (when(a) === when(b) ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : when(a) < when(b) ? -1 : 1));
+  return entries.filter((e) => !e.deleted && reaches(e, screen)).toSorted((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 /** What plays: the winner's playlist, else the default, and whether a takeover (an entry with `endsAt`) plays it. */
