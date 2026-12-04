@@ -21,6 +21,7 @@ import { clientIp, pairDirectory } from './device/pairing';
 import { screenNotifier } from './device/screens';
 import { emailSenderFor, type EmailSender } from './email';
 import { templateCheckAllowed, templateChecker } from './template-check';
+import { templateSubmissionQueue } from './template-builds';
 import { uploadSigner } from './uploads';
 
 /** The Workers rate limit each per-person bucket counts against (wrangler.jsonc). */
@@ -57,6 +58,8 @@ export function toolServices<E extends { Bindings: Env }>(c: Context<E>, scope: 
     places: openMeteoPlaces(env),
     tables: tableReader(feedGuards(env, workerFetch)),
     templateCheck: templateChecker(env),
+    // An org's only. The public demo's sandbox orgs (#266) must get none: agent template submission is off there.
+    templateBuilds: orgId === null ? undefined : templateSubmissionQueue(env),
     connectors: connectorsFor(env, scope.connectors ?? connectorDeps(env), new URL(CALLBACK_PATH, c.req.url).href),
     aiProviders: aiProviders(env),
     // One org's: what its agents called over /mcp (M4-08).
@@ -74,7 +77,7 @@ export function toolServices<E extends { Bindings: Env }>(c: Context<E>, scope: 
     notify: screenNotifier(env),
     cursors: cursorSealer(env),
     cmsOrigin: env.CMS_ORIGIN,
-    pairDirectory: pairDirectory(env),
+    pairDirectory: orgId === null ? undefined : pairDirectory(env, orgId),
     deliverNow:
       orgId === null
         ? undefined

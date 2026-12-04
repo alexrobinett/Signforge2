@@ -32,7 +32,7 @@ The image stops carrying the server. The supervisor answers one question, "which
 2. **The setup server**, if one was set at install: `/etc/signage/server` on the signage OS, `signforge-server.txt` on the Pi card's FAT boot partition. One line, a device API base, checked as `device_api` checks one today.
 3. **The image's default pairing server**: the owner's API, from a CI variable that replaces `SIGNFORGE_KIOSK_URL`.
 
-The supervisor serves the answer at `GET /server` under the rule `GET /credential` follows: the player's origin, loopback Host, the token. The player opened without `content=` asks for it, and uses that base. `KIOSK_URL` keeps only player options, such as `rotate=90`. A kiosk URL that still names `content=` behaves as today, so an edited `/etc/signage/config.env` that bootc keeps across updates breaks nothing.
+The supervisor serves the answer at `GET /server` under the rule `GET /credential` follows: the player's origin and a loopback Host, no token. The player opened without `content=` asks for it, and uses that base. `KIOSK_URL` keeps only player options, such as `rotate=90`. A kiosk URL that still names `content=` behaves as today, so an edited `/etc/signage/config.env` that bootc keeps across updates breaks nothing.
 
 The `elsewhere` rule goes for a device player opened without `content=`: the URL no longer names the server, so it cannot disagree with the credential. The credential still goes only to the API it is bound to.
 
@@ -40,11 +40,11 @@ The `elsewhere` rule goes for a device player opened without `content=`: the URL
 
 The default server pairs every new screen and hands it to whichever server claims its code. The claim travels server to server; the credential never passes through the default server.
 
-1. A screen with no credential and no setup server calls `pair/start` on the default server, as it calls its one server today. It also sends `handoffHash`, the hash of a secret it made and keeps.
+1. A screen with no credential and no setup server calls `pair/start` on the default server, as it calls its one server today. It also sends `handoffKey`, the public half of a key pair it made and keeps.
 2. The screen shows the code and a QR code. The QR code opens `pairUrl` from the start response: a page on the default server's CMS with the code filled in. A member of an org on that server pairs from there. Everyone else is told to type the code into their own SignForge.
-3. The member types the code into their CMS's Screens page, as today. Their server does not find the code in its own table, so it calls `POST /v1/device/pair/handoff` on the default server with the code and its own device API base. The default server marks the code handed off and answers with the screen's `kind` and `handoffHash`.
-4. The claiming server makes the screen in the member's org and a claimed pairing row keyed by `handoffHash`, reusing `startPairing` and the claim (`packages/db/src/pairing.ts:25`, `packages/tools/src/pairing.ts:29-43`).
-5. The screen's next poll on the default server returns `handed-off` with the claiming server's API. The screen polls that server's existing `pair/poll` with its own secret, which matches `handoffHash`, and collects its credential. The default server knows only the hash, so it cannot collect the credential.
+3. The member types the code into their CMS's Screens page, as today. Their server does not find the code in its own table, so it calls `POST /v1/device/pair/handoff` on the default server with the code, its own device API base, and a proof only it can make for the code. The default server asks that base to vouch for the proof against a fresh nonce (`POST /v1/device/pair/vouch`), so the caller is the server it names. Then it marks the code handed off and answers with the screen's `kind` and `handoffKey`.
+4. The claiming server makes the screen in the member's org and a claimed pairing row found by the code and `handoffKey` together, reusing `startPairing` and the claim (`packages/db/src/pairing.ts:25`, `packages/tools/src/pairing.ts:29-43`).
+5. The screen's next poll on the default server returns `handed-off` with the claiming server's API. The screen polls that server's `pair/poll` with its code, its key, and a signature of that server's API and the code, and collects its credential. The default server knows only the public key, so a default server whose database or logs leak cannot collect the credential, and one that names the wrong API gets a signature for that API alone, which the real claimant refuses. A compromised default server still can: it can hand the claimant a key of its own in place of the screen's, and collect with that. The later fix is for the screen's QR code to carry a fingerprint of its key, which the claiming member's CMS shows the claimant to check against the key the default server hands over. Not built.
 6. The player hands the supervisor the credential and its API, as `POST /credential` takes them now. That API is now the screen's server.
 
 One code, one claim, and nothing new for the member to learn. The owner's server is the default and also a claimant: a code claimed there pairs locally, as today.
@@ -66,7 +66,8 @@ One code, one claim, and nothing new for the member to learn. The owner's server
 ### Trust
 
 **Before pairing**, whoever holds the code chooses the server, as whoever holds the code chooses the org today. The code is shown only on the panel. Two new risks, and their limits:
-- **A guessed code.** The handoff route is called by servers, not signed-in members, so `claim_screen`'s per-member limit does not cover it. It gets a per-address limit and a global budget of failed handoffs. Past the budget, handoff needs the QR code's token: `pairUrl` carries a 128-bit token, so a member who scanned it hands off with a secret that cannot be guessed. Whether directory codes grow from 6 to 8 characters is an [open question](#open-questions-for-the-owner).
+- **A guessed code.** The handoff route is called by servers, not signed-in members, so `claim_screen`'s per-member limit does not cover it. The claimant proves it is the server it names before anything is counted, and its limits are keyed by that server, not by an address that every Cloudflare Worker shares: a rate limit, and a budget of failed typed codes per server. Behind them, a budget for every server together is sized by the codes open at the time, so the odds that a guess finds one stay fixed. Past a budget, handoff needs the QR code's token: `pairUrl` carries a 128-bit token, so a member who scanned it hands off with a secret that cannot be guessed. Each org on a claiming server may forward only a few codes an hour that miss, so one org on a shared server cannot spend that server's budget. Whether directory codes grow from 6 to 8 characters is an [open question](#open-questions-for-the-owner).
+- **A guessed code that lands.** A screen handed to a server whose member typed the code, rather than scanning it, takes that server's content but never its release key: `handed-off` says whether the handoff showed the token, and the screen pins a key from a server it was handed to only when it did.
 - **The default server sees each handoff:** which server claimed a code, and the screen's address. No credential, no content.
 
 **After pairing**, the server is the one the credential is bound to, and only two things change it:
@@ -88,7 +89,7 @@ No server can send a screen to another server. There is no such command (the scr
 - **Floors, `passed` and `bad` are per key.** Two signers number their releases separately, so `updater.py`'s state is keyed by the key that verified the release. `player-release.floor` applies to the image key only.
 
 Why this keeps one org's code off another org's screens:
-- A screen accepts a non-SignForge key only from the server it pairs with, at pairing, and drops it when unpaired.
+- A screen accepts a non-SignForge key only from the server it pairs with, at pairing, and drops it when unpaired. From a server it was handed to, only when the member scanned its QR code.
 - A release under another key fails verification, whatever a server offers.
 - The channel itself (`canary`, `stable`) stays unsigned server state, as the owner accepted in #628.
 
@@ -100,11 +101,11 @@ The residual risk is stated so the owner can accept it or not. A compromised ser
 
 In `packages/contract`, in their own commit, before anything that uses them. Listed, not written:
 
-1. **`PairStartRequest`**: optional `handoffHash`, the hash of a secret the screen keeps, in the format `hashSecret` gives a poll token.
+1. **`PairStartRequest`**: optional `handoffKey`, the public half of a P-256 key pair the screen keeps.
 2. **`PairStartResponse`**: optional `pairUrl`, the https page the screen's QR code opens, with the code and a handoff token.
-3. **`PairPollResponse`**: a variant `{ status: 'handed-off'; api: string }`, the claiming server's device API base.
+3. **`PairPollResponse`**: a variant `{ status: 'handed-off'; api: string; withToken: boolean }`, the claiming server's device API base and whether the handoff showed the QR token. **`PairPollRequest`**: `{ pollToken }`, or `{ code, handoffKey, signature }` on the server the screen was handed to, signing that server's API and the code. **`PairVouchRequest`** names the asking default server.
 4. **`PairPollResponse`'s `paired`**: optional `releaseKey`, an Ed25519 public key as base64 SPKI DER (the form of `PLAYER_RELEASE_PUBLIC_KEY`). Absent when it is the image's.
-5. **`PairHandoffRequest`** `{ code, api, token? }` and **`PairHandoffResponse`** `{ kind, handoffHash }`: `POST /v1/device/pair/handoff`, server to server.
+5. **`PairHandoffRequest`** `{ code, api, token?, proof }` and **`PairHandoffResponse`** `{ kind, handoffKey }`: `POST /v1/device/pair/handoff`, server to server. **`PairVouchRequest`** `{ code, proof, nonce }` and **`PairVouchResponse`** `{ answer }`: `POST /v1/device/pair/vouch`, the default server asking the claimant to confirm its proof.
 6. **The supervisor's local API**, beside `SupervisorAliveRequest`: `SupervisorServer` for `GET /server` (`{ api, source: 'credential' | 'setup' | 'default' }`), and `POST /credential`'s body with optional `releaseKey`.
 
 Not in this plan: an org setting for its own key and channel, which belongs to org-level keys above.
@@ -116,7 +117,7 @@ Each one leaves the screens working.
 1. **This proposal** (`docs/proposals/screen-server.md`). Verified by `pnpm lint`.
 2. **Contract**: the shapes above, with their validators and tests. Verified by `pnpm typecheck`, `pnpm lint` and the contract tests; `scripts/check-contract-commits.sh` in CI.
 3. **API: handoff.**
-   - `pair/start` takes `handoffHash` and returns `pairUrl`.
+   - `pair/start` takes `handoffKey` and returns `pairUrl`.
    - `POST /v1/device/pair/handoff`, with its limits and failure budget.
    - `pair/poll` answers `handed-off`.
    - `claim_screen` hands off to the default server when the code is not its own and `PAIR_DIRECTORY` is set.
@@ -126,9 +127,11 @@ Each one leaves the screens working.
 4. **Supervisor: the server.** Resolves credential, then setup file, then image default. Adds `GET /server`, and takes `releaseKey` on `POST /credential`. Verified by `device/pi/test_supervisor.py`: each source, a setup file that is not a device API, a credential that outranks a setup file, and the origin and Host rules on `/server`.
 5. **Player.**
    - On a device with no `content=`, the base comes from `/server`.
-   - Pairing follows `handed-off` with the screen's own secret.
+   - Pairing follows `handed-off` once, and only from the server it started on, signing each poll there with the screen's own key. It keeps polling through `expired` until the code's `expiresAt`, so a claim retried after a failed write still pairs it.
+   - A `releaseKey` from a server the screen was handed to goes to the supervisor only when `handed-off` said `withToken`.
    - The code card shows `pairUrl` as a QR code.
    - `adopt` stores the new API.
+   - A `releaseKey` from a paired poll goes to `POST /credential` only with an https API. The supervisor refuses a key with an http API, as the contract does, so the player drops it there (the dev stack serves over http with its own key).
 
    Verified by the player's unit tests and its Playwright tests against a stub supervisor and two stub APIs. The CMS's test screen keeps its `content=` and its `connect-src 'self'` (#645). Touches rendering only on the code card, so no Pi measurement unless the owner wants one.
 6. **Updater: keys.** A pinned key beside the image's. State per key. Dropping the key, and its players, when the credential goes. Verified by `device/pi/test_updater.py` on fixed clocks:
@@ -139,10 +142,12 @@ Each one leaves the screens working.
 7. **Images.**
    - `KIOSK_URL` loses `content=`, and the CI variable becomes the default pairing server.
    - `build-iso.sh` takes `SIGNFORGE_SERVER`.
-   - The Pi stage copies `signforge-server.txt` from the boot partition at first boot.
+   - The images set `SF_DEFAULT_SERVER` in the supervisor's environment. The supervisor reads `signforge-server.txt` on the Pi's boot partition (`/boot/firmware`) itself, so nothing copies it. The Pi's docs say what goes in it: plain text, one line, the device API base with no trailing slash, such as `https://api.example.com/v1/device`.
 
    Verified by `device/pi/image/check.sh` in CI with new assertions, the signage OS build, and a VM boot (`device/bootc/README.md`, "Testing in a VM") that pairs through a local default server and a local claimant.
-8. **CMS.** The pair form takes `?code=` from the QR code's page. A code handed to another server says so, and says where. Verified by the CMS's e2e run locally, since PR CI skips it.
+
+   **Cannot ship before step 8's token route.** Until the QR code's page can pass the code and token to another server's CMS, a member of another server can only type the code, and typed codes past their failure budget cannot pair there at all. #797 stays open for it.
+8. **CMS.** The pair form takes `?code=` from the QR code's page, and takes `#token` out of the address before it navigates. The QR code's page asks which SignForge is the member's, and passes the code and token on to that server's CMS, so a member of another server pairs with the token, and typed codes past their budget slow pairing down rather than stop it (#797). A code handed to another server says so, and says where. Verified by the CMS's e2e run locally, since PR CI skips it.
 9. **Release mirroring.**
    - `player-release.yml` attaches each signed release to a GitHub Release.
    - A workflow for a fork registers them on its own server.

@@ -1,8 +1,8 @@
 /**
  * Counts by key in D1, for limits that must hold across Worker isolates and Cloudflare locations, which a rate limit
  * binding's per-location count does not. Each key's window starts at its first count and lasts `ms`; once it ends the
- * next count starts a new one. Keyed by what is limited, never by an org: a named exception to org isolation, as
- * ./images-usage.ts is.
+ * next count starts a new one. Keyed by what is limited, such as a claiming server's failed handoffs or one org's
+ * forwarded misses, and owned by no org: a named exception to org isolation, as ./images-usage.ts is.
  */
 import { lt, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';

@@ -123,6 +123,13 @@ export type AlertDeliverer = (deliveryId: string) => void;
 export type TemplateChecker = (template: { orgId: string; manifest: TemplateManifest; html: string }) => Promise<TemplateRuntimeReport>;
 
 /**
+ * Queues the build of submitted template source (M4-14, `submit_template_source`) once its submission is committed:
+ * built in the org's own check container, then registered as `register_template_version` registers it, as the
+ * submitter. Implemented by the API with a Queue. None where submission is off (the public demo).
+ */
+export type TemplateBuildQueue = (job: { orgId: string; submissionId: string }) => Promise<void>;
+
+/**
  * What the connection tools need from the API (apps/api/src/connectors): each provider's OAuth
  * and the CONNECTION_KEY that seals credentials. Tokens never leave it: a tool handles only
  * sealed values, the account's name and the scopes granted.
@@ -242,6 +249,8 @@ export interface ToolServices {
   tables?: TableReader;
   /** The runtime check of an org's template (./templates.ts). */
   templateCheck?: TemplateChecker;
+  /** The build of submitted template source (./templates.ts). */
+  templateBuilds?: TemplateBuildQueue;
   /** Providers' OAuth (./connections.ts). */
   connectors?: Connectors;
   /** The org's own model provider: sealing its key, and testing it (./ai-providers.ts). */
@@ -275,12 +284,13 @@ export interface ToolServices {
 }
 
 /**
- * The default pairing server, from a claiming server. `handoff` asks it to hand `code` here, with the token from the
- * code's QR link when the member came from it: the screen's kind and handoff hash, or why not. `unavailable`: it could
- * not be reached, or answered out of contract.
+ * The default pairing server, from a claiming server, for one org. `handoff` asks it to hand `code` here, with the
+ * token from the code's QR link when the member came from it: the screen's kind and handoff key, or why not.
+ * `org-limited`: the org has asked for too many codes the default server did not have, and was not sent this one.
+ * `unavailable`: it could not be reached, or answered out of contract.
  */
 export interface PairDirectory {
-  handoff(code: string, token?: string): Promise<PairHandoffResponse | 'not-open' | 'token-required' | 'rate-limited' | 'unavailable'>;
+  handoff(code: string, token?: string): Promise<PairHandoffResponse | 'not-open' | 'token-required' | 'rate-limited' | 'org-limited' | 'unavailable'>;
 }
 
 /** The services dispatch uses itself, around the call or after the commit. A tool never needs one. */
@@ -296,6 +306,7 @@ export const SERVICE_WORDS: Record<ServiceName, string> = {
   places: 'a place finder',
   tables: 'a table reader',
   templateCheck: 'the runtime check',
+  templateBuilds: 'template builds',
   connectors: 'the connectors',
   aiProviders: 'the AI providers',
   rateLimit: 'a rate limit',

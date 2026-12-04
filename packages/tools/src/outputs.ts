@@ -426,6 +426,18 @@ export const versionOutput = z.object({
 });
 export type TemplateVersionView = z.infer<typeof versionOutput>;
 
+export const TEMPLATE_SUBMISSION_STATUSES = ['building', 'refused', 'registered'] as const;
+const submissionOutput = z.object({
+  id: z.string(),
+  status: z.enum(TEMPLATE_SUBMISSION_STATUSES),
+  problems: z.array(z.string()).describe('Why it was refused'),
+  templateVersionId: z.string().nullable().describe('The draft version it registered'),
+  cost: z.object({ startMs: z.number(), buildMs: z.number(), checkMs: z.number().nullable() }).nullable().describe('ms: container start, build, check'),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+export type TemplateSubmissionView = z.infer<typeof submissionOutput>;
+
 const templateOutput = z.object({
   id: z.string(),
   owner: z.enum(['base', 'org']).describe("base for the platform's templates, every org's to use; org for the org's own"),
@@ -1108,6 +1120,8 @@ export const outputs = {
   register_template_version: z.object({ template: templateOutput, version: versionOutput, changed: z.boolean() }),
   create_template_upload: z.object({ uploads: uploadTargets.describe('One per file the org does not already hold') }),
   set_template_version_status: z.object({ version: versionOutput, changed: z.boolean() }),
+  submit_template_source: z.object({ submission: submissionOutput }),
+  get_template_submission: z.object({ submission: submissionOutput }),
   list_assets: z.object({ assets: z.array(assetOutput.extend({ usageCount: z.number().describe('How many spots use it') })), next: nextOutput }),
   get_asset: z.object({ asset: assetOutput, spotIds: z.array(z.string()) }),
   start_upload: z.object({

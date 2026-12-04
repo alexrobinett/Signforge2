@@ -5,7 +5,7 @@ import { frameHostScript } from './frame-host-script.ts';
 export default defineConfig(async () => ({
   define: { __SF_FRAME_HOST__: JSON.stringify(await frameHostScript()) },
   test: {
-    include: ['test/check.test.ts', 'test/server.test.ts', 'test/image.test.ts', 'test/sample.test.ts', 'test/slots.test.ts'],
+    include: ['test/build.test.ts', 'test/check.test.ts', 'test/server.test.ts', 'test/image.test.ts', 'test/sample.test.ts', 'test/slots.test.ts'],
     testTimeout: 30_000,
     hookTimeout: 30_000,
   },

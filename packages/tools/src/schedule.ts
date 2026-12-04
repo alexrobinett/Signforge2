@@ -7,7 +7,9 @@
  *
  * A takeover (`start_takeover`) is an entry bounded by two instants, at most a day apart, above
  * every schedule entry: when the winning takeover changes, a screen ends the spot on screen at
- * once, and it ends the takeover on time with the network down.
+ * once, and it ends the takeover on time with the network down. An alert on a screen that does not trust its clock is
+ * the exception: a stale last sync can keep it up past its real end, until the earliest the real time can be passes
+ * `endsAt`.
  *
  * An entry is a draft: screens get it at the next publish, which holds it back until its playlist
  * is published. Each is checked with the contract's `scheduleEntryProblems` before it is stored.

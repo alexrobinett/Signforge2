@@ -309,6 +309,19 @@ describe('playback', () => {
       await clock.until(start + 2 * SECOND);
       expect(shown()).toEqual(['a@m1 200', `t@m1 ${start + SECOND + PREPARE_MS}`]);
     });
+
+    it('one that starts while the next spot loads leaves that spot next in line after it (#801)', async () => {
+      const { clock, playback, run, shown } = setup();
+      // b loads from 7.2 s, 2.8 s before a's end; the takeover starts at 9 s and runs 10 s.
+      playback.adopt(
+        manifest('m1', [spot('a', 10 * SECOND), spot('b', 10 * SECOND), spot('c', 10 * SECOND), spot('t', 10 * SECOND)], {
+          takeover: { from: 9 * SECOND, to: 19 * SECOND },
+        }),
+      );
+      run();
+      await clock.until(35 * SECOND);
+      expect(shown().map((s) => s.split(' ')[0])).toEqual(['a@m1', 't@m1', 'b@m1', 'c@m1']);
+    });
   });
 
   // Owner decision (#200): an alert takeover plays on a clock the screen does not trust, until it is surely over.

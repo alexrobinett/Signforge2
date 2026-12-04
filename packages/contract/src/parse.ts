@@ -10,6 +10,9 @@ import {
   deviceSocketMessageShape,
   pairHandoffRequestShape,
   pairHandoffResponseShape,
+  pairPollRequestShape,
+  pairVouchRequestShape,
+  pairVouchResponseShape,
   pairPollResponseShape,
   pairStartRequestShape,
   pairStartResponseShape,
@@ -22,6 +25,7 @@ import {
   supervisorServerShape,
   syncRequestShape,
   syncResponseShape,
+  templateBuildResultShape,
   templateFitShape,
   templateManifestShape,
   templateRuntimeReportShape,
@@ -39,9 +43,12 @@ export const parseManifest = validManifestShape.read;
 export const parseDataSnapshot = dataSnapshotShape.read;
 export const parsePairStartRequest = pairStartRequestShape.read;
 export const parsePairStartResponse = pairStartResponseShape.read;
+export const parsePairPollRequest = pairPollRequestShape.read;
 export const parsePairPollResponse = pairPollResponseShape.read;
 export const parsePairHandoffRequest = pairHandoffRequestShape.read;
 export const parsePairHandoffResponse = pairHandoffResponseShape.read;
+export const parsePairVouchRequest = pairVouchRequestShape.read;
+export const parsePairVouchResponse = pairVouchResponseShape.read;
 export const parseDeviceCommand = deviceCommandShape.read;
 export const parseSyncRequest = syncRequestShape.read;
 export const parseSyncResponse = syncResponseShape.read;
@@ -50,6 +57,7 @@ export const parseDeviceSocketMessage = deviceSocketMessageShape.read;
 export const parsePreviewHostMessage = previewHostMessageShape.read;
 export const parseTemplateFit = templateFitShape.read;
 export const parseTemplateRuntimeReport = templateRuntimeReportShape.read;
+export const parseTemplateBuildResult = templateBuildResultShape.read;
 export const parsePlayerReleaseManifest = playerReleaseManifestShape.read;
 export const parsePlayerReleaseOffer = playerReleaseOfferShape.read;
 export const parseSupervisorAliveResponse = supervisorAliveResponseShape.read;

@@ -97,6 +97,7 @@ describe('the registry', () => {
       'get_spot',
       'get_spot_preview',
       'get_template',
+      'get_template_submission',
       'import_screen_labels',
       'keep_playlist_draft',
       'keep_spot_draft',
@@ -152,6 +153,7 @@ describe('the registry', () => {
       'start_connection',
       'start_takeover',
       'start_upload',
+      'submit_template_source',
       'takeover',
       'test_ai_provider',
       'test_alert_channel',
@@ -178,6 +180,7 @@ describe('the registry', () => {
       'save_spot',
       'start_takeover',
       'start_upload',
+      'submit_template_source',
     ]);
     for (const t of TOOLS.filter((t) => t.name.startsWith('create_'))) expect(t.idempotent, t.name).toBe(true);
     for (const name of keyed) {
@@ -290,6 +293,7 @@ describe('roles and scopes', () => {
       'get_spot',
       'get_spot_preview',
       'get_template',
+      'get_template_submission',
       'list_agent_grants',
       'list_alert_deliveries',
       'list_assets',

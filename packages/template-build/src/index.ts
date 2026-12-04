@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { build } from 'esbuild';
+import { build, type Plugin } from 'esbuild';
 import {
   brandColourWarnings,
   checkTemplateBundle,
@@ -30,8 +30,11 @@ export interface BuiltTemplate {
   problems: string[];
 }
 
-/** Bundle a template directory into a single HTML file with its script, styles and fonts inlined. */
-export async function buildTemplate(dir: string): Promise<BuiltTemplate> {
+/**
+ * Bundle a template directory into a single HTML file with its script, styles and fonts inlined. `plugins` see every
+ * import of both builds: the check container's build of submitted source refuses all but the allowed ones with one.
+ */
+export async function buildTemplate(dir: string, options: { plugins?: Plugin[] } = {}): Promise<BuiltTemplate> {
   const authored: TemplateManifest = JSON.parse(readFileSync(join(dir, 'template.json'), 'utf8'));
   // The bundle embeds this build's SDK, so it speaks this protocol for as long as it exists.
   const written: TemplateManifest = { ...authored, protocol: PROTOCOL_VERSION };
@@ -42,7 +45,7 @@ export async function buildTemplate(dir: string): Promise<BuiltTemplate> {
   const manifest = read.ok ? read.value : written;
   const problems: string[] = [];
 
-  const common = { bundle: true, minify: true, write: false, target: 'chrome120', logLevel: 'silent' } as const;
+  const common = { bundle: true, minify: true, write: false, target: 'chrome120', logLevel: 'silent', plugins: options.plugins } as const;
   const js = await build({ ...common, entryPoints: [join(dir, 'main.ts')], format: 'iife' });
   const css = await build({
     ...common,

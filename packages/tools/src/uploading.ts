@@ -41,7 +41,7 @@ const startUpload = defineTool({
 const finalizeUpload = defineTool({
   name: 'finalize_upload',
   description:
-    "Finish an upload started with start_upload, once every file is PUT. A video: pass uploadId and each part's ETag (neither when start_upload returned upload: null). The server re-hashes what landed and checks it against what was claimed: an image's type, size and pixel size against its screen box, a video's MP4 header against the video spec. If all pass, the asset becomes verified and usable. If any fails, its files are deleted, the asset is marked rejected, and the call is refused with each problem (a video's with how to export one that passes); upload it again as a new asset. A file not uploaded yet, or parts R2 cannot complete, are refused without changing anything, so PUT them and retry. Finalizing a verified asset changes nothing. Returns { asset, changed }.",
+    "Finish an upload started with start_upload, once every file is PUT. A video: pass uploadId and each part's ETag (neither when start_upload returned upload: null). The server checks what landed; describe(asset) says how. Returns { asset, changed }.",
   scope: 'content:draft',
   minRole: 'editor',
   mutates: true,

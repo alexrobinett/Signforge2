@@ -40,6 +40,8 @@ import { Route as AppSettingsNotificationsRouteImport } from './routes/_app/sett
 import { Route as AppSettingsScreensRouteImport } from './routes/_app/settings/screens'
 import { Route as AppSpotsIndexRouteImport } from './routes/_app/spots/index'
 import { Route as AppSpotsSpotIdRouteImport } from './routes/_app/spots/$spotId'
+import { Route as AppTemplatesIndexRouteImport } from './routes/_app/templates/index'
+import { Route as AppTemplatesVersionIdRouteImport } from './routes/_app/templates/$versionId'
 import { Route as V1DeviceSplatRouteImport } from './routes/v1/device/$'
 import { Route as V1IngestSplatRouteImport } from './routes/v1/ingest/$'
 import { Route as AppSettingsApiIndexRouteImport } from './routes/_app/settings/api/index'
@@ -204,6 +206,16 @@ const AppSpotsSpotIdRoute = AppSpotsSpotIdRouteImport.update({
   path: '/spots/$spotId',
   getParentRoute: () => AppRoute,
 } as any)
+const AppTemplatesIndexRoute = AppTemplatesIndexRouteImport.update({
+  id: '/templates/',
+  path: '/templates/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTemplatesVersionIdRoute = AppTemplatesVersionIdRouteImport.update({
+  id: '/templates/$versionId',
+  path: '/templates/$versionId',
+  getParentRoute: () => AppRoute,
+} as any)
 const V1DeviceSplatRoute = V1DeviceSplatRouteImport.update({
   id: '/v1/device/$',
   path: '/v1/device/$',
@@ -263,6 +275,7 @@ export interface FileRoutesByFullPath {
   '/settings/notifications': typeof AppSettingsNotificationsRoute
   '/settings/screens': typeof AppSettingsScreensRoute
   '/spots/$spotId': typeof AppSpotsSpotIdRoute
+  '/templates/$versionId': typeof AppTemplatesVersionIdRoute
   '/v1/device/$': typeof V1DeviceSplatRoute
   '/v1/ingest/$': typeof V1IngestSplatRoute
   '/brand-kits/': typeof AppBrandKitsIndexRoute
@@ -270,6 +283,7 @@ export interface FileRoutesByFullPath {
   '/screens/': typeof AppScreensIndexRoute
   '/settings/': typeof AppSettingsIndexRoute
   '/spots/': typeof AppSpotsIndexRoute
+  '/templates/': typeof AppTemplatesIndexRoute
   '/settings/api/$grantId': typeof AppSettingsApiGrantIdRoute
   '/settings/brand-kits/$kitId': typeof AppSettingsBrandKitsKitIdRoute
   '/settings/api/': typeof AppSettingsApiIndexRoute
@@ -300,6 +314,7 @@ export interface FileRoutesByTo {
   '/settings/notifications': typeof AppSettingsNotificationsRoute
   '/settings/screens': typeof AppSettingsScreensRoute
   '/spots/$spotId': typeof AppSpotsSpotIdRoute
+  '/templates/$versionId': typeof AppTemplatesVersionIdRoute
   '/v1/device/$': typeof V1DeviceSplatRoute
   '/v1/ingest/$': typeof V1IngestSplatRoute
   '/brand-kits': typeof AppBrandKitsIndexRoute
@@ -307,6 +322,7 @@ export interface FileRoutesByTo {
   '/screens': typeof AppScreensIndexRoute
   '/settings': typeof AppSettingsIndexRoute
   '/spots': typeof AppSpotsIndexRoute
+  '/templates': typeof AppTemplatesIndexRoute
   '/settings/api/$grantId': typeof AppSettingsApiGrantIdRoute
   '/settings/brand-kits/$kitId': typeof AppSettingsBrandKitsKitIdRoute
   '/settings/api': typeof AppSettingsApiIndexRoute
@@ -340,6 +356,7 @@ export interface FileRoutesById {
   '/_app/settings/notifications': typeof AppSettingsNotificationsRoute
   '/_app/settings/screens': typeof AppSettingsScreensRoute
   '/_app/spots/$spotId': typeof AppSpotsSpotIdRoute
+  '/_app/templates/$versionId': typeof AppTemplatesVersionIdRoute
   '/v1/device/$': typeof V1DeviceSplatRoute
   '/v1/ingest/$': typeof V1IngestSplatRoute
   '/_app/brand-kits/': typeof AppBrandKitsIndexRoute
@@ -347,6 +364,7 @@ export interface FileRoutesById {
   '/_app/screens/': typeof AppScreensIndexRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
   '/_app/spots/': typeof AppSpotsIndexRoute
+  '/_app/templates/': typeof AppTemplatesIndexRoute
   '/_app/settings/api/$grantId': typeof AppSettingsApiGrantIdRoute
   '/_app/settings_/brand-kits/$kitId': typeof AppSettingsBrandKitsKitIdRoute
   '/_app/settings/api/': typeof AppSettingsApiIndexRoute
@@ -380,6 +398,7 @@ export interface FileRouteTypes {
     | '/settings/notifications'
     | '/settings/screens'
     | '/spots/$spotId'
+    | '/templates/$versionId'
     | '/v1/device/$'
     | '/v1/ingest/$'
     | '/brand-kits/'
@@ -387,6 +406,7 @@ export interface FileRouteTypes {
     | '/screens/'
     | '/settings/'
     | '/spots/'
+    | '/templates/'
     | '/settings/api/$grantId'
     | '/settings/brand-kits/$kitId'
     | '/settings/api/'
@@ -417,6 +437,7 @@ export interface FileRouteTypes {
     | '/settings/notifications'
     | '/settings/screens'
     | '/spots/$spotId'
+    | '/templates/$versionId'
     | '/v1/device/$'
     | '/v1/ingest/$'
     | '/brand-kits'
@@ -424,6 +445,7 @@ export interface FileRouteTypes {
     | '/screens'
     | '/settings'
     | '/spots'
+    | '/templates'
     | '/settings/api/$grantId'
     | '/settings/brand-kits/$kitId'
     | '/settings/api'
@@ -456,6 +478,7 @@ export interface FileRouteTypes {
     | '/_app/settings/notifications'
     | '/_app/settings/screens'
     | '/_app/spots/$spotId'
+    | '/_app/templates/$versionId'
     | '/v1/device/$'
     | '/v1/ingest/$'
     | '/_app/brand-kits/'
@@ -463,6 +486,7 @@ export interface FileRouteTypes {
     | '/_app/screens/'
     | '/_app/settings/'
     | '/_app/spots/'
+    | '/_app/templates/'
     | '/_app/settings/api/$grantId'
     | '/_app/settings_/brand-kits/$kitId'
     | '/_app/settings/api/'
@@ -700,6 +724,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSpotsSpotIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/templates/': {
+      id: '/_app/templates/'
+      path: '/templates'
+      fullPath: '/templates/'
+      preLoaderRoute: typeof AppTemplatesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/templates/$versionId': {
+      id: '/_app/templates/$versionId'
+      path: '/templates/$versionId'
+      fullPath: '/templates/$versionId'
+      preLoaderRoute: typeof AppTemplatesVersionIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/v1/device/$': {
       id: '/v1/device/$'
       path: '/v1/device/$'
@@ -786,10 +824,12 @@ interface AppRouteChildren {
   AppPlaylistsPlaylistIdRoute: typeof AppPlaylistsPlaylistIdRoute
   AppScreensScreenIdRoute: typeof AppScreensScreenIdRoute
   AppSpotsSpotIdRoute: typeof AppSpotsSpotIdRoute
+  AppTemplatesVersionIdRoute: typeof AppTemplatesVersionIdRoute
   AppBrandKitsIndexRoute: typeof AppBrandKitsIndexRoute
   AppPlaylistsIndexRoute: typeof AppPlaylistsIndexRoute
   AppScreensIndexRoute: typeof AppScreensIndexRoute
   AppSpotsIndexRoute: typeof AppSpotsIndexRoute
+  AppTemplatesIndexRoute: typeof AppTemplatesIndexRoute
   AppSettingsBrandKitsKitIdRoute: typeof AppSettingsBrandKitsKitIdRoute
   AppSettingsBrandKitsIndexRoute: typeof AppSettingsBrandKitsIndexRoute
 }
@@ -809,10 +849,12 @@ const AppRouteChildren: AppRouteChildren = {
   AppPlaylistsPlaylistIdRoute: AppPlaylistsPlaylistIdRoute,
   AppScreensScreenIdRoute: AppScreensScreenIdRoute,
   AppSpotsSpotIdRoute: AppSpotsSpotIdRoute,
+  AppTemplatesVersionIdRoute: AppTemplatesVersionIdRoute,
   AppBrandKitsIndexRoute: AppBrandKitsIndexRoute,
   AppPlaylistsIndexRoute: AppPlaylistsIndexRoute,
   AppScreensIndexRoute: AppScreensIndexRoute,
   AppSpotsIndexRoute: AppSpotsIndexRoute,
+  AppTemplatesIndexRoute: AppTemplatesIndexRoute,
   AppSettingsBrandKitsKitIdRoute: AppSettingsBrandKitsKitIdRoute,
   AppSettingsBrandKitsIndexRoute: AppSettingsBrandKitsIndexRoute,
 }

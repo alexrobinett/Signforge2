@@ -554,15 +554,18 @@ export const pairingCodes = sqliteTable(
     collectedCredentialId: text('collected_credential_id'),
     collectedAt: integer('collected_at'),
     /**
-     * Pairing through this server as the default pairing server (docs/proposals/screen-server.md). The hash of the
-     * screen's handoff secret, from its start: without it the code pairs only here. The hash of the token in the code's
-     * pair URL, which a handoff can show once typed codes are past their failure budget. The device API base of the
-     * server the code was handed to, and when.
+     * Pairing through this server as the default pairing server (docs/proposals/screen-server.md). The screen's
+     * handoff key, from its start: without it the code pairs only here. The hash of the token in the code's pair URL,
+     * which a handoff can show once typed codes are past their failure budget. The device API base of the server the
+     * code was handed to, when, and whether that handoff showed the token.
      */
+    handoffKey: text('handoff_key'),
+    /** Unused since #797, which replaced it with `handoffKey`. Kept while a Worker that writes it may still run; a later migration drops it. */
     handoffHash: text('handoff_hash'),
     handoffTokenHash: text('handoff_token_hash'),
     handedOffApi: text('handed_off_api'),
     handedOffAt: integer('handed_off_at'),
+    handedOffWithToken: integer('handed_off_with_token', { mode: 'boolean' }),
     createdAt: created(),
   },
   (t) => [
@@ -669,6 +672,42 @@ export const templateVersions = sqliteTable(
     uniqueIndex('template_versions_base_version_uq').on(t.templateId, t.version).where(sql`${t.orgId} IS NULL`),
     // Enforced for org rows; SQLite skips a composite key containing a null, so base rows are not.
     foreignKey({ columns: [t.orgId, t.templateId], foreignColumns: [templates.orgId, templates.id] }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * Template source sent to be built (M4-14, `submit_template_source`): building until the org's check container has built
+ * it and `register_template_version` has registered it or refused it, then registered (with the version) or refused
+ * (with each problem). Its sources are dropped once it is settled; a registered version keeps its own in R2.
+ */
+export const templateSubmissions = sqliteTable(
+  'template_submissions',
+  {
+    id: text('id').primaryKey(),
+    orgId: orgId(),
+    /** Who sent it: a user id, or an agent grant id with its OAuth client. The registration runs as them. */
+    actorKind: text('actor_kind', { enum: ['user', 'agent'] }).notNull(),
+    actorId: text('actor_id').notNull(),
+    clientId: text('client_id'),
+    /** The contract's `TEMPLATE_SOURCE` files, file name to text; null once settled. */
+    sourcesJson: text('sources_json'),
+    status: text('status', { enum: ['building', 'refused', 'registered'] })
+      .notNull()
+      .default('building'),
+    /** Why it was refused, each a sentence. */
+    problemsJson: text('problems_json'),
+    templateVersionId: text('template_version_id'),
+    /** What it cost, in ms: the container's start, the build and the runtime check (null when it was not checked). */
+    costJson: text('cost_json'),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [
+    uniqueIndex('template_submissions_org_id_uq').on(t.orgId, t.id),
+    // The day's count, for the daily cap.
+    index('template_submissions_org_created_idx').on(t.orgId, t.createdAt),
+    // The sweep of those still building past their time (../template-submissions.ts), every five minutes.
+    index('template_submissions_building_idx').on(t.createdAt).where(sql`status = 'building'`),
   ],
 );
 

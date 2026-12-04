@@ -162,6 +162,8 @@ export interface SeededOrg {
   grantee: string;
   /** A pending request by the agent grant to publish the template spot at its version (M4-09). */
   publishRequest: string;
+  /** Template source the agent grant sent to be built, still building (M4-14). */
+  templateSubmission: string;
 }
 
 /**
@@ -188,6 +190,8 @@ export const ORG_ROW_IDS: Record<string, (o: SeededOrg) => string> = {
   // An agent grant (M4-07's tools): `grantId`.
   grant: (o) => o.agentGrant,
   publishRequest: (o) => o.publishRequest,
+  // `submissionId` (M4-14's get_template_submission).
+  submission: (o) => o.templateSubmission,
   member: (o) => `${o.orgId}-member`,
   invitation: (o) => `${o.orgId}-invitation`,
 };
@@ -412,6 +416,13 @@ export async function seedOrg(db: D1Database, orgId: string, baseTemplateVersion
     10,
   );
   await o.commit(publishRequest.writes);
+  const templateSubmission = o.templateSubmissions.stage.insert({
+    actorKind: 'agent',
+    actorId: agentGrant.row.id,
+    clientId: agentGrant.row.clientId,
+    sourcesJson: '{}',
+  });
+  await o.commit(templateSubmission.writes);
 
   return {
     orgId,
@@ -433,6 +444,7 @@ export async function seedOrg(db: D1Database, orgId: string, baseTemplateVersion
     agentGrant: agentGrant.row.id,
     grantee,
     publishRequest: publishRequest.row.id,
+    templateSubmission: templateSubmission.row.id,
     connection: connection.id,
     auditEntry: auditEntry.id,
     brandKit: kit.id,

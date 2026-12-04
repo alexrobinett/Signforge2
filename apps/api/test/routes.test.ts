@@ -41,7 +41,8 @@ const WRITERS: Record<string, string> = {
   'POST /v1/device/pair/poll':
     "an unpaired screen collecting its credential: once a member's audited claim_screen bound the code, its first screen_credentials row (packages/db/src/pairing.ts)",
   'POST /v1/device/pair/handoff':
-    "another server claiming a code this one gave out (#762): marks the code's pairing_codes row handed off, and counts a failure in limit_counts (not audited: no actor here; the claim is audited on the claiming server)",
+    "another server claiming a code this one gave out (#762): marks the code's pairing_codes row handed off, and counts failures in limit_counts (not audited: no actor here; the claim is audited on the claiming server)",
+  'POST /v1/device/pair/vouch': "the default pairing server asking whether this server sent a handoff (#797): a POST that writes nothing, an HMAC's answer",
   'POST /mcp':
     "agents (M4-06): each tool call through the dispatcher as the grant's member, the agent as the actor (mcp.test.ts checks the audit row); and the grant's last use, at most once an hour, not audited (bookkeeping, as M4-04 has it)",
   'DELETE /mcp': 'answers 405: no sessions to end',
@@ -124,6 +125,7 @@ describe('requests', () => {
   let baseVersion: string;
   let grantId: string;
   let publishRequestId: string;
+  let submissionId: string;
   let orgId: string;
 
   beforeAll(async () => {
@@ -165,6 +167,10 @@ describe('requests', () => {
     );
     await testScope(env.DB, org.id).commit(asked.writes);
     publishRequestId = asked.row.id;
+    // get_template_submission's: the agent's template source, still building.
+    const submitted = testScope(env.DB, org.id).templateSubmissions.stage.insert({ actorKind: 'agent', actorId: grantId, sourcesJson: '{}' });
+    await testScope(env.DB, org.id).commit(submitted.writes);
+    submissionId = submitted.row.id;
     // The same session, on a D1 binding that records writes.
     owner = new Client(t, setup.ip, { ...env, DB: recordingD1(env.DB, writes) });
     for (const [k, v] of setup.jar) owner.jar.set(k, v);
@@ -211,6 +217,7 @@ describe('requests', () => {
         playlistId,
         grantId,
         publishRequestId,
+        submissionId,
       };
       const input = Object.fromEntries(Object.entries(example).map(([k, v]) => [k, orgIds[k] ?? v]));
       const res = await owner.tool(tool.name, input);
