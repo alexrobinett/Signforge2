@@ -284,12 +284,13 @@ export interface ToolServices {
 }
 
 /**
- * The default pairing server, from a claiming server. `handoff` asks it to hand `code` here, with the token from the
- * code's QR link when the member came from it: the screen's kind and handoff hash, or why not. `unavailable`: it could
- * not be reached, or answered out of contract.
+ * The default pairing server, from a claiming server, for one org. `handoff` asks it to hand `code` here, with the
+ * token from the code's QR link when the member came from it: the screen's kind and handoff key, or why not.
+ * `org-limited`: the org has asked for too many codes the default server did not have, and was not sent this one.
+ * `unavailable`: it could not be reached, or answered out of contract.
  */
 export interface PairDirectory {
-  handoff(code: string, token?: string): Promise<PairHandoffResponse | 'not-open' | 'token-required' | 'rate-limited' | 'unavailable'>;
+  handoff(code: string, token?: string): Promise<PairHandoffResponse | 'not-open' | 'token-required' | 'rate-limited' | 'org-limited' | 'unavailable'>;
 }
 
 /** The services dispatch uses itself, around the call or after the commit. A tool never needs one. */

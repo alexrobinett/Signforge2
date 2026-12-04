@@ -41,7 +41,8 @@ const WRITERS: Record<string, string> = {
   'POST /v1/device/pair/poll':
     "an unpaired screen collecting its credential: once a member's audited claim_screen bound the code, its first screen_credentials row (packages/db/src/pairing.ts)",
   'POST /v1/device/pair/handoff':
-    "another server claiming a code this one gave out (#762): marks the code's pairing_codes row handed off, and counts a failure in limit_counts (not audited: no actor here; the claim is audited on the claiming server)",
+    "another server claiming a code this one gave out (#762): marks the code's pairing_codes row handed off, and counts failures in limit_counts (not audited: no actor here; the claim is audited on the claiming server)",
+  'POST /v1/device/pair/vouch': "the default pairing server asking whether this server sent a handoff (#797): a POST that writes nothing, an HMAC's answer",
   'POST /mcp':
     "agents (M4-06): each tool call through the dispatcher as the grant's member, the agent as the actor (mcp.test.ts checks the audit row); and the grant's last use, at most once an hour, not audited (bookkeeping, as M4-04 has it)",
   'DELETE /mcp': 'answers 405: no sessions to end',

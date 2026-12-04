@@ -39,6 +39,9 @@ import {
   SCREEN_KINDS,
   SUPERVISOR_SERVER_SOURCES,
   DEVICE_API_BASE,
+  HANDOFF_KEY,
+  HANDOFF_SIGNATURE,
+  PAIR_VOUCH_VALUE,
   PAIRING_CODE_ALPHABET,
   PAIRING_CODE_LENGTH,
   RELEASE_PUBLIC_KEY,
@@ -67,9 +70,12 @@ import {
   type PlayCount,
   type PairStartResponse,
   type PairStartRequest,
+  type PairPollRequest,
   type PairPollResponse,
   type PairHandoffRequest,
   type PairHandoffResponse,
+  type PairVouchRequest,
+  type PairVouchResponse,
   type SupervisorServer,
   type SupervisorCredential,
   type DisplayStatus,
@@ -1394,13 +1400,14 @@ export const validateDataSnapshot = (s: unknown) => problemsOf(dataSnapshotShape
 
 /** `POST /v1/device/pair/start`, as the server receives it. */
 const isScreenKind = is((v): v is ScreenKind => SCREEN_KINDS.some((k) => k === v), `kind must be one of ${SCREEN_KINDS.join(', ')}`);
-const isHandoffHash = is(isSha256, 'handoffHash must be a lowercase hex SHA-256');
+const isHandoffKey = is((v): v is string => typeof v === 'string' && HANDOFF_KEY.test(v), 'handoffKey must be a P-256 public key, raw, in base64url');
+const vouchValue = (name: string) => is((v): v is string => typeof v === 'string' && PAIR_VOUCH_VALUE.test(v), `${name} must be 43 base64url characters`);
 const isDeviceApiBase = (v: unknown): v is string => typeof v === 'string' && DEVICE_API_BASE.test(v);
 const PAIRING_CODE = new RegExp(`^[${PAIRING_CODE_ALPHABET}]{${PAIRING_CODE_LENGTH}}$`);
 const isReleaseKey = (v: unknown): v is string => typeof v === 'string' && RELEASE_PUBLIC_KEY.test(v);
 const RELEASE_KEY_PROBLEM = 'releaseKey must be an Ed25519 public key as base64 SPKI DER, 60 characters';
 
-export const pairStartRequestShape = object({ kind: optional(isScreenKind), handoffHash: optional(isHandoffHash) }, 'request is not an object');
+export const pairStartRequestShape = object({ kind: optional(isScreenKind), handoffKey: optional(isHandoffKey) }, 'request is not an object');
 assertSame<Same<Infer<typeof pairStartRequestShape>, PairStartRequest>>();
 export const validatePairStartRequest = (r: unknown) => problemsOf(pairStartRequestShape, r);
 
@@ -1417,12 +1424,30 @@ export const pairStartResponseShape = object(
 assertSame<Same<Infer<typeof pairStartResponseShape>, PairStartResponse>>();
 export const validatePairStartResponse = (r: unknown) => problemsOf(pairStartResponseShape, r);
 
+/** `POST /v1/device/pair/poll`, as the server receives it: a poll token, or a handed-off screen's key and signature. */
+export const pairPollRequestShape = custom<PairPollRequest>((r) => {
+  if (!isObj(r)) return refused(['request is not an object']);
+  if (own(r, 'handoffKey') === undefined)
+    return isStr(r.pollToken) && /^[A-Za-z0-9_-]{43}$/.test(r.pollToken)
+      ? accepted({ pollToken: r.pollToken })
+      : refused(['send { pollToken } from pair/start, or { code, handoffKey, signature } once handed off']);
+  if (!isStr(r.code) || !PAIRING_CODE.test(r.code)) return refused([`code must be ${PAIRING_CODE_LENGTH} of ${PAIRING_CODE_ALPHABET}`]);
+  if (!isStr(r.handoffKey) || !HANDOFF_KEY.test(r.handoffKey)) return refused(['handoffKey must be a P-256 public key, raw, in base64url']);
+  if (!isStr(r.signature) || !HANDOFF_SIGNATURE.test(r.signature)) return refused(['signature must be a P-256 signature in base64url, 86 characters']);
+  return accepted({ code: r.code, handoffKey: r.handoffKey, signature: r.signature });
+});
+export const validatePairPollRequest = (r: unknown) => problemsOf(pairPollRequestShape, r);
+
 /** `POST /v1/device/pair/poll`, as the screen receives it. */
 export const pairPollResponseShape = custom<PairPollResponse>((r) => {
   if (!isObj(r)) return refused(['response is not an object']);
   if (r.status === 'waiting' || r.status === 'expired') return accepted({ status: r.status });
-  if (r.status === 'handed-off')
-    return isDeviceApiBase(r.api) ? accepted({ status: 'handed-off', api: r.api }) : refused(['api must be an https device API base']);
+  if (r.status === 'handed-off') {
+    if (!isDeviceApiBase(r.api)) return refused(['api must be an https device API base']);
+    return typeof r.withToken === 'boolean'
+      ? accepted({ status: 'handed-off', api: r.api, withToken: r.withToken })
+      : refused(['withToken must be true or false']);
+  }
   if (r.status !== 'paired') return refused(['status must be waiting, expired, paired or handed-off']);
   if (!isIdValue(r.screenId)) return refused(['screenId is not a valid id']);
   if (!isStr(r.credential) || !r.credential.startsWith(`sfd_${r.screenId}.`) || r.credential.length <= `sfd_${r.screenId}.`.length)
@@ -1440,6 +1465,7 @@ export const pairHandoffRequestShape = object(
     code: is((v): v is string => typeof v === 'string' && PAIRING_CODE.test(v), `code must be ${PAIRING_CODE_LENGTH} of ${PAIRING_CODE_ALPHABET}`),
     api: is(isDeviceApiBase, 'api must be an https device API base'),
     token: optional(is((v): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{22}$/.test(v), 'token must be the 22 characters in the pairUrl')),
+    proof: vouchValue('proof'),
   },
   'request is not an object',
 );
@@ -1447,9 +1473,27 @@ assertSame<Same<Infer<typeof pairHandoffRequestShape>, PairHandoffRequest>>();
 export const validatePairHandoffRequest = (r: unknown) => problemsOf(pairHandoffRequestShape, r);
 
 /** `POST /v1/device/pair/handoff`, as the claiming server receives it. */
-export const pairHandoffResponseShape = object({ kind: isScreenKind, handoffHash: isHandoffHash }, 'response is not an object');
+export const pairHandoffResponseShape = object({ kind: isScreenKind, handoffKey: isHandoffKey }, 'response is not an object');
 assertSame<Same<Infer<typeof pairHandoffResponseShape>, PairHandoffResponse>>();
 export const validatePairHandoffResponse = (r: unknown) => problemsOf(pairHandoffResponseShape, r);
+
+/** `POST /v1/device/pair/vouch`, as the claiming server receives it. */
+export const pairVouchRequestShape = object(
+  {
+    directory: is(isDeviceApiBase, 'directory must be an https device API base'),
+    code: is((v): v is string => typeof v === 'string' && PAIRING_CODE.test(v), `code must be ${PAIRING_CODE_LENGTH} of ${PAIRING_CODE_ALPHABET}`),
+    proof: vouchValue('proof'),
+    nonce: vouchValue('nonce'),
+  },
+  'request is not an object',
+);
+assertSame<Same<Infer<typeof pairVouchRequestShape>, PairVouchRequest>>();
+export const validatePairVouchRequest = (r: unknown) => problemsOf(pairVouchRequestShape, r);
+
+/** `POST /v1/device/pair/vouch`, as the default pairing server receives it. */
+export const pairVouchResponseShape = object({ answer: vouchValue('answer') }, 'response is not an object');
+assertSame<Same<Infer<typeof pairVouchResponseShape>, PairVouchResponse>>();
+export const validatePairVouchResponse = (r: unknown) => problemsOf(pairVouchResponseShape, r);
 
 const displayOverrideShape = object(
   {
