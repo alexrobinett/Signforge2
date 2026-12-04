@@ -1,0 +1,113 @@
+file	bytes	est_tokens	reaches_agent	inbound_md_refs	normative_sentences	dead_refs
+spike/pi-perf/RESULTS.md	235445	58861	pointer hop 2	16	95	components/viz/service/frame_sinks/compositor_frame_sink_support.cc /proc/uptime docs/how_cc_works.md /display/off src/main.ts src/playback.ts data/menu-table.json /ab/B /sys/kernel/debug/dri/1/HDMI-A-1/edid_override @signforge/media-check
+docs/backend-plan.md	151898	37975	pointer hop 2	24	189	@signforge/compiler/selector @signforge/compiler/draft pair/start pair/handoff pair/vouch pair/poll /v1/player-releases test/releases.test.ts /v1/device @signforge/feeds src/bound.ts test/feed-images.test.ts src/agent/provider.ts /oauth2/authorize /v2/merchants/me /oauth2/revoke /v2/catalog/search /v2/inventory/counts/batch-retrieve /api/session /v1/device/blobs test/blobs.test.ts @better-auth/oauth-provider @better-auth/cimd /oauth2/consent /oauth2/update-consent client/rotate-secret /.well-known/oauth-protected-resource/mcp /api/auth/oauth2/revoke @modelcontextprotocol/server tools/list tools/call /.well-known/oauth-protected-resource /.well-known/oauth-authorization-server/api/auth /api/auth /settings/api
+packages/tools/README.md	130919	32730	pointer hop 3	19	167	/api/tools tools/list tools/call @signforge/compiler/selector @signforge/compiler/draft text/html application/json @signforge/compiler/versions @signforge/media @signforge/media-check video/mp4 src/storage.ts @signforge/feeds @signforge/db @signforge/compiler/weather @signforge/tools/inputs @signforge/tools/outputs test/agent-security.test.ts
+docs/template-spec.md	98421	24605	pointer hop 1	16	118	@signforge/template-sdk test/browser.test.ts @signforge/compiler/draft @signforge/template-test @signforge/template-sdk/fit-report @signforge/template-sdk/rows @signforge/contract/row-asset @signforge/template-sdk/contrast @signforge/template-sdk/backdrop @signforge/template-sdk/qr @signforge/template-sdk/wall-time @signforge/template-looks km/h @signforge/feeds 27/11/2026 text/javascript @signforge/contract/frame @signforge/contract/sample
+docs/architecture.md	98348	24587	pointer hop 1	23	133	dist/package.json test/image.test.ts @signforge/template-sdk @signforge/contract/frame src/store.ts src/source.ts src/preview.ts @signforge/compiler/draft src/playback.ts src/main.ts src/slot.ts src/bundles.ts src/pairing.ts src/browser-credential.ts src/sync-interval.ts src/socket.ts src/plays.ts src/clock.ts text/javascript text/ecmascript /etc/signage/server test/planted.ts tools/list
+apps/cms/README.md	72188	18047	pointer hop 1	13	70	/api/... dist/player @signforge/tools/inputs @signforge/tools/outputs @signforge/media apps/api/.dev.vars /v1/models @axe-core/playwright ui/toggle-group.tsx @signforge/feeds routes/sign-in.tsx state/ui.ts components/editor.tsx state/settings.ts lib/live.ts state/versioned-draft.ts state/brand-kits.ts @typescript/typescript6 zustand/vanilla dist/server/wrangler.json
+docs/research/motion-graphics-trends.md	59154	14789	unreferenced from root	0	57	src/easings.yml
+docs/research/less-slop.md	54498	13625	unreferenced from root	0	61	t3/cms-react-lint @typescript/typescript6 suppressions/unused apps/cms/src/lib/theme.tsx contract/src/validate.ts node_modules/@biomejs/biome/configuration_schema.json db/src/scoped.ts player/src/main.ts player/src/credential.ts contract/src/index.ts src/index.ts @signforge/player-core @fontsource-variable/inter ./migrations cli/src/push.ts cli/src/template-push.ts db/src/schema.ts tools/src/assets.ts packages/db/src/schema @eslint-community/eslint-plugin-eslint-comments eslint-comments/require-description tools/src/publishing.ts @eslint/js slop/no-trivial-functions slop/no-trivial-type-aliases reports/stryker-incremental.json @cloudflare/vitest-plugin contract/src/validate.test.ts @vitejs/plugin-react zustand/esm/react.mjs zustand/react/shallow nursery/noUnsafeTypeAssertion
+docs/research/cms-ux-audit.md	53093	13273	unreferenced from root	0	33	components/ui/toggle-group.tsx components/ui/select.tsx ui/select.tsx routes/_app/screens/index.tsx routes/_app/audit.tsx components/spots/table-source.tsx components/screens/pair-screen-form.tsx routes/_app/settings/members.tsx settings/general.tsx components/spots/field-form.tsx components/screens/rule-builder.tsx routes/connect.tsx settings/notifications.tsx settings/ai.tsx spots/source-section.tsx spots/source-parts.tsx spots/player-stage.tsx schedule/playlist-field.tsx schedule/first-default-note.tsx brand/kit-fields.tsx lib/field-words.ts ui/badge spots/field-form.tsx e2e/helpers.ts test/tokens.test.ts ui/input.tsx mm/dd/yyyy routes/_app/settings/general.tsx components/editor.tsx components/spots/new-spot-dialog.tsx components/route-error.tsx ring-ring/50
+docs/ci.md	52293	13073	pointer hop 2	8	87	@signforge/api @signforge/examples @signforge/template-sdk @signforge/template-alert test/node/boundary.test.ts @signforge/db @signforge/db/testing examples/stress/media .turbo/cache browser/templates.test.ts @cloudflare/vitest-plugin e2e/helpers.ts @tanstack/oracles @signforge/contract @signforge/feeds @signforge/media-check @typescript/native-preview packages/player/browser/templates.test.ts apps/template-check/dist apps/api/dist/worker apps/cms/dist /v1/player-releases dist/player /usr/lib/signforge
+docs/research/motion-signage.md	50382	12596	unreferenced from root	0	41	
+docs/research/cms-data-layer.md	47542	11886	pointer hop 3	2	36	src/server/shell.functions.ts src/server/api.server.ts src/lib/orgs.ts src/server/screens.functions.ts src/lib/tools.ts src/lib/live.ts t3/cms-react-lint @tanstack/react-router-ssr-query @tanstack/react-query @tanstack/query-core src/router.tsx @tanstack/react-router-with-db @tanstack/db @tanstack/react-db @tanstack/query-db-collection @tanstack/offline-transactions @tanstack/db-ivm @tanstack/pacer-lite @standard-schema/spec @rocicorp/zero @electric-sql/client @livestore/sync-cf @tanstack/electric-db-collection @livestore/livestore docs/tickets/M3-11
+docs/research/motion-research.md	42567	10642	unreferenced from root	0	58	
+docs/research/cms-ux.md	41547	10387	pointer hop 3	10	53	
+docs/proposals/cms-agent.md	40934	10234	pointer hop 2	1	70	@tanstack/ai @tanstack/ai-anthropic @tanstack/ai-openai src/data/fetch.ts /api/agent/inline /api/agent/inline/keep /api/agent/chat application/json
+packages/db/README.md	30298	7575	pointer hop 3	10	43	@signforge/db @signforge/db/testing src/settings.ts
+docs/research/motion-canvas.md	30135	7534	unreferenced from root	0	35	origin/master
+device/bootc/README.md	26865	6716	pointer hop 2	10	28	usr/lib/dracut/dracut.conf.d/50-signforge.conf /var/home/kiosk usr/lib/tmpfiles.d/signforge-kiosk.conf /etc/signage/config.env /dev/cec0 players/0 dist/player /etc/systemd/system/bootc-fetch-apply-updates.timer.d/20-window.conf /etc/greenboot/greenboot.conf /var/lib/signforge/proven-deployments /etc/ostree/auth.json device/bootc/output/bootiso/install.iso /etc/hostname EFI/BOOT/BOOTX64.EFI /etc/NetworkManager/system-connections/signforge-wifi.nmconnection
+docs/research/apple-tv-player.md	25864	6466	pointer hop 2	1	36	
+docs/proposals/screen-server.md	25791	6448	pointer hop 2	4	39	/etc/signage/config.env pair/poll /etc/signage/server pair/start players/0 /boot/firmware
+docs/self-hosting.md	23740	5935	pointer hop 3	3	25	/v1/device src/admin/auth.ts src/releases/index.ts /v1/player-releases apps/api/wrangler.deploy.jsonc apps/cms/dist/server/wrangler.json /etc/signage/config.env /v1/device/player-release
+spike/m4-oauth/RESULTS.md	23544	5886	pointer hop 3	2	34	@better-auth/oauth-provider @modelcontextprotocol/server @better-auth/cimd tools/list tools/call /api/auth /.well-known/oauth-protected-resource/mcp /.well-known/oauth-authorization-server/api/auth /.well-known/oauth-protected-resource/api/auth /.well-known/oauth-protected-resource /.well-known/oauth-authorization-server /.well-known/openid-configuration /oauth2/introspect /oauth2/register
+docs/proposals/pq-signing.md	22125	5531	unreferenced from root	1	24	rootfs/etc/ssh/sshd_config.d/10-signforge.conf /etc/ssh/crypto.conf /cdn-cgi/trace device/pi/player-release-mldsa65.pub /usr/lib/signforge/updater.py
+docs/research/webmcp.md	21450	5363	pointer hop 2	1	21	/api/tools /api/v0/features/5117755740913664
+device/pi/README.md	20931	5233	pointer hop 2	7	30	players/0 /usr/lib/signforge /proc/uptime
+spike/m3-platform/RESULTS.md	19517	4879	pointer hop 3	2	14	@better-auth/kysely-adapter/dist/index.mjs @better-auth/oauth-provider America/New_York
+packages/player/browser/README.md	18852	4713	pointer hop 3	8	13	dist/player display/on display/off /content/ws src/main.ts
+packages/template-test/README.md	18763	4691	pointer hop 3	2	13	@signforge/template-build @signforge/player-core/frame-host test/browser.test.ts test/tsconfig.json @signforge/template-test @types/node
+docs/proposals/cms-ui.md	18689	4672	pointer hop 2	12	25	src/styles.css @fontsource-variable/geist @fontsource-variable/geist-mono ui/dropdown-menu.tsx ui/toggle-group.tsx ui/badge.tsx ui/choice.tsx ui/select.tsx components/command-menu.tsx components/pending.tsx components/editor.tsx
+docs/reviews/2026-11-18-astra.md	17041	4260	unreferenced from root	0	7	origin/master
+spike/stress-v2/README.md	16777	4194	pointer hop 3	2	16	@signforge/media-check /proc/stat /etc/signage/config.env
+docs/reviews/2026-11-18-opus.md	15666	3917	unreferenced from root	0	17	@axe-core/playwright migrations/0005 browser/containment.test.ts player/src/source.ts device/auth.ts db/src/pairing.ts
+spike/tanstack-ai/RESULTS.md	14115	3529	unreferenced from root	0	33	@tanstack/ai @tanstack/ai-anthropic @tanstack/ai-openai @tanstack/ai-client @anthropic-ai/sdk @tanstack/openai-base @tanstack/ai-utils @tanstack/ai-event-client @tanstack/store @ag-ui/core data/fetch.ts
+packages/feeds/README.md	13469	3367	pointer hop 3	1	19	@cloudflare/vitest-plugin
+.claude/skills/tanstack-ai/SKILL.md	11194	2799	skill (desc always, body on use)	0	8	@tanstack/ai @tanstack/ai-openai @tanstack/ai-openrouter @tanstack/ai-react @tanstack/ai-client @tanstack/ai-devtools-core @tanstack/react-ai-devtools @tanstack/ai-persistence @tanstack/ai-durable-stream @tanstack/ai-mcp @tanstack/ai-code-mode @tanstack/ai-claude-code @tanstack/ai-sandbox @tanstack/ai-memory @tanstack/ai-skills @tanstack/ai-compaction @tanstack/ai-react/ui
+docs/research/rss-images.md	9701	2425	unreferenced from root	1	9	s.w.org/images/core/emoji image/jpeg @signforge/template-sdk/rows
+docs/tickets/M3-40-cms-brand-kits.md	9254	2314	pointer hop 2	1	7	/settings/brand-kits
+apps/api/test/eval/README.md	9121	2280	unreferenced from root	0	15	@modelcontextprotocol/client tools/list
+README.md	8866	2217	unreferenced from root	1	10	
+GLOSSARY.md	8510	2128	unreferenced from root	0	15	@signforge/compiler/draft @signforge/compiler/schedule @signforge/compiler/selector src/memberships.ts
+docs/tickets/M3-05-player-play-from-the-api.md	8467	2117	pointer hop 2	1	4	./content @signforge/db/testing /v1/device/blobs
+docs/proposals/brand-and-editor.md	8353	2088	pointer hop 3	2	7	
+docs/tickets/M3-15-templates-push-and-catalogue.md	8365	2091	pointer hop 2	1	8	t3/m3-15-template-push-catalogue /api/tools src/template.ts src/template-push.ts
+docs/tickets/M3-14-assets-upload-and-library.md	7715	1929	pointer hop 2	1	10	t3/m3-14-asset-upload
+docs/tickets/M3-18-instant-publish-and-rollout.md	7502	1876	pointer hop 2	1	5	apps/cms/test/registry/editor-sources.test.ts
+docs/tickets/M3-16-spot-editor.md	7463	1866	pointer hop 2	1	2	src/server/assets.functions.ts
+docs/tickets/M3-25-brand-tokens-and-template-polish.md	7412	1853	pointer hop 2	1	3	
+docs/tickets/M3-09-better-auth-and-organizations.md	7296	1824	pointer hop 2	1	8	t3/m3-09-better-auth-organizations /api/auth /api/session apps/api/.dev.vars /api/tools
+docs/reviews/2026-11-17-full-review.md	7131	1783	pointer hop 2	2	6	
+docs/tickets/M3-04-sf-push-publish-from-the-cli.md	6561	1640	pointer hop 2	1	6	/v1/device apps/api/.dev.vars .wrangler/state examples/stress/media
+docs/tickets/M3-12-tool-registry-and-audit-log.md	6556	1639	pointer hop 2	1	9	t3/m3-12-tool-registry-audit-log application/json /v1/device
+examples/stress-v2/README.md	6282	1571	unreferenced from root	0	3	@signforge/media-check spike/stress-v2/ladder/media dist/content /etc/signage/config.env
+docs/tickets/README.md	6179	1545	pointer hop 1	3	3	
+docs/tickets/M3-07-sync-endpoint-heartbeat-play-counts-snapshots.md	6100	1525	pointer hop 2	1	3	browser/heartbeat.test.ts
+docs/reviews/2026-11-18-full-review.md	5936	1484	pointer hop 2	1	6	
+docs/tickets/M3-03-device-auth-and-content-routes.md	5903	1476	pointer hop 2	1	7	dist/content /v1/device /api/... test/health.test.ts
+docs/tickets/M3-10-cms-scaffold.md	5475	1369	pointer hop 2	1	7	t3/m3-10-cms-scaffold @cloudflare/vite-plugin src/server/api.server.ts organization/set-active /api/session /api/auth/organization/list /api/sign-in-options test/paths.test.ts src/cloudflare.d.ts
+docs/tickets/M3-39-brand-in-the-player.md	5437	1359	pointer hop 2	1	6	
+spike/pq-signing/RESULTS.md	5427	1357	unreferenced from root	1	5	test/releases.test.ts test/device.test.ts /usr/lib/signforge/updater.py
+docs/tickets/M3-11-cms-screens.md	5288	1322	pointer hop 2	1	6	origin/m3-foundations
+packages/media/README.md	5270	1318	pointer hop 3	2	3	@signforge/media-check @signforge/media/sample @signforge/media/image-info
+docs/tickets/M3-23-data-source-poller.md	5183	1296	pointer hop 2	1	3	dist/player origin/master test/poller.test.ts
+docs/tickets/M3-06-screen-durable-object-and-nudge-socket.md	5139	1285	pointer hop 2	1	9	browser/socket.test.ts
+docs/tickets/M3-42-org-settings-and-alerts.md	4869	1217	pointer hop 2	1	9	@signforge/api/roles /settings/general /settings/members /settings/screens /settings/notifications
+docs/tickets/M3-17-playlist-editor.md	4738	1185	pointer hop 2	1	2	src/spots.ts src/state/spot-editor.ts
+device/n100/README.md	4647	1162	pointer hop 3	4	2	/dev/dri/card0 /root/sf-2160p60.bin /root/sf-1080p60.bin /etc/systemd/system/signforge-kiosk.service.d/drm.conf players/0 dist/content
+docs/tickets/M3-21-video-upload-and-check.md	4487	1122	pointer hop 2	1	3	examples/stress/media/pan-1080p30.mp4 test/check.test.ts @signforge/media origin/master
+docs/tickets/M3-38-brand-kits.md	4488	1122	pointer hop 2	1	4	
+docs/tickets/M3-08-pairing.md	4189	1047	pointer hop 2	1	6	/pair/poll pair/start pair/poll
+.claude/skills/tanstack-ai-migration/SKILL.md	4063	1016	skill (desc always, body on use)	0	3	@tanstack/ai-openai @tanstack/ai-vercel-compat
+docs/tickets/M3-37-repo-hygiene.md	4057	1014	pointer hop 2	1	5	spike/pi-perf/results/shots/html.png
+docs/tickets/M3-32-contract-shapes-for-sync-and-frame-protocol-2.md	4030	1008	pointer hop 2	1	5	packages/player/browser/templates.test.ts
+docs/tickets/M3-19-schedules-groups-and-takeovers.md	3916	979	pointer hop 2	1	2	
+docs/tickets/M3-31-contract-runtime-schemas.md	3465	866	pointer hop 2	1	3	
+packages/media-check/README.md	3369	842	pointer hop 3	1	3	@signforge/media @signforge/tools examples/stress/media/pan-1080p30.mp4 spike/pi-perf/rejected-media/motion-1080p60.mp4
+docs/tickets/M3-28-last-known-good.md	3308	827	pointer hop 2	1	2	
+packages/cli/README.md	3265	816	unreferenced from root	0	2	
+apps/template-check/README.md	3214	804	unreferenced from root	3	6	org/org-a
+docs/tickets/M3-27-contain-template-navigation.md	3166	792	pointer hop 2	1	4	
+docs/tickets/M3-26-player-browser-test-harness.md	3077	769	pointer hop 2	1	4	@signforge/cms src/main.ts
+docs/tickets/M3-33-write-safety.md	3067	767	pointer hop 2	1	2	
+CONTRIBUTING.md	3036	759	unreferenced from root	0	0	
+docs/tickets/M3-30-validate-live-data.md	2854	714	pointer hop 2	1	4	
+AGENTS.md	2845	711	always-loaded	2	8	
+docs/tickets/M3-44-conditional-updates.md	2698	675	pointer hop 2	1	1	
+docs/tickets/M3-34-publish-model-and-drafts.md	2631	658	pointer hop 2	1	3	
+docs/tickets/M3-29-pin-files-and-stream-downloads.md	2625	656	pointer hop 2	1	3	browser/files.test.ts src/store.test.ts
+docs/tickets/M3-43-command-menu.md	2433	608	pointer hop 2	1	2	
+docs/tickets/M3-45-prepare-under-a-playing-video.md	2289	572	pointer hop 2	1	0	
+docs/tickets/M3-13-server-manifest-compiler.md	2269	567	pointer hop 2	1	2	
+fonts/README.md	2188	547	pointer hop 2	4	2	
+templates/alert/README.md	2154	539	pointer hop 2	1	0	
+docs/tickets/M3-36-player-content-source.md	2108	527	pointer hop 2	1	3	
+spike/rive-promo/AGENTS.md	2098	525	auto-in-subdir	0	4	
+docs/tickets/M3-24-hardening-and-environments.md	2048	512	pointer hop 2	1	2	
+docs/tickets/M3-41-browser-test-screen.md	1896	474	pointer hop 2	1	1	
+SECURITY.md	1325	331	unreferenced from root	1	1	
+.out-of-scope/agent-pairing.md	1282	321	unreferenced from root	0	2	
+docs/tickets/M3-00-platform-verification-spike.md	1265	316	pointer hop 2	1	1	
+docs/tickets/M3-35-tool-output-schemas-and-pagination.md	1241	310	pointer hop 2	1	0	/api/tools
+docs/adr/0001-version-moves-are-chosen.md	1227	307	unreferenced from root	0	1	@signforge/compiler/versions
+.claude/hooks/stop-checks.sh	1194	299	pointer hop 1	1	2	
+docs/tickets/M3-02-database-package-and-tenancy-guard.md	1150	288	pointer hop 2	1	1	
+.out-of-scope/template-translations.md	1040	260	unreferenced from root	0	1	
+packages/contract/test/player-release/README.md	1012	253	unreferenced from root	0	2	
+docs/tickets/M3-01-api-worker-scaffold.md	920	230	pointer hop 2	1	0	@cloudflare/vitest-pool-workers
+docs/tickets/M3-22-feed-normalisers.md	874	219	pointer hop 2	1	0	
+docs/tickets/M3-20-timed-publish.md	717	179	pointer hop 2	1	0	
+CLAUDE.local.md	406	102	always-loaded	0	0	docs/agents/issue-tracker.md docs/agents/triage-labels.md docs/agents/domain.md
+.claude/settings.json	181	45	unreferenced from root	1	0	
+CLAUDE.md	11	3	always-loaded	0	0	
+spike/rive-promo/CLAUDE.md	11	3	auto-in-subdir	0	0	
