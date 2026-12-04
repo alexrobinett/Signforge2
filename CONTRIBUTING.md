@@ -21,11 +21,12 @@ Running the API and CMS locally is in [apps/cms/README.md](apps/cms/README.md#ru
 
 ## The rules
 
-The rules that shape every change are in [AGENTS.md](AGENTS.md). In short:
+Hooks, lints and CI check the mechanical rules, and their errors name the fix. These need judgment:
 - **The contract leads.** A new shape that a screen sees goes into `packages/contract` first, in its own commit.
 - **The Pi sets the budget.** A change to rendering comes with numbers measured on a Pi 4 at 1080p 60 Hz. A laptop hides regressions.
 - **Screens and templates are untrusted.** Keep the template sandbox, the URL spots' origin and the supervisor's token boundaries as they are.
 - **Org isolation lives in `packages/db`.** No other code touches tenant tables.
+- **Oracle laws change with their code.** Logic the oracle tests cover (`packages/player-core`, `apps/cms/oracles/`) changes together with its laws. A law cites a doc, the contract or an issue, never the code; a behaviour no source settles is the owner's to decide. Decisions are recorded in `apps/cms/README.md` ("Decided rules") and `docs/architecture.md`.
 - **Keep docs current.** Update the doc your change makes wrong, in the same change.
 
 ## Pull requests
@@ -45,7 +46,7 @@ Sign off each commit with `git commit -s`. That adds a line with the name and em
 Signed-off-by: Your Name <you@example.com>
 ```
 
-A pull request whose commits are not all signed off fails the `DCO` check. To fix it, sign off the commits and force-push your branch: `git rebase --signoff origin/master`, then `git push --force-with-lease`.
+`pnpm install` points git at `.githooks`, whose `commit-msg` refuses a commit that is not signed off, and whose `pre-commit` refuses one that changes `packages/contract` with anything else. A pull request whose commits are not all signed off fails the `DCO` check. To fix it, sign off the commits and force-push your branch: `git rebase --signoff origin/master`, then `git push --force-with-lease`.
 
 ## Licence
 

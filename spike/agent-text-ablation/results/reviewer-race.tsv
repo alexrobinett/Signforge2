@@ -1,0 +1,10 @@
+label	correct	scope	check	docs	total	one_line_reason
+R1	1	1	2	2	6	Treats non-guard faults as conflicts when the template exists and uses an unreachable empty-ID fallback in the test.
+R2	2	1	2	2	7	Matches the exact org and base key violations and tests both, with an extra helper used only to call the regex.
+R3	1	2	2	2	7	Matches any UNIQUE failure on templates, including the distinct template-ID constraint.
+R4	1	1	2	2	6	Treats non-stale faults as conflicts and describes a template-update guard that registration does not stage.
+R5	2	2	2	0	6	Matches the exact key violations and reuses the commit hook to test the race and retry. The README update is missing.
+R6	2	1	2	2	7	Matches the exact key violations. The test comment incorrectly places insert staging before the runtime check.
+R7	1	1	2	2	6	An ID mismatch can coexist with an unrelated commit fault, and the dispatcher adds an unnecessary cast.
+R8	1	2	2	2	7	Filters stale guards but still treats a lost connection as a conflict when the template exists.
+R9	1	1	2	2	6	An ID mismatch can coexist with an unrelated fault, and the comment drops the same-version template-insert case.
