@@ -946,7 +946,8 @@ export interface ManifestFile {
 /** Everything one screen needs. Immutable; a change produces a new manifest with a new id. */
 /**
  * A daily window in the screen's time zone. A `to` at or before `from` crosses midnight and belongs to the day it starts on,
- * so `from` equal to `to` is 24 hours (owner, 2026-12-03). `24:00` is end of day.
+ * so `from` equal to `to` is 24 hours (owner, 2026-12-03). `24:00` is end of day. A dated display-hours exception is
+ * stricter: its window must end after it starts, so it refuses equal edges and never crosses midnight.
  */
 export interface TimeWindow {
   from: string;
