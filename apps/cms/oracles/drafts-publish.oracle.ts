@@ -52,10 +52,6 @@ import type { AppState, StoreDeps } from '../src/state/store';
 import { expectedPins, type History, type Kind, type Org, type Publish } from './drafts-publish-model';
 import { rec } from './drafts-steps';
 
-// `test` pins ORACLE_SEED, but a bare `vitest run --config vitest.oracle.config.ts` draws a new one each run (checked
-// 2026-12-03): this keeps that run the same; a nightly campaign sets ORACLE_SEED itself.
-process.env.ORACLE_SEED ??= '20261204';
-
 const ORG = 'org_1';
 
 /** What the fakes answer from, set by the driver for each history, and the tool calls they saw. */

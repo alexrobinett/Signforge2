@@ -55,10 +55,6 @@ import type { AppState, StoreDeps } from '../src/state/store';
 import { type Action, type History, type Kind, model, ORG, READ_FAILED, REFUSAL, type Step } from './drafts-proposals-model';
 import { actionsUpTo, compareSteps, enter as prefixed, rec, settle, stepOracle, storeDeps, type Stubbed } from './drafts-steps';
 
-// `test` pins ORACLE_SEED, but a bare `vitest run --config vitest.oracle.config.ts` draws a new one each run (checked
-// 2026-12-03): this keeps that run the same; a nightly campaign sets ORACLE_SEED itself.
-process.env.ORACLE_SEED ??= '20261204';
-
 /** What the stubs saw this step, and the calls, reads and toasts' Undos they hold; `by` is who began the read's action. */
 const fake = vi.hoisted((): Stubbed & { onScreen: string; reads: string[]; reading: { by: string; resolve: () => void; reject: (e: unknown) => void }[] } => ({
   onScreen: 'org_1',

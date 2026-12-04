@@ -52,10 +52,6 @@ import type { AppState, StoreDeps } from '../src/state/store';
 import { type Action, type History, model, type Sample, type Step } from './drafts-approvals-model';
 import { actionsUpTo, compareSteps, enter as prefixed, rec, settle, stepOracle, storeDeps, type Stubbed } from './drafts-steps';
 
-// `test` pins ORACLE_SEED, but a bare `vitest run --config vitest.oracle.config.ts` draws a new one each run (checked
-// 2026-12-03): this keeps that run the same; a nightly campaign sets ORACLE_SEED itself.
-process.env.ORACLE_SEED ??= '20261204';
-
 const ORG = 'org_1';
 
 const fake = vi.hoisted((): Stubbed & { rollBacks: unknown[] } => ({ calls: [], held: [], by: '', said: [], undos: [], rollBacks: [] }));

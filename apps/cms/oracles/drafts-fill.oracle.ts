@@ -48,10 +48,6 @@ import fc from 'fast-check';
 import { fillChanges } from '../src/lib/fill-changes';
 import { type Change, FIELDS, type History, model } from './drafts-fill-model';
 
-// `test` pins ORACLE_SEED, but a bare `vitest run --config vitest.oracle.config.ts` draws a new one each run (checked
-// 2026-12-03): this keeps that run the same; a nightly campaign sets ORACLE_SEED itself.
-process.env.ORACLE_SEED ??= '20261204';
-
 const absent = undefined;
 const name = fc.constantFrom('Latte', ' latte ', 'LATTE', 'Mocha', 'Scone', '');
 const menuRow = fc.record(

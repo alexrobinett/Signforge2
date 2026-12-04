@@ -82,10 +82,6 @@ import {
 } from './drafts-saves-model';
 import { rec, settle, storeDeps } from './drafts-steps';
 
-// `test` pins ORACLE_SEED, but a bare `vitest run --config vitest.oracle.config.ts` draws a new one each run (checked
-// 2026-12-03): this keeps that run the same; a nightly campaign sets ORACLE_SEED itself.
-process.env.ORACLE_SEED ??= '20261204';
-
 /** The org the tab shows: the switcher's switch moves it. */
 const tab = vi.hoisted(() => ({ org: 'org_1' }));
 vi.mock('~/lib/orgs', () => ({ switchOrganization: async (_router: unknown, id: string) => void (tab.org = id), createOrganization: async () => undefined }));
