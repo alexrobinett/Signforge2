@@ -138,7 +138,7 @@ It opens with no motion (docs/research/cms-ux.md). State is the `commandMenu` sl
 
 ## Decided rules
 
-The owner's decisions of 2026-12-03 (#807, #809), which the oracles in `oracles/` cite:
+The owner's decisions of 2026-12-03 (#805, #807, #809), which the oracles in `oracles/` cite:
 
 - **One name order.** ⌘K's screens and groups, the target picker, the Screens table, a label import's screens and the Screens page's "Group by" sections sort in English as people read them: numbers by value ("Screen 2" before "Screen 10"), case ignored, whatever the browser's locale (`compareNames` in `src/lib/targets.ts`).
 - **The label download's columns** are `screen_id`, `name`, then each label key in code-unit order, the same in every browser. `screen_id` is no label key (#802), so no label repeats that column.
@@ -154,6 +154,11 @@ The owner's decisions of 2026-12-03 (#807, #809), which the oracles in `oracles/
 - **Playing now.** The Screens summary's "N playing now" counts online, updating and unreachable screens, and one behind, which plays an older version from its cache. It does not count one that went back to its fallback. Overview's Playing now has a row per spot and playlist: a spot two playlists show has a row for each, named by the playlist the screens' schedules play it from, whatever order the screens come in.
 - **Clock changes.** The week view draws each local hour from the first instant the screen's clock reads it, after half-hour changes too (Lord Howe Island, #804). An hour whose start a change skips begins at its first minute left.
 - **Which week a view shows.** The week as drafted reads today's entries, group membership and screen settings: what the next publish would send. A screen plays the manifest of its last publish, compiled from the entries as published (`publishedEntries`) and the membership and settings as they were then. The week view over `publishedEntries` matches it only when given that membership and those settings; with today's, it shows what the published entries would do now.
+- **A label value** is refused exactly when `LABEL_VALUE` refuses it (C1 controls, `\p{Zl}`, `\p{Zp}`, `\p{Cs}`), in the import as in the tools.
+- **Nothing to publish.** The Schedule page's Publish with no entry left to publish (another tab published them) sends nothing and says "Nothing to publish", as the sidebar does (review of #621).
+- **A fill review's rows.** The nth row named X is matched with the nth earlier row named X.
+- **Drafts and orgs.** No draft outlives an org switch (`switchOrg` forgets them).
+- **Empty against missing.** A fill review compares values as screens draw them: `''` draws empty, while a missing or null value draws the field's default (`value ?? default` in the compiler), and a missing value with no default reads "(not set)" (`fillChanges`).
 - **Wording.** How `ago` rounds and how the entry preview words a loss across midnight are wording, not rules: unit tests cover them, and no oracle does.
 
 ## React rules
