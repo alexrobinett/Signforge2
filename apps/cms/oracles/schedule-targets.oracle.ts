@@ -12,15 +12,17 @@
  * ```
  *
  * Is "Screen 02" before "screen 2"? Neither: numbers read by value and case aside, the two names read alike, so the
- * lower id comes first, on every read.
+ * lower id comes first, on every read, and in every locale: `i 2` and `I 2` read alike too, though Turkish sorts them apart.
  *
  * Two parts decide the answers. The match: every word of a query, in any case, inside one of a thing's texts. The name
  * order: case and accents aside, digit runs by value, then id; the sorts order by their column first.
  *
- * The laws, from the comments of src/lib/targets.ts (#180, #186), `URGENCY` in src/lib/screen-status.ts, and #181:
+ * The laws, from #180, #186, #181 and the CMS README's rules (Name order and search). Where a law's detail has no
+ * source but the code, its authority says "new law, owner approves":
  *
  * - For every query, the picker finds every screen exactly when each word is in "Every screen" or "all", the groups
- *   whose name holds each word, and the screens whose name or groups' names hold each word, each list in name order.
+ *   whose name holds each word, and the screens whose name or groups' names hold each word, case and accents aside,
+ *   each list in name order.
  * - For every list of screens and sort, the order is the sort's column (status by urgency, heard most recent first and
  *   never heard last), then name order; the `-` sort is the exact reverse.
  * - For every group, its reach in words counts the listed screens in it, names the first three by name, and leads with
@@ -29,29 +31,27 @@
  * - For every entry and screen, `howItReaches` says this screen, via which group, every screen, or nothing.
  *
  * The model (`schedule-targets-model.ts`) reads names and ids only. A name is a word and a number: the words differ in
- * their first letter or in case alone, one has an accent and one a hyphen, and the numbers include one with a leading
- * zero. Queries are words, parts of words and numbers, with stray spaces.
+ * their first letter or in case alone (`i` and `I` among them), one has an accent and one a hyphen, and the numbers
+ * include one with a leading zero. Queries are words, parts of words and numbers, with and without the accent, with
+ * stray spaces.
  *
  * Limits. Names are a word and a number, so the sources' order is all that is checked: how a space, a hyphen, an accent
  * or a digit sorts against a letter, and where a name that is the start of another goes, are not generated (the sources
- * do not say). Nor is a query without an accent for a name with one. The CMS's order comes from the runtime's locale
- * (`Intl.Collator(undefined)`); the law is checked under the locale `test` runs in.
+ * do not say). The order is one English order whatever the process's locale; the oracle config is run under `LANG=C`
+ * and `LANG=tr_TR.UTF-8` to check it.
  */
-import { type Observation, differs, oracleProperty, pass } from '@tanstack/oracles';
+import { type Observation, oracleProperty } from '@tanstack/oracles';
 import fc from 'fast-check';
 import { howItReaches } from '../src/lib/schedule';
 import { byName, findTargets, groupReach, namesOf, type ScreenSort, sortScreens } from '../src/lib/targets';
+import { histories as declare, stepper, whole } from './checkpoints';
 import { found, type Group, namesFor, reachedHow, reachWords, type Screen, sorted } from './schedule-targets-model';
 
-// `test` runs this file with no ORACLE_SEED, and the framework then draws a fresh seed for its random campaign. The
-// CMS's `test` must give the same answer every run, so pin it here unless a replay or a nightly run names one.
-process.env.ORACLE_SEED ??= '20261204';
-
 /** Names: a word, a space and a number. The words differ in their first letter, or in case alone. */
-const WORDS = ['Screen', 'screen', 'Lobby', 'Café', 'Drive-thru', 'North'];
+const WORDS = ['Screen', 'screen', 'Lobby', 'Café', 'Drive-thru', 'North', 'i', 'I'];
 const NUMBERS = ['1', '2', '02', '10'];
-/** Query words: words, parts of words, numbers, and the words for every screen. */
-const QUERY = ['screen', 'LOBBY', 'café', 'drive', 'thru', 'nor', '2', '10', '0', 'every', 'all'];
+/** Query words: words, parts of words, numbers, a word without its accent, and the words for every screen. */
+const QUERY = ['screen', 'LOBBY', 'café', 'cafe', 'drive', 'thru', 'nor', '2', '10', '0', 'every', 'all'];
 const KINDS = ['online', 'updating', 'asleep', 'unreachable', 'needs_you'] as const;
 const SORTS: ScreenSort[] = ['name', '-name', 'status', '-status', 'heard', '-heard'];
 const SEEN = [null, 100, 200, 300];
@@ -105,13 +105,7 @@ const asCms = (p: Plan) => ({
 
 function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => void) {
   const { screens, groups } = asCms(plan);
-  const step = (checkpoint: string, run: () => unknown) => {
-    try {
-      observe(checkpoint, run());
-    } catch (error) {
-      observe(checkpoint, { threw: String(error) });
-    }
-  };
+  const step = stepper(observe);
   step('find', () => {
     const f = findTargets(plan.query, screens, groups);
     return { org: f.org, groups: f.groups.map((g) => g.id), screens: f.screens.map((s) => s.id) };
@@ -132,10 +126,7 @@ const model = (plan: Plan) => ({
   how: reachedHow(plan.entry, plan.asked, plan.groups) ?? null,
 });
 type Expected = ReturnType<typeof model>;
-
-const seen = (trace: readonly Observation[], checkpoint: string) => trace.find((o) => o.checkpoint === checkpoint)?.value;
-const at = (checkpoint: keyof Expected, law: string) => (_plan: Plan, trace: readonly Observation[], expected: Expected) =>
-  differs(checkpoint, law, seen(trace, checkpoint), expected[checkpoint]) ?? pass;
+const at = (checkpoint: keyof Expected, law: string) => whole<Expected>(checkpoint, law);
 
 /** Swaps the first two items of a checkpoint's list: a wrong order. */
 const swapped =
@@ -150,6 +141,8 @@ const asList = (v: unknown) => (Array.isArray(v) ? v : undefined);
 
 const STATES = [
   'names alike',
+  'i and I',
+  'found without its accent',
   'a number by value',
   'a query by a group',
   'every screen found',
@@ -164,6 +157,9 @@ function reached(plan: Plan): State[] {
   const out = new Set<State>();
   const folded = plan.screens.map((s) => s.name.toLowerCase().replace(/\d+/g, (d) => String(Number(d))));
   if (new Set(folded).size < folded.length) out.add('names alike');
+  const lower = plan.screens.filter((s) => s.name.startsWith('i ')).map((s) => s.name.slice(2));
+  if (plan.screens.some((s) => s.name.startsWith('I ') && lower.includes(s.name.slice(2)))) out.add('i and I');
+  if (/\bcafe\b/.test(plan.query) && found(plan.query, plan.screens, plan.groups).screens.length > 0) out.add('found without its accent');
   const word = (s: Screen) => s.name.split(' ')[0]?.toLowerCase();
   if (plan.screens.some((a) => a.name.endsWith(' 10') && plan.screens.some((b) => word(a) === word(b) && /\b0?2$/.test(b.name)))) out.add('a number by value');
   if (plan.entry.target === 'group' && reachedHow(plan.entry, plan.asked, plan.groups) !== undefined) out.add('via a group');
@@ -182,6 +178,10 @@ const nm = (w: number, n: number): [number, number] => [w, n];
 const constructed = {
   // "Screen 02" and "screen 2".
   'names alike': (h: History): History => ({ ...h, screens: [{ ...base(h), name: nm(0, 2) }, { ...base(h), name: nm(1, 1) }, ...h.screens.slice(2)] }),
+  // "i 2" then "I 2": alike in English, so by id; Turkish puts "I 2" (dotless) first.
+  'i and I': (h: History): History => ({ ...h, screens: [{ ...base(h), name: nm(6, 1) }, { ...base(h), name: nm(7, 1) }, ...h.screens.slice(2)] }),
+  // "Café 1", found by "cafe".
+  'found without its accent': (h: History): History => ({ ...h, screens: [{ ...base(h), name: nm(3, 0) }, ...h.screens.slice(1)], query: [3] }),
   // "Screen 10", "screen 2", "Screen 1".
   'a number by value': (h: History): History => ({
     ...h,
@@ -192,9 +192,9 @@ const constructed = {
     ...h,
     screens: [{ ...base(h), name: nm(2, 0) }, ...h.screens.slice(1)],
     groups: [{ name: nm(5, 0), members: [0], smart: h.sentNow }],
-    query: [5],
+    query: [6],
   }),
-  'every screen found': (h: History): History => ({ ...h, query: [h.sort % 2 ? 9 : 10] }),
+  'every screen found': (h: History): History => ({ ...h, query: [h.sort % 2 ? 10 : 11] }),
   'an unknown id': (h: History): History => ({
     ...h,
     screens: [base(h), ...h.screens.slice(1)],
@@ -217,27 +217,22 @@ const constructed = {
   }),
 } satisfies Record<State, (h: History) => History>;
 
-const campaign = { runs: 100, fixedSeeds: [20261203] };
-const histories = (required: readonly State[]) => ({
-  arbitrary: historyArb,
-  ...campaign,
-  states: required,
-  measured: STATES.filter((s) => !required.includes(s)),
-  constructed: required.map((s) => ({ name: s, enters: [s], build: constructed[s] })),
-});
-const LIMITS = "Names from a set of English words, one accent, a hyphen and numbers with a leading zero; the runtime's locale as `test` runs it.";
+const histories = declare(historyArb, STATES, constructed);
+const LIMITS =
+  'Names from a set of English words, one accent, a hyphen and numbers with a leading zero; how a space, a hyphen, an accent or a digit sorts against a letter is not generated.';
+const RULES = 'apps/cms/README.md, The rules the oracles cite (Name order and search; owner, 2026-12-03, #807)';
 const shared = { resolve, model, reached, driver };
 
 oracleProperty({
   id: 'targets.find',
   law: {
     statement:
-      'For every query, screens and groups, the target picker finds every screen exactly when each word of the query, in any case, is in "Every screen" or "all"; the groups whose name holds each word; and the screens whose name or groups\' names hold each word (each word in one of them); groups and screens each in name order.',
-    authority: 'src/lib/targets.ts, its header (#180), findTargets, matchesQuery and screenKeywords',
+      'For every query, screens and groups, the target picker finds every screen exactly when each word of the query is in "Every screen" or "all"; the groups whose name holds each word; and the screens whose name or groups\' names hold each word (each word in one of them); case and accents aside; groups and screens each in name order.',
+    authority: `#180 ("Search covers names and group names"; "Typing 0157 lists the 0157 screens"; sort by name in every picker); ${RULES}; new law, owner approves: every word of a query must match, and "every" or "all" finds Every screen`,
     limits: LIMITS,
   },
   owns: ['src/lib/targets.ts#findTargets'],
-  histories: histories(['a query by a group', 'every screen found']),
+  histories: histories(['a query by a group', 'every screen found', 'found without its accent']),
   ...shared,
   check: at('find', 'find'),
   calibrations: [
@@ -255,12 +250,12 @@ oracleProperty({
   id: 'targets.name-order',
   law: {
     statement:
-      'For every list of screens, name order is as people read it: letters in alphabetical order with case aside, a run of digits by its value ("Screen 2" before "Screen 10"); of names that read alike, "Screen 02" and "screen 2" say, the lower id first.',
-    authority: 'src/lib/targets.ts, byName ("by name as people read it, then by id, so a tie reads the same every time"); test/targets.test.ts, byName',
+      'For every list of screens, in every locale, name order is one English order as people read it: letters in alphabetical order with case aside, a run of digits by its value ("Screen 2" before "Screen 10"); of names that read alike, "Screen 02" and "screen 2" or "i 2" and "I 2" say, the lower id first.',
+    authority: `${RULES}; #180 ("Sort screens by name everywhere")`,
     limits: LIMITS,
   },
   owns: ['src/lib/targets.ts#byName'],
-  histories: histories(['names alike', 'a number by value']),
+  histories: histories(['names alike', 'a number by value', 'i and I']),
   ...shared,
   check: at('byName', 'name order'),
   calibrations: [
@@ -278,7 +273,7 @@ oracleProperty({
   law: {
     statement:
       "For every list of screens and every sort of the Screens table, the screens are in the order of the sort's column (status: needs you, unreachable, updating, online, asleep; heard: the most recent first, one never heard from last; name: none), then in name order; the sort with '-' before its column is the exact reverse of the one without.",
-    authority: 'src/lib/targets.ts, SORTS and sortScreens; src/lib/screen-status.ts, URGENCY',
+    authority: `#180 ("sortable columns: name, status, last heard"); ${RULES} for name order; new law, owner approves: the status order (most urgent first, asleep last, as the Screens page's rollup ranks them), heard most recent first and never heard last, ties by name, and '-' reversing the whole order`,
     limits: LIMITS,
   },
   owns: ['src/lib/targets.ts#sortScreens'],
@@ -295,7 +290,7 @@ oracleProperty({
   law: {
     statement:
       'For every group and list of screens, its reach in words names its listed screens (ids no screen has left out): none gives "No screens in it yet", or "Its rule matches no screen now" for a smart group; otherwise "<n> screen(s)" for a listed group, "Its rule matches <n> screen(s) now" for a smart one, and "Reaches this screen now" or "Reaches these <n> screens now" for a smart one sent a takeover now, then ": " and the first three names in name order, and " and <n - 3> more" past three.',
-    authority: 'src/lib/targets.ts, groupReach (#186); test/targets.test.ts, groupReach',
+    authority: `#180 ("Picking a group shows 'N screens: 0142 Drive-thru L, …'"); #186 (a smart group's screens are those its rule matches; "Reaches these 6 screens now"); ${RULES} for name order; new law, owner approves: three names then " and <n> more", ids no screen has left out, and the words for an empty group and for a smart one not sent now`,
     limits: LIMITS,
   },
   owns: ['src/lib/targets.ts#groupReach'],
@@ -317,7 +312,7 @@ oracleProperty({
   id: 'targets.names-of',
   law: {
     statement: 'For every list of ids, namesOf gives the names of the screens with those ids in name order, an id no screen has named by itself.',
-    authority: 'src/lib/targets.ts, namesOf; test/targets.test.ts, namesOf',
+    authority: `${RULES} for name order; new law, owner approves: namesOf, and an id no screen has named by itself`,
     limits: LIMITS,
   },
   owns: ['src/lib/targets.ts#namesOf'],

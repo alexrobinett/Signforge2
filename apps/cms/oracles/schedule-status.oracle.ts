@@ -7,7 +7,7 @@
  * ```ts
  * summarise(screens)                       // → '6 screens · 4 playing now · 1 asleep on purpose · 1 unreachable, still playing · 1 needs you'
  * localClock(wakesAt, 'Asia/Kolkata', now) // → '07:00' when wakesAt is today there, 'Thu 07:00' on another day
- * playingNow(screens)                      // → one row per spot shown by screens that took their publish, most screens first
+ * playingNow(screens)                      // → one row per spot and playlist shown by screens that took their publish, most first
  * setupSteps({ templateSpot, defaultPlaylist, screens }) // → each step ticked only once screens have it
  * unpublished({ spots, playlists, entries })              // → the five newest drafts, each saying what screens have of it
  * ```
@@ -18,17 +18,18 @@
  * Two parts decide the answers. The state: each screen's kind and reason, and whether it took its publish (it reports
  * the manifest it should). The clock: an instant read in the screen's zone, whose local date says "today".
  *
- * The laws, from the comments of src/lib/screen-status.ts and src/lib/overview.ts, #253, #334, #357, #397 and
- * docs/research/cms-ux.md ("offline usually means unreachable, still playing"):
+ * The laws, from #253, #334, #357, #397, docs/research/cms-ux.md ("offline usually means unreachable, still playing")
+ * and the CMS README's rules (Playing now). Where a law's detail has no source but the code, its authority says "new
+ * law, owner approves":
  *
- * - For every fleet, the summary counts the screens, those playing now (online, updating and unreachable), and then,
- *   only when there are some, those asleep on purpose, unreachable, and needing someone.
+ * - For every fleet, the summary counts the screens, those playing now (online, updating, unreachable and behind), and
+ *   then, only when there are some, those asleep on purpose, unreachable, and needing someone.
  * - For every screen, it is retired exactly when its credential was revoked; in touch unless unreachable, or unreachable
  *   and behind; and the count that needs someone leaves retired ones out.
  * - For every instant, zone and now, the time is "HH:MM" in the screen's zone when the instant falls on today's local
  *   date there, else the local weekday first; an asleep screen's pill says it wakes then.
- * - For every fleet, Playing now has one row per spot shown by screens that took their publish and are not asleep,
- *   retired or needing someone, with their count, most first, then by name.
+ * - For every fleet, Playing now has one row per spot and playlist shown by screens that took their publish and are not
+ *   asleep, retired or needing someone, with their count, most first, then by name, whatever order the screens come in.
  * - For every org, each setup step is ticked only once screens have it.
  * - For every set of drafts, Overview names the five newest, each with what screens have of it.
  *
@@ -36,20 +37,16 @@
  * up to six screens of every kind and reason, in the zones of that table, with instants in 2026.
  *
  * Limits. Zones are the model's table, 2026 only. Spot names differ, and so do drafts' edit times, since the sources
- * do not order ties; a spot is shown from one playlist only, since the sources do not say which playlist names its row.
- * "How long ago" (`ago`) has no law: its units and rounding are not stated anywhere.
+ * do not order ties. "How long ago" (`ago`) is wording, not a law (README); unit tests cover it.
  */
-import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
+import { oracleProperty } from '@tanstack/oracles';
 import fc from 'fast-check';
 import { playingNow, setupSteps, unpublished } from '../src/lib/overview';
 import { describeScreen, isRetired, localClock, needingYou, reachable, summarise } from '../src/lib/screen-status';
 import type { ScreenView } from '../src/lib/screen-types';
+import { histories as declare, replaced, stepper, whole } from './checkpoints';
 import { checklist, clockThere, type Draft, inTouch, needing, newestDrafts, playingRows, retired, type Screen, summary } from './schedule-status-model';
 import { ZONES } from './schedule-week-model';
-
-// `test` runs this file with no ORACLE_SEED, and the framework then draws a fresh seed for its random campaign. The
-// CMS's `test` must give the same answer every run, so pin it here unless a replay or a nightly run names one.
-process.env.ORACLE_SEED ??= '20261204';
 
 const KINDS = ['online', 'updating', 'asleep', 'unreachable', 'needs_you'] as const;
 const REASONS = ['behind', 'revoked', 'nothing_published', 'fallback'] as const;
@@ -64,6 +61,8 @@ const screenArb = fc.record({
   reason: fc.integer({ min: 0, max: REASONS.length - 1 }),
   /** The spot it shows, by index; 3 shows nothing, 4 reports nothing at all. */
   spot: fc.integer({ min: 0, max: 4 }),
+  /** The playlist its schedule plays the spot from. */
+  playlist: fc.integer({ min: 0, max: 1 }),
   asleep: fc.boolean(),
   desired: fc.integer({ min: 0, max: 2 }),
   reported: fc.integer({ min: 0, max: 2 }),
@@ -108,7 +107,10 @@ function resolve(h: History): Plan {
       return {
         kind,
         reason: kind === 'needs_you' ? (REASONS[s.reason] ?? 'behind') : null,
-        showing: s.spot === 4 ? null : { spot: spot ? { id: `spt_${s.spot}`, name: spot } : null, playlist: `Loop ${s.spot}`, asleep: s.asleep },
+        showing:
+          s.spot === 4
+            ? null
+            : { spot: spot ? { id: `spt_${s.spot}`, name: spot } : null, playlist: { id: `pls_${s.playlist}`, name: `Loop ${s.playlist}` }, asleep: s.asleep },
         desiredManifestId: MANIFESTS[s.desired] ?? null,
         reportedManifestId: MANIFESTS[s.reported] ?? null,
       };
@@ -140,7 +142,7 @@ function asView(s: Screen, plan: Plan): Pick<ScreenView, 'timezone' | 'lastSeenA
     showing: s.showing && {
       asleep: s.showing.asleep,
       wakesAt: null,
-      playlist: { id: 'pls', name: s.showing.playlist },
+      playlist: s.showing.playlist,
       takeover: false,
       spot: s.showing.spot && { ...s.showing.spot, kind: 'template', template: 'base/clock@1.2.4', templateName: 'Clock', image: null },
       spots: 1,
@@ -152,13 +154,7 @@ function asView(s: Screen, plan: Plan): Pick<ScreenView, 'timezone' | 'lastSeenA
 
 function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => void) {
   const views = plan.screens.map((s) => asView(s, plan));
-  const step = (checkpoint: string, run: () => unknown) => {
-    try {
-      observe(checkpoint, run());
-    } catch (error) {
-      observe(checkpoint, { threw: String(error) });
-    }
-  };
+  const step = stepper(observe);
   step('summary', () => summarise(views));
   step('states', () => ({ retired: views.map(isRetired), inTouch: views.map(reachable), needing: needingYou(views) }));
   step('clock', () => ({
@@ -173,7 +169,8 @@ function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => voi
       plan.now,
     ).word,
   }));
-  step('playing', () => playingNow(views).map((r) => ({ spot: r.spot.name, playlist: r.playlist, screens: r.screens })));
+  const rows = (list: typeof views) => playingNow(list).map((r) => ({ spot: r.spot.name, playlist: r.playlist, screens: r.screens }));
+  step('playing', () => ({ rows: rows(views), reversed: rows(views.toReversed()) }));
   step('setup', () =>
     setupSteps({
       templateSpot: plan.templateSpot,
@@ -202,24 +199,20 @@ const model = (plan: Plan) => ({
   summary: summary(plan.screens),
   states: { retired: plan.screens.map(retired), inTouch: plan.screens.map(inTouch), needing: needing(plan.screens) },
   clock: { clock: clockThere(plan.at, plan.timezone, plan.now), asleep: `Asleep · wakes ${clockThere(plan.at, plan.timezone, plan.now)}` },
-  playing: playingRows(plan.screens),
+  playing: { rows: playingRows(plan.screens), reversed: playingRows(plan.screens) },
   setup: checklist(plan),
   drafts: newestDrafts(plan.drafts),
 });
 type Expected = ReturnType<typeof model>;
-
-const seen = (trace: readonly Observation[], checkpoint: string) => trace.find((o) => o.checkpoint === checkpoint)?.value;
-const at = (checkpoint: keyof Expected, law: string) => (_plan: Plan, trace: readonly Observation[], expected: Expected) =>
-  differs(checkpoint, law, seen(trace, checkpoint), expected[checkpoint]) ?? pass;
-/** Replaces one checkpoint's value. */
-const replaced = (checkpoint: string, value: (v: unknown) => unknown) => (trace: readonly Observation[]) =>
-  trace.map((o) => (o.checkpoint === checkpoint ? { ...o, value: value(o.value) } : o));
+const at = (checkpoint: keyof Expected, law: string) => whole<Expected>(checkpoint, law);
 
 const STATES = [
   'every kind',
   'another local date',
   'today, another UTC date',
   'counted and left out',
+  'one spot from two playlists',
+  'behind and fallback',
   'a screen that took a publish',
   'more than five drafts',
 ] as const;
@@ -235,12 +228,23 @@ function reached(plan: Plan): State[] {
   const rows = playingRows(plan.screens);
   const shown = plan.screens.filter((s) => s.showing?.spot).length;
   if (rows.length && rows.reduce((n, r) => n + r.screens, 0) < shown) out.push('counted and left out');
+  if (new Set(rows.map((r) => r.spot)).size < rows.length) out.push('one spot from two playlists');
+  if (plan.screens.some((s) => s.reason === 'behind') && plan.screens.some((s) => s.reason === 'fallback')) out.push('behind and fallback');
   if (checklist(plan).screen) out.push('a screen that took a publish');
   if (plan.drafts.length > 5) out.push('more than five drafts');
   return out;
 }
 
-const one = (kind: number, over: Partial<History['screens'][number]> = {}) => ({ kind, reason: 0, spot: 0, asleep: false, desired: 2, reported: 2, ...over });
+const one = (kind: number, over: Partial<History['screens'][number]> = {}) => ({
+  kind,
+  reason: 0,
+  spot: 0,
+  playlist: 0,
+  asleep: false,
+  desired: 2,
+  reported: 2,
+  ...over,
+});
 const constructed = {
   'every kind': (h: History): History => ({ ...h, screens: [0, 1, 2, 3, 4].map((k) => one(k, { reason: h.now % 4 })) }),
   // New York (UTC-5), 23:00 on a Wednesday, and 00:30 the next local day.
@@ -251,6 +255,13 @@ const constructed = {
     ...h,
     screens: [one(0), one(1, { spot: 1 }), one(0, { spot: 0, reported: 1 }), one(2), one(4, { reason: 0 }), one(0, { asleep: true })],
   }),
+  // Spot A from Loop 0 on one screen and from Loop 1 on two, the one first.
+  'one spot from two playlists': (h: History): History => ({
+    ...h,
+    screens: [one(0), one(0, { playlist: 1 }), one(1, { playlist: 1 }), ...h.screens.slice(3)],
+  }),
+  // Needs you: behind (still playing an older version), and gone back to its fallback.
+  'behind and fallback': (h: History): History => ({ ...h, screens: [one(4, { reason: 0 }), one(4, { reason: 3 }), ...h.screens.slice(2)] }),
   'a screen that took a publish': (h: History): History => ({
     ...h,
     defaultSpots: 1 + (h.now % 2),
@@ -262,28 +273,23 @@ const constructed = {
   }),
 } satisfies Record<State, (h: History) => History>;
 
-const campaign = { runs: 100, fixedSeeds: [20261203] };
-const histories = (required: readonly State[]) => ({
-  arbitrary: historyArb,
-  ...campaign,
-  states: required,
-  measured: STATES.filter((s) => !required.includes(s)),
-  constructed: required.map((s) => ({ name: s, enters: [s], build: constructed[s] })),
-});
-const LIMITS = "Zones of the schedule model's table, instants in 2026; spot names and drafts' edit times differ; a spot shown from one playlist.";
+const histories = declare(historyArb, STATES, constructed);
+const LIMITS = "Zones of the schedule model's table, instants in 2026; spot names and drafts' edit times differ.";
 const shared = { resolve, model, reached, driver };
-const SOURCES = 'src/lib/screen-status.ts and src/lib/overview.ts, their comments';
+const RULES = 'apps/cms/README.md, The rules the oracles cite (Playing now; owner, 2026-12-03)';
+/** The README's Retired filter: "Retired shows the revoked screens, kept out of the list and its counts otherwise". */
+const RETIRED = 'apps/cms/README.md, Layout (Screens: the Retired filter)';
 
 oracleProperty({
   id: 'status.summary',
   law: {
     statement:
-      'For every fleet, the line under the Screens heading is "<n> screen(s) · <m> playing now", m counting online, updating and unreachable screens (unreachable ones still play from their cache), then, each only when there are some and in this order, "<a> asleep on purpose", "<u> unreachable, still playing", "<k> needs you" (or "need you"), joined by " · ".',
-    authority: `${SOURCES} (summarise); docs/research/cms-ux.md ("offline usually means unreachable, still playing"); test/screen-status.test.ts, summarise`,
+      'For every fleet, the line under the Screens heading is "<n> screen(s) · <m> playing now", m counting online, updating and unreachable screens (unreachable ones still play from their cache) and those behind (an older version from their cache), not one gone back to its fallback; then, each only when there are some and in this order, "<a> asleep on purpose", "<u> unreachable, still playing", "<k> needs you" (or "need you"), joined by " · ".',
+    authority: `${RULES}; docs/research/cms-ux.md ("offline usually means unreachable, still playing"); new law, owner approves: the line's wording and order`,
     limits: LIMITS,
   },
   owns: ['src/lib/screen-status.ts#summarise'],
-  histories: histories(['every kind']),
+  histories: histories(['every kind', 'behind and fallback']),
   ...shared,
   check: at('summary', 'summary'),
   calibrations: [
@@ -301,7 +307,7 @@ oracleProperty({
   law: {
     statement:
       'For every screen, it is retired exactly when it needs someone because its credential was revoked; in touch (a restart reaches it) unless it is unreachable, or unreachable and behind; and the count of screens that need someone leaves retired ones out.',
-    authority: `${SOURCES} (isRetired, reachable, needingYou); #253`,
+    authority: `#253 ("Restart is offered on a screen that can't be reached"); ${RETIRED}; new law, owner approves: a screen unreachable and behind is out of touch too`,
     limits: LIMITS,
   },
   owns: ['src/lib/screen-status.ts#isRetired', 'src/lib/screen-status.ts#reachable', 'src/lib/screen-status.ts#needingYou'],
@@ -323,7 +329,7 @@ oracleProperty({
   law: {
     statement:
       'For every instant, screen time zone and now, the time shown is the 24-hour "HH:MM" the screen\'s clock reads at the instant when that is on the local date the screen\'s clock reads now, and otherwise the local weekday\'s three letters, a space and "HH:MM"; an asleep screen\'s pill reads "Asleep · wakes " and that time.',
-    authority: `${SOURCES} (localClock: "a time in the screen's zone: 07:00 today there, Thu 07:00 on another day"; describeScreen); test/screen-status.test.ts`,
+    authority: `docs/research/cms-ux.md (a screen's state as a fact in its own terms); new law, owner approves: the screen's own zone and date decide, and the "07:00" and "Thu 07:00" format`,
     limits: LIMITS,
   },
   owns: ['src/lib/screen-status.ts#localClock', 'src/lib/screen-status.ts#describeScreen'],
@@ -344,12 +350,12 @@ oracleProperty({
   id: 'overview.playing-now',
   law: {
     statement:
-      "For every fleet, Overview's Playing now has one row per spot shown by the screens that took their publish (they report the manifest they should), show a spot, and are not asleep (by their state or what they show), retired, or needing someone; each row has the spot's name, its playlist's name and how many of those screens show it; the most screens first, then by the spot's name.",
-    authority: `${SOURCES} (playingNow); #357; #397 ("out of Playing now")`,
+      "For every fleet, in whatever order its screens come, Overview's Playing now has one row per spot and playlist shown by the screens that took their publish (they report the manifest they should), show a spot, and are not asleep (by their state or what they show), retired, or needing someone; each row has the spot's name, the playlist's name their schedule plays it from and how many of those screens show it; the most screens first, then by the spot's name, then the playlist's.",
+    authority: `#357 (Playing now); #397 (asleep screens "out of Playing now"); ${RULES}; apps/cms/README.md, Checks (Overview e2e: "a screen that missed a publish under Needs you (and out of Playing now)"); new law, owner approves: the other needs-you reasons left out, and the rows' order`,
     limits: LIMITS,
   },
   owns: ['src/lib/overview.ts#playingNow'],
-  histories: histories(['counted and left out']),
+  histories: histories(['counted and left out', 'one spot from two playlists']),
   ...shared,
   check: at('playing', 'playing now'),
   calibrations: [
@@ -357,10 +363,22 @@ oracleProperty({
       name: 'counts every screen showing a spot',
       law: 'playing now',
       history: { constructed: 'counted and left out' },
-      corrupt: replaced('playing', () => [
-        { spot: 'Spot A', playlist: 'Loop 0', screens: 4 },
-        { spot: 'Spot B', playlist: 'Loop 1', screens: 2 },
-      ]),
+      corrupt: replaced('playing', (v) => {
+        const wrong = [
+          { spot: 'Spot A', playlist: 'Loop 0', screens: 4 },
+          { spot: 'Spot B', playlist: 'Loop 0', screens: 2 },
+        ];
+        return typeof v === 'object' && v !== null ? { ...v, rows: wrong } : v;
+      }),
+    },
+    {
+      name: "names the first screen's playlist",
+      law: 'playing now',
+      history: { constructed: 'one spot from two playlists' },
+      corrupt: replaced('playing', (v) => {
+        const wrong = [{ spot: 'Spot A', playlist: 'Loop 0', screens: 3 }];
+        return typeof v === 'object' && v !== null ? { ...v, reversed: wrong } : v;
+      }),
     },
   ],
 });
@@ -370,7 +388,7 @@ oracleProperty({
   law: {
     statement:
       'For every org, the setup checklist ticks its spot step exactly when there is a spot made from a template; its default step exactly when the default playlist is published with spots in it; and its screen step exactly when, with that default, a screen that is not retired reports a manifest.',
-    authority: `${SOURCES} (setupSteps); #334; #397`,
+    authority: `#334 (the setup checklist); #397 (the default step reads the published spots); apps/cms/README.md, Checks (Overview e2e: "a new org's setup checklist ticks off a spot made from its New spot, a published default playlist and a test screen that took a publish"); ${RETIRED}`,
     limits: LIMITS,
   },
   owns: ['src/lib/overview.ts#setupSteps'],
@@ -392,7 +410,7 @@ oracleProperty({
   law: {
     statement:
       'For every set of unpublished spots, playlists and schedule entries, Overview names the five most recently edited, newest first: a spot or playlist by its name, an entry as "Schedule: <playlist>" or "Takeover: <playlist>" ("a playlist" when its name is missing), each with "removed, not published", "changes not published" (published before) or "never published".',
-    authority: `${SOURCES} (unpublished, SHOWN_DRAFTS); #357`,
+    authority: `#357 (Unpublished drafts); new law, owner approves: five rows, newest first, and their labels`,
     limits: LIMITS,
   },
   owns: ['src/lib/overview.ts#unpublished'],

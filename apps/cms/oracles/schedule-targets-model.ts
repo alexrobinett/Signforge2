@@ -1,14 +1,16 @@
 /**
- * Finding and ordering screens and groups, as the comments of src/lib/targets.ts (#180, #186) and #181 state it,
- * written from them and not from `src/`: a search over names, name order as people read it, the sorts of the Screens
- * table, and whom a group or an entry reaches. No clock, no randomness, and no `Intl`.
+ * Finding and ordering screens and groups, as #180, #186, #181 and the CMS README's rules state it, written from them
+ * and not from `src/`: a search over names, name order as people read it, the sorts of the Screens table, and whom a
+ * group or an entry reaches. No clock, no randomness, and no `Intl`.
  */
 
-/** Every word of the query, in any case, is in one of the texts; an empty query matches (`matchesQuery`). */
+/** A text with case and accents set aside: "Café" reads as "cafe" (README, Name order and search). */
+const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** Every word of the query is in one of the texts, case and accents aside; an empty query matches. */
 function matches(query: string, texts: readonly string[]): boolean {
-  const lower = texts.map((t) => t.toLowerCase());
-  return query
-    .toLowerCase()
+  const lower = texts.map(plain);
+  return plain(query)
     .split(/\s+/)
     .filter((w) => w !== '')
     .every((w) => lower.some((t) => t.includes(w)));
@@ -19,9 +21,10 @@ const fold = (name: string) => name.toLowerCase();
 const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '9';
 
 /**
- * Name order as people read it (`byName`): character by character with case aside, a run of digits by its value
- * ("Screen 2" before "Screen 10"); of names that read alike, the lower id. Only names of a word and a number are
- * generated, so no other kind of character meets a letter or a digit.
+ * Name order as people read it, one English order whatever the locale (README, Name order and search): character by
+ * character with case aside, a run of digits by its value ("Screen 2" before "Screen 10"); of names that read alike,
+ * the lower id. So `i 2` and `I 2` read alike, as English reads them and Turkish does not. Only names of a word and a
+ * number are generated, so no other kind of character meets a letter or a digit.
  */
 function nameOrder(a: { id: string; name: string }, b: { id: string; name: string }): number {
   const x = fold(a.name);

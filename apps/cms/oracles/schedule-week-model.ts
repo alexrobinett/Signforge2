@@ -1,9 +1,10 @@
 /**
  * What a screen plays, as the documents state the rule, written from them and not from `src/` or player-core: the
- * schedule rule of docs/architecture.md (Schedule rules) and the contract's `ScheduleEntry`, and which entries reach a
- * screen as drafted, from packages/tools/README.md (Schedule) and the Schedule page's header in src/lib/schedule.ts.
- * The CMS's week view, its entry preview and the player are all judged against this. It reads only what it is given:
- * no clock, no randomness, and no time-zone database.
+ * schedule rule of docs/architecture.md (Schedule rules) and the contract's `ScheduleEntry` and `TimeWindow`, with the
+ * window rules #801 writes down (owner, 2026-12-03); which entries reach a screen and in what order, from
+ * packages/tools/README.md (Schedule) and the CMS README's rules (Draft ties). The CMS's week view, its entry preview
+ * and the player are all judged against this. It reads only what it is given: no clock, no randomness, and no
+ * time-zone database.
  *
  * Local time comes from the table below, the 2026 offsets of a few zones, written out by hand (checked once against the
  * tz database while writing it). A zone with a clock change in it is in the table so the week of a change can be
@@ -107,9 +108,10 @@ export interface Entry {
 const hhmm = (text: string) => Number(text.slice(0, 2)) * 60 + Number(text.slice(3, 5));
 
 /**
- * The local day an entry's daily window holds `t` for, or undefined outside it: `from` inclusive, `to` exclusive,
- * none meaning midnight and the end of the day. A window whose `to` is at or before its `from` runs past midnight, and
- * its morning part belongs to the day it opened on (`TimeWindow`, `ScheduleEntry`).
+ * The local day an entry's daily window holds `t` for, or undefined outside it: `from` inclusive, `to` exclusive, a
+ * missing `from` 00:00 and a missing `to` 24:00. A window with both whose `to` is at or before its `from` runs past
+ * midnight, and its morning part belongs to the day it opened on, so `from` equal to `to` is 24 hours; `from: 24:00`
+ * is the end of its day (`TimeWindow`, `ScheduleEntry`; #801).
  */
 function windowDay(e: Entry, t: Local): { date: string; weekday: number } | undefined {
   const from = e.from === null ? 0 : hhmm(e.from);
@@ -180,8 +182,8 @@ export interface Drafted extends Entry {
 
 /**
  * The screen's entries as drafted, in the order the next publish gives them: removed ones left out; published ones by
- * when they were published; then the drafts, which that publish promotes after them (in id order, as the publish
- * promotes drafts); of equal times, by id. A manifest lists entries in publish order (`ScreenManifest.schedule`).
+ * when they were published; then the drafts, which that publish promotes after them, in id order (README, Draft ties);
+ * of equal times, by id. A manifest lists entries in publish order (`ScreenManifest.schedule`).
  */
 export function asDrafted<E extends Drafted>(entries: readonly E[], screen: ModelScreen): E[] {
   const when = (e: E) => (e.published && !e.draftChanged && e.publishedAt !== null ? e.publishedAt : Number.POSITIVE_INFINITY);

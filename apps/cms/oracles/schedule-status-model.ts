@@ -1,7 +1,7 @@
 /**
- * What the Screens page and Overview say about screens, as the comments of src/lib/screen-status.ts and
- * src/lib/overview.ts (#253, #334, #357, #397) and docs/research/cms-ux.md state it, written from them and not from
- * `src/`. Local times come from the schedule model's zone table. No clock, no randomness, no `Intl`.
+ * What the Screens page and Overview say about screens, as #253, #334, #357, #397, docs/research/cms-ux.md and the CMS
+ * README's rules state it, written from them and not from `src/`. Local times come from the schedule model's zone
+ * table. No clock, no randomness, no `Intl`.
  */
 import { localTime } from './schedule-week-model';
 
@@ -11,8 +11,8 @@ type Reason = 'behind' | 'revoked' | 'nothing_published' | 'fallback' | null;
 export interface Screen {
   kind: Kind;
   reason: Reason;
-  /** What it reports showing: a spot (id and name), the playlist it is in, and whether the display sleeps. */
-  showing: { spot: { id: string; name: string } | null; playlist: string; asleep: boolean } | null;
+  /** What it reports showing: a spot (id and name), the playlist its schedule plays it from, and whether the display sleeps. */
+  showing: { spot: { id: string; name: string } | null; playlist: { id: string; name: string }; asleep: boolean } | null;
   desiredManifestId: string | null;
   reportedManifestId: string | null;
 }
@@ -20,13 +20,14 @@ export interface Screen {
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * The line under the Screens heading: how many screens; how many play now (online, updating, and unreachable, which
- * still plays from its cache); then, only when there are some, how many sleep on purpose, are unreachable, and need
- * someone.
+ * The line under the Screens heading: how many screens; how many play now (online, updating, unreachable, which still
+ * plays from its cache, and behind, which plays an older version; not one gone back to its fallback: README, Playing
+ * now); then, only when there are some, how many sleep on purpose, are unreachable, and need someone.
  */
-export function summary(screens: readonly Pick<Screen, 'kind'>[]): string {
+export function summary(screens: readonly Pick<Screen, 'kind' | 'reason'>[]): string {
   const n = (...kinds: Kind[]) => screens.filter((s) => kinds.includes(s.kind)).length;
-  const parts = [count(screens.length, 'screen'), `${n('online', 'updating', 'unreachable')} playing now`];
+  const behind = screens.filter((s) => s.kind === 'needs_you' && s.reason === 'behind').length;
+  const parts = [count(screens.length, 'screen'), `${n('online', 'updating', 'unreachable') + behind} playing now`];
   if (n('asleep')) parts.push(`${n('asleep')} asleep on purpose`);
   if (n('unreachable')) parts.push(`${n('unreachable')} unreachable, still playing`);
   if (n('needs_you')) parts.push(`${n('needs_you')} ${n('needs_you') === 1 ? 'needs' : 'need'} you`);
@@ -55,21 +56,25 @@ export function clockThere(at: number, timezone: string, now: number): string {
 /** Whether a screen has taken the publish meant for it: it reports the manifest it should play. */
 const took = (s: Screen) => s.desiredManifestId !== null && s.reportedManifestId === s.desiredManifestId;
 
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 /**
- * Overview's Playing now (#357, #397): one row per spot the counted screens show, with how many show it, most first,
- * then by the spot's name. A screen counts when it has taken its publish and shows a spot, and is not asleep (by its
- * state or what it shows), retired, or one that needs someone.
+ * Overview's Playing now (#357, #397): one row per spot the counted screens show and playlist their schedule plays it
+ * from (README, Playing now), with how many show it; most first, then by the spot's name, then the playlist's. A screen
+ * counts when it has taken its publish and shows a spot, and is not asleep (by its state or what it shows), retired, or
+ * one that needs someone.
  */
 export function playingRows(screens: readonly Screen[]) {
   const rows = new Map<string, { spot: string; playlist: string; screens: number }>();
   for (const s of screens) {
     const spot = s.showing?.spot;
     if (!spot || !s.showing || s.showing.asleep || s.kind === 'asleep' || s.kind === 'needs_you' || !took(s)) continue;
-    const row = rows.get(spot.id) ?? { spot: spot.name, playlist: s.showing.playlist, screens: 0 };
+    const key = `${spot.id} ${s.showing.playlist.id}`;
+    const row = rows.get(key) ?? { spot: spot.name, playlist: s.showing.playlist.name, screens: 0 };
     row.screens += 1;
-    rows.set(spot.id, row);
+    rows.set(key, row);
   }
-  return [...rows.values()].toSorted((a, b) => b.screens - a.screens || (a.spot < b.spot ? -1 : a.spot > b.spot ? 1 : 0));
+  return [...rows.values()].toSorted((a, b) => b.screens - a.screens || byText(a.spot, b.spot) || byText(a.playlist, b.playlist));
 }
 
 /**

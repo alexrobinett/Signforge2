@@ -7,7 +7,8 @@
  * weekOf({ screen, groups, entries, defaultPlaylistId, at })
  *   // → Monday to Sunday of the screen's local week holding `at`, 24 hours a day, null for an hour a clock change skips
  *   // → at each minute, the playlist the schedule rule picks among the entries as drafted, marked when a takeover plays it
- * weekOf({ ..., entries: publishedEntries(entries) })  // → what the player picks from the screen's manifest, every minute
+ * weekOf({ ..., groups: asAtThePublish, entries: publishedEntries(entries) })
+ *   // → at each minute, what the player picks from the manifest that publish compiled
  * entryPreview({ ..., draft })
  *   // → "<name> does not play this week" when its own times miss the week, "<name> would not play" when something
  *   //   else wins all of them, else "Plays <name> …", with ", except …" when something wins some of them
@@ -15,44 +16,57 @@
  * ```
  *
  * Does an entry for 03:00–04:00 play at 03:30? On Lord Howe Island, on the Sunday its clocks go forward by half an
- * hour, the week view's hour cells start on the half hour from then on, so a cell labelled 3 runs 03:30–04:30.
+ * hour, the hour cell labelled 2 holds only 02:30–03:00, and the cell labelled 3 runs 03:00–04:00 and plays it (#804).
  *
  * Three parts decide the answer. The draft order: which entries reach the screen (every screen, its groups, it) and in
- * what order a publish would list them, published ones by when, then drafts. The rule: priority, then screen over group
- * over org, then the later `startsAt`, then the later in that order; else the default. The clock: each local minute of
- * the week, in the screen's zone, which a clock change can skip or repeat.
+ * what order a publish would list them, published ones by when, then drafts by id, and a new entry last. The rule:
+ * priority, then screen over group over org, then the later `startsAt`, then the later in that order; else the default.
+ * The clock: each local minute of the week, in the screen's zone, which a clock change can skip or repeat.
  *
- * The laws, from docs/architecture.md (Schedule rules), the contract's `ScheduleEntry` and `TimeWindow`,
- * packages/tools/README.md (Schedule), #181 and the comments of src/lib/schedule.ts:
+ * The laws, from docs/architecture.md (Schedule rules, Player), the contract's `ScheduleEntry` and `TimeWindow`,
+ * packages/tools/README.md (Schedule), M3-19, #181, #801's window rules and the CMS README's rules. Where a law's
+ * detail has no source but the code, its authority says "new law, owner approves":
  *
  * - For every schedule, screen and instant, the week view's dates are the seven local dates, Monday first, of the week
  *   holding the instant; each hour is null exactly when no instant reads that local hour, and otherwise starts at the
- *   first instant that does; its segments run from minute 0 to 60 without gaps, one per run of what plays.
- * - For every schedule as drafted, each minute the week view draws plays what the rule picks at that local minute, and
- *   is marked a takeover exactly when the winner has an `endsAt`.
- * - For every schedule as published, the week view over `publishedEntries` and the player's `playing` over the
- *   screen's manifest, its entries in publish order, both play what the rule picks at every minute the view draws.
+ *   first instant that does; its segments run without gaps from the hour's first minute left to minute 60.
+ * - For every schedule as drafted (current entries, group membership and screen zone), each whole minute the week view
+ *   draws plays what the rule picks at that local minute, and is marked a takeover exactly when the winner is one.
+ * - For every publish, given that publish's own snapshot (entries as published, and group membership and the screen's
+ *   zone as they were then), each whole minute the week view draws, and the player at each instant the plan samples
+ *   from the manifest that publish compiles, play what the rule picks.
  * - For every draft aimed at a screen, the preview says which of three cases holds over the minutes of the week the
  *   draft would play alone, and offers the raise above the highest priority that beats it.
  *
- * The model (`schedule-week-model.ts`) reads only the history: its zone table, the rule and the draft order, written from
- * those documents. Histories draw up to six entries around one screen in five 2026 weeks, three holding clock changes, in
- * zones with whole, half and three-quarter hour offsets. Windows are on a quarter-hour grid, bounds on it or 30 seconds
- * past it. The driver calls the production function once per history and records its answer whole; the checks walk every
- * minute.
+ * Which claim each view makes: the week as drafted is about the current schedule, membership and settings, what the
+ * next publish would send. The week over `publishedEntries` agrees with a screen only when it is given the membership
+ * and settings of the screen's publish; the Schedule page gives it today's, so for a screen whose groups or zone
+ * changed since, it shows what the published entries would do now (README, Which week a view shows).
  *
- * Limits. Zones are those in the model's table, in 2026 only. A window whose `from` equals its `to` is not generated (its
- * meaning is open, #801). The player is asked at each quarter hour and each segment's start, not at every minute. A new entry is never fully tied with another unpublished entry for the same screen: its place among
- * drafts at the publish depends on an id it does not have yet. Two cases where the CMS is wrong are left out of `test`
- * and run with `CMS_ORACLE_OPEN_BUGS=1`: Lord Howe's zone (#804), and an edited entry fully tied with another draft for
- * the screen (#803: the preview gives it the id `draft`).
+ * The model (`schedule-week-model.ts`) reads only the history: its zone table, the rule and the draft order, written from
+ * those documents. Histories draw up to six entries around one screen in five 2026 weeks, three holding clock changes,
+ * in zones with whole, half and three-quarter hour offsets and Lord Howe's half-hour change. Schedule entries and
+ * takeovers are drawn apart, as the tools take them (packages/tools/src/schedule.ts): an entry has a priority of 0 to
+ * 99, days that are never empty and dates in order; a takeover has both bounds, at most a day apart, no local window,
+ * and priority 100. Windows are on a quarter-hour grid, `24:00` and a 24-hour `from` equal to `to` among them;
+ * takeovers' bounds are on it or 30 seconds past it. A published entry's draft may change anything, its target and
+ * timing too. The driver calls the production function once per history and records its answer whole; the checks walk
+ * every minute.
+ *
+ * Limits. Zones are those in the model's table, in 2026 only. The player is asked at instants the plan samples, not
+ * every instant: each quarter hour, each minute what plays changes, and each takeover bound and the millisecond before
+ * it. Not compared with a screen: a manifest a screen holds from an older publish, or its fallback (the law is about
+ * the manifest a publish compiles), a screen on an untrusted clock (an alert takeover then ignores its local window,
+ * #801), and drafts, which the next publish may promote differently from the current manifest.
  */
-import { screenSchedule, type TargetedEntry, targetIdOf } from '@signforge/compiler/schedule';
-import { MANIFEST_SCHEMA, type ScreenManifest } from '@signforge/contract';
+import { createHash } from 'node:crypto';
+import { compileScreen } from '@signforge/compiler';
+import { type TargetedEntry, targetIdOf } from '@signforge/compiler/schedule';
 import { playing, scheduleOf } from '@signforge/player-core';
 import { type ConstructedHistory, differs, type Observation, oracleProperty, pass, type Verdict, violation } from '@tanstack/oracles';
 import fc from 'fast-check';
-import { entryPreview, publishedEntries, weekOf, type ScheduleEntryView } from '../src/lib/schedule';
+import { entryPreview, publishedEntries, type ScheduleEntryView, weekOf } from '../src/lib/schedule';
+import { seen, stepper } from './checkpoints';
 import {
   addDays,
   asDrafted,
@@ -68,69 +82,103 @@ import {
   ZONES,
 } from './schedule-week-model';
 
-// `test` runs this file with no ORACLE_SEED, and the framework then draws a fresh seed for its random campaign. The
-// CMS's `test` must give the same answer every run, so pin it here unless a replay or a nightly run names one.
-process.env.ORACLE_SEED ??= '20261204';
-/** The CMS's known disagreements with the law, left out of `test`: run with `CMS_ORACLE_OPEN_BUGS=1` to see them fail. */
-const OPEN_BUGS = process.env.CMS_ORACLE_OPEN_BUGS === '1';
-
 // ------------------------------------------------------------------------------------------------ histories
 
 /** Local Mondays of 2026: New York's and St John's spring forward, Lord Howe's two changes, New York's fall back, and a plain week. */
 const WEEKS = ['2026-03-02', '2026-03-30', '2026-09-28', '2026-10-26', '2026-11-16'];
-const ZONE_NAMES = Object.keys(ZONES).filter((z) => OPEN_BUGS || z !== 'Australia/Lord_Howe');
+const ZONE_NAMES = Object.keys(ZONES);
 const QUARTER = 15 * 60_000;
 /** Quarter hours in a week. */
 const SPAN = 7 * 96;
 const PLAYLISTS = ['p0', 'p1', 'p2'];
 const DEFAULT = 'pd';
-/** Whom an entry is aimed at: every screen, a group with the screen, a group without it, the screen, another screen. */
+/** Whom an entry is aimed at: every screen, each group, the screen, another screen. */
 const AIMS = [
   { target: 'org', groupId: null, screenId: null },
-  { target: 'group', groupId: 'grp_in', screenId: null },
-  { target: 'group', groupId: 'grp_out', screenId: null },
+  { target: 'group', groupId: 'grp_front', screenId: null },
+  { target: 'group', groupId: 'grp_back', screenId: null },
   { target: 'screen', groupId: null, screenId: 'scr_s' },
   { target: 'screen', groupId: null, screenId: 'scr_x' },
 ] as const;
 const SCREEN = { id: 'scr_s', name: 'Lobby' };
-const GROUPS = [
-  { id: 'grp_in', name: 'Front', screenIds: ['scr_s', 'scr_x'] },
-  { id: 'grp_out', name: 'Back', screenIds: ['scr_x'] },
-];
+const GROUP_IDS = ['grp_front', 'grp_back'];
 /** A nudge of the instant the week is asked for: on its quarter hour, a millisecond past, or a millisecond before the next minute. */
 const AT_NUDGES = [0, 1, 59_999];
 
-const when = {
+/** A schedule entry's content, as `save_schedule_entry` takes it. */
+interface ScheduleVersion {
+  kind: 'schedule';
+  playlist: number;
+  priority: number;
+  aim: number;
   /** Quarter hours since local midnight; 96 is `24:00`. */
+  from: number | null;
+  to: number | null;
+  days: number[] | null;
+  /** Days after the week's Monday. */
+  startDate: number | null;
+  endDate: number | null;
+}
+/** A takeover's content, as `start_takeover` takes it: always priority 100 and no local window. */
+interface TakeoverVersion {
+  kind: 'takeover';
+  playlist: number;
+  aim: number;
+  /** Quarter hours after the week's Monday 00:00 UTC. */
+  startsAt: number;
+  /** Quarter hours, at most a day. */
+  length: number;
+  /** Bounds 30 seconds past their quarter hour. */
+  offMinute: boolean;
+}
+type Version = ScheduleVersion | TakeoverVersion;
+
+interface EntryHistory {
+  /** Sets the id's order apart from the list's. */
+  idKey: number;
+  draft: Version;
+  /** What screens have of it once published; the draft too unless the draft changed. */
+  live: Version;
+  /** Never published, published, or published with a changed draft. */
+  state: number;
+  publishedAt: number;
+  /** Removed, waiting for a publish: only a published entry can be. */
+  deleted: boolean;
+}
+
+const dates = { startDate: fc.option(fc.integer({ min: -2, max: 9 }), { freq: 2 }), endDate: fc.option(fc.integer({ min: -2, max: 9 }), { freq: 2 }) };
+const windows = {
   from: fc.option(fc.integer({ min: 0, max: 96 }), { freq: 3 }),
   to: fc.option(fc.integer({ min: 0, max: 96 }), { freq: 3 }),
-  days: fc.option(fc.subarray([0, 1, 2, 3, 4, 5, 6]), { freq: 2 }),
-  /** Days after the week's Monday. */
-  startDate: fc.option(fc.integer({ min: -2, max: 9 }), { freq: 2 }),
-  endDate: fc.option(fc.integer({ min: -2, max: 9 }), { freq: 2 }),
+  days: fc.option(fc.subarray([0, 1, 2, 3, 4, 5, 6], { minLength: 1 }), { freq: 2 }),
+  ...dates,
 };
-const entryArb = fc.record({
-  /** Sets the id's order apart from the list's. */
-  idKey: fc.integer({ min: 0, max: 5 }),
+const scheduleArb: fc.Arbitrary<ScheduleVersion> = fc.record({
+  kind: fc.constant('schedule' as const),
   playlist: fc.integer({ min: 0, max: 2 }),
   /** 99 is a schedule entry's highest (packages/tools/src/inputs.ts). */
   priority: fc.constantFrom(0, 1, 2, 99),
   aim: fc.integer({ min: 0, max: AIMS.length - 1 }),
-  ...when,
-  /** Quarter hours after the week's Monday 00:00 UTC. */
-  startsAt: fc.option(fc.integer({ min: -96, max: SPAN + 96 }), { freq: 2 }),
-  endsAt: fc.option(fc.integer({ min: -96, max: SPAN + 96 }), { freq: 2 }),
-  /** Bounds 30 seconds past their quarter hour. */
-  offMinute: fc.boolean(),
-  /** Never published, published, or published with a changed draft. */
-  state: fc.integer({ min: 0, max: 2 }),
-  publishedAt: fc.integer({ min: 1, max: 3 }),
-  /** Removed, waiting for a publish: only a published entry can be. */
-  deleted: fc.boolean(),
-  /** What screens have of a published entry whose draft changed. */
-  live: fc.record({ playlist: fc.integer({ min: 0, max: 2 }), priority: fc.integer({ min: 0, max: 2 }) }),
+  ...windows,
 });
-type EntryHistory = typeof entryArb extends fc.Arbitrary<infer E> ? E : never;
+const takeoverArb: fc.Arbitrary<TakeoverVersion> = fc.record({
+  kind: fc.constant('takeover' as const),
+  playlist: fc.integer({ min: 0, max: 2 }),
+  aim: fc.integer({ min: 0, max: AIMS.length - 1 }),
+  startsAt: fc.integer({ min: -96, max: SPAN + 96 }),
+  length: fc.integer({ min: 1, max: 96 }),
+  offMinute: fc.boolean(),
+});
+const entryArbOf = (version: fc.Arbitrary<Version>): fc.Arbitrary<EntryHistory> =>
+  fc.record({
+    idKey: fc.integer({ min: 0, max: 5 }),
+    draft: version,
+    live: version,
+    state: fc.integer({ min: 0, max: 2 }),
+    publishedAt: fc.integer({ min: 1, max: 3 }),
+    deleted: fc.boolean(),
+  });
+const entryArb = fc.oneof(entryArbOf(scheduleArb), entryArbOf(takeoverArb));
 
 const weekFields = {
   zone: fc.integer({ min: 0, max: ZONE_NAMES.length - 1 }),
@@ -139,6 +187,11 @@ const weekFields = {
   at: fc.integer({ min: -64, max: SPAN + 64 }),
   nudge: fc.integer({ min: 0, max: AT_NUDGES.length - 1 }),
   entries: fc.array(entryArb, { maxLength: 6 }),
+  /** The screen's groups now, and at the last publish. */
+  groupsNow: fc.subarray(GROUP_IDS),
+  groupsThen: fc.subarray(GROUP_IDS),
+  /** The screen's zone at the last publish, by index, when it has moved since. */
+  zoneThen: fc.option(fc.integer({ min: 0, max: ZONE_NAMES.length - 1 }), { freq: 4 }),
 };
 const historyArb = fc.record(weekFields);
 type History = typeof historyArb extends fc.Arbitrary<infer H> ? H : never;
@@ -146,7 +199,7 @@ type History = typeof historyArb extends fc.Arbitrary<infer H> ? H : never;
 const draftArb = fc.record({
   playlist: fc.integer({ min: 0, max: 2 }),
   priority: fc.integer({ min: 0, max: 2 }),
-  ...when,
+  ...windows,
   /** The entry it changes, by its place in the list, or none for a new one. */
   replaces: fc.option(fc.integer({ min: 0, max: 5 }), { freq: 2 }),
 });
@@ -157,42 +210,45 @@ const clock = (q: number) => (q === 96 ? '24:00' : `${String(Math.floor(q / 4)).
 const mondayOf = (h: { week: number }) => WEEKS[h.week] ?? '2026-11-16';
 const baseOf = (h: { week: number }) => Date.parse(`${mondayOf(h)}T00:00:00Z`);
 
-/** A daily window and dates as an entry stores them: a `to` equal to its `from` is left out (a limit, above). */
-function windowOf(h: Pick<EntryHistory, 'from' | 'to' | 'days' | 'startDate' | 'endDate'>, monday: string) {
+/** A daily window and dates as an entry stores them; dates out of order are swapped, as the tools refuse them. */
+function windowOf(h: Pick<ScheduleVersion, 'from' | 'to' | 'days' | 'startDate' | 'endDate'>, monday: string) {
+  const [first, last] = h.startDate !== null && h.endDate !== null && h.endDate < h.startDate ? [h.endDate, h.startDate] : [h.startDate, h.endDate];
   return {
     from: h.from === null ? null : clock(h.from),
-    to: h.to === null || h.to === h.from ? null : clock(h.to),
+    to: h.to === null ? null : clock(h.to),
     days: h.days,
-    startDate: h.startDate === null ? null : addDays(monday, h.startDate),
-    endDate: h.endDate === null ? null : addDays(monday, h.endDate),
+    startDate: first === null ? null : addDays(monday, first),
+    endDate: last === null ? null : addDays(monday, last),
   };
 }
 
-/**
- * One generated entry as `list_schedule_entries` lists it. Bounds out of order are swapped, a quarter apart at least,
- * since the contract refuses an `endsAt` at or before `startsAt`; one with an `endsAt` is a takeover.
- */
-function entryOf(h: EntryHistory, i: number, base: number, monday: string): ScheduleEntryView {
-  const iso = (q: number) => new Date(base + q * QUARTER + (h.offMinute ? 30_000 : 0)).toISOString();
-  let startsAt = h.startsAt;
-  let endsAt = h.endsAt;
-  if (startsAt !== null && endsAt !== null) [startsAt, endsAt] = [Math.min(startsAt, endsAt), Math.max(endsAt, startsAt, Math.min(startsAt, endsAt) + 1)];
-  const published = h.state !== 0;
-  const draft = {
-    id: `sch_${'abcdef'[h.idKey] ?? 'a'}${i}`,
-    playlistId: PLAYLISTS[h.playlist] ?? 'p0',
-    priority: h.priority,
-    ...(AIMS[h.aim] ?? AIMS[0]),
-    ...windowOf(h, monday),
-    startsAt: startsAt === null ? null : iso(startsAt),
-    endsAt: endsAt === null ? null : iso(endsAt),
-    takeover: endsAt !== null,
-  };
-  const live = h.state === 2 ? { ...draft, playlistId: PLAYLISTS[h.live.playlist] ?? 'p0', priority: h.live.priority } : draft;
+/** A version's fields as `list_schedule_entries` lists them. */
+function fieldsOf(v: Version, base: number, monday: string) {
+  const aim = AIMS[v.aim] ?? AIMS[0];
+  const playlistId = PLAYLISTS[v.playlist] ?? 'p0';
+  if (v.kind === 'schedule') return { playlistId, priority: v.priority, ...aim, ...windowOf(v, monday), startsAt: null, endsAt: null, takeover: false };
+  const start = base + v.startsAt * QUARTER + (v.offMinute ? 30_000 : 0);
+  const none = { from: null, to: null, days: null, startDate: null, endDate: null };
   return {
+    playlistId,
+    priority: 100,
+    ...aim,
+    ...none,
+    startsAt: new Date(start).toISOString(),
+    endsAt: new Date(start + v.length * QUARTER).toISOString(),
+    takeover: true,
+  };
+}
+
+/** One generated entry as `list_schedule_entries` lists it. */
+function viewOf(h: EntryHistory, i: number, base: number, monday: string): ScheduleEntryView {
+  const published = h.state !== 0;
+  const draft = fieldsOf(h.draft, base, monday);
+  return {
+    id: `sch_${'abcdef'[h.idKey] ?? 'a'}${i}`,
     ...draft,
     deleted: published && h.deleted,
-    live: published ? live : null,
+    live: !published ? null : h.state === 2 ? fieldsOf(h.live, base, monday) : draft,
     version: 1,
     published,
     draftChanged: h.state !== 1,
@@ -202,26 +258,72 @@ function entryOf(h: EntryHistory, i: number, base: number, monday: string): Sche
   };
 }
 
-interface Plan {
+/** The screen's zone and groups. */
+interface Settings {
   timezone: string;
+  groups: string[];
+}
+
+interface Plan {
   at: number;
   entries: ScheduleEntryView[];
+  /** The screen as it is now, which the week as drafted reads. */
+  now: Settings;
+  /** The screen as it was at the last publish, which that publish compiled. */
+  then: Settings;
+  /** Where the player is asked: sampled from the plan, never from what the CMS answers. */
+  asked: number[];
+}
+
+const modelScreen = (s: Settings): ModelScreen => ({ id: SCREEN.id, timezone: s.timezone, groups: s.groups });
+/** The groups as `list_groups` lists them, with the screen in those of `s`; the other screen is in both. */
+const cmsGroups = (s: Settings) =>
+  GROUP_IDS.map((id) => ({ id, name: id === 'grp_front' ? 'Front' : 'Back', screenIds: s.groups.includes(id) ? [SCREEN.id, 'scr_x'] : ['scr_x'] }));
+
+/** The schedule as screens have it, in the model's terms: each live version, never removed, never a draft, over `then`. */
+const asPublished = (entries: readonly ScheduleEntryView[], then: Settings): Drafted[] =>
+  asDrafted(
+    entries.flatMap((e) => (e.live ? [{ ...e, ...e.live, deleted: false, published: true, draftChanged: false, publishedAt: e.publishedAt }] : [])),
+    modelScreen(then),
+  );
+
+/**
+ * Where the player is asked over the published week: each quarter hour (and an hour's first minute left), each minute
+ * at which the rule's answer changes, and each takeover bound in the week and the millisecond before it.
+ */
+function askedAt(at: number, entries: readonly ScheduleEntryView[], then: Settings): number[] {
+  const schedule = asPublished(entries, then);
+  const plays = playsOver(schedule, DEFAULT);
+  const { hours } = weekHolding(at, then.timezone);
+  const out = new Set<number>();
+  let before: string | undefined;
+  for (const day of hours)
+    for (const hour of day)
+      for (const [m, minute] of hour.minutes.entries()) {
+        if (!minute) continue;
+        const p = plays(minute.local, minute.at);
+        const now = `${p.playlistId} ${p.takeover}`;
+        if (m % 15 === 0 || minute.at === hour.first || now !== before) out.add(minute.at);
+        before = now;
+      }
+  const first = Math.min(...out);
+  const last = Math.max(...out) + 60_000;
+  for (const e of schedule)
+    for (const b of [e.startsAt, e.endsAt]) {
+      const t = b === null ? Number.NaN : Date.parse(b);
+      if (t > first && t < last) out.add(t).add(t - 1);
+    }
+  return [...out].sort((a, b) => a - b);
 }
 
 function resolve(h: History): Plan {
   const base = baseOf(h);
-  return {
-    timezone: ZONE_NAMES[h.zone] ?? 'UTC',
-    at: base + h.at * QUARTER + (AT_NUDGES[h.nudge] ?? 0),
-    entries: h.entries.map((e, i) => entryOf(e, i, base, mondayOf(h))),
-  };
+  const now = { timezone: ZONE_NAMES[h.zone] ?? 'UTC', groups: h.groupsNow };
+  const then = { timezone: h.zoneThen === null ? now.timezone : (ZONE_NAMES[h.zoneThen] ?? 'UTC'), groups: h.groupsThen };
+  const at = base + h.at * QUARTER + (AT_NUDGES[h.nudge] ?? 0);
+  const entries = h.entries.map((e, i) => viewOf(e, i, base, mondayOf(h)));
+  return { at, entries, now, then, asked: askedAt(at, entries, then) };
 }
-
-const modelScreen = (timezone: string): ModelScreen => ({
-  id: SCREEN.id,
-  timezone,
-  groups: GROUPS.filter((g) => g.screenIds.includes(SCREEN.id)).map((g) => g.id),
-});
 
 // ------------------------------------------------------------------------------------------------ the week view
 
@@ -242,13 +344,13 @@ const observeWeek = (week: ReturnType<typeof weekOf>): ObservedWeek => ({
 
 const isWeek = (v: unknown): v is ObservedWeek => typeof v === 'object' && v !== null && 'dates' in v && 'hours' in v;
 const weekIn = (trace: readonly Observation[], checkpoint: string): ObservedWeek | undefined => {
-  const v = trace.find((o) => o.checkpoint === checkpoint)?.value;
+  const v = seen(trace, checkpoint);
   return isWeek(v) ? v : undefined;
 };
 
-/** The expected week: its dates and hours, and at each local minute what the rule says plays. */
-function expectWeek(plan: Plan, schedule: readonly Entry[]) {
-  const shape = weekHolding(plan.at, plan.timezone);
+/** The expected week in `timezone`: its dates and hours, and at each local minute what the rule says plays. */
+function expectWeek(at: number, timezone: string, schedule: readonly Entry[]) {
+  const shape = weekHolding(at, timezone);
   const plays = playsOver(schedule, DEFAULT);
   return {
     dates: shape.dates,
@@ -257,7 +359,7 @@ function expectWeek(plan: Plan, schedule: readonly Entry[]) {
 }
 type ExpectedWeek = ReturnType<typeof expectWeek>;
 
-/** The layout law: the dates, which hours exist and where each starts, and segments that tile the hour. */
+/** The layout law: the dates, which hours exist and where each starts, and segments that tile the hour from its first minute left. */
 function checkLayout(law: string, observed: ObservedWeek | undefined, expected: ExpectedWeek): Verdict | undefined {
   if (!observed) return violation('week', 'the week view returned no week', law);
   const dates = differs('week', law, observed.dates, expected.dates);
@@ -276,9 +378,11 @@ function checkLayout(law: string, observed: ObservedWeek | undefined, expected: 
       if (at) return at;
       if (!got) continue;
       const s = got.segments;
-      const tiles = s.length > 0 && s[0]?.[0] === 0 && s.at(-1)?.[1] === 60 && s.every((g, i) => g[0] < g[1] && (i === 0 || s[i - 1]?.[1] === g[0]));
+      const first = hour.minutes.findIndex(Boolean);
+      const tiles = s.length > 0 && s[0]?.[0] === first && s.at(-1)?.[1] === 60 && s.every((g, i) => g[0] < g[1] && (i === 0 || s[i - 1]?.[1] === g[0]));
       const maximal = s.every((g, i) => i === 0 || s[i - 1]?.[2] !== g[2] || s[i - 1]?.[3] !== g[3]);
-      if (!tiles || !maximal) return violation('week', `${where}: segments ${JSON.stringify(s)} do not tile the hour in runs of what plays`, law);
+      if (!tiles || !maximal)
+        return violation('week', `${where}: segments ${JSON.stringify(s)} do not tile the hour from minute ${first} in runs of what plays`, law);
     }
   return undefined;
 }
@@ -314,23 +418,33 @@ function checkMinutes(law: string, observed: ObservedWeek, expected: ExpectedWee
 const STATES = [
   'clock change in the week',
   'overnight window',
+  'a 24-hour window',
+  'a one-sided window',
   'bound inside an hour',
   'bound off the minute',
   'tie: target',
+  'tie: later startsAt',
+  'tie: takeovers alike',
   'tie: draft after published',
   'tie: drafts by id',
   'removed entry',
   'entry for another screen',
+  'last date in the week',
+  'published version aimed or timed otherwise',
+  'nothing scheduled',
+  'groups changed since the publish',
+  'zone changed since the publish',
 ] as const;
 type State = (typeof STATES)[number];
 
 /** The model's entries for a plan's schedule as drafted. */
-const drafted = (plan: Plan): Drafted[] => asDrafted(plan.entries, modelScreen(plan.timezone));
+const drafted = (plan: Plan): Drafted[] => asDrafted(plan.entries, modelScreen(plan.now));
+const isDraft = (e: Drafted) => !e.published || e.draftChanged;
 
 /** Ties the rule breaks at some quarter hour of the week: read off the plan with the model's own parts. */
-function ties(schedule: readonly Drafted[], plan: Plan): State[] {
+function ties(schedule: readonly Drafted[], at: number, timezone: string): State[] {
   const out = new Set<State>();
-  const { hours } = weekHolding(plan.at, plan.timezone);
+  const { hours } = weekHolding(at, timezone);
   const alone = schedule.map((e) => ({ e, applies: ruleOver([e]) }));
   for (const day of hours)
     for (const hour of day)
@@ -340,42 +454,58 @@ function ties(schedule: readonly Drafted[], plan: Plan): State[] {
         const live = alone.filter((a) => a.applies(m.local, m.at)).map((a) => a.e);
         const top = Math.max(...live.map((e) => e.priority));
         const tied = live.filter((e) => e.priority === top);
-        if (new Set(tied.map((e) => e.target)).size > 1) out.add('tie: target');
         for (const a of tied)
-          for (const b of tied)
-            if (a !== b && a.target === b.target && a.startsAt === b.startsAt) {
-              const aDraft = !a.published || a.draftChanged;
-              const bDraft = !b.published || b.draftChanged;
-              if (aDraft && bDraft) out.add('tie: drafts by id');
-              else if (aDraft !== bDraft) out.add('tie: draft after published');
+          for (const b of tied) {
+            if (a === b) continue;
+            if (a.target !== b.target) out.add('tie: target');
+            else if (a.startsAt !== b.startsAt) out.add('tie: later startsAt');
+            else {
+              if (a.startsAt !== null) out.add('tie: takeovers alike');
+              if (isDraft(a) && isDraft(b)) out.add('tie: drafts by id');
+              else if (isDraft(a) !== isDraft(b)) out.add('tie: draft after published');
             }
+          }
       }
   return [...out];
 }
 
+const sameAim = (a: Pick<Entry, 'target' | 'groupId' | 'screenId'>, b: Pick<Entry, 'target' | 'groupId' | 'screenId'>) =>
+  a.target === b.target && a.groupId === b.groupId && a.screenId === b.screenId;
+const TIMING = ['from', 'to', 'startDate', 'endDate', 'startsAt', 'endsAt'] as const;
+/** Whether a published entry's draft aims or times it otherwise than screens have it. */
+const movedOn = (e: ScheduleEntryView) =>
+  e.live !== null && e.draftChanged && (!sameAim(e, e.live) || e.days?.join() !== e.live.days?.join() || TIMING.some((k) => e[k] !== e.live?.[k]));
+
 function reachedWeek(plan: Plan): State[] {
-  const out = new Set<State>(ties(drafted(plan), plan));
-  const shape = weekHolding(plan.at, plan.timezone);
+  const out = new Set<State>(ties(drafted(plan), plan.at, plan.now.timezone));
+  const shape = weekHolding(plan.at, plan.now.timezone);
   const firstAt = shape.hours[0]?.[0]?.first ?? plan.at;
   const lastAt = firstAt + 7 * 86_400_000;
-  if (offsetAt(plan.timezone, firstAt) !== offsetAt(plan.timezone, lastAt)) out.add('clock change in the week');
-  const screen = modelScreen(plan.timezone);
+  if (offsetAt(plan.now.timezone, firstAt) !== offsetAt(plan.now.timezone, lastAt)) out.add('clock change in the week');
+  const screen = modelScreen(plan.now);
+  if (plan.entries.length === 0) out.add('nothing scheduled');
+  if (plan.now.timezone !== plan.then.timezone) out.add('zone changed since the publish');
+  const groupEntry = plan.entries.some((e) => e.live?.target === 'group');
+  if (groupEntry && plan.now.groups.toSorted().join() !== plan.then.groups.toSorted().join()) out.add('groups changed since the publish');
   for (const e of plan.entries) {
     if (!reaches(e, screen)) out.add('entry for another screen');
     else if (e.deleted) out.add('removed entry');
+    else if (e.endDate !== null && shape.dates.slice(0, 6).includes(e.endDate)) out.add('last date in the week');
     if (e.from !== null && e.to !== null && e.to < e.from) out.add('overnight window');
+    if (e.from !== null && e.from === e.to) out.add('a 24-hour window');
+    if ((e.from === null) !== (e.to === null)) out.add('a one-sided window');
+    if (movedOn(e)) out.add('published version aimed or timed otherwise');
     for (const b of [e.startsAt, e.endsAt]) {
       if (b === null) continue;
       const t = Date.parse(b);
-      // Local hours start a whole number of hours from the week's first: 2026's changes in these zones move clocks by an hour.
       if (t > firstAt && t < lastAt && (t - firstAt) % 3_600_000 !== 0) out.add(t % 60_000 ? 'bound off the minute' : 'bound inside an hour');
     }
   }
   return [...out];
 }
 
-const quiet: EntryHistory = {
-  idKey: 0,
+const sched = (over: Partial<ScheduleVersion> = {}): ScheduleVersion => ({
+  kind: 'schedule',
   playlist: 0,
   priority: 0,
   aim: 0,
@@ -384,110 +514,173 @@ const quiet: EntryHistory = {
   days: null,
   startDate: null,
   endDate: null,
-  startsAt: null,
-  endsAt: null,
+  ...over,
+});
+/** A takeover on Wednesday 10:00–12:00 UTC, inside the week the Thursday `at` shows in every zone. */
+const takeover = (over: Partial<TakeoverVersion> = {}): TakeoverVersion => ({
+  kind: 'takeover',
+  playlist: 2,
+  aim: 0,
+  startsAt: 2 * 96 + 40,
+  length: 8,
   offMinute: false,
+  ...over,
+});
+/** A published entry, its draft unchanged unless `over` says otherwise. */
+const entry = (draft: Version, over: Partial<EntryHistory> = {}): EntryHistory => ({
+  idKey: 0,
+  draft,
+  live: draft,
   state: 1,
   publishedAt: 1,
   deleted: false,
-  live: { playlist: 0, priority: 0 },
-};
-const firstOf = (h: History): EntryHistory => h.entries[0] ?? quiet;
-/** An entry on every day all day, published, aimed as `e` is: it applies wherever its bounds allow. */
-const always = (e: EntryHistory): EntryHistory => ({
-  ...e,
-  from: null,
-  to: null,
-  days: null,
-  startDate: null,
-  endDate: null,
-  startsAt: null,
-  endsAt: null,
-  deleted: false,
+  ...over,
 });
-/** The zones with a clock change in 2026, by index, and the week holding one. */
+/** Thursday 00:00 UTC, so the week shown is the one named in every zone. */
+const THURSDAY = 3 * 96;
+
+/** The zones with a clock change in 2026, and the week holding one. */
 const CHANGES: readonly (readonly [zone: string, week: number])[] = [
   ['America/New_York', 0],
   ['America/St_Johns', 3],
-  ...(OPEN_BUGS ? [['Australia/Lord_Howe', 2] as const] : []),
+  ['Australia/Lord_Howe', 1],
+  ['Australia/Lord_Howe', 2],
 ];
 
 const constructed: ConstructedHistory<History>[] = [
   ...CHANGES.map(
     ([zone, week]): ConstructedHistory<History> => ({
-      name: `a week with ${zone}'s clock change`,
+      name: `${zone}'s clock change in the week of ${WEEKS[week]}`,
       enters: ['clock change in the week'],
-      // The Thursday of the week, so the local week is the one named.
-      build: (h): History => ({ ...h, zone: ZONE_NAMES.indexOf(zone), week, at: 3 * 96 + 48 }),
+      // An entry for 03:00–04:00, as in #804.
+      build: (h): History => ({ ...h, zone: ZONE_NAMES.indexOf(zone), week, at: THURSDAY + 48, entries: [entry(sched({ from: 12, to: 16, playlist: 1 }))] }),
     }),
   ),
   {
     name: 'an entry from late evening past midnight',
     enters: ['overnight window'],
-    build: (h): History => ({ ...h, entries: [{ ...always(firstOf(h)), aim: 0, from: 88, to: 8 }, ...h.entries.slice(1)] }),
+    build: (h): History => ({ ...h, entries: [entry(sched({ from: 88, to: 8, playlist: 1 })), ...h.entries.slice(1)] }),
+  },
+  {
+    name: 'an entry from 09:00 to 09:00, 24 hours (#801)',
+    enters: ['a 24-hour window'],
+    build: (h): History => ({
+      ...h,
+      at: THURSDAY + 48,
+      entries: [entry(sched({ from: 36, to: 36, days: [3], playlist: 1, priority: 2 })), ...h.entries.slice(1)],
+    }),
+  },
+  {
+    name: 'an entry with only a from, and one with only a to',
+    enters: ['a one-sided window'],
+    build: (h): History => ({
+      ...h,
+      entries: [entry(sched({ from: 72, playlist: 1, priority: 1 })), entry(sched({ to: 32, playlist: 2, priority: 1, aim: 3 }), { idKey: 1 })],
+    }),
   },
   ...([false, true] as const).map(
     (offMinute): ConstructedHistory<History> => ({
       name: offMinute ? 'a takeover starting 30 seconds past a quarter hour' : 'a takeover starting and ending inside an hour',
       enters: [offMinute ? 'bound off the minute' : 'bound inside an hour'],
       build: (h): History => {
-        // Wednesday, a quarter or three past a UTC hour, inside the week the Thursday `at` shows in every zone; one of
-        // its bounds is inside a local hour in every zone, the three-quarter offsets included.
-        const start = 2 * 96 + 4 * (((h.at % 24) + 24) % 24) + 1 + 2 * (h.nudge % 2);
-        return {
-          ...h,
-          at: 3 * 96,
-          entries: [{ ...always(firstOf(h)), aim: 0, priority: 2, startsAt: start, endsAt: start + 3, offMinute }, ...h.entries.slice(1)],
-        };
+        // Wednesday, a quarter or three past a UTC hour: one of its bounds is inside a local hour in every zone.
+        const startsAt = 2 * 96 + 4 * (((h.at % 24) + 24) % 24) + 1 + 2 * (h.nudge % 2);
+        return { ...h, at: THURSDAY, entries: [entry(takeover({ startsAt, length: 3, offMinute })), ...h.entries.slice(1)] };
       },
     }),
   ),
   {
     name: 'two entries of one priority, every screen and the screen',
     enters: ['tie: target'],
-    build: (h): History => {
-      const e = always(firstOf(h));
-      return { ...h, entries: [{ ...e, aim: 3, playlist: 1 }, { ...e, aim: 0, playlist: 2 }, ...h.entries.slice(2)] };
-    },
+    build: (h): History => ({
+      ...h,
+      entries: [entry(sched({ aim: 3, playlist: 1 })), entry(sched({ aim: 0, playlist: 2 }), { idKey: 1 }), ...h.entries.slice(2)],
+    }),
+  },
+  {
+    name: 'two takeovers, the later started listed first',
+    enters: ['tie: later startsAt'],
+    // The second starts an hour earlier and ends after the first: only the later start puts the first on top.
+    build: (h): History => ({
+      ...h,
+      at: THURSDAY,
+      entries: [
+        entry(takeover({ playlist: 1, aim: 3 }), { idKey: 5, publishedAt: 1 }),
+        entry(takeover({ startsAt: 2 * 96 + 36, length: 16, aim: 3 }), { publishedAt: 2 }),
+      ],
+    }),
+  },
+  {
+    name: 'two takeovers alike, bounds and all',
+    enters: ['tie: takeovers alike'],
+    build: (h): History => ({
+      ...h,
+      at: THURSDAY,
+      entries: [entry(takeover({ playlist: 1, aim: 1 }), { idKey: 3, publishedAt: 2 }), entry(takeover({ playlist: 0, aim: 1 }), { publishedAt: 1, idKey: 4 })],
+      groupsNow: ['grp_front'],
+    }),
   },
   {
     name: 'a draft and a published entry alike',
     enters: ['tie: draft after published'],
-    build: (h): History => {
-      const e = { ...always(firstOf(h)), aim: 3 };
-      // The draft's id sorts first, so only the draft order puts it last.
-      return {
-        ...h,
-        entries: [
-          { ...e, idKey: 5, playlist: 1, state: 1 },
-          { ...e, idKey: 0, playlist: 2, state: 0 },
-        ],
-      };
-    },
+    // The draft's id sorts first, so only the draft order puts it last.
+    build: (h): History => ({
+      ...h,
+      entries: [entry(sched({ aim: 3, playlist: 1 }), { idKey: 5 }), entry(sched({ aim: 3, playlist: 2 }), { idKey: 0, state: 0 })],
+    }),
   },
   {
     name: 'two drafts alike',
     enters: ['tie: drafts by id'],
-    build: (h): History => {
-      const e = { ...always(firstOf(h)), aim: 1 };
-      return {
-        ...h,
-        entries: [
-          { ...e, idKey: 4, playlist: 1, state: 2 },
-          { ...e, idKey: 1, playlist: 2, state: 0 },
-        ],
-      };
-    },
+    build: (h): History => ({
+      ...h,
+      groupsNow: ['grp_front'],
+      entries: [entry(sched({ aim: 1, playlist: 1 }), { idKey: 4, state: 2 }), entry(sched({ aim: 1, playlist: 2 }), { idKey: 1, state: 0 })],
+    }),
   },
   {
     name: 'a removed entry that would win',
     enters: ['removed entry'],
-    build: (h): History => ({ ...h, entries: [{ ...always(firstOf(h)), aim: 3, priority: 2, playlist: 1, state: 1, deleted: true }, ...h.entries.slice(1)] }),
+    build: (h): History => ({ ...h, entries: [entry(sched({ aim: 3, priority: 2, playlist: 1 }), { deleted: true }), ...h.entries.slice(1)] }),
   },
   {
     name: 'an entry for another screen that would win',
     enters: ['entry for another screen'],
-    build: (h): History => ({ ...h, entries: [{ ...always(firstOf(h)), aim: 4, priority: 2, playlist: 1 }, ...h.entries.slice(1)] }),
+    build: (h): History => ({ ...h, entries: [entry(sched({ aim: 4, priority: 2, playlist: 1 })), ...h.entries.slice(1)] }),
+  },
+  {
+    name: 'an entry whose last date is the Wednesday',
+    enters: ['last date in the week'],
+    build: (h): History => ({ ...h, at: THURSDAY + 48, entries: [entry(sched({ aim: 3, priority: 2, playlist: 1, endDate: 2 }))] }),
+  },
+  {
+    name: 'a published entry whose draft aims and times it otherwise',
+    enters: ['published version aimed or timed otherwise'],
+    build: (h): History => ({
+      ...h,
+      entries: [
+        entry(sched({ aim: 0, priority: 2, playlist: 1, from: 24, to: 48 }), { state: 2, live: sched({ aim: 3, priority: 2, playlist: 1, from: 48, to: 72 }) }),
+      ],
+    }),
+  },
+  {
+    name: 'nothing scheduled: the default all week',
+    enters: ['nothing scheduled'],
+    build: (h): History => ({ ...h, entries: [] }),
+  },
+  {
+    name: 'a group entry, the screen in the group now and not at the publish',
+    enters: ['groups changed since the publish'],
+    build: (h): History => ({ ...h, groupsNow: ['grp_front'], groupsThen: [], entries: [entry(sched({ aim: 1, priority: 2, playlist: 1 }))] }),
+  },
+  {
+    name: 'a screen moved to another zone since the publish',
+    enters: ['zone changed since the publish'],
+    build: (h): History => ({
+      ...h,
+      zoneThen: (h.zone + 1) % ZONE_NAMES.length,
+      entries: [entry(sched({ aim: 0, priority: 1, playlist: 1, from: 36, to: 68 }))],
+    }),
   },
 ];
 
@@ -501,14 +694,15 @@ const anotherPlaylist =
     const h = day?.findIndex(Boolean) ?? -1;
     const hour = day?.[h];
     if (!week || !day || !hour) return undefined;
-    const [, to, playlist, takeover] = hour.segments[0] ?? [0, 60, DEFAULT, false];
+    const [from, to, playlist, takeover] = hour.segments[0] ?? [0, 60, DEFAULT, false];
     const wrong = playlist === DEFAULT ? 'p0' : DEFAULT;
-    const segments: [number, number, string, boolean][] = [[0, 1, wrong, takeover], [1, to, playlist, takeover], ...hour.segments.slice(1)];
+    const segments: [number, number, string, boolean][] = [[from, from + 1, wrong, takeover], [from + 1, to, playlist, takeover], ...hour.segments.slice(1)];
     const hours = week.hours.map((dd, i) => (i === d ? dd.map((x, j) => (j === h ? { ...hour, segments: segments.filter((g) => g[0] < g[1]) } : x)) : dd));
     return trace.map((o) => (o.checkpoint === checkpoint ? { ...o, value: { ...week, hours } } : o));
   };
 
-const campaign = { runs: 15, fixedSeeds: [20261203], bases: 1 };
+/** 5 generated histories per seed (`test` runs a fixed seed and a pinned one); a nightly run scales it with ORACLE_RUNS_MULTIPLIER. */
+const campaign = { runs: 5, fixedSeeds: [20261203], bases: 1 };
 /** The states a property requires, the constructed histories that enter only those, and the rest of `all` counted. */
 function reach<S extends string, H>(required: readonly S[], all: readonly S[], made: readonly ConstructedHistory<H>[]) {
   return {
@@ -517,39 +711,33 @@ function reach<S extends string, H>(required: readonly S[], all: readonly S[], m
     constructed: made.filter((c) => c.enters.every((s) => required.some((r) => r === s))),
   };
 }
-const AUTHORITY =
-  'docs/architecture.md, Schedule rules; packages/contract/src/shapes.ts, ScheduleEntry and TimeWindow; packages/tools/README.md, Schedule; src/lib/schedule.ts, weekOf and its header';
-const LIMITS =
-  "The zones in the model's table, in 2026 only; Lord Howe's half-hour change only with CMS_ORACLE_OPEN_BUGS=1 (#804). No window whose from equals its to. Windows on quarter hours, bounds on them or 30 s past.";
+const RULE =
+  'docs/architecture.md, Schedule rules; packages/contract/src/shapes.ts, ScheduleEntry and TimeWindow; #801 (owner, 2026-12-03: `from` equal to `to` is 24 hours, a missing `from` 00:00 and `to` 24:00)';
+const RULES = 'apps/cms/README.md, The rules the oracles cite';
+const LIMITS = "The zones in the model's table, in 2026 only. Windows on quarter hours, takeovers' bounds on them or 30 s past.";
 
 // ------------------------------------------------------------------------------------------------ the week view, as drafted
 
-const weekDriver = (plan: Plan, observe: (checkpoint: string, value: unknown) => void) => {
-  try {
-    observe(
-      'week',
-      observeWeek(
-        weekOf({
-          screen: { id: SCREEN.id, timezone: plan.timezone },
-          groups: GROUPS,
-          entries: plan.entries,
-          defaultPlaylistId: DEFAULT,
-          at: new Date(plan.at),
-        }),
-      ),
-    );
-  } catch (error) {
-    observe('week', { threw: String(error) });
-  }
-};
-const weekModel = (plan: Plan) => expectWeek(plan, drafted(plan));
+const weekDriver = (plan: Plan, observe: (checkpoint: string, value: unknown) => void) =>
+  stepper(observe)('week', () =>
+    observeWeek(
+      weekOf({
+        screen: { id: SCREEN.id, timezone: plan.now.timezone },
+        groups: cmsGroups(plan.now),
+        entries: plan.entries,
+        defaultPlaylistId: DEFAULT,
+        at: new Date(plan.at),
+      }),
+    ),
+  );
+const weekModel = (plan: Plan) => expectWeek(plan.at, plan.now.timezone, drafted(plan));
 
 oracleProperty({
   id: 'schedule.week-layout',
   law: {
     statement:
-      "For every schedule, screen and instant, the week view's dates are the seven local dates, Monday first, of the screen's week holding the instant; each hour of a date is null exactly when no instant reads that local hour in the screen's zone, and otherwise starts at the first instant that does; and its segments run from minute 0 to 60 without gaps, each a maximal run of one playlist and takeover mark.",
-    authority: `${AUTHORITY}; the existing test 'keeps 24 local hours on a day the clocks change'`,
+      "For every schedule, screen and instant, the week view's dates are the seven local dates, Monday first, of the screen's week holding the instant; each hour of a date is null exactly when no instant reads that local hour in the screen's zone, and otherwise starts at the first instant that does; and its segments run without gaps from the first minute of the hour a clock change leaves to minute 60, each a maximal run of one playlist and takeover mark.",
+    authority: `M3-19 ("A week view showing what each screen plays when", to the minute, and a day the clocks change); ${RULES} (Clock changes; owner, 2026-12-03, #804); new law, owner approves: Monday first, and an hour a change skips shown as null`,
     limits: LIMITS,
   },
   owns: ['src/lib/schedule.ts#weekOf'],
@@ -563,10 +751,22 @@ oracleProperty({
     {
       name: 'a week one day late',
       law: 'week layout',
-      history: { constructed: "a week with America/New_York's clock change" },
+      history: { constructed: "America/New_York's clock change in the week of 2026-03-02" },
       corrupt: (trace) => {
         const week = weekIn(trace, 'week');
         return week && trace.map((o) => (o.checkpoint === 'week' ? { ...o, value: { ...week, dates: week.dates.map((d) => addDays(d, 1)) } } : o));
+      },
+    },
+    {
+      name: "Lord Howe's hours on the half hour after its change (#804)",
+      law: 'week layout',
+      history: { constructed: "Australia/Lord_Howe's clock change in the week of 2026-09-28" },
+      corrupt: (trace) => {
+        const week = weekIn(trace, 'week');
+        const late = (h: ObservedWeek['hours'][number][number]) => h && { ...h, at: h.at + 30 * 60_000 };
+        return (
+          week && trace.map((o) => (o.checkpoint === 'week' ? { ...o, value: { ...week, hours: week.hours.map((d, i) => (i === 6 ? d.map(late) : d)) } } : o))
+        );
       },
     },
   ],
@@ -574,21 +774,26 @@ oracleProperty({
 
 const DRAFT_STATES: State[] = [
   'overnight window',
+  'a 24-hour window',
+  'a one-sided window',
   'bound inside an hour',
   'bound off the minute',
   'tie: target',
+  'tie: later startsAt',
+  'tie: takeovers alike',
   'tie: draft after published',
   'tie: drafts by id',
   'removed entry',
   'entry for another screen',
+  'last date in the week',
 ];
 
 oracleProperty({
   id: 'schedule.week-plays',
   law: {
     statement:
-      "For every schedule as drafted, every minute the week view draws plays what the schedule rule picks at that local minute in the screen's zone among the entries that reach the screen and are not removed, in the order a publish lists them (published ones by when, then drafts, then by id): the highest priority, then screen over group over org, then the later startsAt (none earliest), then the later in that order; else the default playlist. It is marked a takeover exactly when the entry that wins has an endsAt.",
-    authority: AUTHORITY,
+      "For every schedule as drafted (the current entries, group membership and screen zone), every whole minute the week view draws plays what the schedule rule picks at that local minute in the screen's zone among the entries that reach the screen and are not removed, in the order a publish lists them (published ones by when, then drafts, by id): the highest priority, then screen over group over org, then the later startsAt (none earliest), then the later in that order; else the default playlist. It is marked a takeover exactly when the entry that wins has an endsAt.",
+    authority: `${RULE}; packages/tools/README.md, Schedule; ${RULES} (Draft ties; owner, 2026-12-03); M3-19 (to the minute)`,
     limits: LIMITS,
   },
   owns: ['src/lib/schedule.ts#weekOf'],
@@ -601,125 +806,142 @@ oracleProperty({
     const week = weekIn(trace, 'week');
     return checkLayout('week plays', week, expected) ?? (week && checkMinutes('week plays', week, expected)) ?? pass;
   },
-  calibrations: [{ name: 'another playlist for a minute', law: 'week plays', history: { constructed: 'two drafts alike' }, corrupt: anotherPlaylist('week') }],
+  calibrations: [
+    { name: 'another playlist for a minute', law: 'week plays', history: { constructed: 'two drafts alike' }, corrupt: anotherPlaylist('week') },
+    {
+      name: 'plays the day after its last date',
+      law: 'week plays',
+      history: { constructed: 'an entry whose last date is the Wednesday' },
+      corrupt: (trace) => {
+        const week = weekIn(trace, 'week');
+        const thursday = (d: ObservedWeek['hours'][number]) =>
+          d.map((h) => h && { ...h, segments: h.segments.map((g): [number, number, string, boolean] => [g[0], g[1], 'p1', false]) });
+        return (
+          week && trace.map((o) => (o.checkpoint === 'week' ? { ...o, value: { ...week, hours: week.hours.map((d, i) => (i === 3 ? thursday(d) : d)) } } : o))
+        );
+      },
+    },
+  ],
 });
 
 // ------------------------------------------------------------------------------------------------ as screens have it, beside the player
 
-/**
- * The screen's manifest schedule as a publish compiles it from what is published: each live version, by when it was
- * published (`order`, packages/tools/src/publishing.ts), through the compiler's Screen schedule.
- */
-function manifestOf(plan: Plan): ScreenManifest {
-  const live = plan.entries.flatMap((e) => (e.live ? [{ ...e.live, id: e.id, publishedAt: e.publishedAt }] : []));
-  const schedule = screenSchedule(
-    live.map((e) => {
-      const targetId = targetIdOf(e);
-      const entry: TargetedEntry = { id: e.id, playlist: e.playlistId, priority: e.priority, target: e.target, order: e.publishedAt ?? 0 };
-      if (targetId !== undefined) entry.targetId = targetId;
-      if (e.startDate) entry.startDate = e.startDate;
-      if (e.endDate) entry.endDate = e.endDate;
-      if (e.days) entry.days = e.days;
-      if (e.from) entry.from = e.from;
-      if (e.to) entry.to = e.to;
-      if (e.startsAt) entry.startsAt = e.startsAt;
-      if (e.endsAt) entry.endsAt = e.endsAt;
-      return entry;
-    }),
-    { id: SCREEN.id, groups: GROUPS.filter((g) => g.screenIds.includes(SCREEN.id)).map((g) => g.id) },
+const hash = (text: string) => createHash('sha256').update(text).digest('hex');
+
+/** What the publish compiles for the screen: each live version, ordered by when it was published, over the screen as it was then. */
+async function compiled(plan: Plan) {
+  const schedule = plan.entries.flatMap((e): TargetedEntry[] => {
+    const v = e.live;
+    if (!v) return [];
+    const targetId = targetIdOf(v);
+    return [
+      {
+        id: e.id,
+        playlist: v.playlistId,
+        priority: v.priority,
+        target: v.target,
+        order: e.publishedAt ?? 0,
+        ...(targetId === undefined ? {} : { targetId }),
+        ...(v.startDate ? { startDate: v.startDate } : {}),
+        ...(v.endDate ? { endDate: v.endDate } : {}),
+        ...(v.days ? { days: v.days } : {}),
+        ...(v.from ? { from: v.from } : {}),
+        ...(v.to ? { to: v.to } : {}),
+        ...(v.startsAt ? { startsAt: v.startsAt } : {}),
+        ...(v.endsAt ? { endsAt: v.endsAt } : {}),
+      },
+    ];
+  });
+  return compileScreen(
+    {
+      screen: { id: SCREEN.id, name: SCREEN.name, timezone: plan.then.timezone, orientation: 'landscape' },
+      groups: plan.then.groups,
+      templates: {},
+      files: {},
+      spots: [],
+      playlists: [DEFAULT, ...PLAYLISTS].map((id) => ({ id, name: id, transition: { type: 'cut' as const }, items: [] })),
+      dataSources: [],
+      schedule,
+      defaultPlaylist: DEFAULT,
+    },
+    { hash, now: new Date(0) },
   );
-  const playlist = (id: string) => ({ id, name: id, transition: { type: 'cut' as const }, items: [] });
-  return {
-    schema: MANIFEST_SCHEMA,
-    id: 'm',
-    generatedAt: '2026-01-01T00:00:00Z',
-    screen: { id: SCREEN.id, name: SCREEN.name, timezone: plan.timezone, orientation: 'landscape' },
-    files: {},
-    templates: {},
-    spots: {},
-    playlists: Object.fromEntries([DEFAULT, ...PLAYLISTS].map((id) => [id, playlist(id)])),
-    dataSources: {},
-    schedule,
-    defaultPlaylist: DEFAULT,
-  };
 }
 
 /** The player's answers: the instant asked, the playlist, and whether a takeover plays it. */
 const isAsked = (v: unknown): v is [number, string, boolean][] => Array.isArray(v) && v.every((x) => Array.isArray(x) && x.length === 3);
 
-/** The minutes of each hour the player is asked at (a limit), beside each segment's start: the quarter hours. */
-const ASKED = [0, 15, 30, 45];
-
-const liveDriver = (plan: Plan, observe: (checkpoint: string, value: unknown) => void) => {
-  let week: ObservedWeek;
-  try {
-    week = observeWeek(
+const liveDriver = async (plan: Plan, observe: (checkpoint: string, value: unknown) => void) => {
+  const step = stepper(observe);
+  step('week', () =>
+    observeWeek(
       weekOf({
-        screen: { id: SCREEN.id, timezone: plan.timezone },
-        groups: GROUPS,
+        screen: { id: SCREEN.id, timezone: plan.then.timezone },
+        groups: cmsGroups(plan.then),
         entries: publishedEntries(plan.entries),
         defaultPlaylistId: DEFAULT,
         at: new Date(plan.at),
       }),
-    );
-    observe('week', week);
-  } catch (error) {
-    observe('week', { threw: String(error) });
-    return;
-  }
-  const view = scheduleOf(manifestOf(plan));
-  const asked: [number, string, boolean][] = [];
-  for (const day of week.hours)
-    for (const hour of day) {
-      if (!hour) continue;
-      for (const m of new Set([...ASKED, ...hour.segments.map((g) => g[0])])) {
-        const at = hour.at + m * 60_000;
-        const p = playing(view, new Date(at));
-        asked.push([at, p.playlist, p.takeover !== undefined]);
-      }
-    }
-  observe('player', asked);
+    ),
+  );
+  const { manifest, problems } = await compiled(plan);
+  if (!manifest) return observe('player', { problems });
+  const view = scheduleOf(manifest);
+  step('player', () =>
+    plan.asked.map((at): [number, string, boolean] => {
+      const p = playing(view, new Date(at));
+      return [at, p.playlist, p.takeover !== undefined];
+    }),
+  );
 };
 
-/** The schedule as screens have it, in the model's terms: each live version, never removed, never a draft. */
-const asPublished = (plan: Plan): Drafted[] =>
-  asDrafted(
-    plan.entries.flatMap((e) => (e.live ? [{ ...e, ...e.live, deleted: false, published: true, draftChanged: false, publishedAt: e.publishedAt }] : [])),
-    modelScreen(plan.timezone),
-  );
+function expectPublished(plan: Plan) {
+  const schedule = asPublished(plan.entries, plan.then);
+  const plays = playsOver(schedule, DEFAULT);
+  return {
+    ...expectWeek(plan.at, plan.then.timezone, schedule),
+    player: plan.asked.map((at): [number, string, boolean] => {
+      const owed = plays(localTime(at, plan.then.timezone), at);
+      return [at, owed.playlistId, owed.takeover];
+    }),
+  };
+}
+
+const PUBLISHED_STATES: State[] = [
+  'removed entry',
+  'tie: draft after published',
+  'published version aimed or timed otherwise',
+  'nothing scheduled',
+  'groups changed since the publish',
+  'zone changed since the publish',
+  'bound off the minute',
+];
 
 oracleProperty({
   id: 'schedule.week-as-published',
   law: {
     statement:
-      "For every schedule, the week view over the schedule as screens have it (publishedEntries: each published entry as published, a removal or a change not yet published left as it was, a draft never published left out) and the player's own pick (player-core's playing over the screen's manifest, its entries in publish order) both play, at every minute the view draws, what the schedule rule picks among those published versions.",
-    authority: `${AUTHORITY}; packages/tools/README.md, Schedule ("Entry views carry live, the published version"); #181 (Save and publish)`,
-    limits: `${LIMITS} The player is asked at the quarter hours and each segment's start.`,
+      "For every publish, given its own snapshot (each entry as published, a removal or a change not yet published left as it was, a draft never published left out; group membership and the screen's zone as they were at that publish): every whole minute the week view over publishedEntries draws, and the player's pick (player-core's playing over the manifest compileScreen makes from that snapshot) at each instant the plan samples, play what the schedule rule picks among those published versions. The player must answer at every sampled instant.",
+    authority: `${RULE}; packages/tools/README.md, Schedule ("Entry views carry live, the published version"); docs/architecture.md, Player; #181 (Save and publish); ${RULES} (Which week a view shows; owner, 2026-12-03)`,
+    limits: `${LIMITS} The player is sampled at each quarter hour, each minute what plays changes, and each takeover bound and the millisecond before it. Not compared: a screen's older or fallback manifest, an untrusted clock (#801's alert takeovers), and drafts the next publish may promote.`,
   },
   owns: ['src/lib/schedule.ts#weekOf', 'src/lib/schedule.ts#publishedEntries'],
-  histories: { arbitrary: historyArb, ...campaign, ...reach(['removed entry', 'tie: draft after published'], STATES, constructed) },
+  histories: { arbitrary: historyArb, ...campaign, ...reach(PUBLISHED_STATES, STATES, constructed) },
   resolve,
-  model: (plan) => expectWeek(plan, asPublished(plan)),
+  model: expectPublished,
   reached: reachedWeek,
   driver: liveDriver,
-  check: (plan, trace, expected) => {
+  check: (_plan, trace, expected) => {
     const week = weekIn(trace, 'week');
     const cms = checkLayout('as published', week, expected) ?? (week && checkMinutes('as published', week, expected));
     if (cms) return cms;
-    const asked = trace.find((o) => o.checkpoint === 'player')?.value;
-    const plays = playsOver(asPublished(plan), DEFAULT);
-    for (const [at, playlist, takeover] of isAsked(asked) ? asked : []) {
-      const owed = plays(localTime(at, plan.timezone), at);
-      const v = differs(
-        'player',
-        'as published',
-        { playlist, takeover },
-        { playlist: owed.playlistId, takeover: owed.takeover },
-        `the player at ${new Date(at).toISOString()} picks another playlist`,
-      );
+    const asked = seen(trace, 'player');
+    if (!isAsked(asked) || asked.length === 0) return violation('player', `the player gave no answers: ${JSON.stringify(asked)}`, 'as published');
+    for (const [i, owed] of expected.player.entries()) {
+      const v = differs('player', 'as published', asked[i], owed, `the player at ${new Date(owed[0]).toISOString()} picks another playlist`);
       if (v) return v;
     }
-    return pass;
+    return differs('player', 'as published', asked.length, expected.player.length, 'the player answered at other instants') ?? pass;
   },
   calibrations: [
     {
@@ -734,6 +956,12 @@ oracleProperty({
       history: { constructed: 'a removed entry that would win' },
       corrupt: (trace) => trace.map((o) => (o.checkpoint === 'player' && isAsked(o.value) ? { ...o, value: o.value.map(([at]) => [at, DEFAULT, false]) } : o)),
     },
+    {
+      name: 'the player is never asked when nothing is scheduled',
+      law: 'as published',
+      history: { constructed: 'nothing scheduled: the default all week' },
+      corrupt: (trace) => trace.filter((o) => o.checkpoint !== 'player'),
+    },
   ],
 });
 
@@ -746,10 +974,6 @@ interface PreviewPlan extends Plan {
 const NAMES: Record<string, string> = { p0: 'Breakfast', p1: 'Lunch', p2: 'Flash' };
 const nameOf = (id: string) => NAMES[id] ?? id;
 
-/**
- * The preview's history as a plan. A new entry fully tied with an unpublished entry for the screen is moved a priority
- * up (a limit, above); so is an edited one outside CMS_ORACLE_OPEN_BUGS, the case the CMS gets wrong.
- */
 function resolvePreview(h: PreviewHistory): PreviewPlan {
   const plan = resolve(h);
   const replaced = h.draft.replaces === null ? undefined : plan.entries[h.draft.replaces];
@@ -759,23 +983,14 @@ function resolvePreview(h: PreviewHistory): PreviewPlan {
     ...windowOf(h.draft, mondayOf(h)),
     replaces: replaced?.id ?? null,
   };
-  const tied = (e: ScheduleEntryView) =>
-    e.id !== draft.replaces &&
-    !e.deleted &&
-    (!e.published || e.draftChanged) &&
-    e.target === 'screen' &&
-    e.screenId === SCREEN.id &&
-    e.startsAt === null &&
-    e.priority === draft.priority;
-  while ((replaced === undefined || !OPEN_BUGS) && plan.entries.some(tied)) draft.priority += 1;
   return { ...plan, draft };
 }
 
-/** The draft as the model's entry: aimed at the screen, with the id of the entry it changes, a draft. */
+/** The draft as the model's entry: aimed at the screen, a draft with the id of the entry it changes. */
 function draftEntry(plan: PreviewPlan): Drafted {
   const { replaces, playlistId, ...rest } = plan.draft;
   return {
-    id: replaces ?? 'draft',
+    id: replaces ?? 'new',
     playlistId,
     ...rest,
     target: 'screen',
@@ -790,13 +1005,18 @@ function draftEntry(plan: PreviewPlan): Drafted {
   };
 }
 
-/** Over the week's local minutes: those the draft would play alone, and who wins each of them over everything. */
+/**
+ * Over the week's local minutes: those the draft would play alone, and who wins each of them over everything as
+ * drafted. An edit keeps its entry's place in the draft order; a new entry goes last (README, Draft ties).
+ */
 function expectPreview(plan: PreviewPlan) {
   const mine = draftEntry(plan);
+  const screen = modelScreen(plan.now);
   const others = plan.entries.filter((e) => e.id !== plan.draft.replaces);
-  const winner = ruleOver(asDrafted([...others, mine], modelScreen(plan.timezone)));
+  const schedule = plan.draft.replaces === null ? [...asDrafted(others, screen), mine] : asDrafted([...others, mine], screen);
+  const winner = ruleOver(schedule);
   const draftPlays = ruleOver([mine]);
-  const { hours } = weekHolding(plan.at, plan.timezone);
+  const { hours } = weekHolding(plan.at, plan.now.timezone);
   let alone = 0;
   let lost = 0;
   let beaten: { priority: number; playlistIds: Set<string> } | null = null;
@@ -818,22 +1038,19 @@ function expectPreview(plan: PreviewPlan) {
 }
 type ExpectedPreview = ReturnType<typeof expectPreview>;
 
-const previewDriver = (plan: PreviewPlan, observe: (checkpoint: string, value: unknown) => void) => {
-  try {
+const previewDriver = (plan: PreviewPlan, observe: (checkpoint: string, value: unknown) => void) =>
+  stepper(observe)('preview', () => {
     const p = entryPreview({
-      screen: { id: SCREEN.id, timezone: plan.timezone },
-      groups: GROUPS,
+      screen: { id: SCREEN.id, timezone: plan.now.timezone },
+      groups: cmsGroups(plan.now),
       entries: plan.entries,
       draft: plan.draft,
       defaultPlaylistId: DEFAULT,
       names: nameOf,
       at: new Date(plan.at),
     });
-    observe('preview', { text: p.text, raise: p.raise });
-  } catch (error) {
-    observe('preview', { threw: String(error) });
-  }
-};
+    return { text: p.text, raise: p.raise };
+  });
 
 interface ObservedPreview {
   text: string;
@@ -841,7 +1058,7 @@ interface ObservedPreview {
 }
 const isPreview = (v: unknown): v is ObservedPreview => typeof v === 'object' && v !== null && 'text' in v && 'raise' in v;
 const previewOf = (trace: readonly Observation[]) => {
-  const v = trace.find((o) => o.checkpoint === 'preview')?.value;
+  const v = seen(trace, 'preview');
   return isPreview(v) ? v : undefined;
 };
 
@@ -861,8 +1078,20 @@ const PREVIEW_STATES = [
   'beaten at 99',
   'beaten by a takeover',
   'edits an entry',
+  'an edit tied with another draft',
+  'a new entry tied with a draft',
 ] as const;
 type PreviewState = (typeof PREVIEW_STATES)[number];
+
+/** Whether `e` ties the draft on everything but the draft order: an unpublished entry for the screen at its priority, no `startsAt`. */
+const tiesDraft = (plan: PreviewPlan) => (e: ScheduleEntryView) =>
+  e.id !== plan.draft.replaces &&
+  !e.deleted &&
+  (!e.published || e.draftChanged) &&
+  e.target === 'screen' &&
+  e.screenId === SCREEN.id &&
+  e.startsAt === null &&
+  e.priority === plan.draft.priority;
 
 function reachedPreview(plan: PreviewPlan, _trace: readonly Observation[], expected: ExpectedPreview): PreviewState[] {
   const out: PreviewState[] = [];
@@ -878,6 +1107,7 @@ function reachedPreview(plan: PreviewPlan, _trace: readonly Observation[], expec
   if (plan.entries.some((e) => e.priority === 99 && !e.deleted)) out.push('beaten at 99');
   if (plan.entries.some((e) => e.endsAt !== null && !e.deleted && e.priority > plan.draft.priority)) out.push('beaten by a takeover');
   if (plan.draft.replaces !== null) out.push('edits an entry');
+  if (plan.entries.some(tiesDraft(plan))) out.push(plan.draft.replaces === null ? 'a new entry tied with a draft' : 'an edit tied with another draft');
   return out;
 }
 
@@ -891,18 +1121,15 @@ const previewConstructed: ConstructedHistory<PreviewHistory>[] = [
   {
     name: 'a draft under an entry for every screen, always, a priority above',
     enters: ['draft always loses'],
-    build: (h): PreviewHistory => ({
-      ...h,
-      entries: [{ ...always(h.entries[0] ?? quiet), aim: 0, priority: 2, playlist: 1 }],
-      draft: { ...quietDraft, playlist: 0, priority: 1, days: h.draft.days === null || h.draft.days.length === 0 ? null : h.draft.days },
-    }),
+    build: (h): PreviewHistory => ({ ...h, entries: [entry(sched({ priority: 2, playlist: 1 }))], draft: { ...quietDraft, priority: 1, days: h.draft.days } }),
   },
   {
     name: 'a draft all day under a morning entry a priority above',
     enters: ['draft loses sometimes'],
     build: (h): PreviewHistory => ({
       ...h,
-      entries: [{ ...always(h.entries[0] ?? quiet), aim: 1, priority: 2, playlist: 1, from: 24, to: 42 }],
+      groupsNow: ['grp_front'],
+      entries: [entry(sched({ aim: 1, priority: 2, playlist: 1, from: 24, to: 42 }))],
       draft: { ...quietDraft, priority: 1 },
     }),
   },
@@ -914,50 +1141,62 @@ const previewConstructed: ConstructedHistory<PreviewHistory>[] = [
   {
     name: 'a draft under an entry at priority 99',
     enters: ['beaten at 99', 'draft loses sometimes'],
-    build: (h): PreviewHistory => ({
-      ...h,
-      entries: [{ ...always(h.entries[0] ?? quiet), aim: 3, priority: 99, playlist: 1, from: 40, to: 60 }],
-      draft: { ...quietDraft, priority: 0 },
-    }),
+    build: (h): PreviewHistory => ({ ...h, entries: [entry(sched({ aim: 3, priority: 99, playlist: 1, from: 40, to: 60 }))], draft: { ...quietDraft } }),
   },
   {
     name: 'a draft under a takeover',
     enters: ['beaten by a takeover', 'draft loses sometimes'],
-    // Wednesday 10:00–12:00 UTC, inside the week the Thursday `at` shows in every zone.
-    build: (h): PreviewHistory => ({
-      ...h,
-      at: 3 * 96,
-      entries: [{ ...always(h.entries[0] ?? quiet), aim: 0, priority: 2, playlist: 2, startsAt: 2 * 96 + 40, endsAt: 2 * 96 + 48 }],
-      draft: { ...quietDraft, priority: 0 },
-    }),
+    build: (h): PreviewHistory => ({ ...h, at: THURSDAY, entries: [entry(takeover())], draft: { ...quietDraft } }),
   },
   {
     name: 'a draft that changes a published entry',
     enters: ['edits an entry'],
+    build: (h): PreviewHistory => ({ ...h, entries: [entry(sched({ aim: 3 })), ...h.entries.slice(1)], draft: { ...h.draft, replaces: 0 } }),
+  },
+  {
+    // #803's case: A and M, unpublished, for the screen, always, priority 0; M is edited. Its id sorts after A's, so it wins.
+    name: '#803: an edit of M, tied with the draft A',
+    enters: ['edits an entry', 'an edit tied with another draft', 'draft never loses'],
     build: (h): PreviewHistory => ({
       ...h,
-      entries: [{ ...always(h.entries[0] ?? quiet), aim: 3, state: 1 }, ...h.entries.slice(1)],
-      draft: { ...h.draft, replaces: 0 },
+      entries: [entry(sched({ aim: 3, playlist: 0 }), { state: 0, idKey: 0 }), entry(sched({ aim: 3, playlist: 1 }), { state: 0, idKey: 5 })],
+      draft: { ...quietDraft, playlist: 1, replaces: 1 },
     }),
+  },
+  {
+    name: 'a new entry tied with a draft: the new one is last, so it wins',
+    enters: ['a new entry tied with a draft', 'draft never loses'],
+    build: (h): PreviewHistory => ({ ...h, entries: [entry(sched({ aim: 3, playlist: 1 }), { state: 0, idKey: 5 })], draft: { ...quietDraft, playlist: 0 } }),
   },
 ];
 
-const PREVIEW_AUTHORITY =
-  '#181 ("What this screen will play", "Raise priority above"); src/lib/schedule.ts, entryPreview and EntryPreview; packages/tools/src/inputs.ts (priority 0 to 99, takeovers above)';
+const PREVIEW_AUTHORITY = `#181 ("What this screen will play": computed over the drafted entries plus this one; "Raise priority above"); ${RULES} (Draft ties; owner, 2026-12-03, #803); packages/tools/src/inputs.ts (priority 0 to 99, takeovers above)`;
 
 oracleProperty({
   id: 'schedule.preview-says',
   law: {
     statement:
-      "For every draft aimed at a screen, over the local minutes of the week holding `at` at which the draft alone would play: the preview says '<name> does not play this week' when there are none; '<name> would not play' when, with every other entry as drafted (the one it changes left out), another entry wins all of them; else 'Plays <name> …', followed by ', except …' exactly when another entry wins some of them.",
-    authority: PREVIEW_AUTHORITY,
-    limits: `${LIMITS} A new entry is never fully tied with an unpublished entry for the screen; an edited one is only with CMS_ORACLE_OPEN_BUGS=1 (#803).`,
+      "For every draft aimed at a screen, over the local minutes of the week holding `at` at which the draft alone would play: the preview says '<name> does not play this week' when there are none; '<name> would not play' when, with every other entry as drafted (the one it changes left out; an edit in its entry's place in the draft order, a new entry last), another entry wins all of them; else 'Plays <name> …', followed by ', except …' exactly when another entry wins some of them.",
+    authority: `${PREVIEW_AUTHORITY}; new law, owner approves: the opening words of the "does not play" and "would not play" cases`,
+    limits: LIMITS,
   },
   owns: ['src/lib/schedule.ts#entryPreview'],
   histories: {
     arbitrary: previewArb,
     ...campaign,
-    ...reach(['draft never plays', 'draft always loses', 'draft loses sometimes', 'draft never loses', 'edits an entry'], PREVIEW_STATES, previewConstructed),
+    ...reach(
+      [
+        'draft never plays',
+        'draft always loses',
+        'draft loses sometimes',
+        'draft never loses',
+        'edits an entry',
+        'an edit tied with another draft',
+        'a new entry tied with a draft',
+      ],
+      PREVIEW_STATES,
+      previewConstructed,
+    ),
   },
   resolve: resolvePreview,
   model: expectPreview,
@@ -974,6 +1213,17 @@ oracleProperty({
       history: { constructed: 'a draft under an entry for every screen, always, a priority above' },
       corrupt: (trace) => trace.map((o) => (o.checkpoint === 'preview' ? { ...o, value: { text: 'Plays Breakfast all day.', raise: null } } : o)),
     },
+    {
+      name: '#803: says the edited entry would not play',
+      law: 'preview says',
+      history: { constructed: '#803: an edit of M, tied with the draft A' },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === 'preview'
+            ? { ...o, value: { text: 'Lunch would not play: Breakfast on this screen wins whenever it would (priority 0).', raise: null } }
+            : o,
+        ),
+    },
   ],
 });
 
@@ -983,13 +1233,17 @@ oracleProperty({
     statement:
       "For every draft aimed at a screen, the preview's raise is null when no entry without an endsAt wins a minute the draft would play alone, or when the highest priority among those that do is 99; otherwise it is that priority plus one, above the name of a playlist an entry of that priority plays there.",
     authority: PREVIEW_AUTHORITY,
-    limits: `${LIMITS} A new entry is never fully tied with an unpublished entry for the screen; an edited one is only with CMS_ORACLE_OPEN_BUGS=1 (#803).`,
+    limits: LIMITS,
   },
   owns: ['src/lib/schedule.ts#entryPreview'],
   histories: {
     arbitrary: previewArb,
     ...campaign,
-    ...reach(['draft loses sometimes', 'beaten at 99', 'beaten by a takeover'], PREVIEW_STATES, previewConstructed),
+    ...reach(
+      ['draft loses sometimes', 'beaten at 99', 'beaten by a takeover', 'edits an entry', 'draft never loses', 'an edit tied with another draft'],
+      PREVIEW_STATES,
+      previewConstructed,
+    ),
   },
   resolve: resolvePreview,
   model: expectPreview,
