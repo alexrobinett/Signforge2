@@ -106,6 +106,20 @@ describe('the week view', () => {
       '2026-11-01T08:00:00.000Z',
     ]);
   });
+
+  it("draws Lord Howe Island's hours where its clock reads them after a half-hour change (#804)", () => {
+    const howe = { id: 's', timezone: 'Australia/Lord_Howe' };
+    const early = [scheduleEntry('e', { playlistId: 'x', from: '03:00', to: '04:00' })];
+    // Sunday 4 October 2026: at 02:00 (+10:30) the clock goes to 02:30 (+11:00).
+    const sunday = weekOf({ screen: howe, groups: [], entries: early, defaultPlaylistId: 'm', at: new Date('2026-10-01T00:00:00Z') }).find(
+      (d) => d.date === '2026-10-04',
+    )!;
+    expect(sunday.hours[2]!.at.toISOString()).toBe('2026-10-03T15:30:00.000Z');
+    expect(sunday.hours[2]!.segments.map((g) => [g.from, g.to])).toEqual([[30, 60]]);
+    expect(sunday.hours[3]!.at.toISOString()).toBe('2026-10-03T16:00:00.000Z');
+    expect(sunday.hours[3]!.segments.map((g) => g.playlistId)).toEqual(['x']);
+    expect(sunday.hours[4]!.segments.map((g) => g.playlistId)).toEqual(['m']);
+  });
 });
 
 describe('to the minute', () => {
@@ -293,6 +307,21 @@ describe('entryPreview after Save and publish, over what screens have (#181 revi
     const unpublished = { ...breakfast, published: false, draftChanged: true, publishedAt: null, live: null };
     expect(preview([unpublished]).raise).toEqual({ priority: 11, above: 'Breakfast' });
     expect(live([unpublished])).toEqual({ text: 'Plays Holiday promo all day.', raise: null });
+  });
+
+  it('ranks an edited entry among the drafts by its own id, as the week view does (#803)', () => {
+    const a = scheduleEntry('sch_a', { playlistId: 'A', target: 'screen', screenId: 's' });
+    const m = scheduleEntry('sch_m', { playlistId: 'M', target: 'screen', screenId: 's' });
+    const screen = { id: 's', timezone: 'UTC' };
+    const week = weekOf({ screen, groups: [], entries: [a, m], defaultPlaylistId: 'd', at });
+    expect(new Set(week.flatMap((d) => d.hours.flatMap((h) => h!.segments.map((g) => g.playlistId))))).toEqual(new Set(['M']));
+    const p = entryPreview({ screen, groups: [], entries: [a, m], draft: { ...draft, playlistId: 'M', replaces: 'sch_m' }, defaultPlaylistId: 'd', names, at });
+    expect(p).toEqual({ text: 'Plays M all day.', raise: null });
+  });
+
+  it('puts a new entry last among the drafts, so it wins a full tie with one', () => {
+    const a = scheduleEntry('sch_zz', { playlistId: 'A', target: 'screen', screenId: 'scr_lobby' });
+    expect(preview([a])).toEqual({ text: 'Plays Holiday promo all day.', raise: null });
   });
 
   it('wins a full tie with a published entry for the same screen: it publishes last, the newest', () => {

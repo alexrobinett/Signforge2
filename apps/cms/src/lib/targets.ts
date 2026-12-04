@@ -20,15 +20,19 @@ interface GroupLike extends Named {
   selector?: object | null;
 }
 
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+// One fixed English order, never the browser's locale: under Turkish, `i 2` and `I 2` would sort apart (README).
+const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
 /** By name as people read it ("Screen 2" before "Screen 10"), then by id, so a tie reads the same every time. */
 export const byName = (a: Named, b: Named) => collator.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-/** Whether every word of the query is in one of the texts, in any case. An empty query matches. */
+/** Text with case and accents set aside: "Café" reads as "cafe". */
+const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** Whether every word of the query is in one of the texts, case and accents aside (README). An empty query matches. */
 export const matchesQuery = (query: string, texts: string[]) => {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const hay = texts.map((t) => t.toLowerCase());
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  const hay = texts.map(fold);
   return words.every((w) => hay.some((t) => t.includes(w)));
 };
 

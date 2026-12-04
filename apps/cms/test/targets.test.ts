@@ -33,6 +33,10 @@ describe('byName', () => {
   it('breaks a tie of names by id, so the order is the same on every read', () => {
     expect([screen('scr_2', 'Lobby'), screen('scr_1', 'Lobby')].sort(byName).map((s) => s.id)).toEqual(['scr_1', 'scr_2']);
   });
+
+  it("reads names in one English order, whatever the browser's locale: `i 2` and `I 2` tie", () => {
+    expect([screen('z', 'i 2'), screen('a', 'I 2')].sort(byName).map((s) => s.id)).toEqual(['a', 'z']);
+  });
 });
 
 describe('findTargets', () => {
@@ -54,6 +58,11 @@ describe('findTargets', () => {
     const found = findTargets('south', SCREENS, GROUPS);
     expect(found.groups.map((g) => g.name)).toEqual(['South region']);
     expect(found.screens.map((s) => s.name)).toEqual(['0203 Drive-thru L']);
+  });
+
+  it('sets accents aside, as case: "cafe" finds Café', () => {
+    expect(findTargets('cafe', [screen('scr_c', 'Café 1')], []).screens.map((s) => s.id)).toEqual(['scr_c']);
+    expect(findTargets('CAFÉ', [screen('scr_c', 'Cafe 1')], []).screens.map((s) => s.id)).toEqual(['scr_c']);
   });
 
   it('needs every word, in any order and case, each in the name or a group name', () => {

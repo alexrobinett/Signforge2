@@ -118,8 +118,9 @@ export function WeekView({
                   const starts = cell.segments.filter((g, i) => i > 0 || !before || before.playlistId !== g.playlistId || before.takeover !== g.takeover);
                   const label = (g: (typeof cell.segments)[number]) =>
                     `${g.from ? `${hhmm(hour, g.from)} ` : ''}${g.takeover ? 'Takeover: ' : ''}${name(g.playlistId)}`;
-                  const into = (now - cell.at.getTime()) / 60_000;
-                  const current = into >= 0 && into < 60;
+                  // Minutes into the local hour: an hour a half-hour clock change cuts starts at its first minute left.
+                  const into = (cell.segments[0]?.from ?? 0) + (now - cell.at.getTime()) / 60_000;
+                  const current = now >= cell.at.getTime() && into < 60;
                   return (
                     <td key={d.date} aria-current={current ? 'time' : undefined} className="relative h-8 p-0 align-top">
                       {cell.segments.map((g) => (

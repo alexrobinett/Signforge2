@@ -62,11 +62,16 @@ describe('describeScreen', () => {
 
 describe('summarise', () => {
   it('reads as one line of facts', () => {
-    const k = (kind: ScreenLike['state']['kind']) => ({ state: { kind } });
+    const k = (kind: ScreenLike['state']['kind']) => ({ state: { kind, reason: null } });
     expect(summarise([k('online'), k('online'), k('updating'), k('asleep'), k('unreachable'), k('needs_you')])).toBe(
       '6 screens · 4 playing now · 1 asleep on purpose · 1 unreachable, still playing · 1 needs you',
     );
     expect(summarise([k('online')])).toBe('1 screen · 1 playing now');
+  });
+
+  it('counts a screen behind as playing, its older version, and not one gone back to its fallback', () => {
+    const needs = (reason: ScreenLike['state']['reason']) => ({ state: { kind: 'needs_you' as const, reason } });
+    expect(summarise([needs('behind'), needs('fallback'), needs('revoked')])).toBe('3 screens · 1 playing now · 3 need you');
   });
 });
 
