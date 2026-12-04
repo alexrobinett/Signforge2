@@ -6,6 +6,7 @@
   "scripts": {
     "typecheck": "turbo run typecheck",
     "test": "turbo run test test:e2e",
+    "prepare": "git config core.hooksPath .githooks",
     "lint": "biome lint --error-on-warnings . && turbo run lint",
     "knip": "knip",
     "dupes": "jscpd",

@@ -1,0 +1,6 @@
+#!/bin/sh
+# The DCO (CONTRIBUTING.md): CI's DCO check fails a pull request with a commit not signed off by its author.
+email=$(git config user.email)
+grep -i '^Signed-off-by:' "$1" | grep -qiF "<$email>" && exit 0
+echo "Commit refused: no Signed-off-by line for <$email> (the DCO, CONTRIBUTING.md). Commit again with: git commit -s" >&2
+exit 1

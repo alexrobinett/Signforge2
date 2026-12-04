@@ -45,7 +45,7 @@ Sign off each commit with `git commit -s`. That adds a line with the name and em
 Signed-off-by: Your Name <you@example.com>
 ```
 
-A pull request whose commits are not all signed off fails the `DCO` check. To fix it, sign off the commits and force-push your branch: `git rebase --signoff origin/master`, then `git push --force-with-lease`.
+`pnpm install` points git at `.githooks`, whose `commit-msg` refuses a commit that is not signed off, and whose `pre-commit` refuses one that changes `packages/contract` with anything else. A pull request whose commits are not all signed off fails the `DCO` check. To fix it, sign off the commits and force-push your branch: `git rebase --signoff origin/master`, then `git push --force-with-lease`.
 
 ## Licence
 

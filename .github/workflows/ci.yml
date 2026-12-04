@@ -86,7 +86,7 @@ jobs:
         run: pnpm dupes # copy-paste across apps/ and packages/ may not pass 1% (.jscpd.json)
       - name: Turbo boundaries
         run: pnpm exec turbo boundaries # imports stay inside their package and name declared dependencies
-      # A commit that changes packages/contract changes nothing else (AGENTS.md, "The contract leads").
+      # A commit that changes packages/contract changes nothing else (AGENTS.md, "The contract leads"); .githooks/pre-commit checks the same locally.
       - name: Contract commits
         run: sh scripts/check-contract-commits.sh ${{ github.event.pull_request.base.sha || github.event.before }}
       # Every template is a devDependency of the API, the cli and the runtime check, whose tests use it, and has browser tests of its own (docs/ci.md).
