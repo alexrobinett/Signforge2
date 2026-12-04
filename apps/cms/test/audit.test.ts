@@ -283,5 +283,7 @@ describe('csvLine', () => {
   it('quotes what needs quoting and defuses formulas', () => {
     expect(csvLine(['a', 'b c', 'say "hi"', 'one,two', 'line\nbreak'])).toBe('a,b c,"say ""hi""","one,two","line\nbreak"\r\n');
     expect(csvLine(['=HYPERLINK("x")', '+1', '-2', '@SUM', 'ok'])).toBe(`"'=HYPERLINK(""x"")",'+1,'-2,'@SUM,ok\r\n`);
+    // A leading ' is guarded too, so a spreadsheet that hides one shows the cell as written.
+    expect(csvLine(["'=x", "'tis"])).toBe(`''=x,''tis\r\n`);
   });
 });

@@ -3,6 +3,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { vi } from 'vitest';
+import type { PlaylistView } from '../src/lib/playlists';
 
 export const ORG = 'org_1';
 
@@ -14,3 +15,19 @@ export function watchedQueries() {
 
 /** The toast titled `title` as sonner holds it. */
 export const toastTitled = (title: string) => toast.getToasts().find((t) => 'title' in t && t.title === title);
+
+/** A playlist as the playlist tools return it, named by its id, with a cut and nothing published. */
+export const playlistView = (id: string, version: number, spotIds: string[]): PlaylistView => ({
+  id,
+  name: id,
+  transition: { type: 'cut' },
+  spotIds,
+  version,
+  isDefault: false,
+  published: false,
+  draftChanged: true,
+  publishedSpotCount: 0,
+  publishedAt: null,
+  createdAt: 0,
+  updatedAt: 0,
+});

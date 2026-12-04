@@ -100,6 +100,17 @@ describe('playingNow', () => {
     ]);
   });
 
+  it('gives a spot shown from two playlists a row for each, whatever order the screens come in', () => {
+    const from = (id: string, name: string) => ({ ...screen('online', 'a'), showing: showing('a', { playlist: { id, name } }) });
+    const screens = [from('p1', 'Main loop'), from('p2', 'Lunch'), from('p2', 'Lunch')];
+    const rows = (list: typeof screens) => playingNow(list).map((r) => [r.spot.id, r.playlist, r.screens]);
+    expect(rows(screens)).toEqual([
+      ['a', 'Lunch', 2],
+      ['a', 'Main loop', 1],
+    ]);
+    expect(rows(screens.toReversed())).toEqual(rows(screens));
+  });
+
   it('is read again when a screen reports a new manifest, so the cards move as screens take a publish', () => {
     const list = [{ id: 's1', ...screen('updating', 'a', { reported: 'm1' }) }];
     const took = [{ id: 's1', ...screen('updating', 'a') }];

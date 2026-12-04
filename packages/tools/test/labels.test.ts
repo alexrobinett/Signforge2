@@ -101,8 +101,8 @@ describe('update_screen_labels', () => {
     expect(await labelsOf(s.id)).toEqual({});
   });
 
-  it('refuses reserved keys: system labels, name, id, status and sf.', async () => {
-    for (const key of ['orientation', 'kind', 'timezone', 'locale', 'name', 'id', 'status', 'sf.anything']) {
+  it('refuses reserved keys: system labels, name, id, status, screen_id and sf.', async () => {
+    for (const key of ['orientation', 'kind', 'timezone', 'locale', 'name', 'id', 'status', 'screen_id', 'sf.anything']) {
       expect(await run('update_screen_labels', { screenIds: [o.screen], set: { [key]: 'v' } }), key).toMatchObject({ ok: false, error: 'invalid_input' });
       expect(await run('update_screen_labels', { screenIds: [o.screen], remove: [key] }), key).toMatchObject({ ok: false, error: 'invalid_input' });
     }
