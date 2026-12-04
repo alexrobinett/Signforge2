@@ -231,8 +231,7 @@ const constructed = {
 } satisfies Record<State, (h: History) => History>;
 
 const histories = declare(historyArb, STATES, constructed);
-const LIMITS =
-  "Names from a set of English words with accents, `-`, `'`, `.` and spaces, a separator and numbers with a leading zero; no other characters.";
+const LIMITS = "Names from a set of English words with accents, `-`, `'`, `.` and spaces, a separator and numbers with a leading zero; no other characters.";
 const RULES = 'apps/cms/README.md, Decided rules (One name order; Search; owner, 2026-12-03, #807)';
 const shared = { resolve, model, reached, driver };
 

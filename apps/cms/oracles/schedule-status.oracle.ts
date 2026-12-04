@@ -89,7 +89,6 @@ const historyArb = fc.record({
 });
 type History = typeof historyArb extends fc.Arbitrary<infer H> ? H : never;
 
-
 interface Plan {
   screens: Screen[];
   timezone: string;

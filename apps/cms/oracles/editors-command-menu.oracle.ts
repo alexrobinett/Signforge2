@@ -76,7 +76,28 @@ const NAMES = [
   'index',
 ];
 const GROUP_NAMES = ['North', 'Front of house', 'Drive-thrus 10', 'Drive-thrus 9', '0157'];
-const SEARCHES = ['', '  ', 'i', 'e', '0157', 'front', 'FRONT 1', 'screen', 'deli 2', 'drive', 'thrus 9', 'x', 'house 0157', 'north screen', 'cafe', 'CAFÉ', 'zoe', "o'brien", 'st.', 'desk-'];
+const SEARCHES = [
+  '',
+  '  ',
+  'i',
+  'e',
+  '0157',
+  'front',
+  'FRONT 1',
+  'screen',
+  'deli 2',
+  'drive',
+  'thrus 9',
+  'x',
+  'house 0157',
+  'north screen',
+  'cafe',
+  'CAFÉ',
+  'zoe',
+  "o'brien",
+  'st.',
+  'desk-',
+];
 /**
  * What is typed: a first word, more words, maybe a `?`, maybe spaces around. A first word either asks (a question or
  * a request word, as "why are two screens behind" and "show me what plays" start) or does not (a command, a name, a

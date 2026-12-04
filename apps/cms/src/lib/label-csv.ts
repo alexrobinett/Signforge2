@@ -44,9 +44,7 @@ const LABEL_FILE = { maxCells: 5000 * 102, maxBytes: 5000 * (32 * 66 + 200) };
  * unimportable: `leftOut` counts the screens that have one, for the download to say so.
  */
 export function labelsCsv(screens: readonly Pick<ScreenView, 'id' | 'name' | 'labels'>[]): { text: string; leftOut: number } {
-  const keys = [...new Set(screens.flatMap((s) => Object.keys(s.labels)))]
-    .filter((k) => k !== ID_COLUMN)
-    .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const keys = [...new Set(screens.flatMap((s) => Object.keys(s.labels)))].filter((k) => k !== ID_COLUMN).toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const lines = [[ID_COLUMN, NAME_COLUMN, ...keys], ...screens.map((s) => [s.id, s.name, ...keys.map((k) => s.labels[k] ?? '')])];
   return { text: `${lines.map((l) => l.map(cell).join(',')).join('\r\n')}\r\n`, leftOut: screens.filter((s) => ID_COLUMN in s.labels).length };
 }

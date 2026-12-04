@@ -62,8 +62,45 @@ const KEYS = ['region', 'store', 'type', 'constructor'];
  * Values that fold together (`north`, `North`, ` NORTH`), the URL's separators, letters whose lowercase is not one
  * letter, and values a selector tells apart that name order does not (`cafe`, `café`) or reads by number.
  */
-const VALUES = ['north', 'North', 'NORTH', 'south', '0142', 'a,b;c%', '50%2C', 'x:y', 'İ', String.fromCodePoint(0x212a), 'k', 'Store 10', 'store 9', 'café', 'cafe', "O'Brien-2", 'St. Ann'];
-const SEARCHES = ['', 'north', ' NORTH ', 'till', 'Till 1', 'front', 'x', 'region=north', ' Region = North ', '=x', 'a=', 'bad key=x', 'x==y', 'k', 'cafe', 'CAFÉ', "o'brien", 'st. a'];
+const VALUES = [
+  'north',
+  'North',
+  'NORTH',
+  'south',
+  '0142',
+  'a,b;c%',
+  '50%2C',
+  'x:y',
+  'İ',
+  String.fromCodePoint(0x212a),
+  'k',
+  'Store 10',
+  'store 9',
+  'café',
+  'cafe',
+  "O'Brien-2",
+  'St. Ann',
+];
+const SEARCHES = [
+  '',
+  'north',
+  ' NORTH ',
+  'till',
+  'Till 1',
+  'front',
+  'x',
+  'region=north',
+  ' Region = North ',
+  '=x',
+  'a=',
+  'bad key=x',
+  'x==y',
+  'k',
+  'cafe',
+  'CAFÉ',
+  "o'brien",
+  'st. a',
+];
 /** Keys typed before `=`: ones a label may have, refused words, a system key, and short generated ones, some not keys at all. */
 const TYPED_KEYS = fc.oneof(
   fc.constantFrom('region', 'Store', 'name', 'id', 'status', 'screen_id', 'Screen_ID', 'sf.x', 'orientation', 'constructor'),

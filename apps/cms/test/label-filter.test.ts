@@ -105,7 +105,11 @@ describe('group by a key', () => {
   });
 
   it('orders sections by compareNames: cafe and café read alike, so they keep the screens’ order', () => {
-    const order = (labels: string[]) => sectionsBy(labels.map((v, i) => screen(`S${i}`, { area: v })), 'area').map((s) => s.value);
+    const order = (labels: string[]) =>
+      sectionsBy(
+        labels.map((v, i) => screen(`S${i}`, { area: v })),
+        'area',
+      ).map((s) => s.value);
     expect(order(['café', 'cafe', 'Cafe 10', 'cafe 9'])).toEqual(['café', 'cafe', 'cafe 9', 'Cafe 10']);
     expect(order(['cafe', 'café'])).toEqual(['cafe', 'café']);
   });

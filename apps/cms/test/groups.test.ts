@@ -58,7 +58,11 @@ describe('targetsOf', () => {
 
 describe('checklistFound', () => {
   it('finds screens by name with case and accents aside, by name: cafe finds Café', () => {
-    const screens = [screen('Till', state('online')), { ...screen('c2', state('online')), name: 'Café 10' }, { ...screen('c1', state('online')), name: 'cafe 9' }];
+    const screens = [
+      screen('Till', state('online')),
+      { ...screen('c2', state('online')), name: 'Café 10' },
+      { ...screen('c1', state('online')), name: 'cafe 9' },
+    ];
     expect(checklistFound(screens, ' cafe ').map((s) => s.name)).toEqual(['cafe 9', 'Café 10']);
     expect(checklistFound(screens, 'CAFÉ').map((s) => s.name)).toEqual(['cafe 9', 'Café 10']);
     expect(checklistFound(screens, '').map((s) => s.name)).toEqual(['cafe 9', 'Café 10', 'Till']);

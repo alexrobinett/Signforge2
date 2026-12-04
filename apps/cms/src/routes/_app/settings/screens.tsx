@@ -586,7 +586,8 @@ function ScreenChecklist({ group, screens }: { group: Pick<GroupView, 'screenIds
         />
       </div>
       <p id={`${id}-count`} className="text-meta text-muted-foreground" aria-live="polite">
-        {screens.filter((s) => memberChecked(dialog, group, s.id)).length} of {plural(screens.length, 'screen')} chosen{dialog.query.trim() && ` · ${listed.length} shown`}
+        {screens.filter((s) => memberChecked(dialog, group, s.id)).length} of {plural(screens.length, 'screen')} chosen
+        {dialog.query.trim() && ` · ${listed.length} shown`}
       </p>
       <fieldset className={cn('max-h-[50dvh] overflow-y-auto rounded-lg border', pending && 'opacity-60')}>
         <legend className="sr-only">Screens</legend>

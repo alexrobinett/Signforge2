@@ -240,8 +240,10 @@ describe('a publish preview and its recorded targets (#187)', () => {
 describe('a screen_id label and rule stored before #802 refused the key', () => {
   it('still publish, list and read; the label can be removed, and not set again', async () => {
     const shop = await scope().screens.insert({ name: 'Shop 0142', timezone: 'Europe/London', orientation: 'landscape' });
-    await scope().commit((await scope().screens.labels.stage.update([shop.id], { set: { screen_id: "0142" }, remove: [] })).writes);
-    await scope().commit(scope().screenGroups.stage.insert({ name: 'Numbered', selectorJson: JSON.stringify({ all: [{ key: 'screen_id', op: 'exists', values: [] }] }) }).writes);
+    await scope().commit((await scope().screens.labels.stage.update([shop.id], { set: { screen_id: '0142' }, remove: [] })).writes);
+    await scope().commit(
+      scope().screenGroups.stage.insert({ name: 'Numbered', selectorJson: JSON.stringify({ all: [{ key: 'screen_id', op: 'exists', values: [] }] }) }).writes,
+    );
 
     await call('publish', {});
     const numbered = (await call('list_groups', {})).groups.find((g: { name: string }) => g.name === 'Numbered');
