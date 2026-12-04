@@ -111,6 +111,15 @@ describe('the publish toast', () => {
     expect(publishToast()?.title).toBe('Published v3 to 1 screen');
     expect(undoOf()).toBeUndefined();
   });
+
+  it('sends nothing when the schedule has nothing left to publish, as another tab published it first (review of #621)', async () => {
+    const s = setup([{ ...entry('sch_breakfast', false), draftChanged: false }]);
+    expect(await s.publishSchedule(ORG)).toBe(false);
+    expect(vi.mocked(callTool)).not.toHaveBeenCalledWith('publish', expect.anything(), expect.anything());
+    expect(toast.getToasts().find((t) => 'title' in t && t.title === 'Nothing to publish')).toMatchObject({
+      description: 'Every change in the schedule is on its screens already.',
+    });
+  });
 });
 
 describe('one entry published alone (#181)', () => {
