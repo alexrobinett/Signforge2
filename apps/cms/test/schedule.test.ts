@@ -277,7 +277,7 @@ describe('entryPreview', () => {
   });
 
   it('leaves out the entry it changes, and one waiting to be removed', () => {
-    expect(preview([breakfast], { replaces: 'sch_breakfast' }).text).toBe('Plays Holiday promo all day.');
+    expect(preview([breakfast], { replaces: breakfast }).text).toBe('Plays Holiday promo all day.');
     expect(preview([{ ...breakfast, deleted: true }]).text).toBe('Plays Holiday promo all day.');
   });
 
@@ -327,7 +327,7 @@ describe('entryPreview after Save and publish, over what screens have (#181 revi
     const screen = { id: 's', timezone: 'UTC' };
     const week = weekOf({ screen, groups: [], entries: [a, m], defaultPlaylistId: 'd', at });
     expect(new Set(week.flatMap((d) => d.hours.flatMap((h) => h!.segments.map((g) => g.playlistId))))).toEqual(new Set(['M']));
-    const p = entryPreview({ screen, groups: [], entries: [a, m], draft: { ...draft, playlistId: 'M', replaces: 'sch_m' }, defaultPlaylistId: 'd', names, at });
+    const p = entryPreview({ screen, groups: [], entries: [a, m], draft: { ...draft, playlistId: 'M', replaces: m }, defaultPlaylistId: 'd', names, at });
     expect(p).toEqual({ text: 'Plays M all day.', raise: null });
   });
 
@@ -335,13 +335,23 @@ describe('entryPreview after Save and publish, over what screens have (#181 revi
     const a = scheduleEntry('sch_a', { playlistId: 'A', target: 'screen', screenId: 's' });
     const m = scheduleEntry('sch_m', { playlistId: 'M', target: 'screen', screenId: 's' });
     const screen = { id: 's', timezone: 'UTC' };
-    const p = entryPreview({ screen, groups: [], entries: [a, m], draft: { ...draft, playlistId: 'A', replaces: 'sch_a' }, defaultPlaylistId: 'd', names, at });
+    const p = entryPreview({ screen, groups: [], entries: [a, m], draft: { ...draft, playlistId: 'A', replaces: a }, defaultPlaylistId: 'd', names, at });
     expect(p).toEqual({ text: 'A would not play: M on this screen wins whenever it would (priority 0).', raise: { priority: 1, above: 'M' } });
   });
 
   it('puts a new entry last among the drafts, so it wins a full tie with one', () => {
     const a = scheduleEntry('sch_zz', { playlistId: 'A', target: 'screen', screenId: 'scr_lobby' });
     expect(preview([a])).toEqual({ text: 'Plays Holiday promo all day.', raise: null });
+  });
+
+  it('keeps a draft never published in its own place: added before a tied published entry, it loses to it (#811 review)', () => {
+    const old = entry('sch_old', { playlistId: 'holiday', target: 'screen', screenId: 'scr_lobby', priority: 5, createdAt: 1000 });
+    const newer = shipped('sch_new', { playlistId: 'breakfast', target: 'screen', screenId: 'scr_lobby', priority: 5, createdAt: 2000 });
+    const p = live([old, { ...newer, live: { ...newer } }], { priority: 5, replaces: old });
+    expect(p).toEqual({
+      text: 'Holiday promo would not play: Breakfast on this screen wins whenever it would (priority 5).',
+      raise: { priority: 6, above: 'Breakfast' },
+    });
   });
 
   it('wins a full tie with a published entry for the same screen: it publishes last, the newest', () => {

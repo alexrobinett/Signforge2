@@ -312,18 +312,26 @@ describe('publishOrg', () => {
     expect(result.screens.every((s) => s.manifest && s.manifest.schedule.length === 1)).toBe(true);
   });
 
-  it('gives screens their entries in publish order, oldest first, whatever their ids or when they were made (review of #591)', async () => {
-    const { org, version, photo } = await seedSmallOrg('pub-order');
-    const at = (minutes: number) => ({ ...opts, now: new Date(NOW.getTime() + minutes * 60_000) });
-    await org.commit((await publishOrg(org, at(0))).writes);
-    // Made first, with the first id, but held: its playlist plays a spot that does not pass its checks.
-    const side = await brokenSide(org, version.id);
-    await org.scheduleEntries.insert({ id: x('a-held'), playlistId: side.id, target: 'org', priority: 1 });
-    await org.scheduleEntries.insert({ id: x('b-now'), playlistId: x('main'), target: 'org', priority: 1 });
-    await org.commit((await publishOrg(org, at(1))).writes);
-    await org.spots.update(x('broken'), { durationMs: 8000, assetMapJson: JSON.stringify({ photo: photo.id }) });
-    const last = await publishOrg(org, at(2));
-    expect(last.screens.map((s) => s.manifest?.schedule.map((e) => e.id))).toEqual(last.screens.map(() => [x('evening-takeover'), x('b-now'), x('a-held')]));
+  it('gives screens their entries in the order they were added, oldest first, whatever their ids or when they were published (#811)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(NOW);
+      const { org, version, photo } = await seedSmallOrg('pub-order');
+      const at = (minutes: number) => ({ ...opts, now: new Date(NOW.getTime() + minutes * 60_000) });
+      await org.commit((await publishOrg(org, at(0))).writes);
+      // Added first, with the last id, but held: its playlist plays a spot that does not pass its checks.
+      const side = await brokenSide(org, version.id);
+      vi.setSystemTime(NOW.getTime() + 60_000);
+      await org.scheduleEntries.insert({ id: x('b-held'), playlistId: side.id, target: 'org', priority: 1 });
+      vi.setSystemTime(NOW.getTime() + 120_000);
+      await org.scheduleEntries.insert({ id: x('a-now'), playlistId: x('main'), target: 'org', priority: 1 });
+      await org.commit((await publishOrg(org, at(1))).writes);
+      await org.spots.update(x('broken'), { durationMs: 8000, assetMapJson: JSON.stringify({ photo: photo.id }) });
+      const last = await publishOrg(org, at(2));
+      expect(last.screens.map((s) => s.manifest?.schedule.map((e) => e.id))).toEqual(last.screens.map(() => [x('evening-takeover'), x('b-held'), x('a-now')]));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reaches exactly a smart group's matching screens, and a label edit only at the next publish (#186)", async () => {
