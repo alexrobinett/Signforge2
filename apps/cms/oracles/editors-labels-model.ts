@@ -1,12 +1,11 @@
 /**
  * Screen labels as the tools define them, for the label oracles: the grammar of a key, the characters of a value,
- * how two values compare, how names sort, and a screen as `list_screens` returns one. Written from the rules' own
+ * how two values compare, and a screen as `list_screens` returns one. Written from the rules' own
  * words, not from the CMS's code: a key is 1 to 63 lowercase letters, digits, `-`, `_` or `.`, starting and ending with
  * a letter or digit, and not `name`, `id`, `status`, `screen_id` (#802), a system label's key or one starting `sf.`;
  * a value is stored trimmed, 1 to 63 characters, printable, spaces allowed (packages/tools/README.md, "Labels";
  * packages/tools/src/fields.ts, `labelKey` and `labelValue`). Values compare trimmed and case-insensitively
- * (packages/compiler/src/selector.ts, the module comment). Names sort in English, numbers by value, case ignored,
- * whatever the locale (apps/cms/README.md, "Decided rules").
+ * (packages/compiler/src/selector.ts, the module comment). Names sort by `schedule-targets-model.ts`'s `nameOrder`.
  *
  * The only import from the CMS is a type, erased at runtime: the screen the CMS's functions take.
  */
@@ -19,9 +18,6 @@ export const SYSTEM_KEYS = ['orientation', 'kind', 'timezone', 'locale'];
 /** Whether `k` is no key a label may have, whatever the system keys: its grammar, a refused word, or `sf.`. */
 export const notALabelKey = (k: string) =>
   !/^[a-z0-9](?:[a-z0-9._-]{0,61}[a-z0-9])?$/.test(k) || ['name', 'id', 'status', 'screen_id'].includes(k) || k.startsWith('sf.');
-
-/** Names as the owner decided they sort: English, numbers by value, case ignored, whatever the machine's locale. */
-export const nameOrder = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare;
 
 /** Printable ASCII, space to tilde. */
 const ASCII = Array.from({ length: 95 }, (_, i) => String.fromCharCode(0x20 + i));

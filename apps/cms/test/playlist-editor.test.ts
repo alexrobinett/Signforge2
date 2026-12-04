@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStore } from 'zustand/vanilla';
 import type { PlaylistView } from '../src/lib/playlists';
 import { saveWord } from '../src/components/editor';
+import { spotsFound } from '../src/lib/spots';
 import { playlistKeys } from '../src/queries/playlists';
 import { createPlaylistEditorSlice, type PlaylistEditorSlice } from '../src/state/playlist-editor';
 import { playlistView } from './store-kit';
@@ -262,5 +263,17 @@ describe('New playlist from elsewhere (#367, review of #458)', () => {
     answer({ spots: [{ id: 'spt_1' }] });
     await starting;
     expect(store.getState().playlistEditor.newPlaylist.open).toBe(false);
+  });
+});
+
+describe('the spot picker’s search', () => {
+  it('finds spots by name and what each is, with case and accents aside: cafe finds Café', () => {
+    const spots = [
+      { name: 'Café menu', kind: 'image' as const, templateVersionId: null },
+      { name: 'Lobby', kind: 'url' as const, templateVersionId: null },
+    ];
+    expect(spotsFound(spots, new Map(), 'cafe').map((s) => s.name)).toEqual(['Café menu']);
+    expect(spotsFound(spots, new Map(), ' WEB PAGE ').map((s) => s.name)).toEqual(['Lobby']);
+    expect(spotsFound(spots, new Map(), '')).toHaveLength(2);
   });
 });

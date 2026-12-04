@@ -6,7 +6,7 @@
  */
 import { foldValue, LABEL_KEY, matches, REFUSED_LABEL_KEYS, type Selector } from '@signforge/compiler/selector';
 import type { ScreenView } from './screen-types';
-import { compareNames } from './targets';
+import { compareNames, finds } from './targets';
 
 /** One chip: a key and the values any of which a screen may have. */
 export interface LabelTerm {
@@ -84,10 +84,7 @@ export function typedTerm(q: string): LabelTerm | undefined {
 
 /** Whether the search finds `s`: by its name, the spot it shows, a label's value or one of its groups' names. */
 export function searchFinds(s: ScreenView, q: string, groupNames: readonly string[]): boolean {
-  const needle = foldValue(q);
-  if (!needle) return true;
-  const hay = [s.name, s.showing?.spot?.name ?? '', ...Object.values(s.labels), ...groupNames];
-  return hay.some((h) => foldValue(h).includes(needle));
+  return finds(q, [s.name, s.showing?.spot?.name ?? '', ...Object.values(s.labels), ...groupNames]);
 }
 
 /**

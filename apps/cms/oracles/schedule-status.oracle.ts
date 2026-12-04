@@ -56,11 +56,13 @@ const MANIFESTS = [null, 'm1', 'm2'];
 const BASE = Date.UTC(2026, 10, 16);
 const QUARTER = 15 * 60_000;
 
+/** Spot names that the one name order sorts unlike code units or a non-numeric order: by number, case aside. */
+const SPOTS = ['Spot 2', 'Spot 10', 'Menu b', 'Menu C', 'Café'];
 const screenArb = fc.record({
   kind: fc.integer({ min: 0, max: KINDS.length - 1 }),
   reason: fc.integer({ min: 0, max: REASONS.length - 1 }),
-  /** The spot it shows, by index; 3 shows nothing, 4 reports nothing at all. */
-  spot: fc.integer({ min: 0, max: 4 }),
+  /** The spot it shows, by index; one past the last shows nothing, two past reports nothing at all. */
+  spot: fc.integer({ min: 0, max: SPOTS.length + 1 }),
   /** The playlist its schedule plays the spot from. */
   playlist: fc.integer({ min: 0, max: 1 }),
   asleep: fc.boolean(),
@@ -87,7 +89,6 @@ const historyArb = fc.record({
 });
 type History = typeof historyArb extends fc.Arbitrary<infer H> ? H : never;
 
-const SPOTS = ['Spot A', 'Spot B', 'Spot C'];
 
 interface Plan {
   screens: Screen[];
@@ -108,7 +109,7 @@ function resolve(h: History): Plan {
         kind,
         reason: kind === 'needs_you' ? (REASONS[s.reason] ?? 'behind') : null,
         showing:
-          s.spot === 4
+          s.spot === SPOTS.length + 1
             ? null
             : { spot: spot ? { id: `spt_${s.spot}`, name: spot } : null, playlist: { id: `pls_${s.playlist}`, name: `Loop ${s.playlist}` }, asleep: s.asleep },
         desiredManifestId: MANIFESTS[s.desired] ?? null,
@@ -350,7 +351,7 @@ oracleProperty({
   id: 'overview.playing-now',
   law: {
     statement:
-      "For every fleet, in whatever order its screens come, Overview's Playing now has one row per spot and playlist shown by the screens that took their publish (they report the manifest they should), show a spot, and are not asleep (by their state or what they show), retired, or needing someone; each row has the spot's name, the playlist's name their schedule plays it from and how many of those screens show it; the most screens first, then by the spot's name, then the playlist's.",
+      "For every fleet, in whatever order its screens come, Overview's Playing now has one row per spot and playlist shown by the screens that took their publish (they report the manifest they should), show a spot, and are not asleep (by their state or what they show), retired, or needing someone; each row has the spot's name, the playlist's name their schedule plays it from and how many of those screens show it; the most screens first, then by the spot's name, then the playlist's, in the one name order (English, numbers by value, case and accents aside).",
     authority: `#357 (Playing now); #397 (asleep screens "out of Playing now"); ${RULES}; apps/cms/README.md, Checks (Overview e2e: "a screen that missed a publish under Needs you (and out of Playing now)"); new law, owner approves: the other needs-you reasons left out, and the rows' order`,
     limits: LIMITS,
   },

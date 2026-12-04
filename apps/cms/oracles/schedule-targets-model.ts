@@ -5,10 +5,10 @@
  */
 
 /** A text with case and accents set aside: "Café" reads as "cafe" (README, Decided rules: One name order, Search). */
-const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /** Every word of the query is in one of the texts, case and accents aside; an empty query matches. */
-function matches(query: string, texts: readonly string[]): boolean {
+export function matches(query: string, texts: readonly string[]): boolean {
   const lower = texts.map(plain);
   return plain(query)
     .split(/\s+/)
@@ -16,42 +16,63 @@ function matches(query: string, texts: readonly string[]): boolean {
     .every((w) => lower.some((t) => t.includes(w)));
 }
 
-/** A name with case set aside. */
-const fold = (name: string) => name.toLowerCase();
-const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '9';
+/**
+ * What a name reads as in order: case and accents aside and a no-break space as a space, as English collation reads
+ * them; one entry per character, so an emoji is one.
+ */
+const readAs = (name: string) => [...plain(name).replaceAll('\u00a0', ' ')];
+/** A zero-width space: nothing to the order, though it ends a run of digits. */
+const ZWSP = '\u200b';
 
 /**
- * Name order as people read it, one English order whatever the locale (README, Decided rules: One name order, Search): character by
- * character with case aside, a run of digits by its value ("Screen 2" before "Screen 10"); of names that read alike,
- * the lower id. So `i 2` and `I 2` read alike, as English reads them and Turkish does not. Only names of a word and a
- * number are generated, so no other kind of character meets a letter or a digit.
+ * Whitespace, punctuation and symbols in the order English collation reads them (CLDR's root order), all before
+ * digits and letters: ASCII's, with an emoji, a symbol of no script, after ASCII's symbols and before its currency sign.
  */
-function nameOrder(a: { id: string; name: string }, b: { id: string; name: string }): number {
-  const x = fold(a.name);
-  const y = fold(b.name);
+const MARKS = [...'\t\n\r _-,;:!?.\'"()[]{}@*/\\&#%`^+<=>|~', '\u{1f600}', '$'];
+const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '9';
+/** Where a character that is not a digit sorts: a mark by its place in `MARKS`, then a digit, then a letter by its code point. */
+const weight = (c: string) => (MARKS.includes(c) ? MARKS.indexOf(c) : isDigit(c) ? MARKS.length : MARKS.length + 1 + (c.codePointAt(0) ?? 0));
+
+/**
+ * Name order as people read it, one English order whatever the locale (README, Decided rules: One name order, Search):
+ * character by character with case and accents aside, a run of digits by its value ("Screen 2" before "Screen 10",
+ * "Screen 02" reading as "Screen 2"), marks before digits and digits before letters, a name before any it starts. 0
+ * for names that read alike, so `i 2` and `I 2` do, as English reads them and Turkish does not. Covers the characters
+ * the oracles draw: ASCII, accented Latin letters, `İ`, the Kelvin sign, a Han character, an emoji and the two spaces.
+ */
+export function nameOrder(a: string, b: string): number {
+  const x = readAs(a);
+  const y = readAs(b);
   let i = 0;
   let j = 0;
-  while (i < x.length && j < y.length) {
+  for (;;) {
+    while (x[i] === ZWSP) i++;
+    while (y[j] === ZWSP) j++;
+    if (i >= x.length || j >= y.length) break;
     if (isDigit(x[i]) && isDigit(y[j])) {
       let m = i;
       let n = j;
       while (isDigit(x[m])) m++;
       while (isDigit(y[n])) n++;
-      const diff = Number(x.slice(i, m)) - Number(y.slice(j, n));
+      const diff = Number(x.slice(i, m).join('')) - Number(y.slice(j, n).join(''));
       if (diff) return diff;
       i = m;
       j = n;
       continue;
     }
-    const diff = x.charCodeAt(i) - y.charCodeAt(j);
+    const diff = weight(x[i] ?? '') - weight(y[j] ?? '');
     if (diff) return diff;
     i++;
     j++;
   }
-  return x.length - i - (y.length - j) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return x.length - i - (y.length - j);
 }
 
-const byName = <T extends { id: string; name: string }>(list: readonly T[]) => list.toSorted(nameOrder);
+/** By name, then of names that read alike, the lower id. */
+export const byNameThenId = (a: { id: string; name: string }, b: { id: string; name: string }) =>
+  nameOrder(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+const byName = <T extends { id: string; name: string }>(list: readonly T[]) => list.toSorted(byNameThenId);
 
 /** A screen as the Screens table and the pickers read it. */
 export interface Screen {
@@ -88,7 +109,7 @@ const URGENT = ['needs_you', 'unreachable', 'updating', 'online', 'asleep'];
 export function sorted(screens: readonly Screen[], sort: string): string[] {
   const column = sort.replace(/^-/, '');
   const key = (s: Screen) => (column === 'status' ? URGENT.indexOf(s.kind) : column === 'heard' ? -(s.lastSeenAt ?? Number.NEGATIVE_INFINITY) : 0);
-  const order = screens.toSorted((a, b) => (key(a) === key(b) ? nameOrder(a, b) : key(a) < key(b) ? -1 : 1)).map((s) => s.id);
+  const order = screens.toSorted((a, b) => (key(a) === key(b) ? byNameThenId(a, b) : key(a) < key(b) ? -1 : 1)).map((s) => s.id);
   return sort.startsWith('-') ? order.reverse() : order;
 }
 

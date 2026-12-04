@@ -37,8 +37,8 @@
  *   named as most of its screens spell it (ties to the first in code-unit order), in name order of the folded values,
  *   and a last section of the screens without the key, a key on every object's prototype included, each section
  *   keeping the screens' order.
- * - For every search, a screen is found when the folded search is part of its folded name, a label value or one of
- *   its groups' names; an empty search finds every screen. A search `key = value` whose key, lowercased, a label may
+ * - For every search, a screen is found when the search, trimmed, is part of its name, a label value or one of its
+ *   groups' names, case and accents aside; an empty search finds every screen. A search `key = value` whose key, lowercased, a label may
  *   have is the chip `key: value`, which replaces the chip on its key and goes last; with any other key it is a plain
  *   search.
  *
@@ -52,14 +52,18 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import fc from 'fast-check';
 import { matchesTerms, searchFinds, sectionsBy, termsOf, termsParam, tickTerm, typedTerm, withTerm } from '../src/lib/label-filter';
-import { fold, nameOrder, notALabelKey, screenView } from './editors-labels-model';
+import { fold, notALabelKey, screenView } from './editors-labels-model';
 import { checkAt, replaced, seen } from './editors-shell-model';
+import { nameOrder, plain } from './schedule-targets-model';
 
 /** Label keys, `constructor` among them: a key every object's prototype has, which no screen has unless labelled so. */
 const KEYS = ['region', 'store', 'type', 'constructor'];
-/** Values that fold together (`north`, `North`, ` NORTH`), the URL's separators, and letters whose lowercase is not one letter. */
-const VALUES = ['north', 'North', 'NORTH', 'south', '0142', 'a,b;c%', '50%2C', 'x:y', 'İ', String.fromCodePoint(0x212a), 'k', 'Store 10', 'store 9'];
-const SEARCHES = ['', 'north', ' NORTH ', 'till', 'Till 1', 'front', 'x', 'region=north', ' Region = North ', '=x', 'a=', 'bad key=x', 'x==y', 'k'];
+/**
+ * Values that fold together (`north`, `North`, ` NORTH`), the URL's separators, letters whose lowercase is not one
+ * letter, and values a selector tells apart that name order does not (`cafe`, `café`) or reads by number.
+ */
+const VALUES = ['north', 'North', 'NORTH', 'south', '0142', 'a,b;c%', '50%2C', 'x:y', 'İ', String.fromCodePoint(0x212a), 'k', 'Store 10', 'store 9', 'café', 'cafe', "O'Brien-2", 'St. Ann'];
+const SEARCHES = ['', 'north', ' NORTH ', 'till', 'Till 1', 'front', 'x', 'region=north', ' Region = North ', '=x', 'a=', 'bad key=x', 'x==y', 'k', 'cafe', 'CAFÉ', "o'brien", 'st. a'];
 /** Keys typed before `=`: ones a label may have, refused words, a system key, and short generated ones, some not keys at all. */
 const TYPED_KEYS = fc.oneof(
   fc.constantFrom('region', 'Store', 'name', 'id', 'status', 'screen_id', 'Screen_ID', 'sf.x', 'orientation', 'constructor'),
@@ -67,7 +71,7 @@ const TYPED_KEYS = fc.oneof(
 );
 
 const screenArb = fc.record({
-  name: fc.constantFrom('Lobby north', 'Till 2', 'Till 10', 'Kiosk', 'Front door'),
+  name: fc.constantFrom('Lobby north', 'Till 2', 'Till 10', 'Kiosk', 'Front door', 'Café 2', "O'Brien-2", 'St. Ann'),
   labels: fc.array(fc.tuple(fc.constantFrom(...KEYS), fc.constantFrom(...VALUES)), { maxLength: 3 }),
   orientation: fc.constantFrom('landscape', 'portrait', 'Portrait'),
   inFront: fc.boolean(),
@@ -144,9 +148,9 @@ function sections(h: History) {
 /** The screens a search finds, by position: in its name, a label value or its group's name. */
 const found = (h: History) =>
   h.screens.flatMap((s, i) => {
-    const needle = fold(searchOf(h));
+    const needle = plain(searchOf(h).trim());
     const hay = [s.name, ...Object.values(Object.fromEntries(s.labels)), ...(s.inFront ? [GROUP] : [])];
-    return !needle || hay.some((t) => fold(t).includes(needle)) ? [i] : [];
+    return !needle || hay.some((t) => plain(t).includes(needle)) ? [i] : [];
   });
 
 /**
@@ -306,7 +310,7 @@ const histories = {
   constructed,
 };
 const SOURCE =
-  '#185 (the filter row, the URL keeps the filter, group by any label key with a "no <key>" section, the search, a typed key=value becomes a chip); src/lib/label-filter.ts comments (chips are a selector); packages/compiler/src/selector.ts module comment (values compare case-insensitively and trimmed; a key a screen lacks equals nothing); packages/tools/README.md "Labels" (the key grammar and refused keys; list_label_keys shows a value as most screens spell it); apps/cms/README.md "Decided rules" (one name order; a typed key=value is a chip only for a key a label may have)';
+  '#185 (the filter row, the URL keeps the filter, group by any label key with a "no <key>" section, the search, a typed key=value becomes a chip); src/lib/label-filter.ts comments (chips are a selector); packages/compiler/src/selector.ts module comment (values compare case-insensitively and trimmed; a key a screen lacks equals nothing); packages/tools/README.md "Labels" (the key grammar and refused keys; list_label_keys shows a value as most screens spell it); apps/cms/README.md "Decided rules" (one name order; search sets case and accents aside; a typed key=value is a chip only for a key a label may have)';
 const LIMITS = 'Small pools of names, keys and values. No screen plays a spot. Chip values are trimmed and non-empty.';
 const common = { histories, model, reached, driver };
 oracleProperty({
@@ -398,7 +402,7 @@ oracleProperty({
   id: 'label-filter.search',
   law: {
     statement:
-      'For every search, a screen is found when the folded search is part of its folded name, a label value or one of its groups’ names; an empty search finds every screen. A search key = value whose key, lowercased, a label may have is the chip key: value, which replaces the chip on its key and goes last; with any other key it is a plain search.',
+      'For every search, a screen is found when the search, trimmed, is part of its name, a label value or one of its groups’ names, case and accents aside; an empty search finds every screen. A search key = value whose key, lowercased, a label may have is the chip key: value, which replaces the chip on its key and goes last; with any other key it is a plain search.',
     authority: SOURCE,
     limits: LIMITS,
   },

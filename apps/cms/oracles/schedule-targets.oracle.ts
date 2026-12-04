@@ -14,7 +14,7 @@
  * Is "Screen 02" before "screen 2"? Neither: numbers read by value and case aside, the two names read alike, so the
  * lower id comes first, on every read, and in every locale: `i 2` and `I 2` read alike too, though Turkish sorts them apart.
  *
- * Two parts decide the answers. The match: every word of a query, in any case, inside one of a thing's texts. The name
+ * Two parts decide the answers. The match: every word of a query, case and accents aside, inside one of a thing's texts. The name
  * order: case and accents aside, digit runs by value, then id; the sorts order by their column first.
  *
  * The laws, from #180, #186, #181 and the CMS README's Decided rules (One name order, Search). Where a law's detail has no
@@ -30,33 +30,40 @@
  * - For every list of ids, `namesOf` names them in name order, an id no screen has by itself.
  * - For every entry and screen, `howItReaches` says this screen, via which group, every screen, or nothing.
  *
- * The model (`schedule-targets-model.ts`) reads names and ids only. A name is a word and a number: the words differ in
- * their first letter or in case alone (`i` and `I` among them), one has an accent and one a hyphen, and the numbers
- * include one with a leading zero. Queries are words, parts of words and numbers, with and without the accent, with
- * stray spaces.
+ * The model (`schedule-targets-model.ts`, the one model of names the oracles share) reads names and ids only. A name is
+ * a word, a separator and a number: the words differ in their first letter, in case alone (`i` and `I` among them) or
+ * in an accent alone (`Café` and `cafe`), and hold a hyphen, an apostrophe, a full stop and a space; the separator is a
+ * space, `-`, `.` or nothing; the numbers include one with a leading zero. Queries are words, parts of words and
+ * numbers, with and without the accent, with stray spaces.
  *
- * Limits. Names are a word and a number, so the sources' order is all that is checked: how a space, a hyphen, an accent
- * or a digit sorts against a letter, and where a name that is the start of another goes, are not generated (the sources
- * do not say). The order is one English order whatever the process's locale; the oracle config is run under `LANG=C`
- * and `LANG=tr_TR.UTF-8` to check it.
+ * Limits. Names are ASCII and accented Latin letters, digits, spaces, `-`, `'` and `.`. The order is one English order
+ * whatever the process's locale; the oracle config is run under `LANG=C` and `LANG=tr_TR.UTF-8` to check it.
  */
 import { type Observation, oracleProperty } from '@tanstack/oracles';
 import fc from 'fast-check';
 import { howItReaches } from '../src/lib/schedule';
 import { byName, findTargets, groupReach, namesOf, type ScreenSort, sortScreens } from '../src/lib/targets';
 import { histories as declare, stepper, whole } from './checkpoints';
-import { found, type Group, namesFor, reachedHow, reachWords, type Screen, sorted } from './schedule-targets-model';
+import { found, type Group, nameOrder, namesFor, reachedHow, reachWords, type Screen, sorted } from './schedule-targets-model';
 
-/** Names: a word, a space and a number. The words differ in their first letter, or in case alone. */
-const WORDS = ['Screen', 'screen', 'Lobby', 'Café', 'Drive-thru', 'North', 'i', 'I'];
+/**
+ * Names: a word, a separator and a number. The words differ in their first letter, in case alone, or in an accent
+ * alone, and hold `-`, `'`, `.` and spaces; the separator is a space, `-`, `.` or nothing, so a mark meets a digit.
+ */
+const WORDS = ['Screen', 'screen', 'Lobby', 'Café', 'Drive-thru', 'North', 'i', 'I', 'cafe', "O'Brien", 'St. Ann', 'Front desk', 'Zoë'];
+const SEPARATORS = [' ', '-', '', '.'];
 const NUMBERS = ['1', '2', '02', '10'];
 /** Query words: words, parts of words, numbers, a word without its accent, and the words for every screen. */
-const QUERY = ['screen', 'LOBBY', 'café', 'cafe', 'drive', 'thru', 'nor', '2', '10', '0', 'every', 'all'];
+const QUERY = ['screen', 'LOBBY', 'café', 'cafe', 'drive', 'thru', 'nor', '2', '10', '0', 'every', 'all', "o'brien", 'st.', 'desk-', 'zoe', 'CAFÉ'];
 const KINDS = ['online', 'updating', 'asleep', 'unreachable', 'needs_you'] as const;
 const SORTS: ScreenSort[] = ['name', '-name', 'status', '-status', 'heard', '-heard'];
 const SEEN = [null, 100, 200, 300];
 
-const name = fc.tuple(fc.integer({ min: 0, max: WORDS.length - 1 }), fc.integer({ min: 0, max: NUMBERS.length - 1 }));
+const name = fc.tuple(
+  fc.integer({ min: 0, max: WORDS.length - 1 }),
+  fc.integer({ min: 0, max: NUMBERS.length - 1 }),
+  fc.integer({ min: 0, max: SEPARATORS.length - 1 }),
+);
 const historyArb = fc.record({
   screens: fc.array(fc.record({ name, kind: fc.integer({ min: 0, max: KINDS.length - 1 }), seen: fc.integer({ min: 0, max: SEEN.length - 1 }) }), {
     maxLength: 6,
@@ -81,7 +88,7 @@ interface Plan {
   asked: string;
 }
 
-const wordsOf = ([w, n]: readonly [number, number]) => `${WORDS[w] ?? 'Screen'} ${NUMBERS[n] ?? '1'}`;
+const wordsOf = ([w, n, sep]: readonly [number, number, number]) => `${WORDS[w] ?? 'Screen'}${SEPARATORS[sep] ?? ' '}${NUMBERS[n] ?? '1'}`;
 const idOf = (i: number) => `scr_${i}`;
 
 function resolve(h: History): Plan {
@@ -155,8 +162,7 @@ type State = (typeof STATES)[number];
 
 function reached(plan: Plan): State[] {
   const out = new Set<State>();
-  const folded = plan.screens.map((s) => s.name.toLowerCase().replace(/\d+/g, (d) => String(Number(d))));
-  if (new Set(folded).size < folded.length) out.add('names alike');
+  if (plan.screens.some((a, i) => plan.screens.some((b, j) => i < j && nameOrder(a.name, b.name) === 0))) out.add('names alike');
   const lower = plan.screens.filter((s) => s.name.startsWith('i ')).map((s) => s.name.slice(2));
   if (plan.screens.some((s) => s.name.startsWith('I ') && lower.includes(s.name.slice(2)))) out.add('i and I');
   if (/\bcafe\b/.test(plan.query) && found(plan.query, plan.screens, plan.groups).screens.length > 0) out.add('found without its accent');
@@ -172,9 +178,11 @@ function reached(plan: Plan): State[] {
   return [...out];
 }
 
-const base = (h: History) => ({ name: h.screens[0]?.name ?? [0, 0], kind: 0, seen: 1 });
-/** A name: word `w` and number `n`, by index. */
-const nm = (w: number, n: number): [number, number] => [w, n];
+const base = (h: History) => ({ name: h.screens[0]?.name ?? nm(0, 0), kind: 0, seen: 1 });
+/** A name: word `w`, a space and number `n`, by index. */
+function nm(w: number, n: number): [number, number, number] {
+  return [w, n, 0];
+}
 const constructed = {
   // "Screen 02" and "screen 2".
   'names alike': (h: History): History => ({ ...h, screens: [{ ...base(h), name: nm(0, 2) }, { ...base(h), name: nm(1, 1) }, ...h.screens.slice(2)] }),
@@ -219,7 +227,7 @@ const constructed = {
 
 const histories = declare(historyArb, STATES, constructed);
 const LIMITS =
-  'Names from a set of English words, one accent, a hyphen and numbers with a leading zero; how a space, a hyphen, an accent or a digit sorts against a letter is not generated.';
+  "Names from a set of English words with accents, `-`, `'`, `.` and spaces, a separator and numbers with a leading zero; no other characters.";
 const RULES = 'apps/cms/README.md, Decided rules (One name order; Search; owner, 2026-12-03, #807)';
 const shared = { resolve, model, reached, driver };
 

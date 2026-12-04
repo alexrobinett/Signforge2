@@ -3,6 +3,7 @@
  * README's Decided rules state it, written from them and not from `src/`. Local times come from the schedule model's zone
  * table. No clock, no randomness, no `Intl`.
  */
+import { nameOrder } from './schedule-targets-model';
 import { localTime } from './schedule-week-model';
 
 type Kind = 'online' | 'updating' | 'asleep' | 'unreachable' | 'needs_you';
@@ -56,11 +57,10 @@ export function clockThere(at: number, timezone: string, now: number): string {
 /** Whether a screen has taken the publish meant for it: it reports the manifest it should play. */
 const took = (s: Screen) => s.desiredManifestId !== null && s.reportedManifestId === s.desiredManifestId;
 
-const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-
 /**
  * Overview's Playing now (#357, #397): one row per spot the counted screens show and playlist their schedule plays it
- * from (README, Playing now), with how many show it; most first, then by the spot's name, then the playlist's. A screen
+ * from (README, Playing now), with how many show it; most first, then by the spot's name, then the playlist's, in the
+ * one name order (README, One name order). A screen
  * counts when it has taken its publish and shows a spot, and is not asleep (by its state or what it shows), retired, or
  * one that needs someone.
  */
@@ -74,7 +74,7 @@ export function playingRows(screens: readonly Screen[]) {
     row.screens += 1;
     rows.set(key, row);
   }
-  return [...rows.values()].toSorted((a, b) => b.screens - a.screens || byText(a.spot, b.spot) || byText(a.playlist, b.playlist));
+  return [...rows.values()].toSorted((a, b) => b.screens - a.screens || nameOrder(a.spot, b.spot) || nameOrder(a.playlist, b.playlist));
 }
 
 /**

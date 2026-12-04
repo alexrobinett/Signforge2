@@ -14,7 +14,8 @@
  * sorted as text, `0` comes before `1` and the id never matters.
  *
  * Two parts decide a search. The match: every word of the search is in the screen's name or one of its groups'
- * names, in any case. The order: names as people read them in English (numbers by value, case ignored), then ids.
+ * names, case and accents aside. The order: names as people read them in English (numbers by value, case and accents
+ * ignored), then ids. Both are `schedule-targets-model.ts`'s, the one model of names the oracles share.
  *
  * The laws, from #180 ("Typing 0157 lists the 0157 screens", "Search covers names and group names", "Sort screens by
  * name everywhere"), src/lib/targets.ts (`matchesQuery`; `byName`, "then by id, so a tie reads the same every time"),
@@ -38,7 +39,7 @@
  * zeros and case; a typed text is built from words whose part the model knows: a first word that asks or does not,
  * more words, a `?` or none.
  *
- * Limits. Names are ASCII letters, digits, spaces and `-`. The order of a screen's actions is not checked: it is not
+ * Limits. Names are ASCII letters, accented Latin letters, digits, spaces, `-`, `'` and `.`. The order of a screen's actions is not checked: it is not
  * a promise.
  */
 import { oracleProperty } from '@tanstack/oracles';
@@ -47,6 +48,7 @@ import { askEntry, asksFirst, foundValues, targetActions, type ToolListing } fro
 import type { GroupView, ScreenView } from '../src/lib/screen-types';
 import { screenView } from './editors-labels-model';
 import { checkAt, replaced } from './editors-shell-model';
+import { byNameThenId, matches } from './schedule-targets-model';
 
 /** Names, with pairs some locales order otherwise (Danish puts `Aarhus` last, Czech `Check` after `Deli`, Turkish `Info` before `index`). */
 const NAMES = [
@@ -60,6 +62,13 @@ const NAMES = [
   'Front 01',
   'Front 1',
   'Front-1',
+  'Front desk-0',
+  'Front desk8',
+  "O'Brien 2",
+  'St. Ann',
+  'Café 2',
+  'cafe 10',
+  'Zoë',
   'Aarhus',
   'Berlin',
   'Check',
@@ -67,7 +76,7 @@ const NAMES = [
   'index',
 ];
 const GROUP_NAMES = ['North', 'Front of house', 'Drive-thrus 10', 'Drive-thrus 9', '0157'];
-const SEARCHES = ['', '  ', 'i', 'e', '0157', 'front', 'FRONT 1', 'screen', 'deli 2', 'drive', 'thrus 9', 'x', 'house 0157', 'north screen'];
+const SEARCHES = ['', '  ', 'i', 'e', '0157', 'front', 'FRONT 1', 'screen', 'deli 2', 'drive', 'thrus 9', 'x', 'house 0157', 'north screen', 'cafe', 'CAFÉ', 'zoe', "o'brien", 'st.', 'desk-'];
 /**
  * What is typed: a first word, more words, maybe a `?`, maybe spaces around. A first word either asks (a question or
  * a request word, as "why are two screens behind" and "show me what plays" start) or does not (a command, a name, a
@@ -111,30 +120,6 @@ type History = typeof historyArb extends fc.Arbitrary<infer H> ? H : never;
 const screenId = (i: number) => `scr_${i}`;
 const groupId = (g: number) => `grp_${g}`;
 
-/** Every word of the search, any case, in one of the texts. */
-const matches = (search: string, texts: string[]) =>
-  search
-    .toLowerCase()
-    .split(' ')
-    .filter((w) => w)
-    .every((w) => texts.some((t) => t.toLowerCase().includes(w)));
-
-/** Names as people read them: runs of digits by value, the rest in lowercase, then ids. */
-function readingOrder(a: { name: string; id: string }, b: { name: string; id: string }): number {
-  const runs = (s: string) => s.toLowerCase().match(/\d+|\D+/g) ?? [];
-  const x = runs(a.name);
-  const y = runs(b.name);
-  for (let k = 0; k < Math.min(x.length, y.length); k++) {
-    const p = x[k] ?? '';
-    const q = y[k] ?? '';
-    const numbers = /^\d/.test(p) && /^\d/.test(q);
-    if (numbers && Number(p) !== Number(q)) return Number(p) - Number(q);
-    if (!numbers && p !== q) return p < q ? -1 : 1;
-  }
-  if (x.length !== y.length) return x.length - y.length;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-}
-
 /** The groups that exist: each a name and the screens in it. */
 const groupsOf = (h: History) =>
   h.groups.map((g) => ({ id: groupId(g), name: GROUP_NAMES[g] ?? '', screenIds: h.screens.flatMap((s, i) => (s.groups.includes(g) ? [screenId(i)] : [])) }));
@@ -145,12 +130,12 @@ function found(h: History): string[] {
   const screens = h.screens
     .map((s, i) => ({ id: screenId(i), name: s.name }))
     .filter((s) => matches(h.search, [s.name, ...groups.filter((g) => g.screenIds.includes(s.id)).map((g) => g.name)]))
-    .toSorted(readingOrder);
+    .toSorted(byNameThenId);
   return [
     ...screens.map((s) => `screen:${s.id}`),
     ...groups
       .filter((g) => matches(h.search, [g.name]))
-      .toSorted(readingOrder)
+      .toSorted(byNameThenId)
       .map((g) => `group:${g.id}`),
   ];
 }

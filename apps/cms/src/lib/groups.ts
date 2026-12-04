@@ -6,7 +6,7 @@ import type { BrandKitView } from './brand-kits';
 import type { ScheduleEntryView } from './schedule';
 import { isRetired } from './screen-status';
 import type { GroupView, ScreenView } from './screen-types';
-import { byName } from './targets';
+import { byName, finds } from './targets';
 
 /** The groups with a screen that needs you, each with those screens, by name. A retired screen needs nobody. */
 export function needingAttention(groups: readonly GroupView[], screens: readonly ScreenView[]) {
@@ -31,3 +31,7 @@ export function targetsOf(groupId: string, entries: readonly ScheduleEntryView[]
     kits: kits.filter((k) => k.groupIds.includes(groupId)),
   };
 }
+
+/** The screens a group's checklist lists for its search, by name. */
+export const checklistFound = <S extends Pick<ScreenView, 'id' | 'name'>>(screens: readonly S[], query: string) =>
+  screens.filter((s) => finds(query, [s.name])).toSorted(byName);

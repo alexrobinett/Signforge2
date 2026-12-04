@@ -46,7 +46,8 @@
 import { differs, oracleProperty, pass, type Verdict } from '@tanstack/oracles';
 import fc from 'fast-check';
 import { importPlan, labelsCsv, readLabelCsv } from '../src/lib/label-csv';
-import { nameArb, nameOrder, notALabelKey, SYSTEM_KEYS, screenView, unit } from './editors-labels-model';
+import { nameArb, notALabelKey, SYSTEM_KEYS, screenView, unit } from './editors-labels-model';
+import { nameOrder } from './schedule-targets-model';
 import { seen } from './editors-shell-model';
 
 type Labels = Record<string, string>;

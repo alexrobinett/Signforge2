@@ -6,7 +6,7 @@ import { PlusIcon, SearchIcon } from 'lucide-react';
 import { Button } from '~/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '~/components/ui/dialog';
 import { Input } from '~/components/ui/input';
-import { seconds, spotWhat, type SpotView, type TemplateVersionView } from '~/lib/spots';
+import { seconds, spotsFound, spotWhat, type SpotView, type TemplateVersionView } from '~/lib/spots';
 import { useAppStore } from '~/state/provider';
 
 export function SpotPicker({
@@ -25,8 +25,7 @@ export function SpotPicker({
   const query = useAppStore((s) => s.playlistEditor.addQuery);
   const openAdd = useAppStore((s) => s.openAddSpots);
   const search = useAppStore((s) => s.searchAddSpots);
-  const words = query.trim().toLowerCase();
-  const shown = words ? spots.filter((s) => `${s.name} ${spotWhat(s, versions)}`.toLowerCase().includes(words)) : spots;
+  const shown = spotsFound(spots, versions, query);
 
   return (
     <Dialog open={open} onOpenChange={openAdd}>

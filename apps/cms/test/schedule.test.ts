@@ -324,7 +324,7 @@ describe('entryPreview after Save and publish, over what screens have (#181 revi
     const m = scheduleEntry('sch_m', { playlistId: 'M', target: 'screen', screenId: 's' });
     const screen = { id: 's', timezone: 'UTC' };
     const p = entryPreview({ screen, groups: [], entries: [a, m], draft: { ...draft, playlistId: 'A', replaces: 'sch_a' }, defaultPlaylistId: 'd', names, at });
-    expect(p).toEqual({ text: 'A would not play: M on this screen wins whenever it would (priority 0).', raise: null });
+    expect(p).toEqual({ text: 'A would not play: M on this screen wins whenever it would (priority 0).', raise: { priority: 1, above: 'M' } });
   });
 
   it('puts a new entry last among the drafts, so it wins a full tie with one', () => {

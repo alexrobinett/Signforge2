@@ -22,6 +22,7 @@ import { validateSpotField, type FieldDef, type Orientation, type ScreenManifest
 import type { ToolOutput } from '@signforge/tools/outputs';
 import type { AssetView } from './assets';
 import type { BindingInput } from './live-data';
+import { finds } from './targets';
 
 export type SpotKind = SavedDraft['kind'];
 type Fit = NonNullable<SavedDraft['fit']>;
@@ -271,7 +272,10 @@ const KIND_WORD = { image: 'Image', video: 'Video', url: 'Web page' } as const;
 export const spotWhat = (s: Pick<SpotView, 'kind' | 'templateVersionId'>, versions: Map<string, TemplateVersionView>) =>
   s.kind === 'template' ? (versions.get(s.templateVersionId ?? '')?.manifest.name ?? 'Template') : KIND_WORD[s.kind];
 
-/** A spot's name, as `save_spot` takes it: at most this many characters. */
+/** The spots the spot picker's search finds, by name and what each is. */
+export const spotsFound = <S extends Pick<SpotView, 'name' | 'kind' | 'templateVersionId'>>(spots: readonly S[], versions: Map<string, TemplateVersionView>, query: string) =>
+  spots.filter((s) => finds(query, [`${s.name} ${spotWhat(s, versions)}`]));
+
 /** The longest name `save_spot` takes, in UTF-16 code units, as the tools count it. */
 export const NAME_MAX = 100;
 

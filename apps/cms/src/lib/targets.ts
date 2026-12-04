@@ -32,6 +32,15 @@ export const byName = (a: Named, b: Named) => compareNames(a.name, b.name) || (a
 /** Text with case and accents set aside: "Café" reads as "cafe". */
 const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
+/**
+ * Whether the query, trimmed, is part of one of the texts, case and accents aside, as every search does (README); an
+ * empty query finds everything.
+ */
+export const finds = (query: string, texts: readonly string[]) => {
+  const needle = fold(query.trim());
+  return !needle || texts.some((t) => fold(t).includes(needle));
+};
+
 /** Whether every word of the query is in one of the texts, case and accents aside (README). An empty query matches. */
 export const matchesQuery = (query: string, texts: string[]) => {
   const words = fold(query).split(/\s+/).filter(Boolean);

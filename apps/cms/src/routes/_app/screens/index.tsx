@@ -80,7 +80,7 @@ import { isStateKind, listedGroups, STATE_KINDS, type GroupView, type ScreenView
 import { useCanManage, useCanPublish, useNow, useOrgId } from '~/lib/live';
 import { cn } from '~/lib/utils';
 import { withStatus } from '~/lib/fleet-status';
-import { byName, isScreenSort, sortScreens, type ScreenSort } from '~/lib/targets';
+import { byName, finds, isScreenSort, sortScreens, type ScreenSort } from '~/lib/targets';
 import { labelKeysQuery, screensQuery, screenStatusQuery } from '~/queries/screens';
 import { getOrgSettings } from '~/server/settings.functions';
 import { toast } from 'sonner';
@@ -913,7 +913,7 @@ function LabelValueItems({ labelKey, terms, onTerms }: { labelKey: LabelKey; ter
   const search = useAppStore((s) => s.searchLabelValues);
   const chosen = terms.find((t) => t.key === labelKey.key)?.values ?? [];
   const searchable = labelKey.values.length >= SEARCH_VALUES_FROM;
-  const shown = labelKey.values.filter((v) => foldValue(v.value).includes(foldValue(text)));
+  const shown = labelKey.values.filter((v) => finds(text, [v.value]));
   const items = shown.map((v) => (
     <DropdownMenuCheckboxItem
       key={v.value}
