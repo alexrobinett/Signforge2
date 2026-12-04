@@ -1,7 +1,7 @@
 /**
  * What a screen plays, as the documents state the rule, written from them and not from `src/` or player-core: the
  * schedule rule of docs/architecture.md (Schedule rules) and the contract's `ScheduleEntry` and `TimeWindow`, with the
- * window rules #801 writes down (owner, 2026-12-03); which entries reach a screen and in what order, from
+ * window rules #801 writes down (owner, 2026-12-03) and a window's span across a clock change (owner, 2026-12-04, #808); which entries reach a screen and in what order, from
  * packages/tools/README.md (Schedule) and the CMS README's rules (Draft ties). The CMS's week view, its entry preview
  * and the player are all judged against this. It reads only what it is given: no clock, no randomness, and no
  * time-zone database.
@@ -108,27 +108,48 @@ export interface Entry {
 const hhmm = (text: string) => Number(text.slice(0, 2)) * 60 + Number(text.slice(3, 5));
 
 /**
- * The local day an entry's daily window holds `t` for, or undefined outside it: `from` inclusive, `to` exclusive, a
- * missing `from` 00:00 and a missing `to` 24:00. A window with both whose `to` is at or before its `from` runs past
- * midnight, and its morning part belongs to the day it opened on, so `from` equal to `to` is 24 hours; `from: 24:00`
- * is the end of its day (`TimeWindow`, `ScheduleEntry`; #801).
+ * The first instant at or after `after` at which the clock reads the local time `wall` (a local date and time written
+ * as if it were UTC) or later: each stretch of one offset in turn, the first that reaches it.
  */
-function windowDay(e: Entry, t: Local): { date: string; weekday: number } | undefined {
-  const from = e.from === null ? 0 : hhmm(e.from);
-  const to = e.to === null ? 1440 : hhmm(e.to);
-  if (e.from === null || e.to === null || to > from) return from <= t.minute && t.minute < to ? t : undefined;
-  if (t.minute >= from) return t;
-  if (t.minute < to) return { date: addDays(t.date, -1), weekday: (t.weekday + 6) % 7 };
-  return undefined;
+function firstReading(timezone: string, wall: number, after: number): number {
+  const zone = zoneOf(timezone);
+  const stretches = [[Number.NEGATIVE_INFINITY, zone.offset] as const, ...zone.changes];
+  for (const [i, [begins, offset]] of stretches.entries()) {
+    const t = Math.max(begins, after, wall - offset * MINUTE);
+    if (t < (stretches[i + 1]?.[0] ?? Number.POSITIVE_INFINITY)) return t;
+  }
+  return Number.POSITIVE_INFINITY;
 }
 
-/** Whether `e` applies at the local minute `t`, which is the instant `at`: its window, then its dates and days, then its bounds. */
-function applies(e: Entry, bounds: { start: number; end: number }, t: Local, at: number): boolean {
-  const day = windowDay(e, t);
-  if (!day) return false;
-  if (e.startDate !== null && day.date < e.startDate) return false;
-  if (e.endDate !== null && day.date > e.endDate) return false;
-  if (e.days !== null && !e.days.includes(day.weekday)) return false;
+/**
+ * The local date whose span of `e`'s daily window holds the instant `at`, or undefined. A span starts the first moment
+ * the clock reads `from` or later on its date and ends the first moment after that when it reads `to` or later
+ * (#808): a missing `from` is 00:00 and a missing `to` 24:00, and a window with both whose `to` is at or before its
+ * `from` ends on the next date, so `from` equal to `to` is a day of the clock; `from: 24:00` is the end of its day
+ * (`TimeWindow`, `ScheduleEntry`; #801). A span lies within its date and the next, so the dates a day either side of
+ * the clock's reading are all it can be.
+ */
+function spanDate(e: Entry, at: number, timezone: string): string | undefined {
+  const from = e.from === null ? 0 : hhmm(e.from);
+  const to = e.to === null ? 1440 : hhmm(e.to);
+  const ends = (e.from !== null && e.to !== null && to <= from ? 1440 : 0) + to;
+  const read = localTime(at, timezone).date;
+  return [-1, 0, 1]
+    .map((d) => addDays(read, d))
+    .find((date) => {
+      const midnight = Date.parse(`${date}T00:00:00Z`);
+      const start = firstReading(timezone, midnight + from * MINUTE, Number.NEGATIVE_INFINITY);
+      return start <= at && at < firstReading(timezone, midnight + ends * MINUTE, start);
+    });
+}
+
+/** Whether `e` applies at the instant `at`: its span, then its dates and days, then its bounds. */
+function applies(e: Entry, bounds: { start: number; end: number }, at: number, timezone: string): boolean {
+  const date = spanDate(e, at, timezone);
+  if (date === undefined) return false;
+  if (e.startDate !== null && date < e.startDate) return false;
+  if (e.endDate !== null && date > e.endDate) return false;
+  if (e.days !== null && !e.days.includes(weekdayOf(date))) return false;
   return bounds.start <= at && at < bounds.end;
 }
 
@@ -140,19 +161,19 @@ function outranks(a: readonly number[], b: readonly number[]): boolean {
 }
 
 /**
- * The rule over `schedule`, a screen's entries in publish order: at a local minute, the entry that plays, or undefined
- * for the default. Ranked left to right, higher wins: priority, target, the later `startsAt` (none is earliest), the
+ * The rule over `schedule`, a screen's entries in publish order, in `timezone`: at an instant, the entry that plays, or
+ * undefined for the default. Ranked left to right, higher wins: priority, target, the later `startsAt` (none is earliest), the
  * later in the list. Each entry's bounds are read once.
  */
-export function ruleOver<E extends Entry>(schedule: readonly E[]): (t: Local, at: number) => E | undefined {
+export function ruleOver<E extends Entry>(schedule: readonly E[], timezone: string): (at: number) => E | undefined {
   const ranked = schedule.map((e, position) => {
     const start = e.startsAt === null ? Number.NEGATIVE_INFINITY : Date.parse(e.startsAt);
     const end = e.endsAt === null ? Number.POSITIVE_INFINITY : Date.parse(e.endsAt);
     return { e, bounds: { start, end }, key: [e.priority, LEVEL[e.target], start, position] };
   });
-  return (t, at) => {
+  return (at) => {
     let best: (typeof ranked)[number] | undefined;
-    for (const r of ranked) if (applies(r.e, r.bounds, t, at) && (!best || outranks(r.key, best.key))) best = r;
+    for (const r of ranked) if (applies(r.e, r.bounds, at, timezone) && (!best || outranks(r.key, best.key))) best = r;
     return best?.e;
   };
 }
@@ -193,10 +214,10 @@ export function asDrafted<E extends Drafted>(entries: readonly E[], screen: Mode
 }
 
 /** What plays: the winner's playlist, else the default, and whether a takeover (an entry with `endsAt`) plays it. */
-export function playsOver(schedule: readonly Entry[], defaultPlaylistId: string): (t: Local, at: number) => { playlistId: string; takeover: boolean } {
-  const winner = ruleOver(schedule);
-  return (t, at) => {
-    const e = winner(t, at);
+export function playsOver(schedule: readonly Entry[], defaultPlaylistId: string, timezone: string): (at: number) => { playlistId: string; takeover: boolean } {
+  const winner = ruleOver(schedule, timezone);
+  return (at) => {
+    const e = winner(at);
     return { playlistId: e?.playlistId ?? defaultPlaylistId, takeover: e !== undefined && e.endsAt !== null };
   };
 }

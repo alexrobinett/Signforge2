@@ -44,7 +44,7 @@ SignForge 2 is a ground-up rebuild of a digital signage platform: a CMS, a playe
 
 ### Schedule rules
 
-- Times are local to each screen.
+- Times are local to each screen. A window is one span per local date (owner, 2026-12-04, #808): it starts the first moment the screen's clock reads `from` or later on that date, and ends the first moment after that when it reads `to` or later (on the next date for a window that crosses midnight). So across a clock change, in New York: when the clock goes back, 01:00–01:30 plays once, 00:00–01:30 ends at the first 01:30, and 01:30–03:00 plays on through the repeated hour until 03:00; when it jumps forward, 02:30–04:00 starts at 03:00, 00:00–02:30 ends at the jump, and 02:00–02:30 does not play that night. Display hours (`displayHours`, weekly and dated exceptions) follow the same rule: player-core reads both through `scheduleTime`, which holds the clock at the last minute before it went back until it passes that minute again.
 - When schedules overlap, higher priority wins. On a tie the more specific target wins: screen, then group, then org; then the later `startsAt`, so the newest of two takeovers wins; then the entry published later (a manifest lists its entries in publish order).
 - Every org has a default playlist, so a screen is never blank.
 - An instant send is a takeover: a top-priority schedule with an expiry that falls back automatically.

@@ -37,9 +37,9 @@ export interface LocalTime {
 
 const DAY_INDEX: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
-/** The wall-clock time in a given IANA time zone. */
-export function localTime(now: Date, timezone: string): LocalTime {
-  const parts = new Intl.DateTimeFormat('en-US', {
+/** The wall clock in an IANA time zone, read at any instant: one formatter, which costs more to build than to use. */
+function clockIn(timezone: string): (ms: number) => LocalTime {
+  const format = new Intl.DateTimeFormat('en-US', {
     timeZone: timezone,
     hourCycle: 'h23',
     weekday: 'short',
@@ -48,14 +48,20 @@ export function localTime(now: Date, timezone: string): LocalTime {
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
-  }).formatToParts(now);
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
-  return {
-    date: `${get('year')}-${get('month')}-${get('day')}`,
-    day: DAY_INDEX[get('weekday')] ?? 0,
-    minutes: Number(get('hour')) * 60 + Number(get('minute')),
+  });
+  return (ms) => {
+    const parts = format.formatToParts(ms);
+    const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+    return {
+      date: `${get('year')}-${get('month')}-${get('day')}`,
+      day: DAY_INDEX[get('weekday')] ?? 0,
+      minutes: Number(get('hour')) * 60 + Number(get('minute')),
+    };
   };
 }
+
+/** The wall-clock time in a given IANA time zone. */
+export const localTime = (now: Date, timezone: string): LocalTime => clockIn(timezone)(now.getTime());
 
 const toMinutes = (hhmm: string) => {
   const [h, m] = hhmm.split(':').map(Number);
@@ -64,6 +70,50 @@ const toMinutes = (hhmm: string) => {
 
 /** The calendar date before a `YYYY-MM-DD` date. */
 const previousDate = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
+/** A local time written as if it were UTC, in milliseconds. */
+const wallMs = (t: LocalTime) => Date.parse(`${t.date}T00:00:00Z`) + t.minutes * 60_000;
+
+/** Minutes the clock is ahead of UTC at `ms`, as milliseconds. */
+const offsetAt = (read: (ms: number) => LocalTime, ms: number) => wallMs(read(ms)) - Math.floor(ms / 60_000) * 60_000;
+
+/**
+ * The longest a clock goes back in one change: Antarctica/Casey's three hours, the most the tz database holds from
+ * 2000 to 2040. A repeated stretch lasts that long at most.
+ */
+const LONGEST_SETBACK_MS = 3 * 3_600_000;
+
+/**
+ * The last instant a whole number of minutes before `ms` that the clock read on its offset before a change, given a
+ * change in the `LONGEST_SETBACK_MS` before `ms`.
+ */
+function beforeChange(read: (ms: number) => LocalTime, ms: number): number {
+  const after = offsetAt(read, ms);
+  let before = LONGEST_SETBACK_MS / 60_000;
+  let since = 0;
+  while (before - since > 1) {
+    const mid = Math.floor((before + since) / 2);
+    if (offsetAt(read, ms - mid * 60_000) === after) since = mid;
+    else before = mid;
+  }
+  return ms - before * 60_000;
+}
+
+/**
+ * The local time a schedule reads at `now`: the wall clock, except through the time a clock change repeats, where it
+ * holds the last minute before the clock went back until the clock passes it again. So a window is one span per date
+ * (`ScheduleEntry`'s `from`, #808): it starts at the first reading of `from` or later and ends at the first of `to`.
+ */
+export function scheduleTime(now: Date, timezone: string): LocalTime {
+  const read = clockIn(timezone);
+  const ms = now.getTime();
+  const t = read(ms);
+  const offset = wallMs(t) - Math.floor(ms / 60_000) * 60_000;
+  const setback = offsetAt(read, ms - LONGEST_SETBACK_MS) - offset;
+  // A reading the clock repeats was first read one setback earlier, on the offset before the change.
+  if (offsetAt(read, ms - setback) === offset) return t;
+  return read(beforeChange(read, ms));
+}
 
 export function entryApplies(e: ScheduleEntry, t: LocalTime): boolean {
   const from = e.from ? toMinutes(e.from) : 0;
@@ -87,11 +137,13 @@ const inWindow = (w: { from: string; to: string }, minutes: number) => {
 };
 
 /**
- * Whether the display should be on. A dated exception replaces the weekly hours for that whole
- * date, including the tail of an overnight window from the day before.
+ * Whether the display should be on at `now`. A dated exception replaces the weekly hours for that whole date,
+ * including the tail of an overnight window from the day before. Its windows are spans as a schedule's are
+ * (`scheduleTime`, #808).
  */
-export function displayOn(hours: DisplayHours | undefined, t: LocalTime): boolean {
+export function displayOn(hours: DisplayHours | undefined, timezone: string, now: Date): boolean {
   if (!hours) return true;
+  const t = scheduleTime(now, timezone);
   const exception = hours.exceptions?.find((e) => e.date === t.date);
   if (exception) return exception.on.some((w) => toMinutes(w.to) > toMinutes(w.from) && inWindow(w, t.minutes));
   return hours.weekly.some((w) => {
@@ -103,15 +155,18 @@ export function displayOn(hours: DisplayHours | undefined, t: LocalTime): boolea
   });
 }
 
-/** The instant a local wall-clock time happens in `timezone` (the later reading where a clock change repeats it). */
-function localToInstant(date: string, minutes: number, timezone: string): number {
+/**
+ * The first instant the clock in `timezone` reads `minutes` into `date` or later: its first reading where a change
+ * repeats it, and the jump where a change skips it. A window's edge falls there (`scheduleTime`).
+ */
+function firstReading(date: string, minutes: number, timezone: string): number {
+  const read = clockIn(timezone);
   const wall = Date.parse(`${date}T00:00:00Z`) + minutes * 60_000;
-  const offsetAt = (t: number) => {
-    const l = localTime(new Date(t), timezone);
-    return Date.parse(`${l.date}T00:00:00Z`) + l.minutes * 60_000 - Math.floor(t / 60_000) * 60_000;
-  };
-  const first = wall - offsetAt(wall);
-  return wall - offsetAt(first);
+  // The offsets a day either side: the clock reads `wall` at `wall` less one of them, if at all.
+  const offsets = [offsetAt(read, wall - 86_400_000), offsetAt(read, wall + 86_400_000)];
+  const readings = offsets.map((o) => wall - o).filter((t) => offsetAt(read, t) === wall - t);
+  // Neither: a jump skips `wall`, and the clock first reads past it at the jump, before the later candidate.
+  return readings.length ? Math.min(...readings) : beforeChange(read, wall - Math.min(...offsets)) + 60_000;
 }
 
 /** How far ahead `nextDisplayChange` looks: past a week, so a weekly window is always found. */
@@ -135,11 +190,11 @@ export function nextDisplayChange(hours: DisplayHours | undefined, timezone: str
   const candidates: number[] = [];
   for (let d = -1; d <= DISPLAY_LOOKAHEAD_DAYS; d++) {
     const date = new Date(start + d * 86_400_000).toISOString().slice(0, 10);
-    for (const m of edges) candidates.push(localToInstant(date, m, timezone));
+    for (const m of edges) candidates.push(firstReading(date, m, timezone));
   }
-  const on = displayOn(hours, localTime(now, timezone));
+  const on = displayOn(hours, timezone, now);
   const after = [...new Set(candidates)].filter((t) => t > now.getTime()).sort((a, b) => a - b);
-  const found = after.find((t) => displayOn(hours, localTime(new Date(t), timezone)) !== on);
+  const found = after.find((t) => displayOn(hours, timezone, new Date(t)) !== on);
   return found === undefined ? undefined : new Date(found);
 }
 
@@ -178,7 +233,7 @@ const startOf = (e: ScheduleEntry) => (e.startsAt === undefined ? Number.NEGATIV
  * takeovers the newest wins. Undefined: the default playlist.
  */
 function winningEntry(view: ScheduleView, now: Date, trust: ClockTrust): ScheduleEntry | undefined {
-  const t = localTime(now, view.timezone);
+  const t = scheduleTime(now, view.timezone);
   let best: { e: ScheduleEntry; at: number } | undefined;
   for (const e of view.schedule) {
     if (!view.has(e.playlist) || !applies(view, e, now, t, trust)) continue;
