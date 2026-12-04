@@ -171,6 +171,14 @@ describe('schedule', () => {
       m.playlists.takeover!.items = [{ spot: 'x' }, { spot: 'x' }];
       expect(resolvePlaylist(m, early, trust).id).toBe('takeover');
     });
+
+    // Owner decision (2026-12-03): the local time is unknown, so an alert's own window cannot hold it back.
+    it('plays one within its bounds whatever its local window, days and dates say', () => {
+      const m = alertManifest('12:00', '12:30');
+      m.schedule[0] = { ...m.schedule[0]!, from: '03:00', to: '04:00', days: [6], endDate: '2000-01-01' };
+      expect(resolvePlaylist(m, early, screen('12:10').clock.trust()).id).toBe('takeover');
+      expect(resolvePlaylist(m, at('12:10')).id).toBe('all');
+    });
   });
 
   it('handles a window that crosses midnight and belongs to the day it started', () => {
@@ -297,7 +305,51 @@ describe('Sequencer', () => {
     const s = new Sequencer(manifest());
     expect(s.next(at('05:59'))?.spot.id).toBe('a');
     expect(s.next(at('06:00'))?.spot.id).toBe('c');
-    expect(s.next(at('10:00'))?.spot.id).toBe('a');
+    // Back to `all`: on after the `a` it last played there.
+    expect(s.next(at('10:00'))?.spot.id).toBe('b');
+  });
+
+  it('keeps its place by spot when a new manifest reorders or shortens the playlist', () => {
+    const four = manifest({
+      spots: { ...manifest().spots, d: spot('d') },
+      playlists: { ...manifest().playlists, all: { ...manifest().playlists.all!, items: ['a', 'b', 'c', 'd'].map((id) => ({ spot: id })) } },
+    });
+    const s = new Sequencer(four);
+    expect([1, 2, 3].map(() => s.next(at('12:00'))?.spot.id)).toEqual(['a', 'b', 'c']);
+    // `c` is gone: from the top.
+    s.setManifest(manifest());
+    expect(s.next(at('12:00'))?.spot.id).toBe('a');
+    // Reordered: on after `a`, wherever it now is.
+    s.setManifest({ ...four, playlists: { ...four.playlists, all: { ...four.playlists.all!, items: ['c', 'd', 'a', 'b'].map((id) => ({ spot: id })) } } });
+    expect(s.next(at('12:00'))?.spot.id).toBe('b');
+  });
+
+  it('gives nothing while no spot of the playlist is playable, then resumes after the spot that last played', () => {
+    const s = new Sequencer(manifest());
+    expect(s.next(at('12:00'))?.spot.id).toBe('a');
+    s.setManifest(manifest({ spots: {} }));
+    expect(s.next(at('12:00'))).toBeUndefined();
+    s.setManifest(manifest());
+    expect(s.next(at('12:00'))?.spot.id).toBe('b');
+  });
+
+  it('forgets the place of a playlist a new manifest lacks, so it starts from the top when it comes back', () => {
+    const s = new Sequencer(manifest());
+    expect(s.next(at('12:00'))?.spot.id).toBe('a');
+    const { all, ...rest } = manifest().playlists;
+    s.setManifest(manifest({ playlists: { ...rest, other: { ...all!, id: 'other' } }, defaultPlaylist: 'other' }));
+    s.setManifest(manifest());
+    expect(s.next(at('12:00'))?.spot.id).toBe('a');
+  });
+
+  it('does nothing on `again` before any step, and repeats one place when called twice', () => {
+    const s = new Sequencer(manifest());
+    s.again();
+    expect(s.next(at('12:00'))?.spot.id).toBe('a');
+    s.again();
+    s.again();
+    expect(s.next(at('12:00'))?.spot.id).toBe('a');
+    expect(s.next(at('12:00'))?.spot.id).toBe('b');
   });
 
   it('keeps its place across a manifest swap and skips spots that no longer exist', () => {

@@ -150,22 +150,23 @@ const isAlert = (s: Spot | undefined) =>
   s?.kind === 'template' && isBaseTemplateKey(s.template) && s.template.slice(s.template.indexOf('/') + 1).startsWith('alert@');
 
 /**
- * Whether `now` is inside an entry's absolute bounds. On a clock the screen does not trust, an entry
- * with either bound never applies, better a takeover missed than one that never ends, except a
- * takeover whose playlist plays only alerts (owner, #200): an alert that is live is not held back.
- * It applies while `notBefore`, the earliest the real time can be, says it has surely started and
- * not yet surely ended. An alert published to start at once was started before the sync that
- * brought it, so it plays; one scheduled for later waits until it has surely started.
+ * Whether an entry applies at `now`: its local window, days and dates in `t`, and its absolute bounds. On a clock the
+ * screen does not trust, an entry with either bound never applies, better a takeover missed than one that never ends,
+ * except a takeover whose playlist plays only alerts (owner, #200): an alert that is live is not held back. It applies
+ * while `notBefore`, the earliest the real time can be, says it has surely started and not yet surely ended, whatever
+ * its local window says, since the local time is unknown (owner, 2026-12-03). An alert published to start at once was
+ * started before the sync that brought it, so it plays; one scheduled for later waits until it has surely started.
  */
-function withinBounds(view: ScheduleView, e: ScheduleEntry, now: Date, trust: ClockTrust): boolean {
-  if (e.startsAt === undefined && e.endsAt === undefined) return true;
+function applies(view: ScheduleView, e: ScheduleEntry, now: Date, t: LocalTime, trust: ClockTrust): boolean {
+  if (e.startsAt === undefined && e.endsAt === undefined) return entryApplies(e, t);
   if (trust.clockTrusted === false) {
     const alert = view.alertsOnly(e.playlist);
     const started = e.startsAt === undefined || Date.parse(e.startsAt) <= trust.notBefore;
     return alert && started && e.endsAt !== undefined && trust.notBefore < Date.parse(e.endsAt);
   }
   const ms = now.getTime();
-  return !(e.startsAt !== undefined && ms < Date.parse(e.startsAt)) && !(e.endsAt !== undefined && ms >= Date.parse(e.endsAt));
+  const within = !(e.startsAt !== undefined && ms < Date.parse(e.startsAt)) && !(e.endsAt !== undefined && ms >= Date.parse(e.endsAt));
+  return within && entryApplies(e, t);
 }
 
 /** An entry's `startsAt` for the tie-break: one without counts as earliest. */
@@ -180,7 +181,7 @@ function winningEntry(view: ScheduleView, now: Date, trust: ClockTrust): Schedul
   const t = localTime(now, view.timezone);
   let best: { e: ScheduleEntry; at: number } | undefined;
   for (const e of view.schedule) {
-    if (!withinBounds(view, e, now, trust) || !entryApplies(e, t) || !view.has(e.playlist)) continue;
+    if (!view.has(e.playlist) || !applies(view, e, now, t, trust)) continue;
     const at = startOf(e);
     // At least as good: an entry later in the list wins a full tie.
     if (
@@ -263,19 +264,30 @@ export interface Step {
   index: number;
 }
 
+/** Where a playlist is: the item that last played there, and whether `again` asked for it once more. */
+interface Place {
+  spot: string;
+  index: number;
+  again: boolean;
+}
+
 /**
- * Walks the live playlist one spot at a time. The schedule is re-evaluated on every step,
- * so a daypart change or a new manifest takes effect at the next spot boundary.
+ * Walks the live playlist one spot at a time (docs/architecture.md, Player > Sequencer). The schedule is re-evaluated
+ * on every step, so a daypart change or a new manifest takes effect at the next spot boundary. Each playlist keeps its
+ * place by spot, so a new manifest, or the playlist coming back, continues after the spot that last played there.
  */
 export class Sequencer {
-  private playlistId?: string;
-  private index = -1;
+  private readonly places = new Map<string, Place>();
+  /** The playlist of the last step, which `again` repeats. */
+  private lastPlaylist?: string;
 
   constructor(private manifest: ScreenManifest) {}
 
-  /** Swap in a new manifest. The current position carries over when the playlist still exists. */
+  /** Swap in a new manifest. Each playlist's place carries over, found by its spot; a playlist the manifest lacks loses its place. */
   setManifest(manifest: ScreenManifest): void {
     this.manifest = manifest;
+    // A screen stays up through years of publishes: places of playlists gone from the manifest would pile up.
+    for (const id of this.places.keys()) if (!Object.hasOwn(manifest.playlists, id)) this.places.delete(id);
   }
 
   get manifestId(): string {
@@ -284,32 +296,36 @@ export class Sequencer {
 
   /** The next spot at `now`. On a clock the screen does not trust, bounded entries are skipped but for an alert (`resolvePlaylist`). */
   next(now: Date, trust: ClockTrust = {}): Step | undefined {
-    const playlist = resolvePlaylist(this.manifest, now, trust);
-    if (playlist.id !== this.playlistId) {
-      this.playlistId = playlist.id;
-      this.index = -1;
+    const step = this.peek(now, trust);
+    if (step) {
+      this.places.set(step.playlist.id, { spot: step.playlist.items[step.index]!.spot, index: step.index, again: false });
+      this.lastPlaylist = step.playlist.id;
     }
-    const n = playlist.items.length;
-    for (let tried = 0; tried < n; tried++) {
-      this.index = (this.index + 1) % n;
-      const spot = this.manifest.spots[playlist.items[this.index]!.spot];
-      if (spot) return { playlist, spot, index: this.index };
-    }
-    return undefined;
+    return step;
   }
 
-  /** Step back one place, so `next` returns the same place again (from the manifest now set). */
+  /** Make the next step of the playlist that last played repeat its place, from the manifest then set. Before any step, nothing. */
   again(): void {
-    this.index--;
+    const place = this.lastPlaylist === undefined ? undefined : this.places.get(this.lastPlaylist);
+    if (place) place.again = true;
   }
 
   /** What `next` would return, without moving. Used to prepare the following spot early. */
   peek(now: Date, trust: ClockTrust = {}): Step | undefined {
-    const saved = { playlistId: this.playlistId, index: this.index };
-    const step = this.next(now, trust);
-    this.playlistId = saved.playlistId;
-    this.index = saved.index;
-    return step;
+    const playlist = resolvePlaylist(this.manifest, now, trust);
+    const { items } = playlist;
+    const place = this.places.get(playlist.id);
+    let first = 0;
+    if (place) {
+      const at = items[place.index]?.spot === place.spot ? place.index : items.findIndex((i) => i.spot === place.spot);
+      if (at >= 0) first = place.again ? at : at + 1;
+    }
+    for (let k = 0; k < items.length; k++) {
+      const index = (first + k) % items.length;
+      const spot = this.manifest.spots[items[index]!.spot];
+      if (spot) return { playlist, spot, index };
+    }
+    return undefined;
   }
 }
 
