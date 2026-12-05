@@ -201,7 +201,35 @@ describe('the week view', () => {
       names,
       at: new Date('2026-11-01T12:00:00Z'),
     });
-    expect(p.text).toBe('Plays Holiday promo Every day, 00:00–04:00, except Sun 01:15–01:45 when a takeover of Flash sale cuts in.');
+    expect(p.text).toBe('Plays Holiday promo Every day, 00:00–04:00, except Sun 01:15–01:45 again when a takeover of Flash sale cuts in.');
+  });
+
+  describe('keeps a loss through the repeated hour as one stretch (#821)', () => {
+    /** The draft's preview against one entry for every screen at priority 5, the week New York falls back. */
+    const against = (window: Partial<ScheduleEntryView>, over: Partial<typeof draft> = {}) =>
+      entryPreview({
+        screen: lobby,
+        groups,
+        entries: [entry('sch_early', { playlistId: 'breakfast', priority: 5, ...window })],
+        draft: { ...draft, ...over },
+        defaultPlaylistId: 'main',
+        names,
+        at: new Date('2026-11-01T12:00:00Z'),
+      }).text;
+
+    it('says a draft beaten at every time it plays would not play', () => {
+      expect(against({ from: '00:00', to: '04:00' }, { from: '00:00', to: '04:00' })).toBe(
+        'Holiday promo would not play: Breakfast on every screen wins whenever it would (priority 5).',
+      );
+    });
+
+    it('names an early window once, on every day', () => {
+      expect(against({ from: '00:00', to: '04:00' })).toBe('Plays Holiday promo all day, except 00:00–04:00 when Breakfast on every screen wins (priority 5).');
+    });
+
+    it('names a window across the repeated hour once, with no loss of its own in the second reading', () => {
+      expect(against({ from: '01:00', to: '03:00' })).toBe('Plays Holiday promo all day, except 01:00–03:00 when Breakfast on every screen wins (priority 5).');
+    });
   });
 });
 

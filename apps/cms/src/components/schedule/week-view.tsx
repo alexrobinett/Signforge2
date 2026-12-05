@@ -113,9 +113,18 @@ export function WeekView({
                   const first = d.hours[hour];
                   const cell = again ? first?.again : first;
                   if (!cell)
-                    return (
+                    return again ? (
+                      // Hatched, not blank: a blank cell would read as nothing playing.
+                      <td
+                        key={d.date}
+                        className="bg-[repeating-linear-gradient(135deg,var(--muted)_0_4px,transparent_4px_8px)] p-1.5 leading-4 text-muted-foreground"
+                      >
+                        <span aria-hidden>–</span>
+                        <span className="sr-only">Not repeated</span>
+                      </td>
+                    ) : (
                       <td key={d.date} className="p-1.5 text-muted-foreground">
-                        {again ? <span className="sr-only">Not repeated</span> : 'Skipped'}
+                        Skipped
                       </td>
                     );
                   // A block starts here unless the stretch before ends with the same playlist.

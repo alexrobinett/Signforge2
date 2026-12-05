@@ -302,35 +302,39 @@ export function entryPreview(s: {
   const when = describeWhen(draft);
 
   // Where it would play alone and another entry wins instead, as runs of one winner within a day.
-  const runs = new Map<string, { from: number; to: number; winner: string; days: number[] }>();
+  const runs = new Map<string, { from: number; to: number; again: boolean; winner: string; days: number[] }>();
   const playsOn = new Set<number>();
   let plays = 0;
   let loses = 0;
   week.forEach((d, i) => {
     const weekday = new Date(`${d.date}T12:00:00Z`).getUTCDay();
-    let run: { from: number; winner: string } | null = null;
+    let run: { from: number; again: boolean; winner: string } | null = null;
     let next = 0;
+    /** The minute after the latest the clock has read today: a minute before it is a repeated hour's second reading. */
+    let reached = 0;
     const close = (to: number) => {
       if (!run) return;
-      const key = `${run.from}-${to}-${run.winner}`;
-      const found = runs.get(key) ?? { from: run.from, to, winner: run.winner, days: [] };
+      const key = `${run.from}-${to}-${run.again}-${run.winner}`;
+      const found = runs.get(key) ?? { from: run.from, to, again: run.again, winner: run.winner, days: [] };
       found.days.push(weekday);
       runs.set(key, found);
       run = null;
     };
     for (const [k, [m, winner]] of all[i]!.entries()) {
       const own = alone[i]![k]![1] === DRAFT;
-      // A clock change skips or repeats minutes: a run ends where it does.
-      if (m !== next) close(next);
+      const lost = own && winner !== DRAFT ? winner : null;
+      // A clock change skips or repeats minutes: a run ends there, unless it already covers a repeat it loses to the same entry.
+      if (m !== next && !(m < next && run && run.from <= m && run.winner === lost)) close(next);
       next = m + 1;
+      const again = m < reached;
+      reached = Math.max(reached, next);
       if (own) {
         plays++;
         playsOn.add(weekday);
       }
-      const lost = own && winner !== DRAFT ? winner : null;
       if (lost) loses++;
       if (run && run.winner !== lost) close(m);
-      if (lost && !run) run = { from: m, winner: lost };
+      if (lost && !run) run = { from: m, again, winner: lost };
     }
     close(next);
   });
@@ -358,7 +362,7 @@ export function entryPreview(s: {
   const allDays = (days: number[]) => [...playsOn].every((d) => days.includes(d));
   const shown = listed.slice(0, 3).map((r) => {
     const e = winnerOf(r.winner);
-    const span = r.from === 0 && r.to === 1440 ? 'all day' : `${clock(r.from)}–${clock(r.to)}`;
+    const span = r.from === 0 && r.to === 1440 ? 'all day' : `${clock(r.from)}–${clock(r.to)}${r.again ? ' again' : ''}`;
     return `${allDays(r.days) ? '' : `${dayRange(r.days)} `}${span} when ${what(e)} ${beats(e)}`;
   });
   const more = listed.length > 3 ? ` and ${listed.length - 3} more times` : '';
