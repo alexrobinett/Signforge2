@@ -74,16 +74,16 @@ export function localTime(instant: number, timezone: string): Local {
   return { date: dateOf(midnight), weekday: new Date(midnight).getUTCDay(), minute: Math.floor((shifted - midnight) / MINUTE) };
 }
 
-/** The first instant the screen's clock reads `minute` on the date whose midnight UTC is `day`, or undefined when a clock change skips it. */
-function instantOf(day: number, minute: number, timezone: string): number | undefined {
+/** Each instant, in order, the screen's clock reads `minute` on the date whose midnight UTC is `day`: none when a clock change skips it, two when one repeats it. */
+function instantsOf(day: number, minute: number, timezone: string): number[] {
   const wall = day + minute * MINUTE;
   const zone = zoneOf(timezone);
-  let first: number | undefined;
+  const readings = new Set<number>();
   for (const o of [zone.offset, ...zone.changes.map(([, next]) => next)]) {
     const t = wall - o * MINUTE;
-    if (offsetAt(timezone, t) === o && (first === undefined || t < first)) first = t;
+    if (offsetAt(timezone, t) === o) readings.add(t);
   }
-  return first;
+  return [...readings].sort((a, b) => a - b);
 }
 
 // ------------------------------------------------------------------------------------------------ the schedule rule
@@ -223,15 +223,21 @@ export function playsOver(schedule: readonly Entry[], defaultPlaylistId: string,
 
 // ------------------------------------------------------------------------------------------------ the week
 
-/** One local hour of the week: its first instant, and each minute's local time and instant (undefined where skipped). */
-export interface ModelHour {
+/** One reading of a local hour: its first instant, and each minute's local time and instant (undefined where it is not read). */
+export interface ModelReading {
   first: number | undefined;
   minutes: ({ local: Local; at: number } | undefined)[];
 }
 
+/** One local hour of the week, as first read, and its second reading where the clocks go back to it. */
+export interface ModelHour extends ModelReading {
+  again: ModelReading | undefined;
+}
+
 /**
  * The local week holding `at` in the screen's zone, Monday first: seven dates, and for each its 24 hours, each with
- * the instants its minutes happen. A minute a clock change skips has none; one it repeats has its first.
+ * the instants its minutes happen. A minute a clock change skips has none; one it repeats has its first, and its
+ * second in the hour's `again`.
  */
 export function weekHolding(at: number, timezone: string): { dates: string[]; hours: ModelHour[][] } {
   const now = localTime(at, timezone);
@@ -241,13 +247,16 @@ export function weekHolding(at: number, timezone: string): { dates: string[]; ho
     const weekday = weekdayOf(date);
     const day = Date.parse(`${date}T00:00:00Z`);
     return Array.from({ length: 24 }, (_, h): ModelHour => {
-      const minutes = Array.from({ length: 60 }, (_, m) => {
-        const minute = h * 60 + m;
-        const instant = instantOf(day, minute, timezone);
-        return instant === undefined ? undefined : { local: { date, weekday, minute }, at: instant };
-      });
-      const first = minutes.reduce<number | undefined>((a, m) => (m && (a === undefined || m.at < a) ? m.at : a), undefined);
-      return { first, minutes };
+      const readings = Array.from({ length: 60 }, (_, m) => instantsOf(day, h * 60 + m, timezone));
+      const reading = (n: number): ModelReading => {
+        const minutes = readings.map((r, m) => {
+          const instant = r[n];
+          return instant === undefined ? undefined : { local: { date, weekday, minute: h * 60 + m }, at: instant };
+        });
+        const first = minutes.reduce<number | undefined>((a, m) => (m && (a === undefined || m.at < a) ? m.at : a), undefined);
+        return { first, minutes };
+      };
+      return { ...reading(0), again: readings.some((r) => r.length > 1) ? reading(1) : undefined };
     });
   });
   return { dates, hours };

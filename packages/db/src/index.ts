@@ -22,7 +22,7 @@ export { imagesMonth, imagesTransformsUsed, takeImagesTransforms } from './image
 export { countReached, type CountWindow, expireLimitCounts, giveBackCount, takeCount } from './limit-counts';
 export { platform, PlayerReleaseRefused, releaseRow, type PlatformScope } from './platform';
 export { newId } from './ids';
-export { StaleVersionError, type Staged, type Write } from './writes';
+export { whatRefused, StaleVersionError, type CommitRefusal, type Staged, type Write } from './writes';
 export { published, draftChanged, contentJson, type DraftRow, type PublishedPlaylist } from './drafts';
 export { findDeviceScreen, type DeviceScreen, type ScreenRelease } from './device';
 export { claimDueDataSources, findConnections, findPushSources, othersHoldGrant } from './poller';

@@ -2,7 +2,7 @@
 // checked inside the batch that writes it.
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { NotInOrgError, StaleVersionError } from '../src';
+import { NotInOrgError, whatRefused, StaleVersionError } from '../src';
 import { seedOrg, testScope } from '../src/testing';
 
 describe('row versions', () => {
@@ -148,5 +148,42 @@ describe('a batch the database failed, not a guard, though a guard is in it (rou
       .catch((e: unknown) => e);
     expect(err).not.toBeInstanceOf(StaleVersionError);
     expect(String(err)).toMatch(/malformed JSON/);
+  });
+});
+
+describe('a batch D1 committed, then lost the connection before it said so (#817)', () => {
+  it('is the database error, as it is, though its guard fails once read: never a conflict with itself', async () => {
+    const o = await seedOrg(env.DB, 'ver-lost-reply');
+    const lost = new Proxy(env.DB, {
+      get(target, prop) {
+        const v = Reflect.get(target, prop, target);
+        if (prop !== 'batch') return typeof v === 'function' ? v.bind(target) : v;
+        return async (statements: D1PreparedStatement[]) => {
+          await target.batch(statements);
+          throw new Error('D1_ERROR: Network connection lost.');
+        };
+      },
+    });
+    const org = testScope(lost, o.orgId);
+    const read = (await org.screens.get(o.screen))!;
+    // Given the version it was read at, so the batch carries a version guard, which fails once the rename landed.
+    const renamed = org.screens.stage.update(read, { name: 'Renamed' }, read.rowVersion);
+    const err = await org.commit(renamed.writes).catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(StaleVersionError);
+    expect(String(err)).toMatch(/Network connection lost/);
+    expect((await testScope(env.DB, o.orgId).screens.get(o.screen))!.name).toBe('Renamed');
+  });
+});
+
+describe('a guard that is not a version guard', () => {
+  it('aborts with an error that names it, a refusal (`whatRefused`), where a lost connection is none', async () => {
+    const o = await seedOrg(env.DB, 'ver-named-abort');
+    const org = testScope(env.DB, o.orgId);
+    // One label past a screen's most: the update's limit guard aborts its batch.
+    const set = Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`k${i}`, 'v']));
+    const err = await org.commit((await org.screens.labels.stage.update([o.screen], { set, remove: [] })).writes).catch((e: unknown) => e);
+    expect(String(err)).toMatch(/over a label limit/);
+    expect(whatRefused(err)).toBe('guard');
+    expect(whatRefused(new Error('D1_ERROR: Network connection lost.'))).toBeUndefined();
   });
 });

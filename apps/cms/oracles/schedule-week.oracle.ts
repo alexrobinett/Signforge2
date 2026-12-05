@@ -5,7 +5,8 @@
  *
  * ```ts
  * weekOf({ screen, groups, entries, defaultPlaylistId, at })
- *   // → Monday to Sunday of the screen's local week holding `at`, 24 hours a day, null for an hour a clock change skips
+ *   // → Monday to Sunday of the screen's local week holding `at`, 24 hours a day, null for an hour a clock change skips,
+ *   //   and an hour it repeats read twice: its second reading in `again` (#821)
  *   // → at each minute, the playlist the schedule rule picks among the entries as drafted, marked when a takeover plays it
  * weekOf({ ..., groups: asAtThePublish, entries: publishedEntries(entries) })
  *   // → at each minute, what the player picks from the manifest that publish compiled
@@ -17,8 +18,8 @@
  *
  * Does an entry for 03:00–04:00 play at 03:30? On Lord Howe Island, on the Sunday its clocks go forward by half an
  * hour, the hour cell labelled 2 holds only 02:30–03:00, and the cell labelled 3 runs 03:00–04:00 and plays it (#804).
- * In New York on the night the clocks go back, 01:00–01:30 plays once: the week view draws the first 01:00–02:00,
- * and through the second the player keeps what it played at 01:59 (#808).
+ * In New York on the night the clocks go back, 01:00–01:30 plays once: the week view draws 01:00–02:00 twice, and
+ * through the second the player keeps what it played at 01:59 (#808), unless a takeover cuts in there (#821).
  *
  * Three parts decide the answer. The draft order: which entries reach the screen (every screen, its groups, it) and in
  * what order a publish would list them, the order they were added, then id, and a new entry last (#811). The rule:
@@ -32,9 +33,10 @@
  *
  * - For every schedule, screen and instant, the week view's dates are the seven local dates, Monday first, of the week
  *   holding the instant; each hour is null exactly when no instant reads that local hour, and otherwise starts at the
- *   first instant that does; its segments run without gaps from the hour's first minute left to minute 60.
+ *   first instant that does; an hour the clock reads twice holds a second reading from the first instant it reads it
+ *   again; each reading's segments run without gaps from its first minute read to minute 60.
  * - For every schedule as drafted (current entries, group membership and screen zone), each whole minute the week view
- *   draws plays what the rule picks at that local minute, and is marked a takeover exactly when the winner is one.
+ *   draws, in either reading, plays what the rule picks at that instant, and is marked a takeover exactly when the winner is one.
  * - For every publish, given that publish's own snapshot (entries as published, and group membership and the screen's
  *   zone as they were then), each whole minute the week view draws, and the player at each instant the plan samples
  *   from the manifest that publish compiles, play what the rule picks.
@@ -78,6 +80,7 @@ import {
   type Drafted,
   type Entry,
   localTime,
+  type ModelReading,
   type ModelScreen,
   offsetAt,
   playsOver,
@@ -296,8 +299,8 @@ const asPublished = (entries: readonly ScheduleEntryView[], then: Settings): Dra
 
 /**
  * Where the player is asked over the published week: each quarter hour (and an hour's first minute left), each minute
- * at which the rule's answer changes, each quarter hour of the second reading of a stretch the clock repeats, which the
- * week view does not draw (#808), and each takeover bound in the week and the millisecond before it.
+ * at which the rule's answer changes, in both readings of an hour the clock repeats (#808, #821), and each takeover
+ * bound in the week and the millisecond before it.
  */
 function askedAt(at: number, entries: readonly ScheduleEntryView[], then: Settings): number[] {
   const schedule = asPublished(entries, then);
@@ -307,17 +310,16 @@ function askedAt(at: number, entries: readonly ScheduleEntryView[], then: Settin
   let before: string | undefined;
   for (const day of hours)
     for (const hour of day)
-      for (const [m, minute] of hour.minutes.entries()) {
-        if (!minute) continue;
-        const p = plays(minute.at);
-        const now = `${p.playlistId} ${p.takeover}`;
-        if (m % 15 === 0 || minute.at === hour.first || now !== before) out.add(minute.at);
-        before = now;
-      }
+      for (const reading of [hour, hour.again])
+        for (const [m, minute] of reading?.minutes.entries() ?? []) {
+          if (!minute) continue;
+          const p = plays(minute.at);
+          const now = `${p.playlistId} ${p.takeover}`;
+          if (m % 15 === 0 || minute.at === reading?.first || now !== before) out.add(minute.at);
+          before = now;
+        }
   const first = Math.min(...out);
   const last = Math.max(...out) + 60_000;
-  for (const [change, offset] of ZONES[then.timezone]?.changes ?? [])
-    for (let t = change; t < change + (offsetAt(then.timezone, change - 1) - offset) * 60_000; t += QUARTER) if (t > first && t < last) out.add(t);
   for (const e of schedule)
     for (const b of [e.startsAt, e.endsAt]) {
       const t = b === null ? Number.NaN : Date.parse(b);
@@ -337,19 +339,25 @@ function resolve(h: History): Plan {
 
 // ------------------------------------------------------------------------------------------------ the week view
 
-/** The week as observed: each hour's first instant and its segments, `[from, to, playlist, takeover]`. */
+/** One reading of an hour as observed: its first instant and its segments, `[from, to, playlist, takeover]`. */
+interface ObservedReading {
+  at: number;
+  segments: [number, number, string, boolean][];
+}
+/** The week as observed: each hour as first read, and its second reading where the clocks go back to it (#821). */
 interface ObservedWeek {
   dates: string[];
-  hours: ({ at: number; segments: [number, number, string, boolean][] } | null)[][];
+  hours: ((ObservedReading & { again: ObservedReading | null }) | null)[][];
 }
 
+type WeekReading = NonNullable<ReturnType<typeof weekOf>[number]['hours'][number]>;
+const observeReading = (h: WeekReading): ObservedReading => ({
+  at: h.at.getTime(),
+  segments: h.segments.map((g): [number, number, string, boolean] => [g.from, g.to, g.playlistId, g.takeover]),
+});
 const observeWeek = (week: ReturnType<typeof weekOf>): ObservedWeek => ({
   dates: week.map((d) => d.date),
-  hours: week.map((d) =>
-    d.hours.map(
-      (h) => h && { at: h.at.getTime(), segments: h.segments.map((g): [number, number, string, boolean] => [g.from, g.to, g.playlistId, g.takeover]) },
-    ),
-  ),
+  hours: week.map((d) => d.hours.map((h) => h && { ...observeReading(h), again: h.again ? observeReading(h.again) : null })),
 });
 
 const isWeek = (v: unknown): v is ObservedWeek => typeof v === 'object' && v !== null && 'dates' in v && 'hours' in v;
@@ -362,14 +370,39 @@ const weekIn = (trace: readonly Observation[], checkpoint: string): ObservedWeek
 function expectWeek(at: number, timezone: string, schedule: readonly Entry[]) {
   const shape = weekHolding(at, timezone);
   const plays = playsOver(schedule, DEFAULT, timezone);
+  const read = (r: ModelReading) => ({ first: r.first, minutes: r.minutes.map((m) => m && plays(m.at)) });
   return {
     dates: shape.dates,
-    hours: shape.hours.map((day) => day.map((h) => ({ first: h.first, minutes: h.minutes.map((m) => m && plays(m.at)) }))),
+    hours: shape.hours.map((day) => day.map((h) => ({ ...read(h), again: h.again && read(h.again) }))),
   };
 }
 type ExpectedWeek = ReturnType<typeof expectWeek>;
 
-/** The layout law: the dates, which hours exist and where each starts, and segments that tile the hour from its first minute left. */
+type ExpectedReading = ExpectedWeek['hours'][number][number];
+
+/** One reading's layout: where it starts, and segments that tile it from its first minute read. */
+function checkReading(law: string, where: string, got: ObservedReading | null | undefined, owed: Pick<ExpectedReading, 'first' | 'minutes'> | undefined) {
+  const at = differs(
+    'week',
+    law,
+    got ? new Date(got.at).toISOString() : null,
+    owed?.first === undefined ? null : new Date(owed.first).toISOString(),
+    `${where} starts elsewhere`,
+  );
+  if (at || !got || !owed) return at;
+  const s = got.segments;
+  const first = owed.minutes.findIndex(Boolean);
+  const tiles = s.length > 0 && s[0]?.[0] === first && s.at(-1)?.[1] === 60 && s.every((g, i) => g[0] < g[1] && (i === 0 || s[i - 1]?.[1] === g[0]));
+  const maximal = s.every((g, i) => i === 0 || s[i - 1]?.[2] !== g[2] || s[i - 1]?.[3] !== g[3]);
+  if (!tiles || !maximal)
+    return violation('week', `${where}: segments ${JSON.stringify(s)} do not tile the hour from minute ${first} in runs of what plays`, law);
+  return undefined;
+}
+
+/**
+ * The layout law: the dates, which hours exist and where each starts, which have a second reading and where it starts,
+ * and segments that tile each reading from its first minute.
+ */
 function checkLayout(law: string, observed: ObservedWeek | undefined, expected: ExpectedWeek): Verdict | undefined {
   if (!observed) return violation('week', 'the week view returned no week', law);
   const dates = differs('week', law, observed.dates, expected.dates);
@@ -378,21 +411,8 @@ function checkLayout(law: string, observed: ObservedWeek | undefined, expected: 
     for (const [h, hour] of day.entries()) {
       const got = observed.hours[d]?.[h];
       const where = `${expected.dates[d]} hour ${h}`;
-      const at = differs(
-        'week',
-        law,
-        got ? new Date(got.at).toISOString() : null,
-        hour.first === undefined ? null : new Date(hour.first).toISOString(),
-        `${where} starts elsewhere`,
-      );
-      if (at) return at;
-      if (!got) continue;
-      const s = got.segments;
-      const first = hour.minutes.findIndex(Boolean);
-      const tiles = s.length > 0 && s[0]?.[0] === first && s.at(-1)?.[1] === 60 && s.every((g, i) => g[0] < g[1] && (i === 0 || s[i - 1]?.[1] === g[0]));
-      const maximal = s.every((g, i) => i === 0 || s[i - 1]?.[2] !== g[2] || s[i - 1]?.[3] !== g[3]);
-      if (!tiles || !maximal)
-        return violation('week', `${where}: segments ${JSON.stringify(s)} do not tile the hour from minute ${first} in runs of what plays`, law);
+      const v = checkReading(law, where, got, hour) ?? (got && checkReading(law, `${where}, read again`, got.again, hour.again));
+      if (v) return v;
     }
   return undefined;
 }
@@ -400,24 +420,30 @@ function checkLayout(law: string, observed: ObservedWeek | undefined, expected: 
 /** What the week view draws at minute `m` of an hour: the segment holding it. */
 const drawnAt = (segments: readonly [number, number, string, boolean][], m: number) => segments.find(([from, to]) => from <= m && m < to);
 
-/** The minute law: every local minute the view draws plays what the rule says. */
+/** The minute law: every local minute the view draws, in either reading of its hour, plays what the rule says. */
 function checkMinutes(law: string, observed: ObservedWeek, expected: ExpectedWeek): Verdict | undefined {
   for (const [d, day] of expected.hours.entries())
     for (const [h, hour] of day.entries()) {
       const got = observed.hours[d]?.[h];
-      if (!got) continue;
-      for (const [m, owed] of hour.minutes.entries()) {
-        if (!owed) continue;
-        const drawn = drawnAt(got.segments, m);
-        const minute = `${expected.dates[d]} ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-        const v = differs(
-          'week',
-          law,
-          drawn && { playlist: drawn[2], takeover: drawn[3] },
-          { playlist: owed.playlistId, takeover: owed.takeover },
-          `${minute} draws another playlist`,
-        );
-        if (v) return v;
+      const readings = [
+        [got, hour, ''],
+        [got?.again, hour.again, ', read again'],
+      ] as const;
+      for (const [drew, read, again] of readings) {
+        if (!drew || !read) continue;
+        for (const [m, owed] of read.minutes.entries()) {
+          if (!owed) continue;
+          const drawn = drawnAt(drew.segments, m);
+          const minute = `${expected.dates[d]} ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}${again}`;
+          const v = differs(
+            'week',
+            law,
+            drawn && { playlist: drawn[2], takeover: drawn[3] },
+            { playlist: owed.playlistId, takeover: owed.takeover },
+            `${minute} draws another playlist`,
+          );
+          if (v) return v;
+        }
       }
     }
   return undefined;
@@ -447,6 +473,7 @@ const STATES = [
   'zone changed since the publish',
   'an edge in a repeated hour',
   'an edge in a skipped hour',
+  "a takeover in a repeated hour's second reading",
 ] as const;
 type State = (typeof STATES)[number];
 
@@ -518,6 +545,11 @@ function reachedWeek(plan: Plan): State[] {
   const lastAt = firstAt + 7 * 86_400_000;
   if (offsetAt(plan.now.timezone, firstAt) !== offsetAt(plan.now.timezone, lastAt)) out.add('clock change in the week');
   for (const state of changeStates(plan, firstAt, lastAt)) out.add(state);
+  const again = shape.hours.flat().flatMap((h) => h.again?.minutes.flatMap((m) => (m ? [m.at] : [])) ?? []);
+  const takeovers = plan.entries.flatMap((e) =>
+    [e, e.live].flatMap((v) => (v?.startsAt && v.endsAt ? [{ start: Date.parse(v.startsAt), end: Date.parse(v.endsAt) }] : [])),
+  );
+  if (takeovers.some(({ start, end }) => again.some((t) => start <= t && t < end))) out.add("a takeover in a repeated hour's second reading");
   const screen = modelScreen(plan.now);
   if (plan.entries.length === 0) out.add('nothing scheduled');
   if (plan.now.timezone !== plan.then.timezone) out.add('zone changed since the publish');
@@ -618,6 +650,19 @@ const constructed: ConstructedHistory<History>[] = [
       build: (h): History => ({ ...h, zone: ZONE_NAMES.indexOf(zone), week, at: THURSDAY + 48, entries: [entry(sched({ from: 12, to: 16, playlist: 1 }))] }),
     }),
   ),
+  {
+    // #821: 01:15–01:45 EST, the second 01:00–02:00 the night New York falls back (06:15Z on Sunday 2026-11-01).
+    name: "New York, clocks back: a takeover in the repeated hour's second reading",
+    enters: ["a takeover in a repeated hour's second reading"],
+    build: (h): History => ({
+      ...h,
+      zone: NEW_YORK,
+      zoneThen: null,
+      week: 3,
+      at: THURSDAY + 48,
+      entries: [entry(takeover({ startsAt: 6 * 96 + 25, length: 2 }))],
+    }),
+  },
   {
     name: 'an entry from late evening past midnight',
     enters: ['overnight window'],
@@ -774,6 +819,16 @@ const anotherPlaylist =
     return trace.map((o) => (o.checkpoint === checkpoint ? { ...o, value: { ...week, hours } } : o));
   };
 
+/** Corrupts every hour's second reading: the default throughout, as if no takeover cut in (#821). */
+const againDefault =
+  (checkpoint: string) =>
+  (trace: readonly Observation[]): readonly Observation[] | undefined => {
+    const week = weekIn(trace, checkpoint);
+    const quiet = (r: ObservedReading): ObservedReading => ({ ...r, segments: [[r.segments[0]?.[0] ?? 0, 60, DEFAULT, false]] });
+    const hours = week?.hours.map((d) => d.map((h) => h && { ...h, again: h.again && quiet(h.again) }));
+    return week && hours && trace.map((o) => (o.checkpoint === checkpoint ? { ...o, value: { ...week, hours } } : o));
+  };
+
 /** 5 generated histories per seed (`test` runs a fixed seed and a pinned one); a nightly run scales it with ORACLE_RUNS_MULTIPLIER. */
 const campaign = { runs: 5, fixedSeeds: [20261203], bases: 1 };
 /** The states a property requires, the constructed histories that enter only those, and the rest of `all` counted. */
@@ -811,7 +866,7 @@ oracleProperty({
   id: 'schedule.week-layout',
   law: {
     statement:
-      "For every schedule, screen and instant, the week view's dates are the seven local dates, Monday first, of the screen's week holding the instant; each hour of a date is null exactly when no instant reads that local hour in the screen's zone, and otherwise starts at the first instant that does; and its segments run without gaps from the first minute of the hour a clock change leaves to minute 60, each a maximal run of one playlist and takeover mark.",
+      "For every schedule, screen and instant, the week view's dates are the seven local dates, Monday first, of the screen's week holding the instant; each hour of a date is null exactly when no instant reads that local hour in the screen's zone, and otherwise starts at the first instant that does; an hour the clock reads twice has a second reading, starting at the first instant it reads that hour again, and no other hour has one; and each reading's segments run without gaps from its first minute read to minute 60, each a maximal run of one playlist and takeover mark.",
     authority: `M3-19 ("A week view showing what each screen plays when", to the minute, and a day the clocks change); ${RULES} (Clock changes; owner, 2026-12-03, #804); new law, owner approves: Monday first, and an hour a change skips shown as null`,
     limits: LIMITS,
   },
@@ -844,10 +899,21 @@ oracleProperty({
         );
       },
     },
+    {
+      name: "Lord Howe's repeated half hour drawn once (#821)",
+      law: 'week layout',
+      history: { constructed: "Australia/Lord_Howe's clock change in the week of 2026-03-30" },
+      corrupt: (trace) => {
+        const week = weekIn(trace, 'week');
+        const hours = week?.hours.map((d) => d.map((h) => h && { ...h, again: null }));
+        return week && hours && trace.map((o) => (o.checkpoint === 'week' ? { ...o, value: { ...week, hours } } : o));
+      },
+    },
   ],
 });
 
 const DRAFT_STATES: State[] = [
+  "a takeover in a repeated hour's second reading",
   'overnight window',
   'a 24-hour window',
   'a one-sided window',
@@ -868,7 +934,7 @@ oracleProperty({
   id: 'schedule.week-plays',
   law: {
     statement:
-      "For every schedule as drafted (the current entries, group membership and screen zone), every whole minute the week view draws plays what the schedule rule picks at that local minute in the screen's zone among the entries that reach the screen and are not removed, in the order a publish lists them (the order they were added, drafts and published alike, then id): the highest priority, then screen over group over org, then the later startsAt (none earliest), then the later in that order; else the default playlist. It is marked a takeover exactly when the entry that wins has an endsAt.",
+      "For every schedule as drafted (the current entries, group membership and screen zone), every whole minute the week view draws, in either reading of a repeated hour, plays what the schedule rule picks at that instant in the screen's zone among the entries that reach the screen and are not removed, in the order a publish lists them (the order they were added, drafts and published alike, then id): the highest priority, then screen over group over org, then the later startsAt (none earliest), then the later in that order; else the default playlist. It is marked a takeover exactly when the entry that wins has an endsAt.",
     authority: `${RULE}; ${ADDED}; packages/tools/README.md, Schedule; ${RULES} (Draft ties; owner, 2026-12-03); M3-19 (to the minute)`,
     limits: LIMITS,
   },
@@ -888,6 +954,12 @@ oracleProperty({
       law: 'week plays',
       history: { constructed: 'two entries alike, added at once' },
       corrupt: anotherPlaylist('week'),
+    },
+    {
+      name: "the default through a takeover in the repeated hour's second reading (#821)",
+      law: 'week plays',
+      history: { constructed: "New York, clocks back: a takeover in the repeated hour's second reading" },
+      corrupt: againDefault('week'),
     },
     {
       name: 'plays the day after its last date',
@@ -993,6 +1065,7 @@ function expectPublished(plan: Plan) {
 
 const PUBLISHED_STATES: State[] = [
   'an edge in a repeated hour',
+  "a takeover in a repeated hour's second reading",
   'an edge in a skipped hour',
   'removed entry',
   'tie: added later',
@@ -1035,6 +1108,12 @@ oracleProperty({
       law: 'as published',
       history: { constructed: 'a removed entry that would win' },
       corrupt: anotherPlaylist('week'),
+    },
+    {
+      name: "the CMS draws the default where the player plays a takeover in the repeated hour's second reading (#821)",
+      law: 'as published',
+      history: { constructed: "New York, clocks back: a takeover in the repeated hour's second reading" },
+      corrupt: againDefault('week'),
     },
     {
       name: 'the player picks the default',
@@ -1111,7 +1190,7 @@ function draftEntry(plan: PreviewPlan): Drafted {
 }
 
 /**
- * Over the week's local minutes: those the draft would play alone, and who wins each of them over everything as
+ * Over the week's local minutes, a repeated one read twice: those the draft would play alone, and who wins each of them over everything as
  * drafted. An edit keeps its entry's place in the draft order; a new entry goes last (README, Draft ties).
  */
 function expectPreview(plan: PreviewPlan) {
@@ -1127,7 +1206,7 @@ function expectPreview(plan: PreviewPlan) {
   let beaten: { priority: number; playlistIds: Set<string> } | null = null;
   for (const day of hours)
     for (const hour of day)
-      for (const m of hour.minutes) {
+      for (const m of [...hour.minutes, ...(hour.again?.minutes ?? [])]) {
         if (!m || !draftPlays(m.at)) continue;
         alone++;
         const w = winner(m.at);
@@ -1448,7 +1527,7 @@ function resolveSaved(h: SavedHistory): SavedPlan {
   const savedEntries = replaced ? plan.entries.map((e) => (e.id === replaced.id ? saved : e)) : [...plan.entries, saved];
   const plays = ruleOver([draftEntry(plan)], plan.now.timezone);
   const alone = weekHolding(plan.at, plan.now.timezone).hours.flatMap((day) =>
-    day.flatMap((hour) => hour.minutes.flatMap((m) => (m && plays(m.at) ? [m.at] : []))),
+    day.flatMap((hour) => [...hour.minutes, ...(hour.again?.minutes ?? [])].flatMap((m) => (m && plays(m.at) ? [m.at] : []))),
   );
   return { ...plan, saved, savedEntries, alone };
 }
