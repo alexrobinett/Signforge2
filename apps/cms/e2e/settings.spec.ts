@@ -442,7 +442,7 @@ test('a role select or an invitation button keeps keyboard focus while its chang
   expect(resending.calls()).toBe(1);
 
   // The 5 minutes ended, as the test cannot wait for them: Resend sends it again.
-  await d1(`UPDATE limit_counts SET resets_at = 0 WHERE key LIKE 'invite-again:%:${waitingEmail.toLowerCase()}'`);
+  await d1(`UPDATE limit_counts SET resets_at = 0 WHERE instr(key, 'invite-again:') = 1 AND instr(key, ':${waitingEmail.toLowerCase()}') > 0`);
   await page.keyboard.press('Enter');
   await expect(page.getByText('Invite sent again')).toBeVisible();
 
