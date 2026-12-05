@@ -1,0 +1,71 @@
+diff --git a/dist/authorize-BJStuGWz.mjs b/dist/authorize-BJStuGWz.mjs
+index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..a00bb5c56985e60c55d8bd7fa779f765b0f66105 100644
+--- a/dist/authorize-BJStuGWz.mjs
++++ b/dist/authorize-BJStuGWz.mjs
+@@ -1734,7 +1734,11 @@ function grantRevokedDuringIssuance() {
+ *
+ * @internal
+ */
+-async function invalidateRefreshFamily(ctx, clientId, userId) {
++async function invalidateRefreshFamily(ctx, clientId, userId, referenceId) {
++	const family = referenceId == null ? [] : [{
++		field: "referenceId",
++		value: referenceId
++	}];
+ 	const deleteLinkedAccessTokens = () => ctx.context.adapter.deleteMany({
+ 		model: "oauthAccessToken",
+ 		where: [
+@@ -1750,7 +1754,8 @@ async function invalidateRefreshFamily(ctx, clientId, userId) {
+ 				field: "refreshId",
+ 				operator: "ne",
+ 				value: null
+-			}
++			},
++			...family
+ 		]
+ 	});
+ 	await deleteLinkedAccessTokens();
+@@ -1762,7 +1767,7 @@ async function invalidateRefreshFamily(ctx, clientId, userId) {
+ 		}, {
+ 			field: "userId",
+ 			value: userId
+-		}]
++		}, ...family]
+ 	});
+ 	await deleteLinkedAccessTokens();
+ }
+@@ -2466,7 +2471,7 @@ async function handleRefreshTokenGrant(ctx, opts) {
+ 				error: "invalid_grant"
+ 			});
+ 		}
+-		await invalidateRefreshFamily(ctx, client_id, refreshToken.userId);
++		await invalidateRefreshFamily(ctx, client_id, refreshToken.userId, refreshToken.referenceId);
+ 		throw new APIError("BAD_REQUEST", {
+ 			error_description: "invalid refresh token",
+ 			error: "invalid_grant"
+@@ -6325,14 +6330,14 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
+ 		error_description: "token not found",
+ 		error: "invalid_request"
+ 	});
++	if (!refreshToken.clientId || refreshToken.clientId !== clientId) return null;
+ 	if (refreshToken.revoked) {
+-		await invalidateRefreshFamily(ctx, clientId, refreshToken.userId);
++		await invalidateRefreshFamily(ctx, clientId, refreshToken.userId, refreshToken.referenceId);
+ 		throw new APIError$1("BAD_REQUEST", {
+ 			error_description: "refresh token revoked",
+ 			error: "invalid_request"
+ 		});
+ 	}
+-	if (!refreshToken.clientId || refreshToken.clientId !== clientId) return null;
+ 	const iat = Math.floor(Date.now() / 1e3);
+ 	if (!await ctx.context.adapter.incrementOne({
+ 		model: "oauthRefreshToken",
+@@ -6347,7 +6352,7 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
+ 		increment: {},
+ 		set: { revoked: /* @__PURE__ */ new Date(iat * 1e3) }
+ 	})) {
+-		await invalidateRefreshFamily(ctx, clientId, refreshToken.userId);
++		await invalidateRefreshFamily(ctx, clientId, refreshToken.userId, refreshToken.referenceId);
+ 		throw new APIError$1("BAD_REQUEST", {
+ 			error_description: "refresh token revoked",
+ 			error: "invalid_request"

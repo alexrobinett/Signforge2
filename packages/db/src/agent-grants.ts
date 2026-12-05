@@ -68,6 +68,15 @@ export async function grantOfToken(d1: D1Database, token: { kind: 'access_token'
 }
 
 /**
+ * Whether the provider holds a refresh token for grant `grantId`, live or not. After a refused refresh, none means the
+ * provider deleted the grant's tokens for a reused one (#779), and an expired token leaves it holding one.
+ */
+export async function grantHoldsRefreshToken(d1: D1Database, grantId: string): Promise<boolean> {
+  const t = oauthRefreshToken;
+  return (await drizzle(d1).select({ id: t.id }).from(t).where(eq(t.referenceId, grantId)).limit(1).get()) !== undefined;
+}
+
+/**
  * The org's grant `grantId` at `now`, with its member's role in the org now, or undefined unless it is live: unrevoked,
  * unexpired, and its user still a member. For work a grant's call started that finishes later (the template build
  * queue, M4-14): it stops when the grant does, as the grant's tokens do.

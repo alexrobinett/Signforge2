@@ -33,6 +33,7 @@ export {
   AGENT_GRANT_IDLE_MS,
   agentGrantForToken,
   FIRST_PARTY_CLIENT_IDS,
+  grantHoldsRefreshToken,
   grantOfToken,
   liveAgentGrant,
   pruneUnconsentedClients,
