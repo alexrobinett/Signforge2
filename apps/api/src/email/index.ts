@@ -109,7 +109,7 @@ const DEFAULT_DAILY_LIMIT = 100;
 const SHARES: Record<MailPool, number> = { 'member-code': 0.4, 'new-code': 0.2, invitation: 0.25, alert: 0.15 };
 const POOLS: MailPool[] = ['member-code', 'new-code', 'invitation', 'alert'];
 /** The smallest `EMAIL_DAILY_LIMIT` that gives every pool at least one message. */
-export const LEAST_DAILY_LIMIT = POOLS.length;
+const LEAST_DAILY_LIMIT = POOLS.length;
 
 /**
  * Each pool's messages a day out of `daily` (at least `LEAST_DAILY_LIMIT`), summing to it: each share rounded down but
