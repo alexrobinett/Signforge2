@@ -8,7 +8,11 @@
   // demo and prod hold the deployment's own values as "${...}" placeholders, which Wrangler does not read: a deploy
   // renders this file with them first (scripts/render-wrangler.ts, docs/self-hosting.md) and passes it with --config.
   "compatibility_date": "2026-11-01",
-  "compatibility_flags": ["nodejs_compat"],
+  // global_fetch_strictly_public: the API fetches URLs members type (feeds, tables, alert channels, model endpoints).
+  // Without it, a fetch to a host on the deployment's own zone goes straight to that host's origin, past the Workers,
+  // Access and security settings in front of it; with it, it goes in through Cloudflare's front door like any request
+  // from the Internet. No compatibility date turns it on.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "observability": { "enabled": true },
   "env": {
     // Local development and tests (`wrangler dev --env dev`, vitest). Never deployed.
