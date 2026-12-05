@@ -169,7 +169,7 @@ podman build --build-arg KIOSK_URL='http://127.0.0.1:8090/index.html?content=htt
   -t signforge-os:dev -f device/bootc/Containerfile device/bootc
 ```
 
-The build ends with `bootc container lint`. On an arm64 Mac, where Docker runs x86_64 under emulation, that step fails with "Function not implemented": build on x86_64 Linux, as CI does. CI builds with the repository variable `SIGNFORGE_KIOSK_URL` when it is set.
+The build ends with `bootc container lint`. On an arm64 Mac, where Docker runs x86_64 under emulation, that step fails with "Function not implemented": build on x86_64 Linux, as CI does. CI builds with the repository secret `SIGNFORGE_KIOSK_URL` when it is set.
 
 ## The update window
 

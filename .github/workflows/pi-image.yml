@@ -47,7 +47,7 @@ jobs:
       - name: Build the image
         env:
           # Unset, the placeholder in build.sh, whose API is api.example.com.
-          KIOSK_URL: ${{ vars.SIGNFORGE_KIOSK_URL }}
+          KIOSK_URL: ${{ secrets.SIGNFORGE_KIOSK_URL }} # not confidential; a secret so that fewer can set it
         run: |
           start=$SECONDS
           img=$(./device/pi/image/build.sh "ci-$GITHUB_RUN_NUMBER" | tail -n 1)
