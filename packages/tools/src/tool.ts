@@ -5,7 +5,7 @@
  * reaches the database another way.
  */
 import type { DeviceCommand, PairHandoffResponse, TableFeed, TemplateManifest, TemplateRuntimeReport } from '@signforge/contract';
-import type { OrgScope, PlatformScope, Staged } from '@signforge/db';
+import type { CommitRefusal, OrgScope, PlatformScope, Staged } from '@signforge/db';
 import type { z } from 'zod';
 import { type AgentCall, type AgentUsage, type AiProviderName, CMS_AGENT_CLIENT_ID, SCOPES, type ToolErrorCode } from './outputs';
 
@@ -540,11 +540,11 @@ export interface Tool<S extends z.ZodType = z.ZodType, R extends z.ZodType = z.Z
   handler: (ctx: ToolContext<z.output<S>, D, N>) => Promise<NoInfer<z.output<R>>>;
   /**
    * For a tool whose writes carry a guard (a statement that fails the batch when what the handler
-   * checked changed before the commit): called when the commit fails, it says whether the guard
-   * refused, as a `ToolError`. Undefined means a real failure, which is thrown. Nothing was written.
-   * `err` is what the commit threw.
+   * checked changed before the commit): called when a guard or constraint refused the commit (`by`, never
+   * for a fault), it says the refusal in the tool's words, as a `ToolError`. Undefined leaves it to the
+   * dispatcher: a version guard's conflict, else thrown. Nothing was written.
    */
-  refuseFailedCommit?: (ctx: { org: D; input: z.output<S>; actor: Actor; err: unknown }) => Promise<ToolError | undefined>;
+  refuseFailedCommit?: (ctx: { org: D; input: z.output<S>; actor: Actor; by: CommitRefusal }) => Promise<ToolError | undefined>;
   /**
    * For a tool that `publishes`: whether a guard that failed its batch is one another attempt from a fresh read cannot
    * pass (an approval's request decided, or expired by the database's clock, #530). Its refusal is reported at once,

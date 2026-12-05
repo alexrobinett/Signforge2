@@ -58,10 +58,31 @@ export class StaleVersionError extends Error {
 }
 
 /**
- * What a version guard aborts its batch with (`staleGuard`, ./scoped.ts): a JSON path that is not one,
- * which D1's error names, so a guard's abort is told from any other failure of the batch.
+ * What a guard aborts its batch with (`abortUnless`): a JSON path that is not one, which D1's error
+ * names, so a guard's abort is told from any other failure of the batch. A version guard's names `STALE`.
  */
-const GUARD_ABORT = 'sf-guard: stale version';
+const ABORT = 'sf-guard: ';
+const STALE = 'stale version';
+
+/**
+ * What refused a failed batch: a version guard (`StaleVersionError`), another guard's abort (`abortUnless`),
+ * or a UNIQUE, CHECK or FOREIGN KEY constraint.
+ */
+export type CommitRefusal = 'version' | 'guard' | 'unique' | 'check' | 'foreign key';
+
+/**
+ * What refused the batch whose `commit` threw `err`; undefined when nothing did. A lost connection, or any
+ * other failure, is a fault however the rows read afterwards: D1 may have committed the batch (#817).
+ */
+export function whatRefused(err: unknown): CommitRefusal | undefined {
+  if (err instanceof StaleVersionError) return 'version';
+  if (!(err instanceof Error)) return undefined;
+  if (err.message.includes(ABORT)) return 'guard';
+  if (err.message.includes('UNIQUE constraint failed')) return 'unique';
+  if (err.message.includes('CHECK constraint failed')) return 'check';
+  if (err.message.includes('FOREIGN KEY constraint failed')) return 'foreign key';
+  return undefined;
+}
 
 /** A staged change: the statements to run, and the row (if any) as it will be afterwards. */
 export interface Staged<T = void> {
@@ -76,10 +97,11 @@ export const staged = <T>(row: T, ...queries: unknown[]): Staged<T> => ({ row, w
 const guard = (query: unknown, g: VersionGuard): Write => ({ [QUERY]: query as Query, [GUARD]: g });
 
 /**
- * Run writes in one atomic batch. Nothing to write runs nothing. A batch failed by a version
- * guard throws `StaleVersionError` (`NotInOrgError` if the row is gone, but version 0 for a draft that vanished during promotion), so a caller can tell a
- * refusal from a fault; one a guard aborted (its abort names `GUARD_ABORT`) whose guards all hold again by
- * the time it is diagnosed, `StaleVersionError` with id `batch`. Any other failure is rethrown as it is. Returns how many rows each write
+ * Run writes in one atomic batch. Nothing to write runs nothing. A batch a version guard aborted throws
+ * `StaleVersionError` (`NotInOrgError` if the row is gone, but version 0 for a draft that vanished during promotion), so a caller can tell a
+ * refusal from a fault; one whose guards all hold again by the time it is diagnosed, `StaleVersionError` with id
+ * `batch`. Any other failure is rethrown as it is, its guards never read: one that fails now does not make a lost
+ * connection a lost race (#817). Returns how many rows each write
  * changed, as D1 counts them (with its triggers' and cascades'; 0 for a guard), which `testScope`
  * reports from (./testing.ts).
  */
@@ -90,6 +112,7 @@ export async function commit(db: Db, writes: readonly Write[]): Promise<number[]
     const results = await db.batch([first!, ...rest]);
     return results.map((r) => (r as { meta?: { changes?: number } }).meta?.changes ?? 0);
   } catch (err) {
+    if (!(err instanceof Error && err.message.includes(ABORT + STALE))) throw err;
     // Which guard failed: their conditions read together, GUARDS_PER_READ to a query, so a batch of
     // many (a publish of 40 pins) costs a few reads to say so, not one each; then that one's version.
     const guards = writes.flatMap((w) => w[GUARD] ?? []);
@@ -109,11 +132,9 @@ export async function commit(db: Db, writes: readonly Write[]): Promise<number[]
       }
     }
     // A guard aborted it, but every one holds again as it is read (a change made and taken back since): still a
-    // refusal, never a fault, though which row changed is no longer known. Any other failure is the database's.
-    if (guards.length && err instanceof Error && err.message.includes(GUARD_ABORT))
-      // biome-ignore lint/style/useErrorCause: the cause is passed, in the options argument.
-      throw new StaleVersionError('batch', 0, { cause: err, message: 'Something changed while this was saved. Read it again and redo the change' });
-    throw err;
+    // refusal, never a fault, though which row changed is no longer known.
+    // biome-ignore lint/style/useErrorCause: the cause is passed, in the options argument.
+    throw new StaleVersionError('batch', 0, { cause: err, message: 'Something changed while this was saved. Read it again and redo the change' });
   }
 }
 
@@ -179,10 +200,14 @@ export function updateSet(table: SQLiteTable, patch: Record<string, unknown>): R
  * version `stale` reads now. Every version check inside a batch is one of these.
  */
 export function staleGuard(db: Db, orgId: string, id: string, version: number, holds: SQL, stale: () => Promise<number | undefined>): Write {
-  // A JSON path that is not one raises an error naming it, which aborts the batch: `commit` knows a guard's abort by it.
-  const check = db
-    .select({ ok: sql`json_extract('{}', CASE WHEN ${holds} THEN '$' ELSE ${GUARD_ABORT} END)` })
+  return guard(abortUnless(db, orgId, holds, STALE), { id, version, holds, stale });
+}
+
+/** A statement that aborts its batch unless `holds` is true as it runs, with an error that names `why` (`whatRefused`). */
+export function abortUnless(db: Db, orgId: string, holds: SQL, why: string) {
+  // A JSON path that is not one raises an error naming it, which aborts the batch.
+  return db
+    .select({ ok: sql`json_extract('{}', CASE WHEN ${holds} THEN '$' ELSE ${ABORT + why} END)` })
     .from(organization)
     .where(eq(organization.id, orgId));
-  return guard(check, { id, version, holds, stale });
 }

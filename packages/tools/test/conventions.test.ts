@@ -1,4 +1,5 @@
-// The conventions every tool keeps: it declares what it takes and returns, and a list pages.
+// The conventions every tool keeps: it declares what it takes and returns, a list pages, and a failed commit is a refusal only when something refused it.
+import { scoped, type CommitRefusal, type Write } from '@signforge/db';
 import { seedTeam, testScope } from '@signforge/db/testing';
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -12,13 +13,14 @@ import {
   PLATFORM_TOOLS,
   registry,
   setOutputChecks,
+  ToolError,
   TOOLS,
   type AnyTool,
   type Caller,
 } from '../src';
 import { inputs } from '../src/inputs';
 import { outputs, type ToolName } from '../src/outputs';
-import { seededMembers } from './member';
+import { memberOf, seededMembers } from './member';
 
 const { o, as } = seededMembers('conv-org');
 let owner: Caller;
@@ -169,5 +171,65 @@ describe('paging', () => {
 
   it('refuses a cursor it did not make', async () => {
     expect(await dispatch(registry, 'list_screens', { cursor: 'not-a-cursor' }, owner)).toMatchObject({ ok: false, error: 'invalid_input' });
+  });
+});
+
+describe('a commit that failed (#817)', () => {
+  // A stand-in for each tool that can refuse a failed commit: its flags (publishes, idempotent, its role and scope) as
+  // they are, a handler that stages one audit row, and a refusal it gives for any failure, noting each time it is asked.
+  const standIn = (t: AnyTool) => {
+    const asked: CommitRefusal[] = [];
+    const tool: AnyTool = {
+      ...t,
+      needs: undefined,
+      target: undefined,
+      auditDetail: undefined,
+      input: z.object({}),
+      output: z.object({}),
+      handler: async ({ org, write }) => {
+        write(org.auditLog.stage({ actorKind: 'user', actorId: 'conv', clientId: null, action: t.name, targetKind: null, targetId: null, detailJson: '{}' }));
+        return {};
+      },
+      refuseFailedCommit: async ({ by }) => {
+        asked.push(by);
+        return new ToolError('conflict', 'lost a race');
+      },
+    };
+    return { tools: new Map([[t.name, tool]]), asked };
+  };
+  /** The owner, its commits failing with `failure`: after D1 committed them, when `committed`. */
+  const failing = (failure: string, committed: boolean) =>
+    memberOf(
+      new Proxy(scoped(env.DB, o.orgId), {
+        get: (t, k) =>
+          k === 'commit'
+            ? async (writes: Write[]) => {
+                if (committed) await t.commit(writes);
+                throw new Error(failure);
+              }
+            : Reflect.get(t, k),
+      }),
+      'owner',
+    );
+  const refusing = TOOLS.filter((t) => t.refuseFailedCommit);
+
+  it('is a fault for every tool that can refuse one, when D1 committed it and then lost the connection: the tool is never asked', async () => {
+    expect(refusing.map((t) => t.name)).toEqual(expect.arrayContaining(['register_template_version', 'submit_template_source', 'claim_screen']));
+    // The rows now read as a race the call lost to itself.
+    const lost = failing('D1_ERROR: Network connection lost.', true);
+    for (const t of refusing) {
+      const { tools, asked } = standIn(t);
+      await expect(dispatch(tools, t.name, {}, lost), t.name).rejects.toThrow('Network connection lost');
+      expect(asked, t.name).toEqual([]);
+    }
+  });
+
+  it("is the tool's refusal when a constraint refused it, and the tool is told which", async () => {
+    const taken = failing('D1_ERROR: UNIQUE constraint failed: templates.org_id, templates.key: SQLITE_CONSTRAINT', false);
+    for (const t of refusing) {
+      const { tools, asked } = standIn(t);
+      expect(await dispatch(tools, t.name, {}, taken), t.name).toMatchObject({ ok: false, error: 'conflict', message: 'lost a race' });
+      expect(asked, t.name).toEqual(['unique']);
+    }
   });
 });

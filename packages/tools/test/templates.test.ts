@@ -229,6 +229,26 @@ describe('register_template_version', () => {
     ).rejects.toThrow('Network connection lost');
   });
 
+  it('leaves a batch D1 committed, then lost the connection, a fault, though its version now exists (#817)', async () => {
+    const ids = await orgUpload(html('h1{color:seashell}'));
+    const org = owner.org as OrgScope;
+    const lost: Caller = {
+      ...owner,
+      org: new Proxy(org, {
+        get: (t, k) =>
+          k === 'commit'
+            ? async (writes: Parameters<OrgScope['commit']>[0]) => {
+                await org.commit(writes);
+                throw new Error('D1_ERROR: Network connection lost.');
+              }
+            : Reflect.get(t, k),
+      }),
+    };
+    await expect(dispatch(registry, 'register_template_version', { manifest: manifest({ id: 'committed-lost' }), ...ids }, lost)).rejects.toThrow(
+      'Network connection lost',
+    );
+  });
+
   it('refuses a breaking change without a new major, against the nearest lower version on that major by semver (#451)', async () => {
     const ids = await orgUpload(html());
     const title = { type: 'text', label: 'Title', default: 'Hi' };
