@@ -43,6 +43,8 @@ It also has two Cron Triggers (`* * * * *` and `*/5 * * * *`: the data-source po
 
 The CMS binds only `API`, the API Worker of the same environment, and has one route: your `CMS_HOSTNAME` as a custom domain.
 
+The API fetches URLs your members type: feeds, tables, alert channels and model endpoints. It refuses private addresses, but a host on the zone of `CMS_HOSTNAME` resolves to Cloudflare's public ones. The API's `global_fetch_strictly_public` flag sends those fetches in through Cloudflare's front door, so Access and Workers in front of your other hosts on that zone apply to them. WAF custom and managed rules do not apply to a Worker's fetch on its own zone ([Cloudflare](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/#security-evaluation-of-same-zone-subrequests)). Protect anything else on that zone with Access, or give SignForge a zone of its own.
+
 ### R2 rules
 
 From `apps/api/src/uploads.ts`: browsers upload straight to `BLOBS` by presigned PUT, so the bucket needs
