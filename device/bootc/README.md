@@ -12,7 +12,7 @@ The first target is the MeLE PCG02 Pro stick (Celeron N5100, 8 GB, 128 GB eMMC).
 
 | Unit | What it is |
 | --- | --- |
-| `signforge-player-web` | `player_web.py`: serves `~/signforge/www`, the player build in use, on 127.0.0.1:8090, every reply `no-store` |
+| `signforge-player-web` | `player_web.py`: serves `~/signforge/www`, the player build in use, on 127.0.0.1:8090, every reply `no-store` and `frame-ancestors 'none'` |
 | `signforge-supervisor` | `supervisor.py`: the device supervisor on 127.0.0.1:8091 (device/pi/README.md): the credential, the watchdog that restarts the kiosk when the player stops beating (polkit lets it restart that unit and nothing else), display power (over CEC only, see [Display power](#display-power)), the output's mode, and player updates (`updater.py`) |
 | `signforge-kiosk` | cage and Chromium on tty1, opening `KIOSK_URL`: the player on 127.0.0.1:8090. cage is built from its 0.3.1 release with `cage-hdr.patch`, for [HDR](#hdr) |
 | `signforge-wifi-setup` | `wifi_setup.py`, once at boot, before the supervisor and the kiosk, only on a screen that was never paired: [Wi-Fi setup from a phone](#setup-from-a-phone) |

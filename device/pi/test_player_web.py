@@ -1,5 +1,5 @@
 """player-web (#628): every reply says no-store, so Chromium keeps no build in its cache, and the link to the build in
-use is followed on each request. On a free port, with a temporary home: no Pi.
+use is followed on each request. Every reply forbids framing. On a free port, with a temporary home: no Pi.
 
 Run from the repo root: python3 -m unittest discover -s device/pi -p 'test_*.py'
 """
@@ -34,6 +34,22 @@ class PlayerWeb(unittest.TestCase):
         with self.assertRaises(Exception) as e:
             urlopen(url.replace("index.html", "assets/gone.js"))
         self.assertEqual((e.exception.code, e.exception.headers["Cache-Control"]), (404, "no-store"))
+        e.exception.close()
+
+    def test_every_reply_forbids_framing(self):
+        www = tempfile.mkdtemp()
+        with open(os.path.join(www, "index.html"), "w") as f:
+            f.write("player")
+        server = player_web.server(www, 0)
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        self.addCleanup(server.shutdown)
+        base = f"http://127.0.0.1:{server.server_port}"
+        for path in ("/", "/index.html", "/?kind=browser&content=https://elsewhere.example/v1/device"):
+            with urlopen(base + path) as r:
+                self.assertEqual((r.headers["Content-Security-Policy"], r.headers["X-Frame-Options"]), ("frame-ancestors 'none'", "DENY"))
+        with self.assertRaises(Exception) as e:
+            urlopen(base + "/gone.js")
+        self.assertEqual((e.exception.code, e.exception.headers["Content-Security-Policy"]), (404, "frame-ancestors 'none'"))
         e.exception.close()
 
 
