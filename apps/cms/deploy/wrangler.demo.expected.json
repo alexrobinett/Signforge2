@@ -1,0 +1,90 @@
+{
+  "agent_memory": [],
+  "ai_search": [],
+  "ai_search_namespaces": [],
+  "analytics_engine_datasets": [],
+  "artifacts": [],
+  "assets": {
+    "directory": "../client"
+  },
+  "cloudchamber": {},
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "configPath": "apps/cms/wrangler.jsonc",
+  "connect": [],
+  "d1_databases": [],
+  "definedEnvironments": ["dev", "demo", "prod"],
+  "dev": {
+    "enable_containers": true,
+    "generate_types": false,
+    "ip": "localhost",
+    "local_protocol": "http",
+    "upstream_protocol": "http"
+  },
+  "dispatch_namespaces": [],
+  "durable_objects": {
+    "bindings": []
+  },
+  "exports": {},
+  "flagship": [],
+  "hyperdrive": [],
+  "jsx_factory": "React.createElement",
+  "jsx_fragment": "React.Fragment",
+  "k2": [],
+  "kv_namespaces": [],
+  "logfwdr": {
+    "bindings": []
+  },
+  "main": "index.js",
+  "migrations": [],
+  "mtls_certificates": [],
+  "name": "signforge-cms-demo",
+  "no_bundle": true,
+  "observability": {
+    "enabled": true
+  },
+  "pipelines": [],
+  "python_modules": {
+    "exclude": ["**/*.pyc"]
+  },
+  "queues": {
+    "consumers": [],
+    "producers": []
+  },
+  "r2_buckets": [],
+  "ratelimits": [],
+  "routes": [
+    {
+      "custom_domain": true,
+      "pattern": "${CMS_HOSTNAME}"
+    }
+  ],
+  "rules": [
+    {
+      "globs": ["**/*.js", "**/*.mjs"],
+      "type": "ESModule"
+    }
+  ],
+  "secrets_store_secrets": [],
+  "send_email": [],
+  "services": [
+    {
+      "binding": "API",
+      "service": "signforge-api-demo"
+    }
+  ],
+  "targetEnvironment": "demo",
+  "topLevelName": "signforge-cms-demo",
+  "triggers": {},
+  "unsafe_hello_world": [],
+  "upload_source_maps": true,
+  "userConfigPath": "apps/cms/wrangler.jsonc",
+  "vars": {
+    "ENVIRONMENT": "demo"
+  },
+  "vectorize": [],
+  "vpc_networks": [],
+  "vpc_services": [],
+  "worker_loaders": [],
+  "workflows": []
+}

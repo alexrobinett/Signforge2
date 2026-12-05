@@ -95,6 +95,14 @@ jobs:
       # Every template is a devDependency of the API, the cli and the runtime check, whose tests use it, and has browser tests of its own (docs/ci.md).
       - name: Template dependencies
         run: sh scripts/check-template-deps.sh
+      # The demo deploy takes the CMS's generated config only when it equals apps/cms/deploy/wrangler.demo.expected.json
+      # (deploy-demo.yml). A change that alters it, a Cloudflare Vite plugin upgrade among them, updates that file in the
+      # same pull request rather than failing the deploy (docs/ci.md, "Deploying").
+      - name: CMS deploy config
+        run: |
+          pnpm build:player
+          CLOUDFLARE_ENV=demo pnpm --filter @signforge/cms build
+          diff -u <(jq -S . apps/cms/deploy/wrangler.demo.expected.json) <(sh scripts/cms-deploy-config.sh apps/cms/dist/server/wrangler.json)
       # packages/db's import-boundary scan reads every package, which no package graph sees, so it runs
       # on every change rather than only when db is affected (docs/ci.md). About 2 s.
       - name: db import boundary

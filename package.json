@@ -17,7 +17,8 @@
     "seed:templates": "tsx packages/cli/src/sf.ts template seed templates",
     "build": "pnpm build:player && pnpm build:content",
     "deploy:pi": "sh scripts/deploy-pi.sh",
-    "render:wrangler": "tsx scripts/render-wrangler.ts"
+    "render:wrangler": "tsx scripts/render-wrangler.ts",
+    "cms:deploy-config": "pnpm build:player && CLOUDFLARE_ENV=demo pnpm --filter @signforge/cms build && sh scripts/cms-deploy-config.sh apps/cms/dist/server/wrangler.json > apps/cms/deploy/wrangler.demo.expected.json && biome format --write apps/cms/deploy/wrangler.demo.expected.json"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.5",
