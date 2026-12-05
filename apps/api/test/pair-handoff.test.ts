@@ -521,7 +521,7 @@ describe('limits', () => {
   });
 });
 
-describe('a claim whose write fails', () => {
+describe('a claim whose write a guard refused', () => {
   const refuse = TOOLS.find((tool) => tool.name === 'claim_screen')!.refuseFailedCommit!;
   const failed = (code: string) =>
     refuse({
@@ -531,7 +531,7 @@ describe('a claim whose write fails', () => {
       by: 'guard',
     } as never);
 
-  it('asks for a retry when this server holds no row for the code, as when it was handed in', async () => {
+  it('asks for a retry when this server holds no row for the code: a handed-in claim the label limit refused, its labels back under it since', async () => {
     expect(await failed('HAND23')).toMatchObject({ code: 'unavailable', message: expect.stringContaining('try the claim again') });
   });
 

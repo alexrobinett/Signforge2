@@ -81,8 +81,9 @@ const claimScreen = defineTool({
   },
   // A guard failed the batch: another change took the org past its label keys (no other change reaches the new screen),
   // or another claim took the code (or it expired) since `open`. When this server has no row for the code at all, it
-  // was handed in and the write lost to something else: the default server keeps it handed here, so a retry of the
-  // claim pairs the screen, which polls this server until its code expires.
+  // was handed in and its batch was refused by the label limit, though the labels are back under it as this reads: the
+  // default server keeps the code handed here, so a retry of the claim pairs the screen, which polls this server until
+  // its code expires. A fault (a lost connection) never reaches here: it is thrown (#817), and a retry works the same.
   refuseFailedCommit: async ({ org, input }) => {
     const over = input.labels && overLimit(await org.screens.labels.list(), [{ screenId: 'scr_claimed', set: input.labels, remove: [] }]);
     if (over) return over;

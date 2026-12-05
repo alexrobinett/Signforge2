@@ -165,7 +165,9 @@ describe('a batch D1 committed, then lost the connection before it said so (#817
       },
     });
     const org = testScope(lost, o.orgId);
-    const renamed = org.screens.stage.update((await org.screens.get(o.screen))!, { name: 'Renamed' });
+    const read = (await org.screens.get(o.screen))!;
+    // Given the version it was read at, so the batch carries a version guard, which fails once the rename landed.
+    const renamed = org.screens.stage.update(read, { name: 'Renamed' }, read.rowVersion);
     const err = await org.commit(renamed.writes).catch((e: unknown) => e);
     expect(err).not.toBeInstanceOf(StaleVersionError);
     expect(String(err)).toMatch(/Network connection lost/);
