@@ -12,6 +12,9 @@ set -euo pipefail
 version=${1:?usage: build.sh <version>}
 case "$version" in '' | *[!0-9a-z.-]*) echo "build.sh: the version is lower-case letters, digits, . and -" >&2; exit 1 ;; esac
 kiosk_url=${KIOSK_URL:-http://127.0.0.1:8090/index.html?content=https://api.example.com/v1/device}
+# One line, and the player on this machine: kiosk.env is read as settings, a line each.
+kiosk_url_shape='^http://127\.0\.0\.1:8090/index\.html\?[A-Za-z0-9._~:/?&=%-]+$'
+[[ "$kiosk_url" =~ $kiosk_url_shape ]] || { echo "build.sh: KIOSK_URL is not the player on this machine" >&2; exit 1; }
 wpa_country=${WPA_COUNTRY:-US}
 # pi-gen's arm64 branch, pinned: a new commit is a new Raspberry Pi OS base, so it is a change made here, on purpose.
 pi_gen_ref=c0d2c9f2cffc08bc56850b0a3eb23178f4226e8a

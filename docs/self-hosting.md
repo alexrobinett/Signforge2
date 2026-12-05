@@ -106,7 +106,7 @@ The built-in agent has no server-side model key: each org saves its own in the C
 
 **CMS:** the var `ENVIRONMENT` only. No secrets.
 
-**GitHub Actions**, if you deploy from your fork with `.github/workflows/deploy-demo.yml` ([docs/ci.md](ci.md#deploying)): [your values](#your-values) as secrets (`CLOUDFLARE_API_TOKEN`, below; `CLOUDFLARE_ACCOUNT_ID`) and repository variables (`D1_DATABASE_ID`, `CMS_HOSTNAME`, `EMAIL_FROM`, `WORKERS_DEV_SUBDOMAIN`), and optionally the API's `ADMIN_TOKEN` as the secret `SF_DEMO_ADMIN_TOKEN` to seed templates. The workflow deploys the `demo` environment. Player releases need the `player-release` environment ([docs/ci.md](ci.md#player-releases)). Images use the variable `SIGNFORGE_KIOSK_URL`.
+**GitHub Actions**, if you deploy from your fork with `.github/workflows/deploy-demo.yml` ([docs/ci.md](ci.md#deploying)): [your values](#your-values) as secrets (`CLOUDFLARE_API_TOKEN`, below, in the `demo` environment; `CLOUDFLARE_ACCOUNT_ID`) and repository variables (`D1_DATABASE_ID`, `CMS_HOSTNAME`, `EMAIL_FROM`, `WORKERS_DEV_SUBDOMAIN`), and optionally the API's `ADMIN_TOKEN` as the `demo` environment's secret `SF_DEMO_ADMIN_TOKEN` to seed templates. The workflow deploys the `demo` environment; allow it `master` only. Player releases need the `player-release` environment ([docs/ci.md](ci.md#player-releases)). Images use the variable `SIGNFORGE_KIOSK_URL`.
 
 The deploy token needs only what the `deploy` job calls. Make an account API token (Manage account → API Tokens) with:
 

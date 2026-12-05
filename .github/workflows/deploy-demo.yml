@@ -84,8 +84,8 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # Required reviewers: Settings → Environments → demo → Required reviewers. For the approval to guard the token,
-    # CLOUDFLARE_API_TOKEN must be a secret of this environment, not of the repository (docs/ci.md, "Deploying").
+    # The environment runs on master only, and CLOUDFLARE_API_TOKEN is its secret, not the repository's: a workflow
+    # on another branch cannot read it (docs/ci.md, "Deploying").
     environment: demo
     # The deployment's own values are variables and secrets (.env.example says what each is), rendered into the configs.
     # The account ID is no credential; the token is on each step that runs Wrangler.
@@ -96,6 +96,10 @@ jobs:
       EMAIL_FROM: ${{ vars.EMAIL_FROM }}
       PAIR_DIRECTORY: ${{ vars.PAIR_DIRECTORY }}
     steps:
+      # A variable is easier to set than a secret, and this one becomes the origin the API trusts for sign-in.
+      - name: Check the CMS hostname
+        run: |
+          [[ "$CMS_HOSTNAME" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || { echo "::error::CMS_HOSTNAME is not a hostname"; exit 1; }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -176,6 +180,7 @@ jobs:
     needs: deploy
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    environment: demo # SF_DEMO_ADMIN_TOKEN is this environment's secret
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -202,6 +207,8 @@ jobs:
           SF_ADMIN_TOKEN: ${{ secrets.SF_DEMO_ADMIN_TOKEN }}
           WORKERS_DEV_SUBDOMAIN: ${{ vars.WORKERS_DEV_SUBDOMAIN }}
         run: |
+          # The token goes to this host, so the variable must be one DNS label.
+          [[ "$WORKERS_DEV_SUBDOMAIN" =~ ^[a-z0-9-]+$ ]] || { echo "::error::WORKERS_DEV_SUBDOMAIN is not a workers.dev subdomain"; exit 1; }
           if [ -n "$SF_ADMIN_TOKEN" ]; then
             pnpm seed:templates --api "https://signforge-api-demo.$WORKERS_DEV_SUBDOMAIN.workers.dev"
           else

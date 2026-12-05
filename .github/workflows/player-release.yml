@@ -99,7 +99,7 @@ jobs:
       - name: Register on canary
         working-directory: ${{ runner.temp }}/release
         env:
-          API: ${{ vars.PLAYER_RELEASE_API }}
+          API: ${{ secrets.PLAYER_RELEASE_API }} # a secret: it names where the admin secret is sent
           SECRET: ${{ secrets.PLAYER_RELEASE_ADMIN_SECRET }}
         run: |
           cat manifest.json release.tar.gz > body

@@ -35,8 +35,10 @@ COPY --from=player . /usr/share/signforge/player/
 COPY --from=cage /tmp/cage-0.3.1/build/cage /usr/libexec/signforge/cage
 RUN ln -s /var/home/kiosk/signforge/content /usr/share/signforge/player/content
 
-# printf, not sed: a SignForge URL carries ? and &.
-RUN printf 'KIOSK_URL=%s\n' "$KIOSK_URL" >> /etc/signage/config.env
+# The URL is one line and the player on this machine: a second line would be another setting of the kiosk unit, such as
+# CHROMIUM_EXTRA_FLAGS. printf, not sed: a SignForge URL carries ? and &.
+RUN if printf '%s\n' "$KIOSK_URL" | grep -Eqvx 'http://127\.0\.0\.1:8090/index\.html\?[A-Za-z0-9._~:/?&=%-]+'; then echo 'KIOSK_URL is not the player on this machine' >&2; exit 1; fi \
+ && printf 'KIOSK_URL=%s\n' "$KIOSK_URL" >> /etc/signage/config.env
 
 RUN systemctl enable signforge-kiosk.service signforge-player-web.service signforge-supervisor.service signforge-wifi-setup.service greenboot-healthcheck.service bootc-fetch-apply-updates.timer sshd.service \
  && systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
