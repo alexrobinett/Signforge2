@@ -69,6 +69,8 @@ interface WeekHour {
   at: Date;
   /** What plays through the hour, in order: one segment unless something starts or ends inside it. */
   segments: Segment[];
+  /** The hour's second reading, from the instant the clocks go back to it (#821); its segments start where the repeat does. */
+  again?: WeekHour;
 }
 
 /**
@@ -118,8 +120,8 @@ const minutesOf = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.
  * drafted: from the `entries` that reach it, else `defaultPlaylistId`. Each hour is the first instant
  * its local hour is read, so a day the clocks change keeps the hours it has; an hour a half-hour change
  * skips the start of (Lord Howe Island, #804) starts at its first minute left, and its segments start
- * there too. What plays can change only at an entry's daily start or end, a takeover's start or end,
- * or midnight, so each hour is read at its start and at each of those inside it: exact to the minute.
+ * there too. An hour the clocks go back to is read again from that instant, as its `again` (#821).
+ * What plays can change only at an entry's daily start or end, a takeover's start or end, or midnight, so each hour is read at its start and at each of those inside it: exact to the minute.
  */
 export function weekOf(s: ScreenSchedule & { at: Date }): WeekDay[] {
   const { screen, at } = s;
@@ -156,8 +158,10 @@ export function weekOf(s: ScreenSchedule & { at: Date }): WeekDay[] {
     const day = week[dates.indexOf(local.date)];
     const hour = Math.floor(local.minutes / 60);
     const into = local.minutes % 60;
-    // A repeated hour (clocks going back) keeps its first instant.
-    if (day && !day.hours[hour]) day.hours[hour] = hourAt(t, hour, into);
+    // A repeated hour (clocks going back) starts at its first instant, and holds its second reading as `again`.
+    const first = day?.hours[hour];
+    if (first) first.again = hourAt(t, hour, into);
+    else if (day) day.hours[hour] = hourAt(t, hour, into);
     // On to the next local hour: across a half-hour change, an hour later reads half past.
     t += HOUR - into * 60_000;
   }
@@ -233,15 +237,18 @@ const DRAFT = '~draft';
 const MAX_PRIORITY = 99;
 const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
-/** Which entry plays at each minute of the week holding `at`, Monday first: a day per local date, 1440 minutes each, undefined for a skipped hour. */
-function winnersByMinute(week: WeekDay[]): (string | undefined)[][] {
-  return week.map((d) => {
-    const minutes: (string | undefined)[] = Array.from({ length: 1440 }, () => undefined);
-    d.hours.forEach((hour, h) => {
-      for (const g of hour?.segments ?? []) for (let m = g.from; m < g.to; m++) minutes[h * 60 + m] = g.playlistId;
-    });
-    return minutes;
-  });
+/**
+ * Which entry plays at each minute of the week, Monday first: a day per local date, its minutes in the order they
+ * happen as `[minute of the day, entry]`, a skipped hour's left out and a repeated hour's read twice (#821).
+ */
+function winnersByMinute(week: WeekDay[]): [number, string][][] {
+  return week.map((d) =>
+    d.hours.flatMap((hour, h) =>
+      [hour, hour?.again].flatMap((reading) =>
+        (reading?.segments ?? []).flatMap((g) => Array.from({ length: g.to - g.from }, (_, i): [number, string] => [h * 60 + g.from + i, g.playlistId])),
+      ),
+    ),
+  );
 }
 
 /**
@@ -302,6 +309,7 @@ export function entryPreview(s: {
   week.forEach((d, i) => {
     const weekday = new Date(`${d.date}T12:00:00Z`).getUTCDay();
     let run: { from: number; winner: string } | null = null;
+    let next = 0;
     const close = (to: number) => {
       if (!run) return;
       const key = `${run.from}-${to}-${run.winner}`;
@@ -310,19 +318,21 @@ export function entryPreview(s: {
       runs.set(key, found);
       run = null;
     };
-    for (let m = 0; m < 1440; m++) {
-      const own = alone[i]![m] === DRAFT;
-      const winner = all[i]![m];
+    for (const [k, [m, winner]] of all[i]!.entries()) {
+      const own = alone[i]![k]![1] === DRAFT;
+      // A clock change skips or repeats minutes: a run ends where it does.
+      if (m !== next) close(next);
+      next = m + 1;
       if (own) {
         plays++;
         playsOn.add(weekday);
       }
-      const lost = own && winner !== undefined && winner !== DRAFT ? winner : null;
+      const lost = own && winner !== DRAFT ? winner : null;
       if (lost) loses++;
       if (run && run.winner !== lost) close(m);
       if (lost && !run) run = { from: m, winner: lost };
     }
-    close(1440);
+    close(next);
   });
 
   if (!plays) return { text: `${name} does not play this week: ${when === 'Always' ? 'its dates leave it out' : when}.`, raise: null };

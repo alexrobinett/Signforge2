@@ -2,7 +2,8 @@
  * The week view (M3-19): what one screen plays through this week, in its time zone, as drafted
  * (`weekOf`, which asks player-core's `playing`, as the screen does). Hours run down, days
  * across; within an hour each playlist fills the minutes it plays. A playlist's name shows where it
- * starts, with the time when that is not on the hour, and is read for every hour.
+ * starts, with the time when that is not on the hour, and is read for every hour. An hour the clocks go back
+ * to has a second row, "again", for what plays through its second reading (#821).
  */
 import type { PlaylistView } from '~/lib/playlists';
 import { minuteNow, weekOf, type ScheduleEntryView } from '~/lib/schedule';
@@ -47,7 +48,8 @@ export function WeekView({
 
   const week = weekOf({ screen, groups, entries, defaultPlaylistId, at: new Date(now) });
   const names = new Map(playlists.map((p) => [p.id, p.name]));
-  const shown = [...new Set(week.flatMap((d) => d.hours.flatMap((h) => h?.segments.map((g) => g.playlistId) ?? [])))];
+  const shown = [...new Set(week.flatMap((d) => d.hours.flatMap((h) => [h, h?.again].flatMap((r) => r?.segments.map((g) => g.playlistId) ?? []))))];
+  const rows = HOURS.flatMap((hour) => [{ hour, again: false }, ...(week.some((d) => d.hours[hour]?.again) ? [{ hour, again: true }] : [])]);
   const colour = new Map(shown.map((p, i) => [p, p === defaultPlaylistId ? 'var(--chart-4)' : COLOURS[i % COLOURS.length]!]));
   const name = (id: string) => names.get(id) ?? id;
   const hhmm = (hour: number, minute: number) => `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
@@ -100,21 +102,25 @@ export function WeekView({
             </tr>
           </thead>
           <tbody>
-            {HOURS.map((hour) => (
-              <tr key={hour}>
-                <th scope="row" className="p-1.5 text-left font-normal text-muted-foreground tabular-nums">
+            {rows.map(({ hour, again }) => (
+              <tr key={`${hour}${again ? ' again' : ''}`}>
+                <th scope="row" className={cn('px-1.5 text-left font-normal text-muted-foreground tabular-nums', again ? 'py-0.5' : 'py-1.5')}>
                   {String(hour).padStart(2, '0')}:00
+                  {/* Under the time, small enough that the row keeps an hour's height, so its blocks still read by the minute. */}
+                  {again && <span className="block text-2xs leading-3"> again</span>}
                 </th>
                 {week.map((d) => {
-                  const cell = d.hours[hour];
+                  const first = d.hours[hour];
+                  const cell = again ? first?.again : first;
                   if (!cell)
                     return (
                       <td key={d.date} className="p-1.5 text-muted-foreground">
-                        Skipped
+                        {again ? <span className="sr-only">Not repeated</span> : 'Skipped'}
                       </td>
                     );
-                  // A block starts here unless the hour before ends with the same playlist.
-                  const before = hour > 0 ? d.hours[hour - 1]?.segments.at(-1) : undefined;
+                  // A block starts here unless the stretch before ends with the same playlist.
+                  const prior = hour > 0 ? d.hours[hour - 1] : undefined;
+                  const before = (again ? first : (prior?.again ?? prior))?.segments.at(-1);
                   const starts = cell.segments.filter((g, i) => i > 0 || !before || before.playlistId !== g.playlistId || before.takeover !== g.takeover);
                   const label = (g: (typeof cell.segments)[number]) =>
                     `${g.from ? `${hhmm(hour, g.from)} ` : ''}${g.takeover ? 'Takeover: ' : ''}${name(g.playlistId)}`;
