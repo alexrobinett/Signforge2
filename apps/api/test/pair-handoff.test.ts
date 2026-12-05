@@ -528,7 +528,7 @@ describe('a claim whose write fails', () => {
       org: scoped(env.DB, 'org_failed_claim'),
       input: claimInput(code),
       actor: { kind: 'user', id: 'u', clientId: 'test' },
-      err: new Error('batch failed'),
+      by: 'guard',
     } as never);
 
   it('asks for a retry when this server holds no row for the code, as when it was handed in', async () => {

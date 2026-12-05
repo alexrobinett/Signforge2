@@ -40,7 +40,7 @@ import { AGENT_GRANT_IDLE_MS } from './agent-grants';
 import { feedPhotos, type PollPhotos, pollSave, sourceEdited } from './feed-photos';
 import { claimHeldUntil } from './poller';
 import { storage } from './storage';
-import { commit, fullRow, StaleVersionError, staged, staleGuard, strip, updateSet, type Staged, type Write } from './writes';
+import { abortUnless, commit, fullRow, StaleVersionError, staged, staleGuard, strip, updateSet, type Staged, type Write } from './writes';
 
 type Db = DrizzleD1Database<Record<string, never>>;
 type AlertChannel = typeof s.alertChannels.$inferSelect;
@@ -1064,13 +1064,7 @@ export function scoped(d1: D1Database, orgId: string) {
               );
             const crowded = sql`EXISTS (SELECT 1 FROM ${sl} WHERE ${sl.orgId} = ${orgId} AND ${sl.screenId} IN (SELECT value FROM json_each(${idsJson})) GROUP BY ${sl.screenId} HAVING count(*) > ${LABEL_LIMITS.perScreen})`;
             const keys = sql`(SELECT count(DISTINCT ${sl.key}) FROM ${sl} WHERE ${sl.orgId} = ${orgId})`;
-            // json() of text that is not JSON raises an error, which aborts the batch.
-            queries.push(
-              db
-                .select({ ok: sql`json(CASE WHEN ${crowded} OR ${keys} > ${LABEL_LIMITS.keys} THEN 'over a label limit' ELSE '1' END)` })
-                .from(s.organization)
-                .where(eq(s.organization.id, orgId)),
-            );
+            queries.push(abortUnless(db, orgId, sql`NOT (${crowded} OR ${keys} > ${LABEL_LIMITS.keys})`, 'over a label limit'));
             return staged(undefined, ...queries);
           },
           /**
@@ -1106,10 +1100,7 @@ export function scoped(d1: D1Database, orgId: string) {
                       JOIN ${sc} ON ${sc.orgId} = ${orgId} AND ${sc.id} = json_extract(r.value, '$[0]')`,
                 )
                 .onConflictDoUpdate({ target: [sl.orgId, sl.screenId, sl.key], set: { value: sql`excluded.value` } }),
-              db
-                .select({ ok: sql`json(CASE WHEN ${crowded} OR ${keys} > ${LABEL_LIMITS.keys} THEN 'over a label limit' ELSE '1' END)` })
-                .from(s.organization)
-                .where(eq(s.organization.id, orgId)),
+              abortUnless(db, orgId, sql`NOT (${crowded} OR ${keys} > ${LABEL_LIMITS.keys})`, 'over a label limit'),
             );
           },
         },
@@ -1157,13 +1148,12 @@ export function scoped(d1: D1Database, orgId: string) {
               .update(pcodes)
               .set({ claimedOrgId: orgId, claimedScreenId: screenId, claimedAt: now })
               .where(and(eq(pcodes.code, code), isNull(pcodes.claimedOrgId), isNull(pcodes.handedOffApi), sql`${pcodes.expiresAt} > ${now}`)),
-            // json() of text that is not JSON raises an error, which aborts the batch.
-            db
-              .select({
-                open: sql`json(CASE WHEN EXISTS (SELECT 1 FROM ${pcodes} WHERE ${pcodes.code} = ${code} AND ${pcodes.claimedOrgId} = ${orgId} AND ${pcodes.claimedScreenId} = ${screenId}) THEN '1' ELSE 'pairing code is not open' END)`,
-              })
-              .from(s.organization)
-              .where(eq(s.organization.id, orgId)),
+            abortUnless(
+              db,
+              orgId,
+              sql`EXISTS (SELECT 1 FROM ${pcodes} WHERE ${pcodes.code} = ${code} AND ${pcodes.claimedOrgId} = ${orgId} AND ${pcodes.claimedScreenId} = ${screenId})`,
+              'pairing code is not open',
+            ),
           ),
         /**
          * A code the default pairing server handed to this server, stored claimed for `screenId`, staged after the
@@ -2617,11 +2607,7 @@ export function scoped(d1: D1Database, orgId: string) {
             staged(
               undefined,
               db.delete(cna).where(and(eq(cna.orgId, orgId), eq(cna.id, id))),
-              // json() of text that is not JSON raises an error, which aborts the batch.
-              db
-                .select({ ok: sql`json(CASE WHEN changes() = 1 THEN '1' ELSE 'authorization is not pending' END)` })
-                .from(s.organization)
-                .where(eq(s.organization.id, orgId)),
+              abortUnless(db, orgId, sql`changes() = 1`, 'authorization is not pending'),
             ),
           /** The org's authorizations that ran out unfinished. */
           deleteExpired: (now: number): Staged => staged(undefined, db.delete(cna).where(and(eq(cna.orgId, orgId), lte(cna.expiresAt, now)))),

@@ -192,9 +192,6 @@ async function readTemplateFile(scope: DataScope, blobs: R2Bucket, sha256: strin
 /** Sources as uploaded: a JSON object of file name to text. */
 const sourcesSchema = z.record(z.string(), z.string());
 
-/** D1's error for a template insert that lost to another of the same key: an org's (`templates_org_key_uq`) or a base one's. */
-const TEMPLATE_KEY_TAKEN = /UNIQUE constraint failed: templates\.(org_id, templates\.)?key\b/;
-
 const registerTemplateVersion = defineSharedTool({
   name: 'register_template_version',
   description:
@@ -369,7 +366,7 @@ const registerTemplateVersion = defineSharedTool({
   },
   // Another register committed first: of the same version, whose template or version insert failed this batch, or of
   // another first version of a template this call found missing, whose template insert did (#774).
-  refuseFailedCommit: async ({ org, input, err }) => {
+  refuseFailedCommit: async ({ org, input, by }) => {
     // Parsed by the handler, or there would be no batch.
     const parsed = parseTemplateManifest(input.manifest);
     if (!parsed.ok) return undefined;
@@ -383,8 +380,9 @@ const registerTemplateVersion = defineSharedTool({
         bundleSha256: prior.bundleSha256,
       });
     }
-    // The template being there now does not say this batch inserted it: only the index it failed on does.
-    if (!TEMPLATE_KEY_TAKEN.test(String(err))) return undefined;
+    // The template being there now does not say this batch inserted it. A unique index failing it does: with no prior
+    // version, the version's index cannot have, so the template's key did.
+    if (by !== 'unique') return undefined;
     return new ToolError('conflict', `template ${manifest.id} was created by another call meanwhile; read it, then register ${manifest.version} again`, {
       templateId: existing.id,
     });

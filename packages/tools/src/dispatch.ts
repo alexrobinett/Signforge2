@@ -31,7 +31,7 @@
  * A platform tool (`platformRegistry`, run by `/admin` with `platform(db)`) is audited the same way
  * in `platform_audit_log`, since what it changes belongs to no org.
  */
-import { NotInOrgError, StaleVersionError, type OrgScope, type Staged, type Write } from '@signforge/db';
+import { NotInOrgError, whatRefused, StaleVersionError, type OrgScope, type Staged, type Write } from '@signforge/db';
 import { canonicalJson, ID_PATTERN } from '@signforge/contract';
 import { z } from 'zod';
 import { checkOutput } from './output';
@@ -371,9 +371,15 @@ async function dispatchCall<D extends DataScope>(
     if (!tool.mutates) throw new Error(`${tool.name} is a read and commits nothing`);
     commits.push(then);
   };
-  /** A commit that failed: a refusal, the tool's own words for it first, then a guard's. */
+  /**
+   * A commit that failed: a refusal, the tool's own words for it first, then a guard's. Undefined for a fault, which
+   * the tool is never asked about: a lost connection reads like a lost race once D1 has committed the batch (#817).
+   */
   const refusedCommit = async (err: unknown): Promise<DispatchResult | undefined> => {
-    const refusal = await tool.refuseFailedCommit?.({ org: caller.org, input: parsed.data, actor: caller.actor, err });
+    // A guarded row gone is a version guard's refusal (`commit`).
+    const by = err instanceof NotInOrgError ? 'version' : whatRefused(err);
+    if (!by) return undefined;
+    const refusal = await tool.refuseFailedCommit?.({ org: caller.org, input: parsed.data, actor: caller.actor, by });
     // A role guard (`stillMay`, first in its batch): the member lost the right between the read and the batch, whatever
     // else changed meanwhile (#417). Said in the tool's own words when it has them, else as the role and setting are now.
     if (err instanceof StaleVersionError && err.id === 'member') {
