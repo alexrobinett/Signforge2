@@ -1,22 +1,11 @@
 #!/bin/sh
 # "The contract leads": a commit that changes packages/contract changes nothing else,
 # apart from the lockfile and generated files.
-# Usage: sh scripts/check-contract-commits.sh <base>    every non-merge commit in <base>..HEAD (CI passes the PR's base, or the push's before)
-#        sh scripts/check-contract-commits.sh --staged  the commit being made (.githooks/pre-commit)
+# Usage: sh scripts/check-contract-commits.sh <base>: every non-merge commit in <base>..HEAD (CI passes the PR's base,
+# or the push's before). .githooks/pre-commit checks the commit being made with the same list.
 set -eu
 fix="Put the contract change in a commit of its own, before the code that uses it."
 others() { grep -v -e '^packages/contract/' -e '^pnpm-lock\.yaml$' -e '\.gen\.ts$' -e 'worker-configuration\.d\.ts$' || true; }
-
-if [ "${1:-}" = --staged ]; then
-  files=$(git diff --cached --name-only)
-  printf '%s\n' "$files" | grep -q '^packages/contract/' || exit 0
-  rest=$(printf '%s\n' "$files" | others)
-  [ -z "$rest" ] && exit 0
-  echo "Commit refused: it changes packages/contract and also:"
-  printf '%s\n' "$rest" | sed 's/^/  /'
-  echo "$fix Unstage the rest with: git restore --staged <paths>"
-  exit 1
-fi
 
 base=${1:-origin/master}
 # Commits from before this check that it would refuse. Never add to this list.

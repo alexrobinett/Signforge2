@@ -46,7 +46,7 @@ Sign off each commit with `git commit -s`. That adds a line with the name and em
 Signed-off-by: Your Name <you@example.com>
 ```
 
-`pnpm install` points git at `.githooks`, whose `commit-msg` refuses a commit that is not signed off, and whose `pre-commit` refuses one that changes `packages/contract` with anything else. A pull request whose commits are not all signed off fails the `DCO` check. To fix it, sign off the commits and force-push your branch: `git rebase --signoff origin/master`, then `git push --force-with-lease`.
+`pnpm install` copies the hooks in `.githooks` into your clone's own hooks folder (`.git/hooks`): `commit-msg` refuses a commit that is not signed off, and `pre-commit` refuses one that changes `packages/contract` with anything else, except in a merge commit. Git runs those copies, not the files in the tree, so checking out someone else's branch never changes which hooks run; when `.githooks` changes on master, run `pnpm install` again on master to pick it up. The hooks folder is set in `.git/hooks.config`, included at the end of `.git/config`, so it wins over a `core.hooksPath` set above it, such as the `.githooks` that clones set up before December 2026 used. But `pnpm install` on someone else's branch installs that branch's hooks and runs its `prepare`, so read a branch before you install on it. A pull request whose commits are not all signed off fails the `DCO` check. To fix it, sign off the commits and force-push your branch: `git rebase --signoff origin/master`, then `git push --force-with-lease`.
 
 ## Licence
 
