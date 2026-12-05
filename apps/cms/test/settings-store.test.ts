@@ -161,9 +161,7 @@ describe('every way out of an action releases it', () => {
     const store = settingsStore();
     expect(await store.getState().inviteMembers(A, ['a@x.test', 'b@x.test', 'c@x.test'], 'editor')).toBe(false);
     expect(auth.organization.inviteMember).toHaveBeenCalledTimes(2);
-    expect(errorOf(store.getState().settings, 'invite', A)?.text).toBe(
-      'Invited a@x.test. b@x.test: You sent too many invitations today. Not tried: c@x.test.',
-    );
+    expect(errorOf(store.getState().settings, 'invite', A)?.text).toBe('Invited a@x.test. b@x.test: You sent too many invitations today. Not tried: c@x.test.');
     expect(router.invalidate).toHaveBeenCalled();
   });
 
