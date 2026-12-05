@@ -252,10 +252,10 @@ describe("the day's email budget", () => {
     }
   });
 
-  it('sends one of each kind at the smallest limit, and refuses a smaller one', async () => {
+  it('sends one of each kind at the smallest limit, and raises a smaller one to it, logged', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(dailyLimit('3')).toBe(100);
-    expect(error).toHaveBeenCalledWith(expect.stringMatching(/at least 4/));
+    for (const small of ['1', '2', '3']) expect(dailyLimit(small), small).toBe(4);
+    expect(error).toHaveBeenCalledWith(expect.stringMatching(/at least 4, not "1"; using 4$/));
     const inner = new RecordingEmailSender();
     const sender = new BudgetedEmailSender(inner, env.DB, 4, () => Date.parse('2027-07-17T09:00:00Z'));
     for (const slot of [{ pool: 'alert', orgId: 'org_a' }, { pool: 'invitation' }, { pool: 'new-code' }, { pool: 'member-code' }] satisfies MailSlot[])
@@ -544,6 +544,27 @@ describe('an invitation whose email failed', () => {
     vi.setSystemTime(T0 + 2 * MIN);
     expect((await c.post(INVITE, { email: to, role: 'viewer', resend: true })).status).toBe(200);
     expect(t.outbox.last(to)?.subject).toBe('You were invited to an organization on SignForge');
+  });
+});
+
+describe('a code request Better Auth fails with an internal error', () => {
+  it('gives back the pool’s count and the email’s', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    clockAt(Date.parse('2027-08-02T09:00:00Z'));
+    // Of 4 a day: 1 for codes to new emails.
+    const t = testApp({ outbox: budgeted(4) });
+    const to = email('broken');
+    // With nowhere to store a code, Better Auth's endpoint throws after the pool and the email were counted.
+    await env.DB.prepare('ALTER TABLE verification RENAME TO verification_away').run();
+    try {
+      for (let i = 0; i < 5; i++) expect((await new Client(t).post(SEND, { email: to, type: 'sign-in' })).status).toBe(500);
+    } finally {
+      await env.DB.prepare('ALTER TABLE verification_away RENAME TO verification').run();
+    }
+    // The pool's one code and the email's five this hour are all still there.
+    const asker = new Client(t);
+    expect(await asker.ok(SEND, { email: to, type: 'sign-in' })).toEqual({ success: true });
+    expect(asker.codeFor(to)).toMatch(/^\d{8}$/);
   });
 });
 

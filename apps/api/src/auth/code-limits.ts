@@ -181,6 +181,17 @@ export function codeLimits({ counts, email, githubSignIn, waitUntil }: CodeMailD
           },
         ],
       },
+      // Better Auth runs no after hook when the endpoint fails with an internal error, so whatever is still reserved
+      // when the response goes out was not sent: its pool count and the email's counts go back.
+      onResponse: async () => {
+        const left = reserved;
+        reserved = undefined;
+        notice = undefined;
+        if (!left) return undefined;
+        await left.reservation.release();
+        await giveBackAll(counts, left.emailCounts);
+        return undefined;
+      },
     } satisfies BetterAuthPlugin,
   };
 }

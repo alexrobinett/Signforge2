@@ -193,17 +193,19 @@ const reported = new Set<string>();
 
 /**
  * `EMAIL_DAILY_LIMIT`, a whole number of at least `LEAST_DAILY_LIMIT`. Unset or empty (`${EMAIL_DAILY_LIMIT?}` in
- * wrangler.jsonc) it is the default; anything else is logged as an error and the default used, so a typo stops
- * neither requests nor mail.
+ * wrangler.jsonc) it is the default. A whole number under the least is raised to it, as the nearest the operator
+ * meant; anything else is the default. Either is logged once as an error, so a typo stops neither requests nor mail.
  */
 export function dailyLimit(value: string | undefined): number {
   if (value === undefined || value === '') return DEFAULT_DAILY_LIMIT;
-  if (/^[1-9]\d*$/.test(value) && Number(value) >= LEAST_DAILY_LIMIT) return Number(value);
+  const whole = /^[1-9]\d*$/.test(value);
+  if (whole && Number(value) >= LEAST_DAILY_LIMIT) return Number(value);
+  const used = whole ? LEAST_DAILY_LIMIT : DEFAULT_DAILY_LIMIT;
   if (!reported.has(value)) {
     reported.add(value);
-    console.error(`EMAIL_DAILY_LIMIT must be a whole number of at least ${LEAST_DAILY_LIMIT}, not ${JSON.stringify(value)}; using ${DEFAULT_DAILY_LIMIT}`);
+    console.error(`EMAIL_DAILY_LIMIT must be a whole number of at least ${LEAST_DAILY_LIMIT}, not ${JSON.stringify(value)}; using ${used}`);
   }
-  return DEFAULT_DAILY_LIMIT;
+  return used;
 }
 
 /** One per isolate, so `wrangler dev` keeps a history; nothing depends on it surviving. */
