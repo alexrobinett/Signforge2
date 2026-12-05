@@ -1,21 +1,22 @@
 diff --git a/dist/authorize-BJStuGWz.mjs b/dist/authorize-BJStuGWz.mjs
-index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..a00bb5c56985e60c55d8bd7fa779f765b0f66105 100644
+index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..ed4106db0c525e549168ec484555f9cf2a8b20dc 100644
 --- a/dist/authorize-BJStuGWz.mjs
 +++ b/dist/authorize-BJStuGWz.mjs
-@@ -1734,7 +1734,11 @@ function grantRevokedDuringIssuance() {
+@@ -1734,7 +1734,12 @@ function grantRevokedDuringIssuance() {
  *
  * @internal
  */
 -async function invalidateRefreshFamily(ctx, clientId, userId) {
 +async function invalidateRefreshFamily(ctx, clientId, userId, referenceId) {
-+	const family = referenceId == null ? [] : [{
++	const family = [{
 +		field: "referenceId",
-+		value: referenceId
++		operator: "eq",
++		value: referenceId ?? null
 +	}];
  	const deleteLinkedAccessTokens = () => ctx.context.adapter.deleteMany({
  		model: "oauthAccessToken",
  		where: [
-@@ -1750,7 +1754,8 @@ async function invalidateRefreshFamily(ctx, clientId, userId) {
+@@ -1750,7 +1755,8 @@ async function invalidateRefreshFamily(ctx, clientId, userId) {
  				field: "refreshId",
  				operator: "ne",
  				value: null
@@ -25,7 +26,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..a00bb5c56985e60c55d8bd7fa779f765
  		]
  	});
  	await deleteLinkedAccessTokens();
-@@ -1762,7 +1767,7 @@ async function invalidateRefreshFamily(ctx, clientId, userId) {
+@@ -1762,7 +1768,7 @@ async function invalidateRefreshFamily(ctx, clientId, userId) {
  		}, {
  			field: "userId",
  			value: userId
@@ -34,7 +35,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..a00bb5c56985e60c55d8bd7fa779f765
  	});
  	await deleteLinkedAccessTokens();
  }
-@@ -2466,7 +2471,7 @@ async function handleRefreshTokenGrant(ctx, opts) {
+@@ -2466,7 +2472,7 @@ async function handleRefreshTokenGrant(ctx, opts) {
  				error: "invalid_grant"
  			});
  		}
@@ -43,7 +44,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..a00bb5c56985e60c55d8bd7fa779f765
  		throw new APIError("BAD_REQUEST", {
  			error_description: "invalid refresh token",
  			error: "invalid_grant"
-@@ -6325,14 +6330,14 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
+@@ -6325,14 +6331,14 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
  		error_description: "token not found",
  		error: "invalid_request"
  	});
@@ -60,7 +61,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..a00bb5c56985e60c55d8bd7fa779f765
  	const iat = Math.floor(Date.now() / 1e3);
  	if (!await ctx.context.adapter.incrementOne({
  		model: "oauthRefreshToken",
-@@ -6347,7 +6352,7 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
+@@ -6347,7 +6353,7 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
  		increment: {},
  		set: { revoked: /* @__PURE__ */ new Date(iat * 1e3) }
  	})) {

@@ -2,7 +2,7 @@
  * Where agent grants are written and ended (./agent-grants.ts's `GrantDeps`), through packages/db's
  * scoped repository, each change with its audit row in one batch, the person as the actor.
  */
-import { AGENT_GRANT_IDLE_MS, findMembership, grantHoldsRefreshToken, grantOfToken, memberships, scoped, StaleVersionError } from '@signforge/db';
+import { AGENT_GRANT_IDLE_MS, findMembership, grantOfToken, memberships, refreshTokenStored, scoped, StaleVersionError } from '@signforge/db';
 import { effectiveScopes, grantOf, ROLES, type Role, shownClient } from '@signforge/tools';
 import type { GrantDeps, HeldGrant } from './agent-grants';
 
@@ -41,7 +41,13 @@ async function endedByAgent(d1: D1Database, held: HeldGrant, clientId: string, r
     targetId: grant.id,
     detailJson: JSON.stringify({ reason }),
   });
-  await org.commit([...org.agentGrants.stage.revoke(grant, grant.id, Date.now()).writes, ...audit.writes]);
+  try {
+    await org.commit([...org.agentGrants.stage.revoke(grant, grant.id, Date.now()).writes, ...audit.writes]);
+  } catch (err) {
+    // Another request ended it between the read and this batch: revoked once, with its one audit row.
+    if (err instanceof StaleVersionError) return;
+    throw err;
+  }
 }
 
 export function grantStore(d1: D1Database): GrantDeps {
@@ -104,8 +110,8 @@ export function grantStore(d1: D1Database): GrantDeps {
     },
     grantOfRefreshToken: (refreshTokenHash, clientId) => grantOfToken(d1, { kind: 'refresh_token', hash: refreshTokenHash, clientId }),
     revokeByClient: (grant, clientId) => endedByAgent(d1, grant, clientId, 'client_revoked'),
-    endIfReused: async (grant, clientId) => {
-      if (!(await grantHoldsRefreshToken(d1, grant.grantId))) await endedByAgent(d1, grant, clientId, 'refresh_token_reused');
+    endIfReused: async (grant, clientId, refreshTokenHash) => {
+      if (!(await refreshTokenStored(d1, refreshTokenHash))) await endedByAgent(d1, grant, clientId, 'refresh_token_reused');
     },
     revokeUnissued: async (orgId, grantId, by) => {
       const org = scoped(d1, orgId);

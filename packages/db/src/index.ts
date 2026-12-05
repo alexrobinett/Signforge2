@@ -33,10 +33,10 @@ export {
   AGENT_GRANT_IDLE_MS,
   agentGrantForToken,
   FIRST_PARTY_CLIENT_IDS,
-  grantHoldsRefreshToken,
   grantOfToken,
   liveAgentGrant,
   pruneUnconsentedClients,
+  refreshTokenStored,
   UNCONSENTED_CLIENT_MS,
 } from './agent-grants';
 export { refuseStuckSubmissions, SUBMISSION_BUILD_MS } from './template-submissions';

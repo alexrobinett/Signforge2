@@ -204,6 +204,49 @@ describe('a reused refresh token (#779, RFC 9700 §4.14.2)', () => {
     await stillConnected(t, clientId, b.org.id, b.grantId, b.tokens);
   });
 
+  it('on a revocation that names its token with a Bearer scheme, as the provider accepts it', async () => {
+    const { t, clientId, a, b } = await twoOrgs();
+    const latest = await (await refresh(t, clientId, a.tokens.refresh_token)).json<{ access_token: string; refresh_token: string }>();
+    await form(t, '/api/auth/oauth2/revoke', { token: `Bearer ${a.tokens.refresh_token}`, token_type_hint: 'refresh_token', client_id: clientId });
+    await endedForReuse(t, clientId, a.org.id, a.grantId, latest);
+    await stillConnected(t, clientId, b.org.id, b.grantId, b.tokens);
+  });
+
+  it('on a refresh whose grant type the provider reads more loosely than it is spelled', async () => {
+    const { t, clientId, a, b } = await twoOrgs();
+    const latest = await (await refresh(t, clientId, a.tokens.refresh_token)).json<{ access_token: string; refresh_token: string }>();
+    await form(t, '/api/auth/oauth2/token', { grant_type: ' refresh_token ', refresh_token: a.tokens.refresh_token, client_id: clientId, resource: RESOURCE });
+    await endedForReuse(t, clientId, a.org.id, a.grantId, latest);
+    await stillConnected(t, clientId, b.org.id, b.grantId, b.tokens);
+  });
+
+  /** A grant rotated once, and its first refresh token deleted, as the provider deletes a reused token's family. */
+  async function familyDeleted() {
+    const { t, owner, org } = await team();
+    const clientId = await register(t);
+    const { tokens, grantId } = await grantIn(t, owner, clientId, org.id);
+    const latest = await (await refresh(t, clientId, tokens.refresh_token)).json<{ access_token: string; refresh_token: string }>();
+    const presented = await sha256Base64Url(tokens.refresh_token);
+    await env.DB.prepare('DELETE FROM oauthRefreshToken WHERE token = ?').bind(presented).run();
+    return { t, org, clientId, grant: { grantId, orgId: org.id }, presented, latest };
+  }
+
+  it('ends the grant with a token a rotation issued after the family was deleted', async () => {
+    // `latest` stands for a rotation that landed between the provider's delete and the hook: the grant still holds it.
+    const { t, org, clientId, grant, presented, latest } = await familyDeleted();
+    await grantStore(env.DB).endIfReused(grant, clientId, presented);
+    await endedForReuse(t, clientId, org.id, grant.grantId, latest);
+  });
+
+  it('ends the grant once, with one audit row, when two presentations of the token end it at once', async () => {
+    const { org, clientId, grant, presented } = await familyDeleted();
+    // The other presentation revokes the grant between this one's read and its batch.
+    const { bindings } = counted(() => grantStore(env.DB).endIfReused(grant, clientId, presented));
+    await grantStore(bindings.DB).endIfReused(grant, clientId, presented);
+    expect(await revokeAudit(org.id)).toHaveLength(1);
+    expect(await scoped(env.DB, org.id).agentGrants.connected()).toEqual([]);
+  });
+
   it("leaves the client's other grant in the same org connected", async () => {
     const { t, owner, org } = await team();
     const clientId = await register(t);

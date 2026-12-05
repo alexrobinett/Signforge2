@@ -68,12 +68,12 @@ export async function grantOfToken(d1: D1Database, token: { kind: 'access_token'
 }
 
 /**
- * Whether the provider holds a refresh token for grant `grantId`, live or not. After a refused refresh, none means the
- * provider deleted the grant's tokens for a reused one (#779), and an expired token leaves it holding one.
+ * Whether the provider still stores the refresh token with hash `tokenHash`, live or not. After a refused refresh or
+ * revocation, gone means the provider deleted its grant's tokens for a reused one (#779); an expired one is kept.
  */
-export async function grantHoldsRefreshToken(d1: D1Database, grantId: string): Promise<boolean> {
+export async function refreshTokenStored(d1: D1Database, tokenHash: string): Promise<boolean> {
   const t = oauthRefreshToken;
-  return (await drizzle(d1).select({ id: t.id }).from(t).where(eq(t.referenceId, grantId)).limit(1).get()) !== undefined;
+  return (await drizzle(d1).select({ id: t.id }).from(t).where(eq(t.token, tokenHash)).get()) !== undefined;
 }
 
 /**
