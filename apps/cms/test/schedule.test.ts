@@ -6,7 +6,7 @@ import { reaches, targetIdOf } from '@signforge/compiler/schedule';
 import type { ScheduleEntry, ScreenManifest } from '@signforge/contract';
 import { resolvePlaylist } from '@signforge/player-core';
 import { describe, expect, it } from 'vitest';
-import { describeWhen, entryPreview, publishedEntries, weekOf, type ScheduleEntryView } from '../src/lib/schedule';
+import { describeWhen, entryPreview, minuteNow, publishedEntries, weekOf, type ScheduleEntryView } from '../src/lib/schedule';
 import { scheduleEntry } from './schedule-entry';
 
 const entry = (id: string, over: Partial<ScheduleEntryView>) => scheduleEntry(id, { playlistId: 'main', ...over });
@@ -105,6 +105,131 @@ describe('the week view', () => {
       '2026-11-01T07:00:00.000Z',
       '2026-11-01T08:00:00.000Z',
     ]);
+  });
+
+  it("draws Lord Howe Island's hours where its clock reads them after a half-hour change (#804)", () => {
+    const howe = { id: 's', timezone: 'Australia/Lord_Howe' };
+    const early = [scheduleEntry('e', { playlistId: 'x', from: '03:00', to: '04:00' })];
+    // Sunday 4 October 2026: at 02:00 (+10:30) the clock goes to 02:30 (+11:00).
+    const sunday = weekOf({ screen: howe, groups: [], entries: early, defaultPlaylistId: 'm', at: new Date('2026-10-01T00:00:00Z') }).find(
+      (d) => d.date === '2026-10-04',
+    )!;
+    expect(sunday.hours[2]!.at.toISOString()).toBe('2026-10-03T15:30:00.000Z');
+    expect(sunday.hours[2]!.segments.map((g) => [g.from, g.to])).toEqual([[30, 60]]);
+    expect(sunday.hours[3]!.at.toISOString()).toBe('2026-10-03T16:00:00.000Z');
+    expect(sunday.hours[3]!.segments.map((g) => g.playlistId)).toEqual(['x']);
+    expect(sunday.hours[4]!.segments.map((g) => g.playlistId)).toEqual(['m']);
+  });
+
+  it('puts now in the hour a half-hour change cuts at the minute its clock reads (#804)', () => {
+    const howe = { id: 's', timezone: 'Australia/Lord_Howe' };
+    const sunday = weekOf({ screen: howe, groups: [], entries: [], defaultPlaylistId: 'm', at: new Date('2026-10-01T00:00:00Z') }).find(
+      (d) => d.date === '2026-10-04',
+    )!;
+    // 02:45 local (15:45Z) is 45 minutes into hour 2, which begins at 02:30; 03:00 (16:00Z) is hour 3's, not hour 2's.
+    expect(minuteNow(sunday.hours[2]!, Date.parse('2026-10-03T15:45:00Z'))).toBe(45);
+    expect(minuteNow(sunday.hours[2]!, Date.parse('2026-10-03T16:00:00Z'))).toBeNull();
+    expect(minuteNow(sunday.hours[3]!, Date.parse('2026-10-03T16:00:00Z'))).toBe(0);
+    expect(minuteNow(sunday.hours[2]!, Date.parse('2026-10-03T15:29:00Z'))).toBeNull();
+  });
+
+  // A takeover confined to the second 01:00–02:00 the night New York falls back: 01:15–01:45 EST.
+  const second = entry('sch_second', {
+    playlistId: 'flash',
+    priority: 100,
+    startsAt: '2026-11-01T06:15:00.000Z',
+    endsAt: '2026-11-01T06:45:00.000Z',
+    takeover: true,
+  });
+  const segmentsOf = (h: { segments: { from: number; to: number; playlistId: string; takeover: boolean }[] }) =>
+    h.segments.map((g) => [g.from, g.to, g.playlistId, ...(g.takeover ? ['takeover'] : [])]);
+
+  it("draws what plays through a repeated hour's second reading, as the screen plays it (#821)", () => {
+    const sunday = weekOf({ screen: lobby, groups, entries: [second], defaultPlaylistId: 'main', at: new Date('2026-11-01T12:00:00Z') }).find(
+      (d) => d.date === '2026-11-01',
+    )!;
+    expect(segmentsOf(sunday.hours[1]!)).toEqual([[0, 60, 'main']]);
+    expect(sunday.hours[1]!.again!.at.toISOString()).toBe('2026-11-01T06:00:00.000Z');
+    expect(segmentsOf(sunday.hours[1]!.again!)).toEqual([
+      [0, 15, 'main'],
+      [15, 45, 'flash', 'takeover'],
+      [45, 60, 'main'],
+    ]);
+    expect(sunday.hours.filter((h) => h!.again)).toHaveLength(1);
+    const manifest: ScreenManifest = {
+      schema: 4,
+      id: 'm',
+      generatedAt: '2026-11-01T00:00:00Z',
+      screen: { id: lobby.id, name: 'Lobby', timezone: lobby.timezone, orientation: 'landscape' },
+      files: {},
+      templates: {},
+      spots: {},
+      playlists: Object.fromEntries(['main', 'flash'].map((id) => [id, { id, name: id, transition: { type: 'cut' as const }, items: [] }])),
+      dataSources: {},
+      schedule: [{ id: second.id, playlist: 'flash', priority: 100, target: 'org', startsAt: second.startsAt!, endsAt: second.endsAt! }],
+      defaultPlaylist: 'main',
+    };
+    expect(resolvePlaylist(manifest, new Date('2026-11-01T06:30:00Z')).id).toBe('flash');
+    // Now, in the second reading, is in it and not in the first.
+    expect(minuteNow(sunday.hours[1]!, Date.parse('2026-11-01T06:30:00Z'))).toBeNull();
+    expect(minuteNow(sunday.hours[1]!.again!, Date.parse('2026-11-01T06:30:00Z'))).toBe(30);
+  });
+
+  it("draws Lord Howe Island's repeated half hour from 01:30 (#821)", () => {
+    // Sunday 5 April 2026: at 02:00 (+11:00) the clock goes back to 01:30 (+10:30), which reads again from 15:00Z.
+    const howe = { id: 's', timezone: 'Australia/Lord_Howe' };
+    const takeover = entry('t', { playlistId: 'x', priority: 100, startsAt: '2026-04-04T15:05:00.000Z', endsAt: '2026-04-04T15:25:00.000Z', takeover: true });
+    const sunday = weekOf({ screen: howe, groups: [], entries: [takeover], defaultPlaylistId: 'm', at: new Date('2026-04-01T00:00:00Z') }).find(
+      (d) => d.date === '2026-04-05',
+    )!;
+    expect(segmentsOf(sunday.hours[1]!)).toEqual([[0, 60, 'm']]);
+    expect(segmentsOf(sunday.hours[1]!.again!)).toEqual([
+      [30, 35, 'm'],
+      [35, 55, 'x', 'takeover'],
+      [55, 60, 'm'],
+    ]);
+    expect(minuteNow(sunday.hours[1]!.again!, Date.parse('2026-04-04T15:10:00Z'))).toBe(40);
+  });
+
+  it('names a takeover in the second reading among where an entry loses (#821)', () => {
+    const p = entryPreview({
+      screen: lobby,
+      groups,
+      entries: [second],
+      draft: { ...draft, from: '00:00', to: '04:00' },
+      defaultPlaylistId: 'main',
+      names,
+      at: new Date('2026-11-01T12:00:00Z'),
+    });
+    expect(p.text).toBe('Plays Holiday promo Every day, 00:00–04:00, except Sun 01:15–01:45 again when a takeover of Flash sale cuts in.');
+  });
+
+  describe('keeps a loss through the repeated hour as one stretch (#821)', () => {
+    /** The draft's preview against one entry for every screen at priority 5, the week New York falls back. */
+    const against = (window: Partial<ScheduleEntryView>, over: Partial<typeof draft> = {}) =>
+      entryPreview({
+        screen: lobby,
+        groups,
+        entries: [entry('sch_early', { playlistId: 'breakfast', priority: 5, ...window })],
+        draft: { ...draft, ...over },
+        defaultPlaylistId: 'main',
+        names,
+        at: new Date('2026-11-01T12:00:00Z'),
+      }).text;
+
+    it('says a draft beaten at every time it plays would not play', () => {
+      expect(against({ from: '00:00', to: '04:00' }, { from: '00:00', to: '04:00' })).toBe(
+        'Holiday promo would not play: Breakfast on every screen wins whenever it would (priority 5).',
+      );
+    });
+
+    it('names an early window once, on every day', () => {
+      expect(against({ from: '00:00', to: '04:00' })).toBe('Plays Holiday promo all day, except 00:00–04:00 when Breakfast on every screen wins (priority 5).');
+    });
+
+    it('names a window across the repeated hour once, with no loss of its own in the second reading', () => {
+      expect(against({ from: '01:00', to: '03:00' })).toBe('Plays Holiday promo all day, except 01:00–03:00 when Breakfast on every screen wins (priority 5).');
+    });
   });
 });
 
@@ -251,7 +376,7 @@ describe('entryPreview', () => {
   });
 
   it('leaves out the entry it changes, and one waiting to be removed', () => {
-    expect(preview([breakfast], { replaces: 'sch_breakfast' }).text).toBe('Plays Holiday promo all day.');
+    expect(preview([breakfast], { replaces: breakfast }).text).toBe('Plays Holiday promo all day.');
     expect(preview([{ ...breakfast, deleted: true }]).text).toBe('Plays Holiday promo all day.');
   });
 
@@ -293,6 +418,39 @@ describe('entryPreview after Save and publish, over what screens have (#181 revi
     const unpublished = { ...breakfast, published: false, draftChanged: true, publishedAt: null, live: null };
     expect(preview([unpublished]).raise).toEqual({ priority: 11, above: 'Breakfast' });
     expect(live([unpublished])).toEqual({ text: 'Plays Holiday promo all day.', raise: null });
+  });
+
+  it('ranks an edited entry among the drafts by its own id, as the week view does (#803)', () => {
+    const a = scheduleEntry('sch_a', { playlistId: 'A', target: 'screen', screenId: 's' });
+    const m = scheduleEntry('sch_m', { playlistId: 'M', target: 'screen', screenId: 's' });
+    const screen = { id: 's', timezone: 'UTC' };
+    const week = weekOf({ screen, groups: [], entries: [a, m], defaultPlaylistId: 'd', at });
+    expect(new Set(week.flatMap((d) => d.hours.flatMap((h) => h!.segments.map((g) => g.playlistId))))).toEqual(new Set(['M']));
+    const p = entryPreview({ screen, groups: [], entries: [a, m], draft: { ...draft, playlistId: 'M', replaces: m }, defaultPlaylistId: 'd', names, at });
+    expect(p).toEqual({ text: 'Plays M all day.', raise: null });
+  });
+
+  it('keeps an edited entry in its own place when its id sorts first, so the tied draft after it wins (#803)', () => {
+    const a = scheduleEntry('sch_a', { playlistId: 'A', target: 'screen', screenId: 's' });
+    const m = scheduleEntry('sch_m', { playlistId: 'M', target: 'screen', screenId: 's' });
+    const screen = { id: 's', timezone: 'UTC' };
+    const p = entryPreview({ screen, groups: [], entries: [a, m], draft: { ...draft, playlistId: 'A', replaces: a }, defaultPlaylistId: 'd', names, at });
+    expect(p).toEqual({ text: 'A would not play: M on this screen wins whenever it would (priority 0).', raise: { priority: 1, above: 'M' } });
+  });
+
+  it('puts a new entry last among the drafts, so it wins a full tie with one', () => {
+    const a = scheduleEntry('sch_zz', { playlistId: 'A', target: 'screen', screenId: 'scr_lobby' });
+    expect(preview([a])).toEqual({ text: 'Plays Holiday promo all day.', raise: null });
+  });
+
+  it('keeps a draft never published in its own place: added before a tied published entry, it loses to it (#811 review)', () => {
+    const old = entry('sch_old', { playlistId: 'holiday', target: 'screen', screenId: 'scr_lobby', priority: 5, createdAt: 1000 });
+    const newer = shipped('sch_new', { playlistId: 'breakfast', target: 'screen', screenId: 'scr_lobby', priority: 5, createdAt: 2000 });
+    const p = live([old, { ...newer, live: { ...newer } }], { priority: 5, replaces: old });
+    expect(p).toEqual({
+      text: 'Holiday promo would not play: Breakfast on this screen wins whenever it would (priority 5).',
+      raise: { priority: 6, above: 'Breakfast' },
+    });
   });
 
   it('wins a full tie with a published entry for the same screen: it publishes last, the newest', () => {

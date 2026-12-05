@@ -36,7 +36,7 @@ The API's bindings, in `env.prod` of `apps/api/wrangler.jsonc`:
 | `IMAGES` | Images | None to create. Transformations count against the account's monthly allowance ([Images budget](#images-and-queues-budgets)). |
 | `EMAIL` | Email Sending | A sending domain on the account that matches the variable `EMAIL_FROM`. |
 | `AGENT_CALLS` | Analytics Engine | Dataset `signforge_agent_calls_prod`; Cloudflare creates it on the first write. |
-| `PAIR_START_LIMIT` and ten more `*_LIMIT` | Rate limiting | None to create: each has its own `namespace_id` in the config. |
+| `PAIR_START_LIMIT` and eleven more `*_LIMIT` | Rate limiting | None to create: each has its own `namespace_id` in the config. |
 | `TEMPLATE_CHECK` | Service binding | The `signforge-template-check` Worker, deployed first. |
 
 It also has two Cron Triggers (`* * * * *` and `*/5 * * * *`: the data-source poller, cleanup, offline alerts).
@@ -92,6 +92,7 @@ The built-in agent has no server-side model key: each org saves its own in the C
 | `BUILD_VERSION` | Set at deploy to the commit (`--var "BUILD_VERSION:$(git rev-parse --short HEAD)"`). |
 | `EMAIL_FROM` | The variable `EMAIL_FROM`: your sender, `SignForge <no-reply@your-domain>`. |
 | `CMS_ORIGIN` | `https://` and the variable `CMS_HOSTNAME`: trusted for sign-in, and where invitation links point. |
+| `DEVICE_API` | `https://` and the variable `CMS_HOSTNAME`, then `/v1/device`: the device API base a handoff to the default pairing server names, where the screen collects its credential. |
 | `R2_S3_ENDPOINT` | `https://<CLOUDFLARE_ACCOUNT_ID>.r2.cloudflarestorage.com`. |
 | `R2_BUCKET_NAME` | `signforge-prod`, the bucket bound as `BLOBS`. Bucket names are per account, so it stays. |
 | `AGENT_CALLS_DATASET` | The Analytics Engine dataset's name. |
@@ -104,11 +105,23 @@ The built-in agent has no server-side model key: each org saves its own in the C
 
 **CMS:** the var `ENVIRONMENT` only. No secrets.
 
-**GitHub Actions**, if you deploy from your fork with `.github/workflows/deploy-demo.yml` ([docs/ci.md](ci.md#deploying)): [your values](#your-values) as repository secrets (`CLOUDFLARE_API_TOKEN` with Workers Scripts, Containers, D1, R2 and Queues edit; `CLOUDFLARE_ACCOUNT_ID`) and repository variables (`D1_DATABASE_ID`, `CMS_HOSTNAME`, `EMAIL_FROM`, `WORKERS_DEV_SUBDOMAIN`), and optionally the API's `ADMIN_TOKEN` as the secret `SF_DEMO_ADMIN_TOKEN` to seed templates. The workflow deploys the `demo` environment. Player releases need the `player-release` environment ([docs/ci.md](ci.md#player-releases)). Images use the variable `SIGNFORGE_KIOSK_URL`.
+**GitHub Actions**, if you deploy from your fork with `.github/workflows/deploy-demo.yml` ([docs/ci.md](ci.md#deploying)): [your values](#your-values) as secrets (`CLOUDFLARE_API_TOKEN`, below; `CLOUDFLARE_ACCOUNT_ID`) and repository variables (`D1_DATABASE_ID`, `CMS_HOSTNAME`, `EMAIL_FROM`, `WORKERS_DEV_SUBDOMAIN`), and optionally the API's `ADMIN_TOKEN` as the secret `SF_DEMO_ADMIN_TOKEN` to seed templates. The workflow deploys the `demo` environment. Player releases need the `player-release` environment ([docs/ci.md](ci.md#player-releases)). Images use the variable `SIGNFORGE_KIOSK_URL`.
+
+The deploy token needs only what the `deploy` job calls. Make an account API token (Manage account → API Tokens) with:
+
+| Permission | Resources | For |
+| --- | --- | --- |
+| Workers: Editor | The three Workers: `signforge-template-check`, `signforge-api-demo`, `signforge-cms-demo` | Uploading each Worker, with its bindings, Durable Objects and crons. A per-Worker role applies only to a Worker that exists, so the first deploy of a new account needs Workers Admin, or deploy once from a laptop with `wrangler login`. |
+| Zone → Workers Routes: Write | The zone of `CMS_HOSTNAME` only | The CMS's custom domain. |
+| D1: Edit | This account | The migrations on the one database. |
+| Containers: Edit | This account | Pushing template-check's image and updating its container. |
+| Queues: Edit | This account | The API's two queue consumers. |
+
+Nothing else: deploying a Worker with R2, D1 or other bindings takes no permission on those resources, so the token needs no R2 access, and no other account or zone. Give it an expiry, and if you can, restrict it to GitHub's runner addresses. Keep it in the `demo` environment's secrets, not the repository's ([docs/ci.md](ci.md#deploying)). This list follows Cloudflare's documentation and the workflow's steps; the demo's next deploy with it is what proves it.
 
 ## Your values
 
-Wrangler reads no variables inside its config, so the tracked configs hold `"${NAME}"` placeholders where a deployment's own values go, in the API's and CMS's `demo` and `prod` environments. Before a deploy, `pnpm render:wrangler <config> <output>` (`scripts/render-wrangler.ts`) writes a copy with each placeholder replaced by that environment variable, and Wrangler is given the copy with `--config`. It refuses while any is unset. `dev` has none, so local work needs no setup.
+Wrangler reads no variables inside its config, so the tracked configs hold `"${NAME}"` placeholders where a deployment's own values go, in the API's and CMS's `demo` and `prod` environments. Before a deploy, `pnpm render:wrangler <config> <output>` (`scripts/render-wrangler.ts`) writes a copy with each placeholder replaced by that environment variable, and Wrangler is given the copy with `--config`. It refuses while any is unset, except an optional one, written `"${NAME?}"`, which is left empty. `dev` has none, so local work needs no setup.
 
 `.env.example` lists the variables with what each is. Copy it to `.env` (git ignores it), fill it in, and export it in the shell you deploy from: `set -a; . ./.env; set +a`.
 
@@ -119,6 +132,7 @@ Wrangler reads no variables inside its config, so the tracked configs hold `"${N
 | `D1_DATABASE_ID` | The API's `DB` binding. |
 | `CMS_HOSTNAME` | The CMS's custom-domain route, and the API's `CMS_ORIGIN`. |
 | `EMAIL_FROM` | The API's `EMAIL_FROM`. |
+| `PAIR_DIRECTORY` | Optional. The API's `PAIR_DIRECTORY`, the default pairing server's device API base ([Screens](#screens)). |
 | `WORKERS_DEV_SUBDOMAIN` | The address templates are seeded through, `signforge-api-<env>.<it>.workers.dev`. |
 
 The rendered API config is `apps/api/wrangler.deploy.jsonc`, written beside the tracked one so its paths resolve, and gitignored. The CMS's build writes its own config, `apps/cms/dist/server/wrangler.json`, from `apps/cms/wrangler.jsonc` with the placeholder still in it, so that file is rendered in place after the build.
@@ -162,6 +176,10 @@ Later deploys repeat steps 3 to 8; migrations are applied before the API that ne
 The aim is that SignForge's own published screen images and player releases work for anyone, with the server a screen talks to set per org. That is not built yet: today the server address is baked into the image at build time, so the published images are tied to the owner's server. Until a follow-up makes the server something you set at setup ([#762](https://github.com/alexrobinett/Signforge2/issues/762)), a self-hoster builds their own images, as below.
 
 A screen opens its player at `http://127.0.0.1:8090/index.html?content=https://<host>/v1/device`, the kiosk URL. `<host>` is your CMS hostname, which forwards `/v1/device`, or the API's own address. The screen pairs with that API by code and sends its credential to that API only. Three things on a screen come from the build and are the owner's unless you replace them.
+
+**Pairing through a default pairing server** ([docs/proposals/screen-server.md](proposals/screen-server.md), being built). A screen with no server of its own will start pairing on a default pairing server, the owner's, and any SignForge server can claim its code there. With `PAIR_DIRECTORY` set to that server's device API base, such as `https://pair.example.com/v1/device`, a code your server did not give out is passed to it (`POST /v1/device/pair/handoff`). It asks your server's `DEVICE_API` to vouch for the handoff (`POST /v1/device/pair/vouch`, answered with an HMAC under your `AUTH_SECRET`), hands the code over, and the screen collects its credential from your server with a signature the default server cannot make. The default server learns which server claimed a code, and the screen's address; nothing else. Left empty, codes pair only on your server. The default pairing server leaves it empty itself, and answers handoffs from any server that vouches for them: 10 a minute per server and, past 10 failed typed codes in an hour from a server, or past a budget for every server sized by the codes open at the time, only with the token in the screen's QR code link. Each org on your server may pass on 5 codes an hour that the default server did not have. Every server answers handoffs, so a fork that builds its own images can be the default pairing server for them. The API side is built, and so is the supervisor's `GET /server`; the player and images that use them are not yet.
+
+When your `PLAYER_RELEASE_PUBLIC_KEY` is not the key in SignForge's images, your API names it to each screen it pairs (`releaseKey`), for the supervisor to trust beside the image's key once it can.
 
 **The kiosk URL.**
 - Pi image (`device/pi/image/build.sh`): `KIOSK_URL` at build time, or in CI the repository variable `SIGNFORGE_KIOSK_URL` (`.github/workflows/pi-image.yml`). Unset, it is the placeholder `https://api.example.com/v1/device`, which pairs with nothing. It is written to `~/signforge/kiosk.env` on the card.

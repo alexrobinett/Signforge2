@@ -52,6 +52,21 @@ describe('fillChanges', () => {
     expect(fillChanges(FIELDS, BEFORE, BEFORE)).toEqual([]);
   });
 
+  it('compares values as screens draw them: a value left out is its default, and empty is not left out', () => {
+    const fields: Record<string, FieldDef> = { ...FIELDS, footer: { type: 'text', label: 'Footer', default: 'Open late' } };
+    expect(fillChanges(fields, BEFORE, { ...BEFORE, footer: 'Open late' })).toEqual([]);
+    expect(fillChanges(fields, { ...BEFORE, footer: null }, BEFORE)).toEqual([]);
+    expect(fillChanges(fields, BEFORE, { ...BEFORE, footer: '' })).toEqual([
+      { field: 'footer', label: 'Footer', kind: 'value', before: 'Open late', after: '(empty)' },
+    ]);
+    const { title: _, ...untitled } = BEFORE;
+    expect(fillChanges(FIELDS, { ...BEFORE, title: '' }, untitled)).toEqual([
+      { field: 'title', label: 'Title', kind: 'value', before: '(empty)', after: '(not set)' },
+    ]);
+    const [items] = fillChanges(FIELDS, { items: [{ name: 'Latte', price: '' }] }, { items: [{ name: 'Latte' }] });
+    expect(items).toMatchObject({ changed: [{ name: 'Latte', cells: [{ column: 'price', before: '(empty)', after: '(not set)' }] }] });
+  });
+
   it('matches a row whose name differs only in case and spacing, as the same item', () => {
     const after = { ...BEFORE, items: [{ ...BEFORE.items[0], name: ' latte ' }, ...BEFORE.items.slice(1)] };
     const [items] = fillChanges(FIELDS, BEFORE, after);

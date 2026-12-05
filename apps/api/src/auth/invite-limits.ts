@@ -6,6 +6,7 @@
 import type { BetterAuthPlugin } from 'better-auth';
 import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import type { CountWindow } from '@signforge/db';
+import type { Counts } from './code-limits';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -27,9 +28,7 @@ const LIMITS: { key: (org: string, by: string, to: string) => string; window: Co
   { key: (org) => `invite-org:${org}`, window: { limit: 100, ms: DAY_MS }, message: 'This organization sent too many invitations today. Try again tomorrow.' },
 ];
 
-export type TakeCount = (key: string, window: CountWindow) => Promise<boolean>;
-
-export function inviteLimits(take: TakeCount) {
+export function inviteLimits(take: Counts['take']) {
   return {
     id: 'invite-limits',
     hooks: {

@@ -69,7 +69,7 @@ function playing(playlistId: string, d: DraftContext): number {
 }
 
 /** "Wins on N of M screens": where an entry as drafted would play, by the entry preview each screen's schedule gives. */
-function wins(entry: Row, replaces: string | null, d: DraftContext): string {
+function wins(entry: Row, replaces: ScheduleEntryView | null, d: DraftContext): string {
   const reached = d.screens.filter((s) => howItReaches(aimOf(entry), s.id, d.groups) !== undefined);
   const names = (id: string) => d.playlists.find((p) => p.id === id)?.name ?? 'a playlist';
   const defaultPlaylistId = d.playlists.find((p) => p.isDefault)?.id ?? '';
@@ -136,7 +136,7 @@ export function summarize(call: ProposedCall, d: DraftContext): DraftSummary | {
           : null;
       // The data replaces the draft's whole; a move alone writes the content it planned.
       const after = data ?? plan?.data;
-      const changes = after && fields ? fillChanges(fields, was, after) : [];
+      const changes = after && fields ? fillChanges(fields, was, after, from?.manifest.fields) : [];
       // The fields the version moved to has not, `list.item` too: their values go.
       const dropped = plan?.dropped ?? [];
       const droppedValue = (f: string) => {
@@ -225,7 +225,7 @@ export function summarize(call: ProposedCall, d: DraftContext): DraftSummary | {
         ...line('When', whenOf(before), whenOf(merged)),
         ...line('Priority', before.priority, merged.priority),
       ];
-      return { title: `Schedule entry ${name(before.playlistId)}`, lines, reach: wins(merged, str(before.id), d) };
+      return { title: `Schedule entry ${name(before.playlistId)}`, lines, reach: wins(merged, d.entries.find((e) => e.id === before.id) ?? null, d) };
     }
     case 'update_screen':
       return { title: `Screen ${str(before.name)}`, lines: line('Name', before.name, input.name), reach: 'This screen' };

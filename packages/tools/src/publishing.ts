@@ -257,13 +257,13 @@ const toPlaylist = (p: PublishedPlaylist): Playlist => ({
   items: p.items.map((spot) => ({ spot })),
 });
 
-/** A row as the Screen schedule takes it: sorted by when it was published. */
+/** A row as the Screen schedule takes it: sorted by when it was added, which an edit or a publish never moves (#811). */
 function toEntry(e: ScheduleEntryRow): TargetedEntry {
   const days = json<number[] | null>(e.daysJson, null);
   const targetId = targetIdOf(e);
   return {
     id: e.id,
-    order: e.publishedAt ?? 0,
+    order: e.createdAt,
     playlist: e.playlistId,
     priority: e.priority,
     target: e.target,

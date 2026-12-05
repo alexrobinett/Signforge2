@@ -4,6 +4,7 @@
  * tools' answers, so a step ticks itself off once the data says it is done.
  */
 import { isRetired } from './screen-status';
+import { compareNames } from './targets';
 import type { PlaylistView } from './playlists';
 import type { ScheduleEntryView } from './schedule';
 import type { ScreenView } from './screen-types';
@@ -94,10 +95,12 @@ export interface Playing {
 }
 
 /**
- * What the screens are playing now, one row per first spot, the most screens first. Only screens
- * that have taken their publish count: what they report applying is the manifest `showing` is
- * worked out from. A screen still fetching it, or behind and unreachable (Needs you), is left
- * out, as are asleep and retired screens, which play nothing.
+ * What the screens are playing now, one row per first spot and the playlist each screen's schedule plays it from, so a
+ * spot two playlists show has a row for each, whatever order the screens come in (README); the most screens first, then
+ * by spot and playlist in the one name order.
+ * Only screens that have taken their publish count: what they report applying is the manifest `showing` is worked out
+ * from. A screen still fetching it, or behind and unreachable (Needs you), is left out, as are asleep and retired
+ * screens, which play nothing.
  */
 export function playingNow(screens: readonly (Screen & Pick<ScreenView, 'showing'>)[]): Playing[] {
   const bySpot = new Map<string, Playing>();
@@ -105,9 +108,17 @@ export function playingNow(screens: readonly (Screen & Pick<ScreenView, 'showing
     const spot = s.showing?.spot;
     // Asleep by its state too: `showing` can lag it while the screens are read again (#397).
     if (!spot || s.showing?.asleep || s.state.kind === 'asleep' || isRetired(s) || !tookPublish(s) || s.state.kind === 'needs_you') continue;
-    const row = bySpot.get(spot.id);
+    const playlist = s.showing?.playlist ?? null;
+    const key = `${spot.id} ${playlist?.id ?? ''}`;
+    const row = bySpot.get(key);
     if (row) row.screens += 1;
-    else bySpot.set(spot.id, { spot, playlist: s.showing?.playlist?.name ?? null, screens: 1 });
+    else bySpot.set(key, { spot, playlist: playlist?.name ?? null, screens: 1 });
   }
-  return [...bySpot.values()].toSorted((a, b) => b.screens - a.screens || a.spot.name.localeCompare(b.spot.name));
+  return [...bySpot.values()].toSorted(
+    (a, b) =>
+      b.screens - a.screens ||
+      compareNames(a.spot.name, b.spot.name) ||
+      compareNames(a.playlist ?? '', b.playlist ?? '') ||
+      (a.spot.id < b.spot.id ? -1 : a.spot.id > b.spot.id ? 1 : 0),
+  );
 }

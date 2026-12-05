@@ -24,7 +24,7 @@ import {
 } from '@signforge/contract';
 import type { CompileInput } from '@signforge/compiler';
 import { z } from 'zod';
-import { displayHours, draftOutput, orientation, screenPlace, selector, version } from './fields';
+import { displayHours, draftOutput, orientation, screenPlace, storedSelector, version } from './fields';
 import { NEEDS_YOU_REASONS, STATE_KINDS } from './screen-state';
 
 /** What a caller's grant allows. Sessions get every scope their role allows; an agent's OAuth grant names its own (Milestone 4). */
@@ -136,7 +136,7 @@ const groupOutput = z.object({
   id: z.string(),
   name: z.string(),
   screenIds: z.array(z.string()).describe("Its screens, by id: a rule group's are those its selector matches now"),
-  selector: selector.nullable().describe("A smart group's rule; null for a group of listed screens"),
+  selector: storedSelector.nullable().describe("A smart group's rule; null for a group of listed screens"),
   version: version.describe('Moves on when its name, rule or screens change; pass it as ifVersion'),
   createdAt: z.number(),
   updatedAt: z.number(),
@@ -425,6 +425,18 @@ export const versionOutput = z.object({
   updatedAt: z.number(),
 });
 export type TemplateVersionView = z.infer<typeof versionOutput>;
+
+export const TEMPLATE_SUBMISSION_STATUSES = ['building', 'refused', 'registered'] as const;
+const submissionOutput = z.object({
+  id: z.string(),
+  status: z.enum(TEMPLATE_SUBMISSION_STATUSES),
+  problems: z.array(z.string()).describe('Why it was refused'),
+  templateVersionId: z.string().nullable().describe('The draft version it registered'),
+  cost: z.object({ startMs: z.number(), buildMs: z.number(), checkMs: z.number().nullable() }).nullable().describe('ms: container start, build, check'),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+export type TemplateSubmissionView = z.infer<typeof submissionOutput>;
 
 const templateOutput = z.object({
   id: z.string(),
@@ -1108,6 +1120,8 @@ export const outputs = {
   register_template_version: z.object({ template: templateOutput, version: versionOutput, changed: z.boolean() }),
   create_template_upload: z.object({ uploads: uploadTargets.describe('One per file the org does not already hold') }),
   set_template_version_status: z.object({ version: versionOutput, changed: z.boolean() }),
+  submit_template_source: z.object({ submission: submissionOutput }),
+  get_template_submission: z.object({ submission: submissionOutput }),
   list_assets: z.object({ assets: z.array(assetOutput.extend({ usageCount: z.number().describe('How many spots use it') })), next: nextOutput }),
   get_asset: z.object({ asset: assetOutput, spotIds: z.array(z.string()) }),
   start_upload: z.object({

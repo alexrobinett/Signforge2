@@ -14,6 +14,7 @@ export const fakeServices: Pick<Required<ToolServices>, ServiceName> = {
   tables: { read: async () => ({ columns: [], rows: [] }) },
   // A test that registers an org template passes a check that answers.
   templateCheck: () => Promise.reject(new Error('this test has no runtime check')),
+  templateBuilds: () => Promise.resolve(),
   connectors,
   aiProviders: { seal: async (_key, apiKey) => `sealed:${apiKey}`, test: async () => ({ ok: true, models: ['model-a'] }) },
   rateLimit: async () => true,

@@ -2,7 +2,11 @@ import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
 import { buildTemplate } from '@signforge/template-build';
 // The fonts entry, not the index: Node loads this config, and the compiler's index uses extensionless imports.
 import { FONTS, fontFilePath } from '@signforge/compiler/fonts';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { buildSource } from '@signforge/template-check/build';
+import { writeToolchain } from '@signforge/template-check/toolchain';
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { defineConfig } from 'vitest/config';
 import { experimental_readRawConfig, unstable_readConfig } from 'wrangler';
 
@@ -24,8 +28,13 @@ async function templateBuilds() {
   return JSON.stringify(builds);
 }
 
-// TEMPLATE_CHECK: the check Worker (apps/template-check), replaced here by a stand-in in Node that
-// passes every template except one whose bundle holds `sf-runtime-fail` (refused with a request) or
+// The toolchain the check container builds submitted source against, written once for the stand-in's builds.
+const toolchain = join(mkdtempSync(join(tmpdir(), 'sf-api-toolchain-')), 'node_modules');
+writeToolchain(toolchain);
+
+// TEMPLATE_CHECK: the check Worker (apps/template-check), replaced here by a stand-in in Node. Its builds
+// (`/build/org/<id>`) are the container's own build, run here; one whose main.ts holds `sf-build-down` is a 503. Its checks
+// pass every template except one whose bundle holds `sf-runtime-fail` (refused with a request) or
 // `sf-runtime-garbage` (answered with a report the contract refuses), `sf-runtime-down` (a 503,
 // as when its container cannot start or is over its limit), `sf-runtime-not-json` (a 200 whose body
 // is not JSON) or `sf-runtime-cut` (a 200 whose body breaks off). Its runner image names the
@@ -33,6 +42,12 @@ async function templateBuilds() {
 // tests are apps/template-check's.
 async function templateCheck(request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
+  if (path.startsWith('/build/')) {
+    const { files }: { files: Record<string, string> } = await request.json();
+    if (files['main.ts']?.includes('sf-build-down')) return Response.json({ error: 'the check container did not start' }, { status: 503 });
+    const { problems, built } = await buildSource(files, toolchain);
+    return Response.json({ ok: !problems.length, problems, built, cost: { startMs: 0, buildMs: 40 } });
+  }
   const { manifest, html }: { manifest: { orientations: ('landscape' | 'portrait')[] }; html: string } = await request.json();
   if (html.includes('sf-runtime-garbage')) return Response.json({ ok: 'yes' });
   if (html.includes('sf-runtime-down')) return Response.json({ error: 'the check container did not start' }, { status: 503 });
@@ -108,6 +123,9 @@ export const workers = (extra: Record<string, string> = {}) =>
         ...extra,
       },
       serviceBindings: { TEMPLATE_CHECK: templateCheck },
+      // DIRECTORY_DB: a second server's database, for the pairing handoff's tests (test/pair-handoff.test.ts), which run
+      // the app twice, as the default pairing server and as a server claiming its codes.
+      d1Databases: { DIRECTORY_DB: 'directory-db' },
     },
   }));
 

@@ -21,21 +21,21 @@ describe('codeFor', () => {
 
   it('resolves when the code is written, with the clock stopped', async () => {
     const code = codeFor('a@example.com', log);
-    appendFileSync(log, line('b@example.com', '111111'));
-    appendFileSync(log, line('a@example.com', '222222'));
-    await expect(code).resolves.toBe('222222');
+    appendFileSync(log, line('b@example.com', '11111111'));
+    appendFileSync(log, line('a@example.com', '22222222'));
+    await expect(code).resolves.toBe('22222222');
   });
 
   it('gives a second sign-in the code written after the first was read', async () => {
-    appendFileSync(log, line('c@example.com', '333333'));
-    await expect(codeFor('c@example.com', log)).resolves.toBe('333333');
+    appendFileSync(log, line('c@example.com', '33333333'));
+    await expect(codeFor('c@example.com', log)).resolves.toBe('33333333');
     let second: string | undefined;
     const next = codeFor('c@example.com', log).then((c) => (second = c));
     appendFileSync(log, 'unrelated\n');
     await new Promise((r) => setImmediate(r));
     expect(second).toBeUndefined();
-    appendFileSync(log, line('c@example.com', '444444'));
+    appendFileSync(log, line('c@example.com', '44444444'));
     await next;
-    expect(second).toBe('444444');
+    expect(second).toBe('44444444');
   });
 });

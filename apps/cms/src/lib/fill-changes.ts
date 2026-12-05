@@ -13,8 +13,14 @@ import type { SpotView, TemplateVersionView } from './spots';
 
 type Row = Record<string, unknown>;
 
-/** A value as the review writes it. */
-const shown = (v: unknown) => (v === undefined || v === null || v === '' ? '(empty)' : typeof v === 'string' ? v : JSON.stringify(v));
+/**
+ * A value as the review writes it. One with nothing to stand in for it is not set: a screen leaves the template's own
+ * words there, not an empty one (template-sdk's `bind` writes `''`, never a value it was not given).
+ */
+const shown = (v: unknown) => (v === undefined ? '(not set)' : v === null || v === '' ? '(empty)' : typeof v === 'string' ? v : JSON.stringify(v));
+
+/** A value or cell as screens get it: its own, else its default, as the compiler fills it (`withDefaults`). */
+const drawn = (v: unknown, def: object | undefined) => v ?? (def && 'default' in def ? def.default : undefined);
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -40,20 +46,29 @@ export type FieldChange =
       reordered: boolean;
     };
 
-export function fillChanges(fields: Record<string, FieldDef>, before: Record<string, unknown>, after: Record<string, unknown>): FieldChange[] {
+/**
+ * `drawnWith`: the fields `before` was drawn with, when a Version move changes them; a field it lacks was drawn by
+ * no screen.
+ */
+export function fillChanges(
+  fields: Record<string, FieldDef>,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+  drawnWith: Record<string, FieldDef> = fields,
+): FieldChange[] {
   return Object.entries(fields).flatMap(([field, def]): FieldChange[] => {
-    if (same(before[field], after[field])) return [];
-    if (def.type !== 'list') return [{ field, label: def.label, kind: 'value', before: shown(before[field]), after: shown(after[field]) }];
-    const was = rowsOf(before[field]);
-    const now = rowsOf(after[field]);
+    // Compared as screens get them: `''` is drawn empty, while a value left out (or null) is drawn as its default.
+    const from = drawn(before[field], drawnWith[field]);
+    const to = drawn(after[field], def);
+    if (same(from, to)) return [];
+    if (def.type !== 'list') return [{ field, label: def.label, kind: 'value', before: shown(from), after: shown(to) }];
+    const was = rowsOf(from);
+    const now = rowsOf(to);
     const { pairs, added, removed } = matchRows(def.item, was, now);
     const column = keyColumn(def.item);
     // A cell a row lacks is its property's default, as a screen draws it: a row saved before the template gained a
     // property (Menu board's sold-out flag, #89) does not change when an update writes the default.
-    const cell = (r: Row, k: string) => {
-      const d = def.item[k];
-      return r[k] ?? (d && 'default' in d ? d.default : undefined);
-    };
+    const cell = (r: Row, k: string) => drawn(r[k], def.item[k]);
     const changed = pairs.flatMap(([i, j]) => {
       const a = was[i] ?? {};
       const b = now[j] ?? {};

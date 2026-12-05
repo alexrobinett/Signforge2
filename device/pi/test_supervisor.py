@@ -506,7 +506,8 @@ class Alive(unittest.TestCase):
 
     def setUp(self):
         self.server = supervisor.ThreadingHTTPServer(("127.0.0.1", 0), supervisor.Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        # shutdown() waits out serve_forever's poll, half a second by default.
+        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(self.server.shutdown)
         self.addCleanup(self.server.server_close)
         p = mock.patch.object(supervisor.watchdog, "state", supervisor.Idle())
@@ -605,6 +606,130 @@ class Alive(unittest.TestCase):
             self.assertEqual(self.alive(json.dumps({"version": "0.1.0+abc", "release": 42})), (200, {}))
 
 
+class Server(unittest.TestCase):
+    """GET /server and POST /credential through the supervisor's own server, on a free port, with the credential file, the
+    setup files and the image's default of their own (docs/proposals/screen-server.md)."""
+
+    PLAYER = "http://127.0.0.1:8090"
+    CREDENTIAL = "sfd_scr_1." + "a" * 43
+    KEY = "MCowBQYDK2VwAyEA" + "b" * 43 + "="
+    PAIRED = "https://paired.example/v1/device"
+    SETUP = "https://setup.example/v1/device"
+    DEFAULT = "https://pair.example/v1/device"
+
+    def setUp(self):
+        self.server = supervisor.ThreadingHTTPServer(("127.0.0.1", 0), supervisor.Handler)
+        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
+        self.addCleanup(self.server.shutdown)
+        self.addCleanup(self.server.server_close)
+        d = tempfile.mkdtemp()
+        self.credential = os.path.join(d, "device.credential")
+        self.setup_os, self.setup_pi = os.path.join(d, "server"), os.path.join(d, "signforge-server.txt")
+        for p in (
+            mock.patch.object(supervisor, "CREDENTIAL_FILE", self.credential),
+            mock.patch.object(supervisor, "SETUP_FILES", (self.setup_os, self.setup_pi)),
+            mock.patch.object(supervisor, "DEFAULT_SERVER", self.DEFAULT),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+        self.log = io.StringIO()
+        redirect = contextlib.redirect_stdout(self.log)
+        redirect.__enter__()
+        self.addCleanup(redirect.__exit__, None, None, None)
+
+    def request(self, method, path, body=None, headers=None):
+        import http.client
+
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        conn.request(method, path, body=body, headers={"Host": f"127.0.0.1:{supervisor.PORT}", **(headers or {})})
+        res = conn.getresponse()
+        return res.status, json.loads(res.read())
+
+    def get_server(self, **headers):
+        return self.request("GET", "/server", headers={"Origin": self.PLAYER, **headers})
+
+    def post_credential(self, body):
+        return self.request("POST", "/credential", json.dumps(body), {"x-sf-token": supervisor.TOKEN})
+
+    def write(self, path, text):
+        with open(path, "w") as f:
+            f.write(text)
+
+    def test_with_nothing_set_it_is_the_image_s_default(self):
+        self.assertEqual(self.get_server(), (200, {"api": self.DEFAULT, "source": "default"}))
+
+    def test_with_no_default_either_there_is_none(self):
+        with mock.patch.object(supervisor, "DEFAULT_SERVER", None):
+            self.assertEqual(self.get_server(), (404, {"error": "no server"}))
+
+    def test_a_setup_file_outranks_the_default(self):
+        # The FAT partition's file may come from any editor: a line ending of its own, or none.
+        self.write(self.setup_pi, self.SETUP + "\r\n")
+        self.assertEqual(self.get_server(), (200, {"api": self.SETUP, "source": "setup"}))
+        self.write(self.setup_os, "https://os.example/v1/device")
+        self.assertEqual(self.get_server(), (200, {"api": "https://os.example/v1/device", "source": "setup"}))
+
+    def test_a_setup_file_that_is_not_a_device_api_is_passed_over_and_logged(self):
+        for text in ("http://public.example/v1/device", "https://setup.example/v1/device?x=1", "setup.example", self.SETUP + "\n" + self.SETUP):
+            self.write(self.setup_os, text)
+            self.assertEqual(self.get_server(), (200, {"api": self.DEFAULT, "source": "default"}), text)
+        self.assertIn(f"{self.setup_os} is not a device API base", self.log.getvalue())
+
+    def test_a_setup_file_that_is_not_utf_8_is_passed_over(self):
+        with open(self.setup_pi, "wb") as f:
+            f.write(b"https://setup.example/v1/device\xff\xfe")
+        self.assertEqual(self.get_server(), (200, {"api": self.DEFAULT, "source": "default"}))
+
+    def test_a_setup_file_with_a_byte_order_mark_is_read(self):
+        with open(self.setup_pi, "wb") as f:
+            f.write(b"\xef\xbb\xbf" + self.SETUP.encode() + b"\r\n")
+        self.assertEqual(self.get_server(), (200, {"api": self.SETUP, "source": "setup"}))
+
+    def test_the_paired_credential_outranks_a_setup_file(self):
+        self.write(self.setup_os, self.SETUP)
+        self.assertEqual(self.post_credential({"credential": self.CREDENTIAL, "api": self.PAIRED}), (200, {}))
+        self.assertEqual(self.get_server(), (200, {"api": self.PAIRED, "source": "credential"}))
+        # Revoked: back to the setup server, for a new code.
+        self.assertEqual(self.request("DELETE", "/credential", headers={"x-sf-token": supervisor.TOKEN}), (200, {}))
+        self.assertEqual(self.get_server(), (200, {"api": self.SETUP, "source": "setup"}))
+
+    def test_a_credential_installed_by_hand_with_no_api_names_no_server(self):
+        self.write(self.credential, self.CREDENTIAL + "\n")
+        self.write(self.setup_os, self.SETUP)
+        self.assertEqual(self.get_server(), (200, {"api": self.SETUP, "source": "setup"}))
+
+    def test_answers_only_the_player_s_origin_on_this_host(self):
+        for headers in ({"Origin": "null"}, {"Origin": "https://evil.example"}, {"Host": "evil.example"}, {"Host": f"127.0.0.1:{supervisor.PORT}.evil.example"}):
+            self.assertEqual(self.get_server(**headers), (403, {"error": "forbidden"}), headers)
+        self.assertEqual(self.request("GET", "/server"), (403, {"error": "forbidden"}))
+        status, _ = self.get_server()
+        self.assertEqual(status, 200)
+
+    def test_keeps_a_release_key_from_an_https_api_with_its_credential(self):
+        self.assertEqual(self.post_credential({"credential": self.CREDENTIAL, "api": self.PAIRED, "releaseKey": self.KEY}), (200, {}))
+        self.assertEqual(supervisor.load_credential(), (self.CREDENTIAL, self.PAIRED, self.KEY))
+        self.assertEqual(os.stat(self.credential).st_mode & 0o777, 0o600)
+        # Another pairing, with the image's key: the old server's key goes with its credential.
+        self.assertEqual(self.post_credential({"credential": self.CREDENTIAL, "api": self.SETUP}), (200, {}))
+        self.assertEqual(supervisor.load_credential(), (self.CREDENTIAL, self.SETUP, None))
+
+    def test_refuses_a_release_key_from_an_http_api_as_the_contract_does(self):
+        dev = "http://localhost:8787/v1/device"
+        self.assertEqual(
+            self.post_credential({"credential": self.CREDENTIAL, "api": dev, "releaseKey": self.KEY}), (400, {"error": "releaseKey needs an https api"})
+        )
+        self.assertFalse(os.path.exists(self.credential))
+        # Without one, the development API's credential is stored; nor is a key written there by hand taken.
+        self.assertEqual(self.post_credential({"credential": self.CREDENTIAL, "api": dev}), (200, {}))
+        self.write(self.credential, f"{self.CREDENTIAL}\n{dev}\n{self.KEY}\n")
+        self.assertEqual(supervisor.load_credential(), (self.CREDENTIAL, dev, None))
+
+    def test_refuses_a_release_key_that_is_not_one_and_stores_nothing(self):
+        for key in ("MCowBQYDK2VwAyEA", self.KEY[:-1], 42, "", None):
+            self.assertEqual(self.post_credential({"credential": self.CREDENTIAL, "api": self.PAIRED, "releaseKey": key})[0], 400, key)
+        self.assertFalse(os.path.exists(self.credential))
+
+
 class Updates(unittest.TestCase):
     """What the supervisor gives the update channel (#628): the API with no redirects, a start that cannot fail, the
     watchdog disarmed across an update's restart, and a gate check that waits for no download."""
@@ -624,7 +749,7 @@ class Updates(unittest.TestCase):
                 pass
 
         other = ThreadingHTTPServer(("127.0.0.1", 0), Other)
-        threading.Thread(target=other.serve_forever, daemon=True).start()
+        threading.Thread(target=other.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(other.shutdown)
 
         class Api(BaseHTTPRequestHandler):
@@ -637,7 +762,7 @@ class Updates(unittest.TestCase):
                 pass
 
         api = ThreadingHTTPServer(("127.0.0.1", 0), Api)
-        threading.Thread(target=api.serve_forever, daemon=True).start()
+        threading.Thread(target=api.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(api.shutdown)
         held = ("sfd_secret", f"http://127.0.0.1:{api.server_port}/v1/device")
         with mock.patch.object(supervisor, "load_credential", return_value=held):
@@ -659,7 +784,7 @@ class Updates(unittest.TestCase):
                 pass
 
         api = ThreadingHTTPServer(("127.0.0.1", 0), Api)
-        threading.Thread(target=api.serve_forever, daemon=True).start()
+        threading.Thread(target=api.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(api.shutdown)
         held = ("sfd_secret", f"http://127.0.0.1:{api.server_port}/v1/device")
         with mock.patch.object(supervisor, "load_credential", return_value=held):

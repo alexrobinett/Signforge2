@@ -15,6 +15,7 @@ StandardInput=tty-fail
 UtmpIdentifier=tty1
 UtmpMode=user
 Environment=XDG_SESSION_TYPE=wayland
-ExecStart=/usr/bin/cage -s -- /usr/bin/chromium --kiosk --ozone-platform=wayland --no-first-run --noerrdialogs --disable-infobars --password-store=basic --disable-session-crashed-bubble http://127.0.0.1:8092/
+# No -s on cage, as the kiosk's.
+ExecStart=/usr/bin/cage -- /usr/bin/chromium --kiosk --ozone-platform=wayland --no-first-run --noerrdialogs --disable-infobars --password-store=basic --disable-session-crashed-bubble http://127.0.0.1:8092/
 Restart=always
 RestartSec=3

@@ -1,8 +1,8 @@
 /**
  * Counts by key in D1, for limits that must hold across Worker isolates and Cloudflare locations, which a rate limit
  * binding's per-location count does not. Each key's window starts at its first count and lasts `ms`; once it ends the
- * next count starts a new one. Keyed by what is limited, never by an org: a named exception to org isolation, as
- * ./images-usage.ts is.
+ * next count starts a new one. Keyed by what is limited, such as a claiming server's failed handoffs or one org's
+ * forwarded misses, and owned by no org: a named exception to org isolation, as ./images-usage.ts is.
  */
 import { lt, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
@@ -18,17 +18,30 @@ export interface CountWindow {
 
 /**
  * Counts one against `key` at `now` if its window has room, in one statement, so callers racing in any isolate cannot
- * take more than `limit` between them. Whether it was counted; a refused take counts nothing.
+ * take more than `limit` between them. When the window it was counted in ends, for `giveBackCount`; undefined when
+ * refused, which counts nothing.
  */
-export async function takeCount(d1: D1Database, key: string, { limit, ms }: CountWindow, now: number): Promise<boolean> {
+export async function takeCount(d1: D1Database, key: string, { limit, ms }: CountWindow, now: number): Promise<number | undefined> {
   // SQLite's SET reads the row as it was, so `count`'s CASE sees the old `resets_at`.
-  const rows = await drizzle(d1).all<{ count: number }>(sql`INSERT INTO ${lc} (key, count, resets_at) VALUES (${key}, 1, ${now + ms})
+  const rows = await drizzle(d1).all<{ resetsAt: number }>(sql`INSERT INTO ${lc} (key, count, resets_at) VALUES (${key}, 1, ${now + ms})
     ON CONFLICT (key) DO UPDATE SET
       count = CASE WHEN resets_at <= ${now} THEN 1 ELSE count + 1 END,
       resets_at = CASE WHEN resets_at <= ${now} THEN ${now + ms} ELSE resets_at END
     WHERE resets_at <= ${now} OR count < ${limit}
-    RETURNING count`);
-  return rows.length > 0;
+    RETURNING resets_at AS resetsAt`);
+  return rows[0]?.resetsAt;
+}
+
+/**
+ * Gives back one count taken against `key` in the window ending `resetsAt`, so a caller can take before an outcome is
+ * known and return the count once it is one that should not count. Only to that window: a count taken just before a
+ * window ended never frees room in the next.
+ */
+export async function giveBackCount(d1: D1Database, key: string, resetsAt: number): Promise<void> {
+  await drizzle(d1)
+    .update(lc)
+    .set({ count: sql`${lc.count} - 1` })
+    .where(sql`${lc.key} = ${key} AND ${lc.resetsAt} = ${resetsAt} AND ${lc.count} > 0`);
 }
 
 /** Whether `key`'s window at `now` already holds `limit` counts. */

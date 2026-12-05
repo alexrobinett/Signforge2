@@ -1,0 +1,7 @@
+// The API's compatibility date and flags (apps/api/wrangler.jsonc), plus webcrypto_modern_algorithms, which ML-DSA needs.
+{
+  "name": "pq-signing-spike",
+  "main": "index.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "webcrypto_modern_algorithms"]
+}

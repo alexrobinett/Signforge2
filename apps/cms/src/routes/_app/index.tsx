@@ -211,7 +211,7 @@ function PlayingNow({ rows, anyScreen }: { rows: Playing[]; anyScreen: boolean }
       {rows.length ? (
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {rows.map((r) => (
-            <li key={r.spot.id}>
+            <li key={`${r.spot.id} ${r.playlist ?? ''}`}>
               <Link
                 to="/spots/$spotId"
                 params={{ spotId: r.spot.id }}

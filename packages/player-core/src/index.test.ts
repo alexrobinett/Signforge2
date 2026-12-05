@@ -171,6 +171,14 @@ describe('schedule', () => {
       m.playlists.takeover!.items = [{ spot: 'x' }, { spot: 'x' }];
       expect(resolvePlaylist(m, early, trust).id).toBe('takeover');
     });
+
+    // Owner decision (2026-12-03): the local time is unknown, so an alert's own window cannot hold it back.
+    it('plays one within its bounds whatever its local window, days and dates say', () => {
+      const m = alertManifest('12:00', '12:30');
+      m.schedule[0] = { ...m.schedule[0]!, from: '03:00', to: '04:00', days: [6], endDate: '2000-01-01' };
+      expect(resolvePlaylist(m, early, screen('12:10').clock.trust()).id).toBe('takeover');
+      expect(resolvePlaylist(m, at('12:10')).id).toBe('all');
+    });
   });
 
   it('handles a window that crosses midnight and belongs to the day it started', () => {
@@ -211,17 +219,17 @@ describe('takeovers (M3-19)', () => {
     expect(activeTakeover(m, at('12:00'), untrusted)).toBeUndefined();
   });
 
-  it('of two takeovers on one target, the newer wins: the later start, then the later published, never the id', () => {
+  it('of two takeovers on one target, the newer wins: the later start, then the one added later, never the id', () => {
     // A correction to a running takeover, started later and ending sooner: it wins until it ends, then the first is back.
     const correction = { ...second, id: 't0', startsAt: '2026-11-16T17:10:00Z', endsAt: '2026-11-16T17:20:00Z' };
     const m = manifest({ schedule: [first, correction, ...manifest().schedule] });
     expect(activeTakeover(m, at('12:15'))).toBe('t0');
     expect(activeTakeover(m, at('12:25'))).toBe('t1');
-    // The same start: the one published later, later in the list, whatever the ids.
+    // The same start: the one added later, later in the list, whatever the ids.
     const same = { ...correction, startsAt: first.startsAt };
     expect(activeTakeover(manifest({ schedule: [first, same] }), at('12:15'))).toBe('t0');
     expect(activeTakeover(manifest({ schedule: [same, first] }), at('12:15'))).toBe('t1');
-    // Entries without bounds tie the same way: the later published plays.
+    // Entries without bounds tie the same way: the one added later plays.
     const a = { id: 'b', playlist: 'takeover', priority: 5, target: 'org' as const };
     const b = { id: 'a', playlist: 'breakfast', priority: 5, target: 'org' as const };
     expect(resolvePlaylist(manifest({ schedule: [a, b] }), at('12:15')).id).toBe('breakfast');
@@ -240,7 +248,7 @@ describe('takeovers (M3-19)', () => {
 });
 
 describe('display hours', () => {
-  const ny = (iso: string) => localTime(new Date(iso), 'America/New_York');
+  const ny = (iso: string) => ['America/New_York', new Date(iso)] as const;
   const hours = {
     weekly: [
       { days: [1, 2, 3, 4, 5], from: '07:00', to: '19:00' },
@@ -253,36 +261,36 @@ describe('display hours', () => {
   };
 
   it('is always on with no hours set', () => {
-    expect(displayOn(undefined, ny('2026-11-16T03:00:00-05:00'))).toBe(true);
+    expect(displayOn(undefined, ...ny('2026-11-16T03:00:00-05:00'))).toBe(true);
   });
 
   it('follows the weekly hours, including the edges', () => {
-    expect(displayOn(hours, ny('2026-11-16T06:59:00-05:00'))).toBe(false);
-    expect(displayOn(hours, ny('2026-11-16T07:00:00-05:00'))).toBe(true);
-    expect(displayOn(hours, ny('2026-11-16T19:00:00-05:00'))).toBe(false);
-    expect(displayOn(hours, ny('2026-11-15T12:00:00-05:00'))).toBe(false); // Sunday
+    expect(displayOn(hours, ...ny('2026-11-16T06:59:00-05:00'))).toBe(false);
+    expect(displayOn(hours, ...ny('2026-11-16T07:00:00-05:00'))).toBe(true);
+    expect(displayOn(hours, ...ny('2026-11-16T19:00:00-05:00'))).toBe(false);
+    expect(displayOn(hours, ...ny('2026-11-15T12:00:00-05:00'))).toBe(false); // Sunday
   });
 
   it('keeps an overnight window on into the next morning', () => {
-    expect(displayOn(hours, ny('2026-11-21T01:30:00-05:00'))).toBe(true); // Friday night into Saturday
-    expect(displayOn(hours, ny('2026-11-21T02:00:00-05:00'))).toBe(false);
+    expect(displayOn(hours, ...ny('2026-11-21T01:30:00-05:00'))).toBe(true); // Friday night into Saturday
+    expect(displayOn(hours, ...ny('2026-11-21T02:00:00-05:00'))).toBe(false);
   });
 
   it('lets a dated exception replace the week', () => {
-    expect(displayOn(hours, ny('2026-11-26T12:00:00-05:00'))).toBe(false); // closed all day
-    expect(displayOn(hours, ny('2026-11-27T09:00:00-05:00'))).toBe(false); // short day
-    expect(displayOn(hours, ny('2026-11-27T13:59:00-05:00'))).toBe(true);
-    expect(displayOn(hours, ny('2026-11-27T14:00:00-05:00'))).toBe(false);
+    expect(displayOn(hours, ...ny('2026-11-26T12:00:00-05:00'))).toBe(false); // closed all day
+    expect(displayOn(hours, ...ny('2026-11-27T09:00:00-05:00'))).toBe(false); // short day
+    expect(displayOn(hours, ...ny('2026-11-27T13:59:00-05:00'))).toBe(true);
+    expect(displayOn(hours, ...ny('2026-11-27T14:00:00-05:00'))).toBe(false);
   });
 
   it('lets an exception close the morning tail of the night before', () => {
     const fri = { weekly: [{ days: [5], from: '18:00', to: '02:00' }], exceptions: [{ date: '2026-11-20', on: [] }] };
-    expect(displayOn(fri, ny('2026-11-21T01:00:00-05:00'))).toBe(false); // Friday closed, so no Saturday-morning tail
-    expect(displayOn({ weekly: fri.weekly }, ny('2026-11-21T01:00:00-05:00'))).toBe(true);
+    expect(displayOn(fri, ...ny('2026-11-21T01:00:00-05:00'))).toBe(false); // Friday closed, so no Saturday-morning tail
+    expect(displayOn({ weekly: fri.weekly }, ...ny('2026-11-21T01:00:00-05:00'))).toBe(true);
   });
 
   it('accepts 24:00 as the end of the day', () => {
-    expect(displayOn({ weekly: [{ days: [1], from: '20:00', to: '24:00' }] }, ny('2026-11-16T23:59:00-05:00'))).toBe(true);
+    expect(displayOn({ weekly: [{ days: [1], from: '20:00', to: '24:00' }] }, ...ny('2026-11-16T23:59:00-05:00'))).toBe(true);
   });
 });
 
@@ -297,7 +305,51 @@ describe('Sequencer', () => {
     const s = new Sequencer(manifest());
     expect(s.next(at('05:59'))?.spot.id).toBe('a');
     expect(s.next(at('06:00'))?.spot.id).toBe('c');
-    expect(s.next(at('10:00'))?.spot.id).toBe('a');
+    // Back to `all`: on after the `a` it last played there.
+    expect(s.next(at('10:00'))?.spot.id).toBe('b');
+  });
+
+  it('keeps its place by spot when a new manifest reorders or shortens the playlist', () => {
+    const four = manifest({
+      spots: { ...manifest().spots, d: spot('d') },
+      playlists: { ...manifest().playlists, all: { ...manifest().playlists.all!, items: ['a', 'b', 'c', 'd'].map((id) => ({ spot: id })) } },
+    });
+    const s = new Sequencer(four);
+    expect([1, 2, 3].map(() => s.next(at('12:00'))?.spot.id)).toEqual(['a', 'b', 'c']);
+    // `c` is gone: from the top.
+    s.setManifest(manifest());
+    expect(s.next(at('12:00'))?.spot.id).toBe('a');
+    // Reordered: on after `a`, wherever it now is.
+    s.setManifest({ ...four, playlists: { ...four.playlists, all: { ...four.playlists.all!, items: ['c', 'd', 'a', 'b'].map((id) => ({ spot: id })) } } });
+    expect(s.next(at('12:00'))?.spot.id).toBe('b');
+  });
+
+  it('gives nothing while no spot of the playlist is playable, then resumes after the spot that last played', () => {
+    const s = new Sequencer(manifest());
+    expect(s.next(at('12:00'))?.spot.id).toBe('a');
+    s.setManifest(manifest({ spots: {} }));
+    expect(s.next(at('12:00'))).toBeUndefined();
+    s.setManifest(manifest());
+    expect(s.next(at('12:00'))?.spot.id).toBe('b');
+  });
+
+  it('forgets the place of a playlist a new manifest lacks, so it starts from the top when it comes back', () => {
+    const s = new Sequencer(manifest());
+    expect(s.next(at('12:00'))?.spot.id).toBe('a');
+    const { all, ...rest } = manifest().playlists;
+    s.setManifest(manifest({ playlists: { ...rest, other: { ...all!, id: 'other' } }, defaultPlaylist: 'other' }));
+    s.setManifest(manifest());
+    expect(s.next(at('12:00'))?.spot.id).toBe('a');
+  });
+
+  it('does nothing on `again` before any step, and repeats one place when called twice', () => {
+    const s = new Sequencer(manifest());
+    s.again();
+    expect(s.next(at('12:00'))?.spot.id).toBe('a');
+    s.again();
+    s.again();
+    expect(s.next(at('12:00'))?.spot.id).toBe('a');
+    expect(s.next(at('12:00'))?.spot.id).toBe('b');
   });
 
   it('keeps its place across a manifest swap and skips spots that no longer exist', () => {
@@ -808,5 +860,60 @@ describe('nextDisplayChange', () => {
     // London goes to BST on Sun 29 Mar 2026; 07:00 local that Monday is 06:00Z.
     const daily = { weekly: [{ days: [0, 1, 2, 3, 4, 5, 6], from: '07:00', to: '19:00' }] };
     expect(next(daily, 'Europe/London', '2026-03-29T20:00:00Z')).toBe('2026-03-30T06:00:00.000Z');
+  });
+});
+
+describe('a window across a daylight-saving change (#808)', () => {
+  // New York reads 01:00–02:00 twice on Sun 1 Nov 2026, as EDT (05:00–06:00Z) then EST (06:00–07:00Z), and jumps
+  // from 02:00 EST to 03:00 EDT at 07:00Z on Sun 8 Mar 2026. Lord Howe Island reads 01:30–02:00 twice on Sun 5 Apr
+  // 2026 (14:30–15:00Z, then 15:00–15:30Z) and jumps from 02:00 to 02:30 at 15:30Z on Sat 3 Oct 2026.
+  const playsAt = (timezone: string, from: string, to: string, ...instants: string[]) => {
+    const m = manifest({
+      screen: { id: 's1', name: 'Counter', timezone, orientation: 'landscape' },
+      schedule: [{ id: 'w', playlist: 'breakfast', priority: 1, target: 'screen', from, to }],
+    });
+    return instants.map((iso) => resolvePlaylist(m, new Date(iso)).id === 'breakfast');
+  };
+  const ny = 'America/New_York';
+  const lordHowe = 'Australia/Lord_Howe';
+
+  it('plays a window inside a repeated hour once', () => {
+    const at = ['05:00:00', '05:29:59', '05:30:00', '06:00:00', '06:15:00'].map((t) => `2026-11-01T${t}Z`);
+    expect(playsAt(ny, '01:00', '01:30', ...at)).toEqual([true, true, false, false, false]);
+  });
+
+  it('ends a window at the first time the clock reads its end', () => {
+    const at = ['04:00:00', '05:29:59', '05:30:00', '06:00:00', '06:29:59'].map((t) => `2026-11-01T${t}Z`);
+    expect(playsAt(ny, '00:00', '01:30', ...at)).toEqual([true, true, false, false, false]);
+  });
+
+  it('plays a window that was playing when the clock went back on through the repeated hour', () => {
+    const at = ['05:29:59', '05:30:00', '06:00:00', '06:59:59', '07:59:59', '08:00:00'].map((t) => `2026-11-01T${t}Z`);
+    expect(playsAt(ny, '01:30', '03:00', ...at)).toEqual([false, true, true, true, true, false]);
+  });
+
+  it('moves an edge the clock skips to the jump, and skips a window inside the skipped hour', () => {
+    const at = ['05:00:00', '06:59:59', '07:00:00', '07:59:59', '08:00:00'].map((t) => `2026-03-08T${t}Z`);
+    expect(playsAt(ny, '02:30', '04:00', ...at)).toEqual([false, false, true, true, false]);
+    expect(playsAt(ny, '00:00', '02:30', ...at)).toEqual([true, true, false, false, false]);
+    expect(playsAt(ny, '02:00', '02:30', ...at)).toEqual([false, false, false, false, false]);
+  });
+
+  it("follows Lord Howe Island's half-hour changes", () => {
+    const back = ['14:30:00', '14:45:00', '15:00:00', '15:29:59', '15:30:00'].map((t) => `2026-04-04T${t}Z`);
+    expect(playsAt(lordHowe, '01:30', '02:00', ...back)).toEqual([true, true, true, true, false]);
+    expect(playsAt(lordHowe, '01:00', '01:45', ...back)).toEqual([true, false, false, false, false]);
+    const forward = ['15:29:59', '15:30:00', '15:45:00'].map((t) => `2026-10-03T${t}Z`);
+    expect(playsAt(lordHowe, '02:00', '02:15', ...forward)).toEqual([false, false, false]);
+    expect(playsAt(lordHowe, '02:15', '03:00', ...forward)).toEqual([false, true, true]);
+  });
+
+  it('holds display hours to the same rule, and finds when they change across the clock change', () => {
+    const daily = (from: string, to: string) => ({ weekly: [{ days: [0, 1, 2, 3, 4, 5, 6], from, to }] });
+    expect(displayOn(daily('01:00', '01:30'), ny, new Date('2026-11-01T06:15:00Z'))).toBe(false);
+    expect(displayOn(daily('01:30', '03:00'), ny, new Date('2026-11-01T06:15:00Z'))).toBe(true);
+    expect(nextDisplayChange(daily('01:30', '03:00'), ny, new Date('2026-11-01T05:00:00Z'))?.toISOString()).toBe('2026-11-01T05:30:00.000Z');
+    expect(nextDisplayChange(daily('01:30', '03:00'), ny, new Date('2026-11-01T05:45:00Z'))?.toISOString()).toBe('2026-11-01T08:00:00.000Z');
+    expect(nextDisplayChange(daily('02:30', '04:00'), ny, new Date('2026-03-08T05:00:00Z'))?.toISOString()).toBe('2026-03-08T07:00:00.000Z');
   });
 });

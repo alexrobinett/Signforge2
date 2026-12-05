@@ -7,7 +7,9 @@
  *
  * A takeover (`start_takeover`) is an entry bounded by two instants, at most a day apart, above
  * every schedule entry: when the winning takeover changes, a screen ends the spot on screen at
- * once, and it ends the takeover on time with the network down.
+ * once, and it ends the takeover on time with the network down. An alert on a screen that does not trust its clock is
+ * the exception: a stale last sync can keep it up past its real end, until the earliest the real time can be passes
+ * `endsAt`.
  *
  * An entry is a draft: screens get it at the next publish, which holds it back until its playlist
  * is published. Each is checked with the contract's `scheduleEntryProblems` before it is stored.
@@ -167,7 +169,7 @@ const daysJson = (days: number[] | null | undefined) => (days ? JSON.stringify([
 const listEntries = defineTool({
   name: 'list_schedule_entries',
   description:
-    "List the organization's schedule entries and takeovers, the drafts as last edited, ordered by id, a page at a time: which playlist each plays where and when. Each says whether it is published and whether its draft differs. Filtered to the unpublished ones (removals waiting for a publish included), they come most recently edited first. Returns { entries: ScheduleEntry[], next, total }: total counts every entry the filter matches; pass next as cursor for the following page.",
+    "List the organization's schedule entries and takeovers, the drafts as last edited, oldest first as they were added (the order screens get them in), a page at a time: which playlist each plays where and when. Each says whether it is published and whether its draft differs. Filtered to the unpublished ones (removals waiting for a publish included), they come most recently edited first. Returns { entries: ScheduleEntry[], next, total }: total counts every entry the filter matches; pass next as cursor for the following page.",
   scope: 'content:read',
   minRole: 'viewer',
   mutates: false,
@@ -176,7 +178,7 @@ const listEntries = defineTool({
   example: {},
   handler: async ({ org, input }) => {
     const views = (await org.scheduleEntries.list()).map(entryView).filter((e) => !input.unpublished || e.draftChanged);
-    const { rows, next } = page(views, (e) => (input.unpublished ? [-e.updatedAt, e.id] : [e.id]), input);
+    const { rows, next } = page(views, (e) => (input.unpublished ? [-e.updatedAt, e.id] : [e.createdAt, e.id]), input);
     return { entries: rows, next, total: views.length };
   },
 });

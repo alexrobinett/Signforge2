@@ -4,7 +4,7 @@ import { changeParts, type PublishView } from '~/lib/publishes';
 
 /** Names in a sentence, each in <bdi>: "A, B and C", or "A, B and 4 more". */
 function Named({ names, more }: { names: readonly string[]; more: number }) {
-  const items = [...names.map((n) => <bdi key={`n-${n}`}>{n}</bdi>), ...(more ? [<Fragment key="more">{more.toLocaleString()} more</Fragment>] : [])];
+  const items = [...names.map((n) => <bdi key={`n-${n}`}>{n}</bdi>), ...(more ? [<Fragment key="more">{more.toLocaleString('en-US')} more</Fragment>] : [])];
   return items.map((item, i) => (
     <Fragment key={item.key}>
       {i === 0 ? '' : i === items.length - 1 ? ' and ' : ', '}

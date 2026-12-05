@@ -4,8 +4,8 @@
  * the MCP server and WebMCP all call tools through `dispatch` (./dispatch.ts); none of them
  * reaches the database another way.
  */
-import type { DeviceCommand, TableFeed, TemplateManifest, TemplateRuntimeReport } from '@signforge/contract';
-import type { OrgScope, PlatformScope, Staged } from '@signforge/db';
+import type { DeviceCommand, PairHandoffResponse, TableFeed, TemplateManifest, TemplateRuntimeReport } from '@signforge/contract';
+import type { CommitRefusal, OrgScope, PlatformScope, Staged } from '@signforge/db';
 import type { z } from 'zod';
 import { type AgentCall, type AgentUsage, type AiProviderName, CMS_AGENT_CLIENT_ID, SCOPES, type ToolErrorCode } from './outputs';
 
@@ -121,6 +121,13 @@ export type AlertDeliverer = (deliveryId: string) => void;
  * Worker. Rejects when the check could not run; a template that fails it resolves with `ok: false`.
  */
 export type TemplateChecker = (template: { orgId: string; manifest: TemplateManifest; html: string }) => Promise<TemplateRuntimeReport>;
+
+/**
+ * Queues the build of submitted template source (M4-14, `submit_template_source`) once its submission is committed:
+ * built in the org's own check container, then registered as `register_template_version` registers it, as the
+ * submitter. Implemented by the API with a Queue. None where submission is off (the public demo).
+ */
+export type TemplateBuildQueue = (job: { orgId: string; submissionId: string }) => Promise<void>;
 
 /**
  * What the connection tools need from the API (apps/api/src/connectors): each provider's OAuth
@@ -242,6 +249,8 @@ export interface ToolServices {
   tables?: TableReader;
   /** The runtime check of an org's template (./templates.ts). */
   templateCheck?: TemplateChecker;
+  /** The build of submitted template source (./templates.ts). */
+  templateBuilds?: TemplateBuildQueue;
   /** Providers' OAuth (./connections.ts). */
   connectors?: Connectors;
   /** The org's own model provider: sealing its key, and testing it (./ai-providers.ts). */
@@ -267,12 +276,27 @@ export interface ToolServices {
    * #115). The API's `CMS_ORIGIN`; none where it does not know it (dev, or one origin for both), and a link is then null.
    */
   cmsOrigin?: string;
+  /**
+   * The default pairing server, which `claim_screen` asks for a code this server does not know (docs/proposals/screen-server.md):
+   * the API's `PAIR_DIRECTORY`. None where it is unset, or where it is this server. Read where there, never needed.
+   */
+  pairDirectory?: PairDirectory;
+}
+
+/**
+ * The default pairing server, from a claiming server, for one org. `handoff` asks it to hand `code` here, with the
+ * token from the code's QR link when the member came from it: the screen's kind and handoff key, or why not.
+ * `org-limited`: the org has asked for too many codes the default server did not have, and was not sent this one.
+ * `unavailable`: it could not be reached, or answered out of contract.
+ */
+export interface PairDirectory {
+  handoff(code: string, token?: string): Promise<PairHandoffResponse | 'not-open' | 'token-required' | 'rate-limited' | 'org-limited' | 'unavailable'>;
 }
 
 /** The services dispatch uses itself, around the call or after the commit. A tool never needs one. */
 type DispatchOwn = 'notify' | 'deliverNow' | 'cursors';
 /** A service a tool can need; the CMS's origin is read where there, never needed. */
-export type ServiceName = Exclude<keyof ToolServices, DispatchOwn | 'cmsOrigin'>;
+export type ServiceName = Exclude<keyof ToolServices, DispatchOwn | 'cmsOrigin' | 'pairDirectory'>;
 
 /** Each service in the refusal of a call that lacks it: `find_places needs a rate limit, and this caller has none`. */
 export const SERVICE_WORDS: Record<ServiceName, string> = {
@@ -282,6 +306,7 @@ export const SERVICE_WORDS: Record<ServiceName, string> = {
   places: 'a place finder',
   tables: 'a table reader',
   templateCheck: 'the runtime check',
+  templateBuilds: 'template builds',
   connectors: 'the connectors',
   aiProviders: 'the AI providers',
   rateLimit: 'a rate limit',
@@ -303,9 +328,10 @@ export interface ToolContext<I, D extends DataScope = OrgScope, N extends Servic
   blobs: R2Bucket;
   /**
    * The caller's services, as it passed them: the tool sees those it `needs`, each there, the CMS's origin if the caller
-   * knows it, and the connectors where there, for `save_data_source` to check a provider source's format without needing them.
+   * knows it, the connectors where there, for `save_data_source` to check a provider source's format without needing them,
+   * and the default pairing server where there, for `claim_screen`.
    */
-  services: Pick<Required<ToolServices>, N> & Pick<ToolServices, 'cmsOrigin' | 'connectors'>;
+  services: Pick<Required<ToolServices>, N> & Pick<ToolServices, 'cmsOrigin' | 'connectors' | 'pairDirectory'>;
   /**
    * Add a staged change (a repository's `stage.*`) to this call's writes, and get its row back.
    * A tool never writes to D1 itself: the dispatcher runs the writes and the audit row in one
@@ -514,10 +540,11 @@ export interface Tool<S extends z.ZodType = z.ZodType, R extends z.ZodType = z.Z
   handler: (ctx: ToolContext<z.output<S>, D, N>) => Promise<NoInfer<z.output<R>>>;
   /**
    * For a tool whose writes carry a guard (a statement that fails the batch when what the handler
-   * checked changed before the commit): called when the commit fails, it says whether the guard
-   * refused, as a `ToolError`. Undefined means a real failure, which is thrown. Nothing was written.
+   * checked changed before the commit): called when a guard or constraint refused the commit (`by`, never
+   * for a fault), it says the refusal in the tool's words, as a `ToolError`. Undefined leaves it to the
+   * dispatcher: a version guard's conflict, else thrown. Nothing was written.
    */
-  refuseFailedCommit?: (ctx: { org: D; input: z.output<S>; actor: Actor }) => Promise<ToolError | undefined>;
+  refuseFailedCommit?: (ctx: { org: D; input: z.output<S>; actor: Actor; by: CommitRefusal }) => Promise<ToolError | undefined>;
   /**
    * For a tool that `publishes`: whether a guard that failed its batch is one another attempt from a fresh read cannot
    * pass (an approval's request decided, or expired by the database's clock, #530). Its refusal is reported at once,

@@ -367,9 +367,11 @@ export class Playback {
       return;
     }
     // The takeover changed while this spot was chosen and loaded: choose again, so the old schedule never shows.
+    // The dropped spot was never shown, so its playlist plays it next.
     if (activeTakeover(this.#manifest, new Date(clock.now()), clock.trust()) !== this.#chosenTakeover) {
       slots.clear(slot);
       pins.release('preparing');
+      this.#sequencer.again();
       this.#cutIn = true;
       return;
     }

@@ -6,6 +6,7 @@
  */
 
 import type { CmsAgentClientId, ToolOutput } from '@signforge/tools/outputs';
+import { FORMULA } from './label-csv';
 
 /** A `list_audit_log` page. */
 export type AuditPage = ToolOutput<'list_audit_log'>;
@@ -72,6 +73,7 @@ export const TARGET_KINDS: { value: string; label: string }[] = [
   { value: 'playlist', label: 'Playlist' },
   { value: 'schedule_entry', label: 'Schedule entry' },
   { value: 'template_version', label: 'Template version' },
+  { value: 'template_submission', label: 'Template submission' },
   { value: 'member', label: 'Member' },
   { value: 'invitation', label: 'Invitation' },
   { value: 'organization', label: 'Organization' },
@@ -165,6 +167,7 @@ export const ACTIONS: Record<string, { group: string; words: string; unlisted?: 
   disconnect: { group: 'Connections', words: 'Disconnected' },
   create_template_upload: { group: 'Templates', words: 'Upload started' },
   register_template_version: { group: 'Templates', words: 'Version registered' },
+  submit_template_source: { group: 'Templates', words: 'Source submitted' },
   set_template_version_status: { group: 'Templates', words: 'Version status changed' },
   update_org_settings: { group: 'Organization', words: 'Settings changed' },
   // Not a What option of its own: Slack channel set and Webhook set find its rows (list_audit_log, #345).
@@ -544,12 +547,13 @@ export const csvRow = (e: AuditEntry, names: ReadonlyMap<string, string>): strin
 
 /**
  * One CSV line (RFC 4180, CRLF). A cell a spreadsheet would run as a formula (`=`, `+`, `-`, `@`,
- * tab or CR first) gets a leading `'`: inputs are whatever a person or an agent typed.
+ * tab or CR first), or that starts with the `'` a spreadsheet would hide, gets a leading `'`, as the
+ * label download's do (`FORMULA`): inputs are whatever a person or an agent typed.
  */
 export function csvLine(cells: readonly string[]): string {
   return `${cells
     .map((c) => {
-      const safe = /^[=+\-@\t\r]/.test(c) ? `'${c}` : c;
+      const safe = FORMULA.test(c) ? `'${c}` : c;
       return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
     })
     .join(',')}\r\n`;

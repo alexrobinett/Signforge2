@@ -9,9 +9,9 @@
     "preview": "vite preview",
     "types": "wrangler types --env dev --include-runtime=false",
     "typecheck": "wrangler types --env dev --include-runtime=false >/dev/null && tsc -p . && tsc -p test/registry",
-    "test": "vitest run",
+    "test": "vitest run && ORACLE_SEED=20261204 vitest run --config vitest.oracle.config.ts",
     "test:e2e": "playwright test",
-    "lint": "eslint src e2e"
+    "lint": "eslint src e2e oracles"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",
@@ -63,6 +63,8 @@
     "@signforge/template-weather": "workspace:*",
     "@signforge/tools": "workspace:*",
     "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/eslint-plugin-oracles": "0.0.1",
+    "@tanstack/oracles": "0.0.1",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
@@ -70,6 +72,7 @@
     "eslint": "^10.15.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-slop": "0.1.3",
+    "fast-check": "4.10.2",
     "tailwindcss": "^4.3.5",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.73.0",

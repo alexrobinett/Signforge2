@@ -139,3 +139,9 @@ test('half-rate frames are not throttling when the decoders dropped any frame', 
   assert.equal(v.throttled, undefined);
   assert.equal(v.pass, false);
 });
+
+test('a video window without frame times is judged by its counts, not as throttled', () => {
+  const v = verdict({ ...at60, video: { streams: 2, fps: 30 }, windows: [{ count: 300, dropped: 300, maxMs: 34, decoded: 600, decoderDropped: 0 }] });
+  assert.equal(v.throttled, undefined);
+  assert.deepEqual(v.reasons, ['50% dropped']);
+});

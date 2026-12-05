@@ -34,6 +34,7 @@ import { createSignInSlice, type SignInSlice } from './sign-in';
 import { createSpotEditorSlice, type SpotEditorSlice } from './spot-editor';
 import { createSpotSourceSlice, type SpotSourceSlice } from './spot-source';
 import { createTargetPickerSlice, type TargetPickerSlice } from './target-picker';
+import { createTemplatesSlice, type TemplatesSlice } from './templates';
 import { createVersionMoveSlice, type VersionMoveSlice } from './version-move';
 
 export type AppState = UiSlice &
@@ -61,7 +62,8 @@ export type AppState = UiSlice &
   AgentSlice &
   AgentDrawerSlice &
   ProposalsSlice &
-  ApprovalsSlice;
+  ApprovalsSlice &
+  TemplatesSlice;
 export type AppStore = StoreApi<AppState>;
 
 /** What actions may reach outside the store for. */
@@ -102,6 +104,7 @@ export function createAppStore(deps: StoreDeps): AppStore {
     ...createAgentDrawerSlice(set, get, deps),
     ...createProposalsSlice(set, get, deps),
     ...createApprovalsSlice(set, get, deps),
+    ...createTemplatesSlice(set, get, deps),
   }));
   if (typeof window !== 'undefined') {
     connectUi(store, deps);

@@ -39,6 +39,23 @@ users_of_units() { grep -h '^User=' "${units[@]}" | sort -u | tr '\n' ' '; }
 echo "units: $(cd "$root/etc/systemd/system" && echo signforge-*.service)"
 echo "their users: $(users_of_units)"
 check "every unit with a User= runs as kiosk" test "$(users_of_units)" = "User=kiosk "
+# Root's units (no User=) run and read nothing the kiosk user can rewrite: nothing under /home, and what they run from
+# /usr/lib/signforge is root's alone.
+mapfile -t root_units < <(grep -L '^User=' "${units[@]}")
+echo "root's units: $(basename -a "${root_units[@]}" | tr '\n' ' ')"
+home=$(grep -HE '^(Exec[A-Za-z]*|EnvironmentFile)=.*/home/' "${root_units[@]}" || true)
+echo "root's units naming /home: ${home:-none}"
+check "no root unit runs or reads a file under /home" test -z "$home"
+lib=$root/usr/lib/signforge
+check "wifi_setup.py and tune.sh are in /usr/lib/signforge" test -f "$lib/wifi_setup.py" -a -f "$lib/tune.sh"
+writable=$(find "$lib" \( ! -uid 0 -o ! -gid 0 -o -perm /022 \) -print 2>&1 || true)
+echo "in /usr/lib/signforge, not root's alone: ${writable:-none}"
+check "only root can write /usr/lib/signforge" test -z "$writable"
+# cage's -s allows VT switching: a keyboard at a public screen would reach a login console.
+cages=$(grep -h '^ExecStart=[^ ]*/cage ' "${units[@]}" | sed 's/ -- .*//')
+echo "cage: $(echo "$cages" | tr '\n' ' ')"
+check "two units start cage" test "$(echo "$cages" | wc -l)" = 2
+check "no cage allows VT switching (-s)" test -z "$(echo "$cages" | grep -E ' -[a-z]*s' || true)"
 rule=$root/etc/polkit-1/rules.d/50-signforge-supervisor.rules
 check "the polkit rule names kiosk" grep -q 'subject.user === "kiosk"' "$rule"
 

@@ -6,7 +6,7 @@
  * played nothing.
  */
 import type { DisplayHours, DisplayOverride, ScreenManifest, Spot } from '@signforge/contract';
-import { activeTakeover, displayOn, localTime, nextDisplayChange, resolvePlaylist } from '@signforge/player-core';
+import { activeTakeover, displayOn, nextDisplayChange, resolvePlaylist } from '@signforge/player-core';
 import type { ScreenHeartbeat } from './heartbeat';
 
 /**
@@ -88,7 +88,7 @@ export function shouldBeShowing(m: ScreenManifest, now: number, override?: Displ
   const at = new Date(now);
   const hours = m.screen.displayHours;
   const live = override && Date.parse(override.until) > now ? override : null;
-  const on = live ? live.state === 'on' : displayOn(hours, localTime(at, m.screen.timezone));
+  const on = live ? live.state === 'on' : displayOn(hours, m.screen.timezone, at);
   if (!on) {
     const wakes = live ? new Date(live.until) : nextDisplayChange(hours, m.screen.timezone, at);
     return { asleep: true, wakesAt: wakes ? wakes.toISOString() : null, playlist: null, takeover: false, spot: null, spots: 0 };

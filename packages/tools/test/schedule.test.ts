@@ -450,6 +450,37 @@ describe('schedule entries', () => {
   });
 });
 
+describe('a full tie goes to the entry added later (#811)', () => {
+  // The repository's insert is the one save_schedule_entry stages, with the id chosen here so both id orders are tried.
+  it.each([
+    ['sch-tie-1', 'sch_tie_a', 'sch_tie_b'],
+    ['sch-tie-2', 'sch_tie_b', 'sch_tie_a'],
+  ])('%s: A (%s) then B (%s), published together; an edit of A keeps its place', async (orgId, a, b) => {
+    const { org, call, playingAt, lobby, hall, breakfast, lunch } = await setup(orgId);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(at('2026-11-17T08:00'));
+    await org.scheduleEntries.insert({ id: a, playlistId: breakfast, target: 'org', priority: 1 });
+    vi.setSystemTime(at('2026-11-17T08:01'));
+    await org.scheduleEntries.insert({ id: b, playlistId: lunch, target: 'org', priority: 1 });
+    await ok(call('publish', {}));
+    const manifest = async (screenId: string) => {
+      const id = (await org.screens.get(screenId))!.desiredManifestId!;
+      return (await (await env.BLOBS.get(manifestKey(orgId, screenId, id)))!.json()) as ScreenManifest;
+    };
+    for (const screen of [lobby, hall]) expect((await manifest(screen)).schedule.map((e) => e.id)).toEqual([a, b]);
+    expect(await playingAt(at('2026-11-17T12:00'))).toEqual({ lobby: lunch, hall: lunch });
+    const { entries } = await ok(call('list_schedule_entries', {}));
+    expect((entries as Entry[]).map((e) => e.id)).toEqual([a, b]);
+
+    vi.setSystemTime(at('2026-11-17T08:02'));
+    const first = (entries as Entry[])[0]!;
+    await ok(call('save_schedule_entry', { scheduleEntryId: a, ifVersion: first.version, days: [0, 1, 2, 3, 4, 5, 6] }));
+    await ok(call('publish', {}));
+    expect((await manifest(lobby)).schedule.map((e) => e.id)).toEqual([a, b]);
+    expect(await playingAt(at('2026-11-17T12:00'))).toEqual({ lobby: lunch, hall: lunch });
+  });
+});
+
 /**
  * `caller` whose org runs `before` once, the first time `repo`'s `method` (its `stage`'s, with `staged`) is called: a
  * change landing at that point of a call, between two of its reads, whatever the machine's speed.

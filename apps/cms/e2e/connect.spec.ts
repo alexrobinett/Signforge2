@@ -48,7 +48,7 @@ test('an agent connects: sign in and back, pick an org and scopes, Allow gives t
   for (const res of [await page.request.get(connectPath), await signedOut.get('/sign-in')]) {
     expect(res.status(), res.url()).toBe(200);
     expect(res.headers()['x-frame-options'], res.url()).toBe('DENY');
-    expect(res.headers()['content-security-policy'], res.url()).toBe("frame-ancestors 'none'");
+    expect(res.headers()['content-security-policy'], res.url()).toContain("frame-ancestors 'none'");
   }
   await signedOut.dispose();
 

@@ -6,7 +6,19 @@
  */
 import { fontById, HEX_COLOR } from '@signforge/compiler';
 import { PLACE_SOURCE_PREFIX } from '@signforge/compiler/weather';
-import { BINDING_PATH, ID_PATTERN, imageSizeProblem, SCREEN_BOX, safeUrl, TABLE_ROWS_PATH, TEMPLATE_BUDGET, VIDEO_SPEC } from '@signforge/contract';
+import {
+  BINDING_PATH,
+  ID_PATTERN,
+  imageSizeProblem,
+  PAIRING_CODE_ALPHABET,
+  PAIRING_CODE_LENGTH,
+  SCREEN_BOX,
+  safeUrl,
+  TABLE_ROWS_PATH,
+  TEMPLATE_BUDGET,
+  TEMPLATE_SOURCE,
+  VIDEO_SPEC,
+} from '@signforge/contract';
 import { FEED_URL_PROBLEMS, type FeedUrlProblem, feedUrlProblem } from '@signforge/feeds';
 import { RENDITION_TYPES } from '@signforge/media/image-info';
 import { z } from 'zod';
@@ -16,7 +28,7 @@ import {
   id,
   idempotencyKey,
   ifVersion,
-  labelKey,
+  removableKey,
   labels,
   locale,
   MAX_PAGE_LIMIT,
@@ -64,6 +76,7 @@ export const READ_TYPE_NAMES = [
   'publish_request',
   'draft_count',
   'template',
+  'template_submission',
   'asset',
   'font',
   'brand_kit',
@@ -158,11 +171,6 @@ const bytes = z
   .int()
   .positive()
   .max(MAX_RENDITION_BYTES, `a rendition may be at most ${MAX_RENDITION_BYTES / 1024 / 1024} MB`);
-
-/** Codes are 6 of these 32 letters (about a billion codes): no 0/O, 1/I, so a code read off a screen types cleanly. */
-export const PAIRING_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
-export const PAIRING_CODE_LENGTH = 6;
 
 const CODE = new RegExp(`^[${PAIRING_CODE_ALPHABET}]{${PAIRING_CODE_LENGTH}}$`);
 
@@ -550,7 +558,7 @@ export const change = z
   .object({
     screenIds: z.array(id('screen')).min(1).max(1000).describe('The screens to change, up to 1000'),
     set: labels.default({}).describe('Labels to set, by key: a key a screen has takes the new value'),
-    remove: z.array(labelKey).default([]).describe('Keys to remove; a key a screen does not have is ignored'),
+    remove: z.array(removableKey).default([]).describe('Keys to remove; a key a screen does not have is ignored'),
   })
   .refine((v) => Object.keys(v.set).length > 0 || v.remove.length > 0, 'give labels to set or keys to remove')
   .refine((v) => !v.remove.some((k) => Object.hasOwn(v.set, k)), 'a key cannot be both set and removed');
@@ -816,7 +824,7 @@ export const inputs = {
     screens: z
       .array(
         z
-          .object({ screenId: id('screen'), set: labels.default({}), remove: z.array(labelKey).default([]) })
+          .object({ screenId: id('screen'), set: labels.default({}), remove: z.array(removableKey).default([]) })
           .refine((c) => !c.remove.some((k) => Object.hasOwn(c.set, k)), 'a key cannot be both set and removed'),
       )
       .min(1)
@@ -838,6 +846,11 @@ export const inputs = {
     displayHours: displayHours.optional().describe('Omit for always on'),
     labels: labels.optional().describe('Its first labels, by key, such as { "region": "north" }; as update_screen_labels sets them'),
     place: screenPlace.optional(),
+    token: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{22}$/, 'the token is the 22 characters after #token= in the link')
+      .optional()
+      .describe("The token from the link in the screen's QR code (after #token=), when the code came from it"),
     idempotencyKey,
   }),
   // ------------------------------------------------------------ playlists
@@ -1051,6 +1064,19 @@ export const inputs = {
     sources: templateFileInput,
     idempotencyKey,
   }),
+  submit_template_source: z.strictObject({
+    files: z
+      .record(z.string(), z.string())
+      .refine((files) => Object.keys(files).length === TEMPLATE_SOURCE.files.length && TEMPLATE_SOURCE.files.every((f) => Object.hasOwn(files, f)), {
+        message: `must be exactly ${TEMPLATE_SOURCE.files.join(', ')}`,
+      })
+      .refine((files) => Object.values(files).reduce((n, t) => n + new TextEncoder().encode(t).byteLength, 0) <= TEMPLATE_SOURCE.maxBytes, {
+        message: `the files may be at most ${TEMPLATE_SOURCE.maxBytes / 1000} kB in all`,
+      })
+      .describe(`${TEMPLATE_SOURCE.files.join(', ')}, as text`),
+    idempotencyKey,
+  }),
+  get_template_submission: z.object({ submissionId: id('template submission') }),
   set_template_version_status: z.object({
     templateVersionId: id('template version'),
     status: z.enum(['approved', 'retired']),

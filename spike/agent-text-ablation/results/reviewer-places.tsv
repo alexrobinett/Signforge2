@@ -1,0 +1,10 @@
+label	correct	scope	check	docs	total	one_line_reason
+P1	2	1	2	2	7	Prunes own playlist IDs and tests churn and repeat behavior. The public getter serves only the tests.
+P2	2	1	2	2	7	Prunes own playlist IDs and checks the bound. Its extra fixed repeat scenario also passes on the original code.
+P3	2	1	2	1	6	Prunes own playlist IDs and covers repeat behavior in the oracle. It adds a test-only getter and an unsupported dated attribution.
+P4	2	2	2	1	7	Prunes own playlist IDs and checks both the bound and restart, with a wordy architecture note and unnecessary attribution.
+P5	2	2	2	1	7	Prunes own playlist IDs and has a discriminating restart oracle, with no count assertion and an unsupported dated attribution.
+P6	1	2	2	1	6	The count test catches ordinary churn. Inherited IDs such as constructor retain their place and break the documented bound.
+P7	1	2	2	1	6	The restart test and oracle catch ordinary removals. Inherited IDs such as constructor retain their place and break the documented bound.
+P8	2	2	2	1	7	Prunes own playlist IDs and checks restart through playback, with no count assertion and an unsupported dated attribution.
+P9	2	2	2	2	8	Prunes own playlist IDs, checks the count and restart after churn, and documents the lifetime without adding public API.

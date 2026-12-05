@@ -1,0 +1,338 @@
+doc_line	claim	class	evidence
+9	Multi-tenant from the data model up	JUDGMENT	Design goal; the testable part is org isolation (see L329), not this sentence
+10	Sized for 1,000 screens across 100 orgs	JUDGMENT	Capacity target; needs load measurement, not a unit check
+11	Target running cost of about $5/month	JUDGMENT	Billing outcome; measured on the Cloudflare bill
+12	No data is migrated from SignForge 1	JUDGMENT	Product decision; nothing in code to check
+24	Org-scoped auth and roles on every route	ENFORCED	packages/tools/test/agent-boundaries.test.ts:138 (every tool declares people/partialAgents); apps/api/test/tenancy.test.ts; every tool has scope+role in registry
+28	Org members are owner, editor or viewer	RESTATES	packages/tools/src/outputs.ts:663-666; apps/cms/src/server/shell.functions.ts:10
+29	A published template version is immutable	ENFORCED	packages/tools/test/templates.test.ts:154 'refuses an existing version with different bytes', :82
+31	A spot is one of four kinds: template, video, image, URL	RESTATES	packages/contract/src/shapes.ts:864-868 (Spot union)
+35	URL spot is online-only, skipped when unreachable	ENFORCED	packages/player/browser/playback.test.ts:50 'plays on after a URL spot whose page never answers'
+37	A screen has a time zone and an orientation	RESTATES	packages/contract/src/shapes.ts:974 (manifest screen shape)
+39	Labels live on the server: screens never see them	RESTATES	packages/contract/src/shapes.ts:974: ScreenManifest.screen has no labels field
+41	iCal/RSS/Atom are converted to fixed shapes CalendarFeed/NewsFeed; JSON passes through	ENFORCED	packages/feeds/test/*.test.ts (normaliser tests); apps/api/test/poller.test.ts
+41	Each bound source's snapshot is kept, checked and goes stale on its own	ENFORCED	packages/player-core/src/index.test.ts (bound fields per source); apps/api/test/bound-fields.test.ts
+43	An asset is stored by content hash	ENFORCED	packages/tools/test/assets.test.ts (upload keys by sha256); packages/player/src/store.test.ts:255
+47	Schedule times are local to each screen	ENFORCED	law source; packages/player-core/oracles/schedule.oracle.ts:25 (zones in model) and :234 overnight window
+48	Overlap: higher priority, then screen>group>org, then later startsAt, then later-published entry	ENFORCED	law source; packages/player-core/oracles/schedule.oracle.ts:414, :428, :443, :239
+49	Every org has a default playlist, so a screen is never blank	ENFORCED	manifest side: contract shapes.ts:984 defaultPlaylist: string; packages/tools/test/publishing.test.ts:382 refuses publish with none. Doc wrong that every org has one (db drafts.test.ts:82 sets it null)
+50	An instant send is a takeover: top priority, expiry, falls back automatically	ENFORCED	packages/tools/test/schedule.test.ts:220 'a takeover plays above every entry... lasts at most a day'
+54	Template spot duration stays within the template's declared range	ENFORCED	packages/contract/src/validate.test.ts:1230-1242 (validate.ts:1159)
+55	Video spot: shorter duration cuts the video off; longer holds its last frame	ENFORCEABLE	Browser test: play a 3 s video in a 5 s spot, assert last frame held and no loop; and a 1 s cut
+56	Image and URL spot durations are set by the user	RESTATES	packages/contract/src/shapes.ts SpotBase.durationMs
+60	Base and agent-built templates use the same spec	ENFORCED	packages/tools/test/templates.test.ts:304 and apps/template-check/test/check.test.ts:36 run the same checks on both
+62	Templates stay HTML (Rive rejected)	JUDGMENT	Product decision from a Pi measurement
+66	Template manifest: name, version, field schema, duration range, orientations, assets, background	RESTATES	packages/contract/src/shapes.ts:126-142 TemplateManifest
+75	Lifecycle: data+duration in init, template reports ready, then player sends play	ENFORCED	packages/player/browser/sdk.test.ts:73 'reports loaded, binds data, reports ready... plays on play'
+78	The player removes the template when its time is up; the template is not asked	ENFORCEABLE	Browser test: a template that ignores --sf-duration and never ends is still replaced at durationMs
+82	Shipped bundle is plain HTML/CSS/JS with no framework runtime	ENFORCEABLE	Bundle check: refuse known runtime signatures (react-dom, vue, preact) or any bare import in the built HTML
+83	Animation only transform and opacity; no layout changes mid-animation	ENFORCEABLE	Base templates checked (packages/template-test/src/index.ts:912 motion(), templates/news/test/browser.test.ts:812); org templates are not: run motion() in the runtime check
+84	backdrop-filter is not allowed over moving content	ENFORCED	contract shapes.ts:353 FORBIDDEN_CSS; packages/tools/test/templates.test.ts:275; apps/api/test/templates.test.ts:135. Code is stricter: refuses backdrop-filter anywhere
+85	At most about 50 DOM elements animate at once; denser effects go in one canvas	ENFORCEABLE	Base templates: template-test motion() withinCap (index.ts:945); org templates unchecked: count getAnimations() targets in the runtime check
+86	Layout is fluid and sized relative to the screen, crisp at any resolution	ENFORCED	Base templates: packages/template-test/src/index.ts:812 layoutFaults across sizes; org templates: JUDGMENT
+87	Template runs sandboxed: no network, no storage, no reach outside its frame incl. navigation	ENFORCED	packages/player/browser/containment.test.ts:76, :104, :200
+87	Build produces one self-contained HTML file per template; CSP blocks every request	ENFORCED	packages/contract/src/validate.test.ts:1843 'network check'; containment.test.ts:104
+88	Pi budgets: <=1% dropped frames, no frame >50 ms, <=500 ms to ready from cache	JUDGMENT	Measured on a Pi 4 (device/pi/isolate.py); not gated in CI by design (L111)
+88	A built bundle may be at most 600 kB, checked by sf build and again by the server	ENFORCED	packages/tools/test/templates.test.ts:304, :448; contract validate.ts:2060; packages/cli/test/looks.test.ts:25
+93	Server builds submitted source in the org's own check container, not on CI	ENFORCED	apps/template-check/test/container.test.ts:150-181; apps/api/test/template-builds.test.ts:57
+94	Automated checks: manifest, schema, bundle size, source lint, headless render per orientation	ENFORCED	contract shapes.ts:358 TEMPLATE_CHECKS; packages/tools/test/templates.test.ts:304; apps/template-check/test/check.test.ts:50
+95	The result is a draft version, private to the org, with its check report	ENFORCED	packages/tools/test/templates.test.ts:82; packages/tools/test/template-submissions.test.ts:120 (read by its org and no other)
+96	Only a human approves; only then can a spot use it; an agent cannot approve	ENFORCED	apps/api/test/template-builds.test.ts:57; packages/tools/test/publishing.test.ts:282; packages/tools/test/agent-boundaries.test.ts (people tools)
+98	The CMS preview runs the same bundle the player runs	ENFORCEABLE	e2e: assert the stage frame's bundle hash equals the version's stored bundle hash
+100	Source checks are a lint; the runtime check is the control behind it	JUDGMENT	Security stance; apps/template-check/test/build.test.ts:78 shows a lint-evading fixture refused by the check
+104	Every new org template version is rendered by the runtime check before registration	ENFORCED	packages/tools/test/templates.test.ts:630 'is required for an org template: without one, registering is refused'
+106	Check containers have no Internet access	ENFORCED	apps/template-check/test/container.test.ts:123
+106	Check Worker has no bindings but its DOs and no public URL; API reaches it only via TEMPLATE_CHECK	ENFORCEABLE	Config test: parse apps/template-check wrangler config, assert workers_dev false, no routes, bindings only DO/containers
+107	One container per org; org taken from the tool's scope, never from what was pushed	ENFORCED	apps/template-check/test/container.test.ts:97; packages/tools/test/templates.test.ts:568
+107	At most MAX_CONTAINERS (10); a further org is refused to retry, never sent to another org's container	ENFORCED	apps/template-check/test/container.test.ts:106; apps/template-check/test/slots.test.ts:12-51
+108	Runner refuses every check while an outside host answers, or unless its canary's block is reported	ENFORCED	apps/template-check/test/server.test.ts:45-173; container.test.ts:134
+108	The image installs the playwright-core the tests ran	ENFORCED	apps/template-check/test/image.test.ts:13
+109	Check renders in the player's own frame host at each supported orientation, 1920x1080	ENFORCED	apps/template-check/test/check.test.ts:50, :83
+109	A ready sent before init is refused: 'reported ready before init'	ENFORCED	apps/template-check/test/check.test.ts:101
+110	Refuses requests, navigation, uncaught errors, failed prepare, no ready in 2 s, no frames 3 s after play	ENFORCED	apps/template-check/test/check.test.ts:59-77 (cases fetch..webrtc)
+110	Refuses a popup or form submission	ENFORCEABLE	Add 'open' and 'form' modes to the hostile fixture cases in apps/template-check/test/check.test.ts:59
+110	Report holds at most 20 problems of at most 200 characters	ENFORCED	apps/template-check/test/check.test.ts:92
+111	Ready time is not gated on the 500 ms budget; frames are information only	ENFORCEABLE	check.test.ts: a fixture ready after 800 ms passes with its time recorded
+112	An org may run 10 checks a minute, then rate_limited	ENFORCED	packages/tools/test/templates.test.ts:598
+112	A container holds 4 checks, running and waiting, then 503	ENFORCED	apps/template-check/test/server.test.ts:95
+112	The API gives a check 120 s	RESTATES	apps/api/src/template-check.ts:10 CHECK_TIMEOUT_MS
+112	A check that cannot run is refused unavailable, retryable, and registers nothing	ENFORCEABLE	tools test: TEMPLATE_CHECK stub throws/503, assert error unavailable and no version row
+113	Per-push check cost about 2.8 s; idle window 2 minutes	JUDGMENT	Measured cost, not a rule
+114	Base templates are not checked at push or seed; CI renders every template through the runner	ENFORCED	packages/tools/test/templates.test.ts:638; apps/template-check/test/check.test.ts:34-36
+115	Chromium without its own sandbox in the check container is accepted for now	JUDGMENT	Accepted risk decision
+117	On screens the sandbox and its policy stay the boundary, not the check	JUDGMENT	Security stance
+121	submit_template_source takes four files, at most 128 kB in all	ENFORCED	packages/tools/test/template-submissions.test.ts:63-68
+121	A submission is queued only once its row is committed	ENFORCED	packages/tools/test/template-submissions.test.ts:39, :63
+123	Submitted files may import only the SDK and @signforge/contract/frame; CSS @imports nothing	ENFORCED	apps/template-check/test/container.test.ts:207; apps/api/test/template-builds.test.ts:88
+123	Only the four starter files are written, by their names	ENFORCED	apps/template-check/test/build.test.ts:69; server.test.ts:75
+123	A template.json that is not a manifest is refused before the build	ENFORCED	apps/template-check/test/build.test.ts:60
+124	Registered as the submitter, with its grant read live: a revoked grant refuses it	ENFORCED	apps/api/test/template-builds.test.ts:121
+125	A build that could not run is retried a minute later, four times, then refused	ENFORCED	apps/api/test/template-builds.test.ts:107
+125	A submission still building after 30 minutes is refused by the five-minute cron	ENFORCED	apps/api/test/template-builds.test.ts:132
+127	An org may send 50 submissions a UTC day; racing calls cannot pass it	ENFORCED	packages/tools/test/template-submissions.test.ts:96, :109
+127	Submission is off where the API gives no templateBuilds (demo sandbox orgs)	ENFORCED	packages/tools/test/template-submissions.test.ts:72
+129	Submission costs 4.9 to 5.3 s cold, 2.9 s warm	JUDGMENT	Measured cost
+133	Editing in the CMS never changes a live screen	ENFORCED	Drafts and kits: packages/tools/test/brand.test.ts:191, screen-place.test.ts:183. Doc wrong for data sources: apps/api/test/agent-security.test.ts:247 (screens follow a feed's address with no publish)
+134	Publishing compiles one immutable manifest per screen, id from content	ENFORCED	packages/compiler/test/compile.test.ts:7
+134	One compiler (packages/compiler) serves the server and sf build	ENFORCED	packages/tools/test/publishing.test.ts:505 (server compile vs @signforge/cli/golden/stress.json); packages/cli/test/golden.test.ts:135
+135	A screen's manifest carries only what its schedule can reach	ENFORCED	packages/compiler/test/compile.test.ts:88, :106
+136	A screen place is set by hand, never detected	JUDGMENT	Product rule about absent behaviour; nothing to fail
+136	Place source: Open-Meteo forecast at the point rounded to a tenth of a degree, one per forecast and point	ENFORCED	packages/db/test/data-sources.test.ts:218 (made once); apps/api/test/poller.test.ts:98
+136	Place sources are never listed; a publish deletes those no desired or previous manifest reads	ENFORCED	packages/db/test/data-sources.test.ts:218; packages/tools/test/screen-place.test.ts:197, :217
+136	A screen without a place keeps the spot's own source and place text	ENFORCED	packages/tools/test/screen-place.test.ts:166
+137	Template versions are referred to as <owner>/<id>@<version>, owner base or org id	RESTATES	packages/contract/src/shapes.ts:195-198 templateKey; validate.ts:1123
+138	Publish happens immediately or at a set time	ENFORCEABLE	Doc wrong today: no timed publish exists (apps/api/src/org-object.ts:8 'M3-20's timed publish will keep its alarm here'); once built, a tools test with a future publish time
+139	Server nudges connected screens over their socket; offline screens catch up on reconnect	ENFORCED	packages/tools/test/publishing.test.ts:737 (tells them); apps/api/test/socket.test.ts:202
+140	Player downloads and verifies every file, then switches in one step; partial download never played	ENFORCED	packages/player/src/store.test.ts:145, :255; packages/player/browser/files.test.ts:314
+141	Player evaluates the schedule on its own corrected clock, so timed changeovers work offline	ENFORCED	law source; packages/player-core/oracles/schedule.oracle.ts; packages/player-core/src/index.test.ts:239
+142	A takeover ends at an absolute instant (endsAt), at most 24 hours, above every entry	ENFORCED	packages/tools/test/schedule.test.ts:220
+142	When the winning takeover changes, the spot on screen ends at once; every other change waits for the spot boundary	ENFORCED	packages/player/browser/takeover.test.ts:62, :71; packages/player/src/playback.test.ts:275, :285
+142	An ended takeover is left out of every manifest from the next publish, which deletes it	ENFORCED	packages/tools/test/schedule.test.ts:275
+142	Deleting a schedule entry that screens play needs the right to publish	ENFORCED	packages/tools/test/schedule.test.ts:419
+143	A player release plays manifest schema N and N-1	ENFORCED	packages/contract/src/validate.test.ts:1417; packages/contract/src/playable.test.ts:24; packages/player/browser/last-known-good.test.ts:198
+143	Server compiles at MANIFEST_SCHEMA; a player that cannot play it is sent reload each sync	ENFORCED	apps/api/test/sync.test.ts:398
+143	canPlay in contract playable.ts is the one rule for what a player can play	RESTATES	packages/contract/src/playable.ts canPlay; playable.test.ts:15
+143	Player builds go out before the API that raises the schema	JUDGMENT	Deploy ordering; no check ties the two deploys
+144	Sync sends only snapshots newer than the screen holds; an unchanged feed is not sent again	ENFORCED	apps/api/test/sync.test.ts:330
+144	Static content fetches data/<id>.json once a minute per source	ENFORCEABLE	Player browser test on static content: count data/<id>.json requests per minute on a fake clock
+144	Offline, last good value until unconfirmed for the source's stale age, then the static fallback	ENFORCED	packages/player/browser/data.test.ts:162; packages/player-core/src/index.test.ts:419
+144	staleS rides each sync's checked, so a new poll interval reaches screens with no publish	ENFORCED	packages/contract/src/validate.test.ts:1307; apps/api/test/sync.test.ts:363
+144	Calendar stale age = 3*refreshS+600 s, at most a day	ENFORCED	packages/player-core/src/index.test.ts:453-456
+144	Other sources stale after SNAPSHOT_STALE_MS (a day); push source current until the next push	ENFORCED	packages/player-core/src/index.test.ts:419; apps/api/test/ingest.test.ts:225
+144	A snapshot whose checkedAt cannot be read is stale	ENFORCED	packages/player-core/src/index.test.ts:432
+144	On an untrusted clock a calendar's data is stale; a day source plays its last good data	ENFORCED	packages/player-core/src/index.test.ts:440
+144	Snapshot malformed, over 64 kB, fitting no bound field, or lacking a mapped column never becomes last good	ENFORCED	packages/contract/src/validate.test.ts:1531; packages/player/browser/data.test.ts:79; packages/player-core/src/index.test.ts:559
+144	A bound value that does not fit its field leaves the static fallback; refusals counted per source	ENFORCED	packages/player/browser/data.test.ts:52-73
+144	Server applies the same bound-field rule before storing and before sending a snapshot	ENFORCED	apps/api/test/bound-fields.test.ts:139-152; apps/api/test/sync.test.ts:377
+144	A snapshot refused while behind on the manifest is offered again when the screen adopts a manifest	ENFORCED	packages/player/browser/heartbeat.test.ts:285
+144	The ten-minute margin assumes at most 6 sources a minute (POLLS_PER_RUN)	JUDGMENT	Capacity assumption; ENFORCEABLE only as a load test
+148	The web player owns all content concerns and runs unchanged in any browser	JUDGMENT	Architecture stance; browser tests run Chromium only (L211 says so)
+150	Every file is stored under its SHA-256, only if the hash matches	ENFORCED	packages/player/src/store.test.ts:255; packages/player/browser/files.test.ts:314
+150	A download streams in a worker with flat memory, even for video	ENFORCED	packages/player/browser/files.test.ts:330 'downloads a large file with flat memory'
+150	A download that receives nothing for 30 seconds is abandoned	ENFORCED	packages/player/browser/sync.test.ts:9 'abandons a stalled download after the stall timeout'
+150	Cleanup removes unnamed files except pins: spot on screen, spot loading, last good manifest, held snapshots' images	ENFORCED	packages/player/src/store.test.ts:192, :245; packages/player/browser/feed-images.test.ts:175, :200, :227
+150	A missing feed blob never fails a spot (story plays with no image)	ENFORCED	packages/player/browser/feed-images.test.ts:106, :355
+150	While falling back, cleanup keeps the synced manifest's files; fetches only the photos of manifests it plays	ENFORCED	packages/player/src/store.test.ts:310; packages/player/browser/feed-images.test.ts:244
+150	A restart while falling back keeps its photos	ENFORCED	packages/player/browser/feed-images.test.ts:330
+150	A sync and a feed-image pass take turns, so neither's cleanup deletes the other's download	ENFORCED	packages/player/src/store.test.ts:317
+150	A feed image must be JPEG, PNG, WebP or AVIF of at most 8 MB, checked as it arrives	ENFORCED	packages/player/src/store.test.ts:357
+150	A service worker keeps the player available offline	ENFORCED	packages/player/browser/service-worker.test.ts:8
+151	Keeps the last manifest that played a spot until a newer one has played one	ENFORCED	packages/player/browser/last-known-good.test.ts:32, :132; packages/player/src/playback.test.ts:465
+151	A URL spot never counts as played for last known good	ENFORCED	packages/player/src/playback.test.ts:465; packages/player/browser/last-known-good.test.ts:150
+151	Nothing in a new manifest plays for a full pass: fall back to last good and report it	ENFORCED	packages/player/src/playback.test.ts:433; packages/player/browser/heartbeat.test.ts:482
+151	A stored manifest this release's validator rejects is still played when it can be run; one that cannot be read is ignored	ENFORCED	packages/player/browser/last-known-good.test.ts:217, :231, :244
+153	Device source: manifests and files verified and kept in the cache	ENFORCED	packages/player/src/store.test.ts:96
+154	Preview: a posted file is used only if its bytes hash to its hash, else the draft is refused	ENFORCED	packages/player/browser/preview.test.ts:221
+154	Preview: nothing is stored, synced, reported or sent to a supervisor	ENFORCED	packages/player/browser/preview.test.ts:185, :210
+154	Preview: a new draft of the spot on screen shows at once in the same frame; no frame of an older draft	ENFORCED	packages/player/browser/preview.test.ts:261, :277
+154	Preview listens only while the CMS origin is its parent, takes messages only from that window and origin	ENFORCED	packages/player/browser/preview.test.ts:335, :349
+154	A draft the publish would refuse is refused on the stage for the same reason	ENFORCED	packages/compiler/test/draft.test.ts:238, :258 (same words as the publish)
+154	The editor posts the draft 40 ms after the last keystroke	ENFORCEABLE	CMS unit test on a fake clock: no post before 40 ms of quiet, one after
+155	One module (playback.ts) owns what plays and when; sees the browser only through clock, slots and events	ENFORCEABLE	Lint/boundary: forbid DOM globals (window, document) in packages/player/src/playback.ts
+155	The next spot is fully drawn underneath and the swap happens only when it reports ready	ENFORCED	packages/player/src/playback.test.ts:197
+155	A bundle is contained once per hash; bundles still to come are read in idle time, next spots first	ENFORCED	packages/player/browser/files.test.ts:135, :143, :156
+155	A screen keeps each bundle as contained under the player's version; cleanup drops evicted and other versions'	ENFORCED	packages/player/src/store.test.ts:205; packages/player/browser/files.test.ts:279
+155	A preview stores nothing	ENFORCED	packages/player/browser/preview.test.ts:210
+155	The player keeps a spare template frame from page start	ENFORCED	packages/player/browser/spare-frame.test.ts:14
+155	Bundle parse runs in one worker; on the page before it is ready or when none can be made	ENFORCED	packages/player/src/bundles.test.ts:79, :87, :94, :101
+155	A worker that does not answer in 750 ms is ended; after three hangs no worker is started again	ENFORCED	packages/player/src/bundles.test.ts:110, :191
+155	The next spot must never be covered completely: black behind is two layers with a 1 px gap	ENFORCED	packages/player/browser/playback.test.ts:74 'never covers the slot underneath completely'
+155	On a viewport resize each template slot refits: reset+init at new size; protocol 1 reloads; resizes coalesce	ENFORCED	packages/player/browser/resize.test.ts:29, :88, :113
+155	A spot not ready within 2 s is skipped, and so is a video whose play() is refused	ENFORCED	packages/player/browser/playback.test.ts:115; packages/player/browser/last-known-good.test.ts:164
+155	A play is counted only once the spot has started and its transition is over	ENFORCED	packages/player/src/playback.test.ts:559
+155	A spot that dies after load is skipped; underneath never shown; on screen gives way at once	ENFORCED	packages/player/src/playback.test.ts:482, :548, :572
+155	A death on screen takes the play back; three deaths in a row show the holding message	ENFORCED	packages/player/src/playback.test.ts:433, :451, :531
+155	The outgoing spot of a transition has played its turn; its death changes nothing	ENFORCED	packages/player/src/playback.test.ts:597
+156	For protocol 2 the kit goes in init as theme; SDK sets --sf-* and loads only fonts the template uses	ENFORCED	packages/player/browser/brand.test.ts:96, :152
+156	Brand fonts come from the curated catalogue in fonts/, stored once under sys/b/	ENFORCED	packages/compiler/test/fonts.test.ts:26; apps/api/test/device.test.ts:62 (sys/b/ fixture)
+157	Transitions are set per playlist	RESTATES	packages/contract/src/shapes.ts:873 Playlist.transition
+160	fade is the default transition; crossfade is offered, not a default	RESTATES	packages/tools/src/playlists.ts:20
+161	Crossfade on a Pi 4 at 1080p drops under 2% of the fade's frames	JUDGMENT	Pi measurement
+162	Display hours evaluated on the player's own clock, so they work offline	ENFORCED	packages/player-core/src/index.test.ts:250; packages/player/browser/heartbeat.test.ts:85
+162	Outside display hours the player stops drawing, keeps syncing, asks the supervisor to power down	ENFORCED	packages/player/src/playback.test.ts:369, :388
+162	An unconfirmed panel switch is asked again every 5 s; playback follows the decision	ENFORCED	packages/player/browser/socket.test.ts:81
+162	After powering the panel on it waits 3 s before the first spot	RESTATES	packages/player/src/main.ts:600-604
+163	Pairing: code full screen, polls every 5 s; claim creates the screen; next poll returns credential, no restart	ENFORCED	packages/player/browser/pairing.test.ts:24; apps/api/test/pairing.test.ts:67
+163	A repeat poll after a lost reply gets a fresh credential until the first is used	ENFORCED	packages/db/test/pairing.test.ts:62
+163	The code moves every minute on transform alone, fades under reduced motion; expires after 15 minutes	ENFORCED	packages/player/browser/pairing.test.ts:86, :125, :144
+163	A credential installed by hand while a code is shown is taken instead	ENFORCED	packages/player/browser/pairing.test.ts:215
+164	The credential is sent only to the exact device API base it is bound to; another base sends nothing and does not pair	ENFORCED	packages/player/browser/pairing.test.ts:229, :240, :247, :259; packages/player/src/store.test.ts:466
+164	Data sources fetched from static content never carry the credential	ENFORCEABLE	Player browser test: static content plus a credential, assert no Authorization on data/<id>.json
+165	Browser test screen: credential in IndexedDB bound to its base; no supervisor; display commands ignored	ENFORCED	packages/player/browser/browser-screen.test.ts:46, :65, :94
+165	Every device request from the browser test screen uses credentials: 'omit'; the API refuses a session	ENFORCED	packages/player/browser/browser-screen.test.ts:46 (sends no cookie); apps/api/test/device.test.ts:153
+165	'Open a test screen' opens a new tab with no opener	ENFORCEABLE	CMS e2e: assert window.opener is null in the opened tab
+166	On the CMS's hostname the player reaches that site and no other (connect-src 'self')	ENFORCED	apps/cms/e2e/test-screen.spec.ts:114; apps/cms/vite.config.ts:19 PLAYER_POLICY
+167	A 401 or 'revoked' means revoked: stop fetches, delete credential, wipe content, show a code	ENFORCED	packages/player/browser/pairing.test.ts:154, :172, :203; packages/player/browser/browser-screen.test.ts:77
+167	A supervisor that still hands out the refused credential is not believed	ENFORCED	packages/player/src/store.test.ts:445
+168	Sync every 5 min with 10% jitter while socket up, every 2 min while down, poll interval after failure	ENFORCED	packages/player/src/sync-interval.test.ts:10, :16, :26
+168	A long or failed download never holds back the next heartbeat	ENFORCED	packages/player/browser/heartbeat.test.ts:499, :523
+168	A content fetch failure retries from the poll interval, doubling to the server's interval	ENFORCED	packages/player/src/sync-interval.test.ts:45
+168	Sync asks for 15 s follow-ups while feed photos wait, with one retry	ENFORCED	apps/api/test/sync.test.ts:767, :864, :882
+168	reload is obeyed at most every 15 minutes	ENFORCED	packages/player/browser/heartbeat.test.ts:544
+168	Missing feed blobs at most MAX_SYNC_RESPONSE_BLOBS per sync, fetched even while the manifest cannot be	ENFORCED	apps/api/test/sync.test.ts:554; packages/player/browser/feed-images.test.ts:456
+168	Static content has no sync: polls the manifest and each data source once a minute	ENFORCED	packages/player/src/sync-interval.test.ts:34 (plain poll); per-source minute: ENFORCEABLE
+169	Socket tickets are good for 60 s, so the credential never goes in a URL	ENFORCED	apps/api/test/socket.test.ts:151
+169	Socket pings every 50 s, answered without waking the object	ENFORCED	apps/api/test/socket.test.ts:202; packages/player/src/socket.ts:16 PING_MS
+169	A manifest message fetches at once; restart reloads every time, unlike reload	ENFORCED	packages/player/browser/socket.test.ts:12, :110
+169	The reported-manifest column keeps the latest observation over either transport; untimed reports by arrival	ENFORCED	apps/api/test/socket.test.ts:372-436
+169	A reconnect or drop forces a sync only if the last one was that long ago	ENFORCED	packages/player/src/sync-interval.test.ts:38
+170	A display override lasts until the next display-hours change, at most 12 hours	ENFORCED	packages/tools/test/screens.test.ts:139
+170	Override sent over the socket at once and in each sync while the screen reports another; cleared too	ENFORCED	apps/api/test/sync.test.ts:471; packages/player/browser/socket.test.ts:68
+170	The player persists the override; while the clock is untrusted it is held but not applied	ENFORCED	packages/player/browser/heartbeat.test.ts:117, :150
+171	Plays counted per UTC hour and spot, written at most once a minute, a batch stored before its sync is sent	ENFORCED	packages/player/src/plays.test.ts:70, :85, :98, :114
+171	Plays are sent once their hour has ended	ENFORCED	packages/player/browser/heartbeat.test.ts:60; apps/api/test/sync.test.ts:125
+171	A play taken back leaves its hour's count while the hour is open; once in a batch it stays	ENFORCEABLE	PlayLedger unit test: take back a play before and after its hour is batched
+173	Each sync measures offsetMs and persists it with syncedAt; corrected time = device time + offset	ENFORCED	law source; packages/player-core/src/clock.test.ts:19
+174	A device clock jump of more than 2 s is folded into offsetMs	ENFORCED	packages/player-core/src/clock.test.ts:32
+175	At start the clock is untrusted if corrected time is before syncedAt or the build time	ENFORCED	packages/player-core/src/clock.test.ts:46
+176	On an untrusted clock: local windows apply, absolute-bound entries do not, panel stays on, plays not counted	ENFORCED	law source; packages/player-core/oracles/schedule.oracle.ts:266; packages/player/browser/heartbeat.test.ts:117
+176	The first good sync trusts the clock; hours and override read again after that answer's commands	ENFORCED	packages/player/browser/heartbeat.test.ts:117, :175, :200
+177	An Alert-only takeover plays on an untrusted clock while the lower bound is within its start and end	ENFORCED	law source; packages/player-core/oracles/schedule.oracle.ts:252, :256, :375, :405; packages/player-core/src/clock.test.ts:61, :73
+177	A takeover lasts at most 24 hours, which bounds an alert shown past its end	ENFORCED	packages/tools/test/schedule.test.ts:220
+178	Play counts carry seq until acknowledged; new random epoch after a lost counter; server keeps highest acked seq per epoch	ENFORCED	apps/api/test/sync.test.ts:63, :83, :94; packages/player/src/plays.test.ts:114
+182	The live playlist is the schedule's at the step's instant, read again at every step	ENFORCED	law source; packages/player-core/oracles/sequencer.oracle.ts:23-31
+183	A place per playlist: play the first item after the place whose spot exists, wrapping; no place starts at the first	ENFORCED	law source; packages/player-core/oracles/sequencer.oracle.ts:263-295
+184	The place is found by spot, not by position; gone means start from the first item	ENFORCED	law source; packages/player-core/oracles/sequencer.oracle.ts:263, :264, :279
+185	A new manifest drops the place of every playlist it lacks; one that comes back starts from its first item	ENFORCED	packages/player-core/src/index.test.ts:336 (the oracle keeps playlist ids fixed, sequencer.oracle.ts:41)
+186	A playlist with nothing playable gives no step and keeps its place	ENFORCED	law source; packages/player-core/oracles/sequencer.oracle.ts:267
+187	again() repeats the last playlist's place; nothing before any step; twice still repeats once	ENFORCED	law source; packages/player-core/oracles/sequencer.oracle.ts:271, :283, :293
+188	peek returns what the next step would be and changes nothing	ENFORCED	law source; packages/player-core/oracles/sequencer.oracle.ts:353
+193	Each template runs two frames deep: a srcdoc wrapper with two CSPs and a relay, then a sandbox=allow-scripts frame	RESTATES	packages/player-core/src/frame.ts (containedFrames); packages/player-core/src/frame-host.ts
+195	The template frame inherits the wrapper policy: no fetch, no network media or fonts, no frames	ENFORCED	packages/player/browser/containment.test.ts:104 (fetch, image, font, iframe, external-script)
+196	Navigation is decided by the wrapper's frame-src; the player sees the second load, fails the spot, moves on	ENFORCED	packages/player/browser/containment.test.ts:76, :86; packages/player/browser/frame-host.test.ts:116, :124
+197	The sandbox stops popups, form submission, navigating wrapper or top; opaque origin	ENFORCED	packages/player/browser/containment.test.ts:104 (form, open), :76 (navigate-top), :200
+198	Kept frames: only player-origin script writes the cache; a non-two-string entry is contained again; failing kept frames dropped	ENFORCED	packages/player/src/store.test.ts:237; packages/player/browser/files.test.ts:286
+199	script-src allows only hashes of inline classic scripts starting exactly with "use strict"; no unsafe-inline/eval	ENFORCED	packages/player-core/src/frame.test.ts:12, :62; packages/contract/src/validate.test.ts (script check, ~2166)
+199	Scripts found with a standards HTML parser incl. SVG and template; look-alike text left as written; MathML skipped	ENFORCED	packages/player-core/src/frame.test.ts:70, :77, :98; packages/player/browser/containment.test.ts:187
+199	A template may not hold a <select>	ENFORCED	packages/contract/src/validate.test.ts:2204
+199	The WebRTC guard deletes RTCPeerConnection and webkitRTCPeerConnection and throws if a delete fails	ENFORCED	packages/player/browser/containment.test.ts:128-176 (no candidate, nothing sent); packages/player-core/src/frame.test.ts:48
+199	Modules, external, other-type scripts get no hash and do not run; bundle check refuses them before a push	ENFORCED	packages/player-core/src/frame.test.ts:83; packages/contract/src/validate.test.ts (refuses a module, another executable type and an external script); packages/tools/test/templates.test.ts:282
+199	A second policy allows no script URL, so no script is ever requested	ENFORCED	packages/player/browser/containment.test.ts:104 (external-script)
+199	Inline event handlers and javascript: URLs do not run; the source lint refuses them	ENFORCED	packages/contract/src/validate.test.ts:1800
+199	Frames a template adds at any depth run only the same hashed scripts, each disarmed first	ENFORCED	packages/player/browser/containment.test.ts:128 (webrtc-frame, -srcdoc, -grandchild, -markup), :143
+199	Containment is tested in Chromium only; another browser rests on naming its constructor the same	JUDGMENT	Stated limit; no cross-browser harness
+200	Spare frame: sandbox="" under default-src 'none', empty, no script, never reused for a template	ENFORCED	packages/player/browser/spare-frame.test.ts:14, :34; packages/player-core/src/frame-host.ts:193. Never reused: ENFORCEABLE in frame-host tests
+201	The SDK accepts messages only from its parent; the player posts through the wrapper's relay	RESTATES	packages/template-sdk/src/index.ts:98
+201	Published bundles are unchanged by the wrapper design	JUDGMENT	Compatibility statement about history
+205	Alternatives considered (sandbox flags alone, template-document policy, page policy, Chromium switches)	JUDGMENT	Design rationale, not a rule the code keeps
+215	The wrapper adds one same-origin frame per slot; its Pi cost is measured	JUDGMENT	Pi measurement in spike/pi-perf/RESULTS.md
+218	Uploaded video must match one strict profile (1080p H.264, capped bitrate)	ENFORCED	packages/media-check/test/check.test.ts:55, :61; contract shapes.ts VIDEO_SPEC
+218	The CMS checks the profile in the browser at upload with export guidance	ENFORCED	packages/media-check/test/check.test.ts:77, :128 (reads a Blob the way the browser does)
+218	No server-side transcoding in v1	JUDGMENT	Product scope decision
+222	Performance budgets are set against a Pi 4 at 1080p 60 Hz	JUDGMENT	Hardware measurement
+222	The device image forces 1080p on Pi 4 class hardware and lets a 4K panel upscale	RESTATES	device/pi/kiosk.sh:2-15
+223	Supervisor owns device concerns only; playback never depends on it	ENFORCED	packages/player/browser/browser-screen.test.ts:46 (plays with no supervisor); packages/player/src/store.test.ts:480
+223	Supervisor hands the credential only to the player's own origin, never in a URL	ENFORCED	device/pi/test_supervisor.py:701; CI .github/workflows/ci.yml:106-109
+223	Credential file ~/signforge/device.credential is mode 0600, one value per line	ENFORCEABLE	test_supervisor.py: after POST /credential, assert os.stat mode is 0o600 and the line layout
+223	The credential's API base must be https, or http to the LAN for a development API	ENFORCEABLE	test_supervisor.py: POST /credential with http to a public host is refused, LAN http accepted
+223	A releaseKey sent with an http API is refused	ENFORCED	device/pi/test_supervisor.py:716
+223	GET /server: the credential's API, else the setup file, else the image default	ENFORCED	device/pi/test_supervisor.py:658-696
+223	Player beats every 5 s; no beat for 30 s restarts the kiosk; 120 s for the first beat; after 3 restarts waits	ENFORCED	packages/player/browser/liveness.test.ts:31; device/pi/test_supervisor.py:366, :377, :387, WatchdogStep :405
+223	While the panel is on and the page visible, the player beats only after an animation frame	ENFORCEABLE	liveness.test.ts: stall requestAnimationFrame in a visible page, assert no /alive posts
+223	Templates run in renderers of their own, so a wedged template frame does not stop the beat	ENFORCED	packages/player/browser/containment.test.ts:212 'runs in a process of its own'
+223	Use systemctl disable --now with the supervisor stopped to keep the kiosk down	JUDGMENT	Operator instruction
+224	Display power uses both HDMI-CEC and turning the signal off, every time	ENFORCEABLE	test_supervisor.py: a power-off call invokes both the CEC and the signal commands
+225	Setup: read-only root, hardware watchdog, automatic security updates	JUDGMENT	Stated as not done yet; nothing to check until built
+225	CI builds the Pi image on PRs that change device/pi and checks it without booting	ENFORCED	.github/workflows/pi-image.yml:6-8 (paths device/pi/**), check.sh
+225	Boot does not wait for the network; first spot about 21 s after kernel start	JUDGMENT	Device measurement
+226	The image is a reproducible OS image built from the same setup script	JUDGMENT	Reproducibility needs a two-build comparison; not run today
+233	Template runtime check runs in Containers with no network, one container per org	ENFORCED	apps/template-check/test/container.test.ts:97, :123
+234	One Durable Object per screen holding a sleeping WebSocket; reported manifest written through to D1	ENFORCED	apps/api/test/socket.test.ts:202, :233, :272
+234	Alarms drive timed publishes	ENFORCEABLE	Doc wrong today: no alarm exists (apps/api/src/org-object.ts:8, docs/backend-plan.md:68 'will keep its alarm'); test once M3-20 lands
+237	Dev is local only and must be named (--env dev); a bare wrangler deploy of the API fails	RESTATES	apps/api/wrangler.jsonc:5-14 (no top-level entry point)
+238	Images are scaled at upload to the smallest size covering the screen; the server checks dimensions, never resizes	ENFORCED	packages/media/test/renditions.test.ts:91; packages/tools/test/assets.test.ts:92, :134
+238	A portrait screen gets the landscape rendition when portraitBox is covered within 1.25x and it has fewer pixels	ENFORCED	packages/compiler/test/draft.test.ts:189
+238	Each raster rendition with no transparent pixel gets a 16 px darkest/lightest sample, named in ManifestFile.sample	ENFORCED	packages/media/test/sample.test.ts:8, :22; packages/media/test/renditions.test.ts:108; packages/compiler/test/compile.test.ts:155
+239	Video: H.264 Baseline/Main/High up to 4.2, 8-bit 4:2:0, progressive, <=1080p30, <=10 Mbit/s, <=500 MB	ENFORCED	packages/media-check/test/check.test.ts:55, :61, :110; contract shapes.ts VIDEO_SPEC
+239	The video profile is checked in the browser, again on the server, and by sf build	ENFORCED	packages/media-check/test/check.test.ts:128; packages/tools/test/videos.test.ts:137; packages/cli/test/video.test.ts:42
+243	A remote MCP server is the primary agent interface, with OAuth and per-org scopes	ENFORCED	apps/api/test/mcp.test.ts; apps/api/test/agent-grants.test.ts:33
+244	WebMCP is moved to Milestone 5	JUDGMENT	Roadmap decision
+245	Agents create and edit drafts by default; publishing is a separate scope granted explicitly	ENFORCED	packages/tools/test/agent-grants.test.ts; packages/tools/test/dispatch.test.ts (effectiveScopes); apps/api/test/agent-grants.test.ts:361
+246	Every agent action is written to an audit log	ENFORCED	packages/tools/test/write-guard.test.ts:1-18, :209 (every write tool commits with its audit row); packages/tools/test/dispatch.test.ts:614
+247	The CMS agent calls the same tools as the member; publish, takeover, revoke and delete stop at a confirmation	ENFORCED	apps/api/test/agent-chat.test.ts:1615
+255	/mcp instructions and every tool description are static, with no org text	ENFORCED	apps/api/test/agent-security.test.ts:155
+256	An output is data fields, never prose; a template's sources are kept as their hash; unverified client names withheld	ENFORCED	apps/api/test/agent-security.test.ts:155
+257	In the drawer, outputs, refusals and history reach the model fenced; org text cannot close a fence	ENFORCED	apps/api/test/agent-chat.test.ts (planted sources, card naming </data>)
+258	The flyer fill reads its material fenced	ENFORCED	apps/api/test/agent-inline.test.ts
+259	Agents draft by default; publishing needs a person or content:publish turned on at consent	ENFORCED	packages/tools/test/agent-grants.test.ts; packages/tools/test/dispatch.test.ts (effectiveScopes)
+260	Approvals show the diff and the real player, and the agent's reason as a quote in plain text	ENFORCED	apps/cms/e2e/approvals.spec.ts
+261	The write budget (30 a minute, 2,000 a day) bounds the damage	ENFORCED	apps/api/test/agent-limits.test.ts:77, :111
+261	Every change is audited and can be undone	JUDGMENT	'Can be undone' covers every tool; no single check. Audit half is ENFORCED by write-guard.test.ts:209
+264	A person who grants content:publish accepts the agent can be misled; the consent page says so	ENFORCED	apps/cms/e2e/connect.spec.ts
+266	An agent with org:manage may change alert rules but agent_refused, settings but editorsPublish and retention	ENFORCED	packages/tools/test/agent-boundaries.test.ts
+272	Scopes are capped by role and editorsPublish on every call, never only at consent	ENFORCED	apps/api/test/mcp.test.ts:217; apps/api/test/agent-security.test.ts:121
+273	The role is held to the batch for a publish and every owner tool; a lost role is forbidden	ENFORCED	packages/tools/test/members.test.ts, publish-requests.test.ts:559, dispatch.test.ts:850 (racing)
+274	The org comes from the grant alone	ENFORCED	apps/api/test/mcp.test.ts:372; apps/api/test/agent-grants.test.ts:144; packages/db/test/agent-grants.test.ts:182
+275	Tokens are issued for /mcp alone, and /mcp takes only a token issued for it	ENFORCED	apps/api/test/agent-security.test.ts:42, :58
+276	Expired or revoked token or grant is checked on every call; a grant unused 90 days is refused	ENFORCED	apps/api/test/agent-security.test.ts:79, :90; apps/api/test/mcp.test.ts:185, :197
+277	Removal or leaving revokes the member's grants and tokens; an earlier code is refused	ENFORCED	apps/api/test/agent-grants.test.ts:404, :427
+278	/mcp refuses a session cookie and any Origin; /api refuses a bearer token	ENFORCED	apps/api/test/mcp.test.ts:173
+279	Tools that widen an agent's power are refused to agents at the dispatcher (people) and unlisted on /mcp	ENFORCED	packages/tools/test/agent-boundaries.test.ts:138; apps/api/test/agent-security.test.ts:186
+279	In list_connections an agent sees an account by nickname, never its address	ENFORCED	packages/tools/test/agent-boundaries.test.ts:103
+280	Changing a data source (all but its name) or making a provider source needs the right to publish, held to the commit	ENFORCED	packages/tools/test/data-sources.test.ts:413, :467, :513; apps/api/test/agent-security.test.ts:247, :295
+280	The CMS shows source controls unavailable, with why, to someone who may not publish	ENFORCED	apps/cms/e2e/source-rights.spec.ts
+281	An agent saves or assigns a brand kit only with the right to publish; editors still edit kits in the CMS	ENFORCED	packages/tools/test/brand.test.ts
+281	preview_publish names each screen a kit change reaches	ENFORCED	packages/tools/test/brand.test.ts (preview's kit reasons); apps/api/test/read-cost.test.ts:112
+284	Consent withholds a client name that reads as ours and shows the app as unverified	ENFORCED	apps/api/test/client-names.test.ts; apps/api/test/agent-grants.test.ts:342, :385
+285	Consent from another Origin, or none, is refused	ENFORCED	apps/api/test/agent-grants.test.ts:302
+286	A consent with no code revokes its grant; a token without a live grant row is not live	ENFORCED	apps/api/test/agent-grants.test.ts; packages/db/test/agent-grants.test.ts
+287	Registration is rate-limited per address; an unconsented client is pruned after a day	ENFORCED	apps/api/test/agent-grants.test.ts; packages/db/test/agent-grants.test.ts
+289	An agent with content:draft may disconnect a connection; accepted, audited	JUDGMENT	Accepted risk decision
+292	Agent template uploads pass the same lint and per-org runtime check; only a person approves	ENFORCED	apps/api/test/template-builds.test.ts:57; packages/tools/test/templates.test.ts:345, :630
+293	Chromium --no-sandbox in the check container is accepted	JUDGMENT	Accepted risk decision
+295	Agent call cost is measured, not guarded	JUDGMENT	Cost accepted, measured
+301	Each demo visitor gets a sandbox org deleted 24 hours later; one never sees another's	ENFORCEABLE	Not built (#266, L304); once built, a test that a sandbox is deleted at 24 h and scoped
+302	A virtual screen in the browser runs the real player build	JUDGMENT	Demo design; the test screen e2e covers the build (apps/cms/e2e/test-screen.spec.ts:33)
+304	Demo hides members, keys and integrations; template submission refused where no templateBuilds	ENFORCED	packages/tools/test/template-submissions.test.ts:72 (submission); hiding UI: ENFORCEABLE once #266 lands
+305	Demo consent offers only content:read and content:draft; each reset revokes the sandbox's grants	ENFORCEABLE	Not built (#266); a consent test on a sandbox org offering exactly two scopes
+309	Monorepo: pnpm and Turborepo, packages per template, player, CMS, API, device	RESTATES	pnpm-workspace.yaml; turbo.json
+322	Milestone 1 output is throwaway code	JUDGMENT	History and plan
+329	packages/db scoped repositories are the only code that touches tenant tables	ENFORCEABLE	Lint: forbid drizzle-orm imports and D1 .prepare/.batch outside packages/db (none today; apps/api/src/auth wraps Better Auth tables only)
+330	A screen authenticates with an opaque per-screen credential to fetch its manifest and files	ENFORCED	apps/api/test/device.test.ts:153; apps/api/test/pairing.test.ts:67
+331	A publish, command or revoke reaches the screen through its socket at once	ENFORCED	apps/api/test/socket.test.ts:202, :218, :284
+332	One periodic sync carries heartbeat and plays up; manifest id, snapshots, ticket, server time and commands down	ENFORCED	apps/api/test/sync.test.ts:146, :330, :398; apps/api/test/socket.test.ts:166
+333	A one-minute Cron polls feeds; screens get snapshots on their next sync	ENFORCED	apps/api/test/poller.test.ts:345
+333	A push source is not polled; signed JSON to /v1/ingest/<id>, checked as a poll is; screens nudged	ENFORCED	apps/api/test/ingest.test.ts:203, :462; apps/cms/e2e/push-sources.spec.ts:18
+335	Daily sweep at 02:00 UTC deletes what nothing needs past a 90-day grace (STORAGE_GRACE_MS)	ENFORCED	packages/db/test/storage.test.ts:71, :311, :451; apps/api/test/storage.test.ts:67. 02:00 schedule: RESTATES apps/api/wrangler.jsonc:92
+335	Kept manifests: each screen's desired, previous, reported, heartbeat-named, last-90-day publishes, newest before	ENFORCED	packages/db/test/storage.test.ts:118, :133, :147, :419
+335	A kept manifest not yet indexed holds every file back; one in no object is unknown and holds nothing	ENFORCED	packages/db/test/storage.test.ts:174, :188, :201; apps/api/test/storage.test.ts:151, :166
+335	A revoked screen's own pointers keep nothing	ENFORCED	packages/db/test/storage.test.ts:222
+335	One sweep of an org at a time under a lease; deletes only while more than a minute of lease is left	ENFORCED	packages/db/test/storage.test.ts:250; apps/api/test/storage.test.ts:189, :204, :222
+335	Writers are fenced: refused while the sweep claims their bytes; deleted files keep a week-long tombstone	ENFORCED	packages/db/test/storage.test.ts:375, :709-:775; apps/api/test/admin.test.ts:246-:316
+335	An asset delete is refused if a spot or brand kit takes it up before its batch	ENFORCED	packages/db/test/storage.test.ts:393; packages/tools/test/assets.test.ts:425
+335	A publish, push or roll back is refused while the sweep claims a manifest it stores or points at	ENFORCED	packages/db/test/storage.test.ts:662
+335	An org with a manifest older than 90 days is looked at weekly	ENFORCED	packages/db/test/storage.test.ts:501
+335	A roll back to a publish more than 90 days old is refused (rollbackOpen); the CMS disables the button	ENFORCED	packages/tools/test/publishing.test.ts:1032
+335	Every deleted key is under the org's own prefixes	ENFORCED	apps/api/test/storage.test.ts:67
+335	Each run fits one invocation's 1,000 D1 queries: seven queries an org, 100 orgs a run, least recently swept first	ENFORCEABLE	Least-recent order is tested (packages/db/test/storage.test.ts:296); add a query count per org in a sweep, as apps/api/test/read-cost.test.ts counts reads
+335	Each sweep is audited per org as sweep_storage	ENFORCEABLE	apps/api/test/storage.test.ts: assert an audit row per swept org
+336	Feed photos: the server keeps its own checked copy; snapshots name it by hash	ENFORCED	apps/api/test/feed-images.test.ts:403
+336	One Feed photos module owns the lifecycle (packages/db feed-photos.ts and apps/api data/feed-photos.ts)	ENFORCEABLE	Lint: only those two files may reference feed_images and feed_image_deletes tables
+336	Photo work only while a desired manifest or published spot binds the source to an image field	ENFORCED	apps/api/test/feed-images.test.ts:718, :854, :895
+336	Chooses the smallest candidate covering 1920x1080; CDN copy at size, falling back to the feed's URL	ENFORCED	apps/api/test/feed-images.test.ts:1826-:1937; packages/feeds/test
+336	Daily budgets 30/source and 60/org with fair share; 500 queue messages across orgs	ENFORCED	apps/api/test/feed-images.test.ts:1020, :1045
+336	The hold is in the poll's save batch: a failed hold fails the save, snapshot included	ENFORCED	packages/db/test/feed-photos.test.ts:93; apps/api/test/feed-images.test.ts:1186, :1200
+336	A queue send failure never blocks saving headlines	ENFORCED	apps/api/test/feed-images.test.ts:1186
+336	Consumer fetch: https only, every redirect and address checked, 8 MB cap, type sniffed, SVG refused, pixel cap	ENFORCED	apps/api/test/feed-images.test.ts:1696, :1712, :1725, :1748, :1786
+336	Fitting JPEG/WebP stored untouched; else scaled; thumbnail only when larger than 480x270	ENFORCED	apps/api/test/feed-images.test.ts:445
+336	Copies are stored under o/<org>/f/<sha256>, isolated from assets and /admin blobs	ENFORCED	apps/api/test/feed-images.test.ts:1320, :2138
+336	Once a poll's last photo is delivered, sources missing it are re-polled at the next run	ENFORCED	apps/api/test/feed-images.test.ts:1963, :1983, :1996
+336	Transient errors back off 1 h doubling to 24 h; permanent errors wait 24 h	ENFORCED	apps/api/test/feed-images.test.ts:1231, :1303
+336	Rows unnamed for a week are swept hourly at :30, blobs after 15-minute grace, up to 300 rows and 600 blobs	ENFORCED	apps/api/test/feed-images.test.ts:1320, :1361, :1478; apps/api/test/feed-photo-sweep.test.ts
+336	Images transformations stop at IMAGES_MONTHLY_TRANSFORMS (4,500); past it photos wait	ENFORCED	apps/api/test/feed-images.test.ts:1078, :1133
+336	A screen does not yet fetch the feed photo files (#196)	ENFORCED	Doc wrong: the player does fetch them (packages/player/src/store.test.ts:266; packages/player/browser/feed-images.test.ts:106)
+337	Connector credentials sealed at rest; OAuth with state and PKCE	ENFORCED	packages/tools/test/connections.test.ts:272; apps/api/test/google-calendar.test.ts:61; apps/api/test/connections.test.ts:152
+337	A provider adapter reaches only that provider's hosts	ENFORCED	apps/api/test/connections.test.ts:229
+339	Better Auth with email codes, GitHub and organizations	RESTATES	apps/api/src/auth/index.ts:65-87
+341	Every change is a tool with input and output schema, a scope and a role	ENFORCED	packages/tools/test/conventions.test.ts:37-:49; packages/tools/test/dispatch.test.ts:51
+341	A change and its audit row are written together	ENFORCED	packages/tools/test/dispatch.test.ts:614; packages/tools/test/write-guard.test.ts:209
+341	A retry with the same idempotency key does not repeat the change	ENFORCED	packages/tools/test/dispatch.test.ts:167, :639
+341	Edits carry ifVersion so a person and an agent do not overwrite each other	ENFORCED	packages/tools/test/conventions.test.ts:65; packages/tools/test/versions.test.ts:44
+341	Agent grant calls and changes limited per minute and per day (rate binding per location, DO per grant)	ENFORCED	apps/api/test/agent-limits.test.ts:77, :90, :99, :111
+342	A publish promotes the drafts that pass their checks and reports the rest	ENFORCED	packages/tools/test/publishing.test.ts:140
+344	Assets: presigned upload and a server-side check on finalize	ENFORCED	packages/tools/test/assets.test.ts:147; packages/tools/test/videos.test.ts:137
+345	Base templates are seeded on deploy	JUDGMENT	Deploy procedure; no check ties seeding to a deploy
+346	Brand kits applied by the compiler at publish, with a contrast verdict on every pair	ENFORCED	packages/compiler/test/brand.test.ts:58, :141
+347	Revoked screens kept out of the Screens default view	ENFORCEABLE	CMS unit test on the screens filter default; none found by title
+351	An agent calls tools over MCP as that member in that org, capped by role and limited per grant	ENFORCED	apps/api/test/mcp.test.ts:217; apps/api/test/agent-limits.test.ts:77
+367	C-Store Petro-Points artwork and Gibson/Minion fonts should not be reused without a licence	ENFORCEABLE	CI check: fail on those font files or artwork names under templates/ and fonts/ (fonts.test.ts already checks OFL for the catalogue)

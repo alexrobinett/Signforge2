@@ -71,9 +71,17 @@ describe('matching', () => {
   it('turns a typed key=value into a chip, and searches names, label values and group names', () => {
     expect(typedTerm(' Region = north ')).toEqual({ key: 'region', values: ['north'] });
     expect(typedTerm('north')).toBeUndefined();
+    // Only a key a label may have is a chip; any other is searched as typed (owner's decision, 2026-12-03).
+    for (const q of ['a.=north', 'a-=north', 'name=north', 'Screen_ID=scr_1', 'sf.x=1', 'bad key=x']) expect(typedTerm(q), q).toBeUndefined();
     expect(searchFinds(north, 'NORTH', [])).toBe(true);
     expect(searchFinds(kiosk, 'front', ['Front of house'])).toBe(true);
     expect(searchFinds(kiosk, 'north', [])).toBe(false);
+  });
+
+  it('searches with case and accents aside: cafe finds Café', () => {
+    expect(searchFinds(screen('Café 2', {}), 'cafe', [])).toBe(true);
+    expect(searchFinds(screen('Kiosk', { area: 'Crèche' }), 'CRECHE', [])).toBe(true);
+    expect(searchFinds(screen('Kiosk', {}), 'cafe', ['Café floor'])).toBe(true);
   });
 });
 
@@ -94,6 +102,16 @@ describe('group by a key', () => {
       ['harbor', ['E', 'F', 'G']],
       [null, ['C']],
     ]);
+  });
+
+  it('orders sections by compareNames: cafe and café read alike, so they keep the screens’ order', () => {
+    const order = (labels: string[]) =>
+      sectionsBy(
+        labels.map((v, i) => screen(`S${i}`, { area: v })),
+        'area',
+      ).map((s) => s.value);
+    expect(order(['café', 'cafe', 'Cafe 10', 'cafe 9'])).toEqual(['café', 'cafe', 'cafe 9', 'Cafe 10']);
+    expect(order(['cafe', 'café'])).toEqual(['cafe', 'café']);
   });
 
   it('names a tied value as list_label_keys does: the first spelling in code-unit order (review of #601)', () => {

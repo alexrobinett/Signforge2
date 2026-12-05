@@ -37,9 +37,9 @@ export interface LocalTime {
 
 const DAY_INDEX: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
-/** The wall-clock time in a given IANA time zone. */
-export function localTime(now: Date, timezone: string): LocalTime {
-  const parts = new Intl.DateTimeFormat('en-US', {
+/** The wall clock in an IANA time zone, read at any instant: one formatter, which costs more to build than to use. */
+function clockIn(timezone: string): (ms: number) => LocalTime {
+  const format = new Intl.DateTimeFormat('en-US', {
     timeZone: timezone,
     hourCycle: 'h23',
     weekday: 'short',
@@ -48,14 +48,20 @@ export function localTime(now: Date, timezone: string): LocalTime {
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
-  }).formatToParts(now);
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
-  return {
-    date: `${get('year')}-${get('month')}-${get('day')}`,
-    day: DAY_INDEX[get('weekday')] ?? 0,
-    minutes: Number(get('hour')) * 60 + Number(get('minute')),
+  });
+  return (ms) => {
+    const parts = format.formatToParts(ms);
+    const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+    return {
+      date: `${get('year')}-${get('month')}-${get('day')}`,
+      day: DAY_INDEX[get('weekday')] ?? 0,
+      minutes: Number(get('hour')) * 60 + Number(get('minute')),
+    };
   };
 }
+
+/** The wall-clock time in a given IANA time zone. */
+export const localTime = (now: Date, timezone: string): LocalTime => clockIn(timezone)(now.getTime());
 
 const toMinutes = (hhmm: string) => {
   const [h, m] = hhmm.split(':').map(Number);
@@ -64,6 +70,50 @@ const toMinutes = (hhmm: string) => {
 
 /** The calendar date before a `YYYY-MM-DD` date. */
 const previousDate = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
+/** A local time written as if it were UTC, in milliseconds. */
+const wallMs = (t: LocalTime) => Date.parse(`${t.date}T00:00:00Z`) + t.minutes * 60_000;
+
+/** Minutes the clock is ahead of UTC at `ms`, as milliseconds. */
+const offsetAt = (read: (ms: number) => LocalTime, ms: number) => wallMs(read(ms)) - Math.floor(ms / 60_000) * 60_000;
+
+/**
+ * The longest a clock goes back in one change: Antarctica/Casey's three hours, the most the tz database holds from
+ * 2000 to 2040. A repeated stretch lasts that long at most.
+ */
+const LONGEST_SETBACK_MS = 3 * 3_600_000;
+
+/**
+ * The last instant a whole number of minutes before `ms` that the clock read on its offset before a change, given a
+ * change in the `LONGEST_SETBACK_MS` before `ms`.
+ */
+function beforeChange(read: (ms: number) => LocalTime, ms: number): number {
+  const after = offsetAt(read, ms);
+  let before = LONGEST_SETBACK_MS / 60_000;
+  let since = 0;
+  while (before - since > 1) {
+    const mid = Math.floor((before + since) / 2);
+    if (offsetAt(read, ms - mid * 60_000) === after) since = mid;
+    else before = mid;
+  }
+  return ms - before * 60_000;
+}
+
+/**
+ * The local time a schedule reads at `now`: the wall clock, except through the time a clock change repeats, where it
+ * holds the last minute before the clock went back until the clock passes it again. So a window is one span per date
+ * (`ScheduleEntry`'s `from`, #808): it starts at the first reading of `from` or later and ends at the first of `to`.
+ */
+export function scheduleTime(now: Date, timezone: string): LocalTime {
+  const read = clockIn(timezone);
+  const ms = now.getTime();
+  const t = read(ms);
+  const offset = wallMs(t) - Math.floor(ms / 60_000) * 60_000;
+  const setback = offsetAt(read, ms - LONGEST_SETBACK_MS) - offset;
+  // A reading the clock repeats was first read one setback earlier, on the offset before the change.
+  if (offsetAt(read, ms - setback) === offset) return t;
+  return read(beforeChange(read, ms));
+}
 
 export function entryApplies(e: ScheduleEntry, t: LocalTime): boolean {
   const from = e.from ? toMinutes(e.from) : 0;
@@ -87,11 +137,13 @@ const inWindow = (w: { from: string; to: string }, minutes: number) => {
 };
 
 /**
- * Whether the display should be on. A dated exception replaces the weekly hours for that whole
- * date, including the tail of an overnight window from the day before.
+ * Whether the display should be on at `now`. A dated exception replaces the weekly hours for that whole date,
+ * including the tail of an overnight window from the day before. Its windows are spans as a schedule's are
+ * (`scheduleTime`, #808).
  */
-export function displayOn(hours: DisplayHours | undefined, t: LocalTime): boolean {
+export function displayOn(hours: DisplayHours | undefined, timezone: string, now: Date): boolean {
   if (!hours) return true;
+  const t = scheduleTime(now, timezone);
   const exception = hours.exceptions?.find((e) => e.date === t.date);
   if (exception) return exception.on.some((w) => toMinutes(w.to) > toMinutes(w.from) && inWindow(w, t.minutes));
   return hours.weekly.some((w) => {
@@ -103,15 +155,18 @@ export function displayOn(hours: DisplayHours | undefined, t: LocalTime): boolea
   });
 }
 
-/** The instant a local wall-clock time happens in `timezone` (the later reading where a clock change repeats it). */
-function localToInstant(date: string, minutes: number, timezone: string): number {
+/**
+ * The first instant the clock in `timezone` reads `minutes` into `date` or later: its first reading where a change
+ * repeats it, and the jump where a change skips it. A window's edge falls there (`scheduleTime`).
+ */
+function firstReading(date: string, minutes: number, timezone: string): number {
+  const read = clockIn(timezone);
   const wall = Date.parse(`${date}T00:00:00Z`) + minutes * 60_000;
-  const offsetAt = (t: number) => {
-    const l = localTime(new Date(t), timezone);
-    return Date.parse(`${l.date}T00:00:00Z`) + l.minutes * 60_000 - Math.floor(t / 60_000) * 60_000;
-  };
-  const first = wall - offsetAt(wall);
-  return wall - offsetAt(first);
+  // The offsets a day either side: the clock reads `wall` at `wall` less one of them, if at all.
+  const offsets = [offsetAt(read, wall - 86_400_000), offsetAt(read, wall + 86_400_000)];
+  const readings = offsets.map((o) => wall - o).filter((t) => offsetAt(read, t) === wall - t);
+  // Neither: a jump skips `wall`, and the clock first reads past it at the jump, before the later candidate.
+  return readings.length ? Math.min(...readings) : beforeChange(read, wall - Math.min(...offsets)) + 60_000;
 }
 
 /** How far ahead `nextDisplayChange` looks: past a week, so a weekly window is always found. */
@@ -135,11 +190,11 @@ export function nextDisplayChange(hours: DisplayHours | undefined, timezone: str
   const candidates: number[] = [];
   for (let d = -1; d <= DISPLAY_LOOKAHEAD_DAYS; d++) {
     const date = new Date(start + d * 86_400_000).toISOString().slice(0, 10);
-    for (const m of edges) candidates.push(localToInstant(date, m, timezone));
+    for (const m of edges) candidates.push(firstReading(date, m, timezone));
   }
-  const on = displayOn(hours, localTime(now, timezone));
+  const on = displayOn(hours, timezone, now);
   const after = [...new Set(candidates)].filter((t) => t > now.getTime()).sort((a, b) => a - b);
-  const found = after.find((t) => displayOn(hours, localTime(new Date(t), timezone)) !== on);
+  const found = after.find((t) => displayOn(hours, timezone, new Date(t)) !== on);
   return found === undefined ? undefined : new Date(found);
 }
 
@@ -150,22 +205,23 @@ const isAlert = (s: Spot | undefined) =>
   s?.kind === 'template' && isBaseTemplateKey(s.template) && s.template.slice(s.template.indexOf('/') + 1).startsWith('alert@');
 
 /**
- * Whether `now` is inside an entry's absolute bounds. On a clock the screen does not trust, an entry
- * with either bound never applies, better a takeover missed than one that never ends, except a
- * takeover whose playlist plays only alerts (owner, #200): an alert that is live is not held back.
- * It applies while `notBefore`, the earliest the real time can be, says it has surely started and
- * not yet surely ended. An alert published to start at once was started before the sync that
- * brought it, so it plays; one scheduled for later waits until it has surely started.
+ * Whether an entry applies at `now`: its local window, days and dates in `t`, and its absolute bounds. On a clock the
+ * screen does not trust, an entry with either bound never applies, better a takeover missed than one that never ends,
+ * except a takeover whose playlist plays only alerts (owner, #200): an alert that is live is not held back. It applies
+ * while `notBefore`, the earliest the real time can be, says it has surely started and not yet surely ended, whatever
+ * its local window says, since the local time is unknown (owner, 2026-12-03). An alert published to start at once was
+ * started before the sync that brought it, so it plays; one scheduled for later waits until it has surely started.
  */
-function withinBounds(view: ScheduleView, e: ScheduleEntry, now: Date, trust: ClockTrust): boolean {
-  if (e.startsAt === undefined && e.endsAt === undefined) return true;
+function applies(view: ScheduleView, e: ScheduleEntry, now: Date, t: LocalTime, trust: ClockTrust): boolean {
+  if (e.startsAt === undefined && e.endsAt === undefined) return entryApplies(e, t);
   if (trust.clockTrusted === false) {
     const alert = view.alertsOnly(e.playlist);
     const started = e.startsAt === undefined || Date.parse(e.startsAt) <= trust.notBefore;
     return alert && started && e.endsAt !== undefined && trust.notBefore < Date.parse(e.endsAt);
   }
   const ms = now.getTime();
-  return !(e.startsAt !== undefined && ms < Date.parse(e.startsAt)) && !(e.endsAt !== undefined && ms >= Date.parse(e.endsAt));
+  const within = !(e.startsAt !== undefined && ms < Date.parse(e.startsAt)) && !(e.endsAt !== undefined && ms >= Date.parse(e.endsAt));
+  return within && entryApplies(e, t);
 }
 
 /** An entry's `startsAt` for the tie-break: one without counts as earliest. */
@@ -173,14 +229,14 @@ const startOf = (e: ScheduleEntry) => (e.startsAt === undefined ? Number.NEGATIV
 
 /**
  * The entry that plays at `now` (`ScheduleEntry`'s rule): highest priority, then the more specific
- * target, then the later `startsAt`, then the later in `schedule` (publish order), so of two
+ * target, then the later `startsAt`, then the later in `schedule` (the order entries were added), so of two
  * takeovers the newest wins. Undefined: the default playlist.
  */
 function winningEntry(view: ScheduleView, now: Date, trust: ClockTrust): ScheduleEntry | undefined {
-  const t = localTime(now, view.timezone);
+  const t = scheduleTime(now, view.timezone);
   let best: { e: ScheduleEntry; at: number } | undefined;
   for (const e of view.schedule) {
-    if (!withinBounds(view, e, now, trust) || !entryApplies(e, t) || !view.has(e.playlist)) continue;
+    if (!view.has(e.playlist) || !applies(view, e, now, t, trust)) continue;
     const at = startOf(e);
     // At least as good: an entry later in the list wins a full tie.
     if (
@@ -263,19 +319,30 @@ export interface Step {
   index: number;
 }
 
+/** Where a playlist is: the item that last played there, and whether `again` asked for it once more. */
+interface Place {
+  spot: string;
+  index: number;
+  again: boolean;
+}
+
 /**
- * Walks the live playlist one spot at a time. The schedule is re-evaluated on every step,
- * so a daypart change or a new manifest takes effect at the next spot boundary.
+ * Walks the live playlist one spot at a time (docs/architecture.md, Player > Sequencer). The schedule is re-evaluated
+ * on every step, so a daypart change or a new manifest takes effect at the next spot boundary. Each playlist keeps its
+ * place by spot, so a new manifest, or the playlist coming back, continues after the spot that last played there.
  */
 export class Sequencer {
-  private playlistId?: string;
-  private index = -1;
+  private readonly places = new Map<string, Place>();
+  /** The playlist of the last step, which `again` repeats. */
+  private lastPlaylist?: string;
 
   constructor(private manifest: ScreenManifest) {}
 
-  /** Swap in a new manifest. The current position carries over when the playlist still exists. */
+  /** Swap in a new manifest. Each playlist's place carries over, found by its spot; a playlist the manifest lacks loses its place. */
   setManifest(manifest: ScreenManifest): void {
     this.manifest = manifest;
+    // A screen stays up through years of publishes: places of playlists gone from the manifest would pile up.
+    for (const id of this.places.keys()) if (!Object.hasOwn(manifest.playlists, id)) this.places.delete(id);
   }
 
   get manifestId(): string {
@@ -284,32 +351,36 @@ export class Sequencer {
 
   /** The next spot at `now`. On a clock the screen does not trust, bounded entries are skipped but for an alert (`resolvePlaylist`). */
   next(now: Date, trust: ClockTrust = {}): Step | undefined {
-    const playlist = resolvePlaylist(this.manifest, now, trust);
-    if (playlist.id !== this.playlistId) {
-      this.playlistId = playlist.id;
-      this.index = -1;
+    const step = this.peek(now, trust);
+    if (step) {
+      this.places.set(step.playlist.id, { spot: step.playlist.items[step.index]!.spot, index: step.index, again: false });
+      this.lastPlaylist = step.playlist.id;
     }
-    const n = playlist.items.length;
-    for (let tried = 0; tried < n; tried++) {
-      this.index = (this.index + 1) % n;
-      const spot = this.manifest.spots[playlist.items[this.index]!.spot];
-      if (spot) return { playlist, spot, index: this.index };
-    }
-    return undefined;
+    return step;
   }
 
-  /** Step back one place, so `next` returns the same place again (from the manifest now set). */
+  /** Make the next step of the playlist that last played repeat its place, from the manifest then set. Before any step, nothing. */
   again(): void {
-    this.index--;
+    const place = this.lastPlaylist === undefined ? undefined : this.places.get(this.lastPlaylist);
+    if (place) place.again = true;
   }
 
   /** What `next` would return, without moving. Used to prepare the following spot early. */
   peek(now: Date, trust: ClockTrust = {}): Step | undefined {
-    const saved = { playlistId: this.playlistId, index: this.index };
-    const step = this.next(now, trust);
-    this.playlistId = saved.playlistId;
-    this.index = saved.index;
-    return step;
+    const playlist = resolvePlaylist(this.manifest, now, trust);
+    const { items } = playlist;
+    const place = this.places.get(playlist.id);
+    let first = 0;
+    if (place) {
+      const at = items[place.index]?.spot === place.spot ? place.index : items.findIndex((i) => i.spot === place.spot);
+      if (at >= 0) first = place.again ? at : at + 1;
+    }
+    for (let k = 0; k < items.length; k++) {
+      const index = (first + k) % items.length;
+      const spot = this.manifest.spots[items[index]!.spot];
+      if (spot) return { playlist, spot, index };
+    }
+    return undefined;
   }
 }
 

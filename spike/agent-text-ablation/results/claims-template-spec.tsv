@@ -1,0 +1,217 @@
+doc_line	claim	class	evidence
+14	index.html must reference style.css and main.ts exactly as the example does	ENFORCED	packages/template-build/src/index.ts:61-65 pushes 'index.html must reference style.css and main.ts exactly as the template starter does'
+16	main.ts calls defineTemplate() from @signforge/template-sdk	ENFORCED	without it no ready: apps/template-check/src/runner/check.ts:258 'did not report ready within 2000 ms'; player-core/src/frame.ts:18
+18	A template in templates/ is a workspace package with its browser tests in test/browser.test.ts	ENFORCED	scripts/check-template-deps.sh:21-24 (test script + @signforge/template-test devDep), run at .github/workflows/ci.yml:97
+38	id: lowercase letters, digits and dashes	ENFORCED	packages/contract/src/validate.ts:425 via checkTemplateBundle (validate.ts:2014)
+39	version: semver	ENFORCED	packages/contract/src/validate.ts:426
+39	A published version never changes; any edit is a new version	ENFORCED	packages/tools/src/templates.ts:263-272 refuses same version with other bundle or manifest; packages/cli/test/templates.test.ts:55 golden hashes for shipped templates
+39	A change that could fail a spot moved within a major (field dropped/retyped, unstartable new field, narrowed limit or duration) needs a new major	ENFORCED	packages/tools/src/templates.ts:276-291 calls packages/compiler/src/versions.ts:113 breakingChanges
+40	Field types are text, number, boolean, color, select, url, date, datetime, image, list	ENFORCED	packages/contract/src/validate.ts:377 (default case refuses any other type)
+40	A list's item holds scalar fields and optional image fields, never a list; optional maxItems	ENFORCED	packages/contract/src/validate.ts:371-375 ('a list row cannot hold a list'); :397 maxItems
+40	A list row's image is a NewsImage { file, thumb } of hashes, never a URL	ENFORCED	packages/contract/src/validate.ts:405-407
+40	A table binding cannot map a column onto a list row's image	ENFORCED	packages/contract/src/validate.ts:631
+40	A list.item image needs manifest schema 8	RESTATES	packages/contract/src/shapes.ts:24 MANIFEST_SCHEMA = 8 (every manifest is 8; players play 7 and 8, :26). Historical
+40	A number may set min, max and step; step counted from min, or from 0	ENFORCED	packages/contract/src/validate.ts:341-345 (def), :276-279 onStep(v, step, min ?? 0)
+40	A text may set maxLength	ENFORCED	packages/contract/src/validate.ts:329 (def), :272 (value)
+40	maxMarks bounds combining marks on any one grapheme cluster	ENFORCED	packages/contract/src/validate.ts:235 Intl.Segmenter grapheme, :273-274 \p{M} count per segment
+40	A url is https, well-formed, at most MAX_URL_BYTES (2,048) UTF-8 bytes, or ''	ENFORCED	packages/contract/src/validate.ts:284-293; MAX_URL_BYTES shapes.ts:95
+40	A url may set maxLength and maxBytes (maxBytes at most MAX_URL_BYTES)	ENFORCED	packages/contract/src/validate.ts:337-338 (def), :294-296 (value)
+40	A template with a url field needs manifest schema 5 or later	RESTATES	packages/contract/src/shapes.ts:24,26 (every manifest is schema 8). Historical
+40	date is YYYY-MM-DD, datetime YYYY-MM-DDTHH:mm with no zone; a year from 1900 on	ENFORCED	packages/contract/src/validate.ts:239-255 calendarProblem
+40	A datetime is read in the screen's time zone (the template must not read it as UTC or device-local)	ENFORCEABLE	lint main.ts for new Date(<string>)/Date.parse on field values; require wallTime(ctx, …) from @signforge/template-sdk/wall-time
+40	date/datetime min and max are of their own kind, min not after max	ENFORCED	packages/contract/src/validate.ts:350-358
+40	With no default or min a date starts empty, and a publish holds the spot back until one is picked	ENFORCED	packages/contract/src/validate.ts:304 'has no date yet'; packages/compiler/src/draft.ts:55-62 draftCheck
+40	A bound date needs its fallback; a screen never gets an empty date	ENFORCED	packages/contract/src/validate.ts:717-718 (bound field needs a fallback), :304 refuses '' (also in screen manifest validation :1155)
+40	A template with a date or datetime needs manifest schema 6	RESTATES	packages/contract/src/shapes.ts:24. Historical
+40	Every non-image field needs a default or the spot must supply a value	ENFORCED	packages/contract/src/validate.ts:716-718 validateSpotField 'is missing'
+40	A publish that would put unedited sample copy live is refused (sample_text) until a person chooses	ENFORCED	packages/tools/src/publishing.ts:716-721 throws ToolError 'sample_text'
+40	The template must still draw an empty text or list field well	ENFORCEABLE	harness test: play each template with every text and list field empty; expect layoutFaults() == [] and no error
+40	These limits are enforced on defaults and spot data by validateTemplateManifest and validateSpotData	RESTATES	packages/contract/src/validate.ts:381-383 (defaults), :663-687 validateSpotData
+41	portraitBox only on a top-level image field, { w, h } whole numbers	ENFORCED	packages/contract/src/validate.ts:364-369
+41	portraitBox is the largest box the image is drawn in at any moment and with any toggle	ENFORCED	largestImageBox (packages/template-test/src/index.ts:779) in templates/announcement/test/browser.test.ts:152 and cstore-promo; the only two templates with a portraitBox. Org templates unchecked
+41	Leave portraitBox out for a photo that fills the screen or most of it	JUDGMENT	design intent per template; a size threshold would misfire on framed photos
+42	A spot may run for any length inside minMs to maxMs	ENFORCED	packages/contract/src/validate.ts:432-434 (manifest), :1158-1160 (spot duration in range)
+43	orientations: landscape, portrait or both	ENFORCED	packages/contract/src/validate.ts:435-437
+44	uses lists only canvas, webgl or audio	ENFORCED	packages/contract/src/validate.ts:438-439
+44	List canvas, webgl or audio in uses if the template needs them	ENFORCEABLE	lint main.ts/index.html: getContext('2d'|'webgl')/<canvas>/AudioContext/<audio> requires the matching uses entry
+45	background is required	ENFORCED	packages/contract/src/validate.ts:440
+47	protocol is added by the build	RESTATES	packages/template-build/src/index.ts:39-40
+47	A rebuilt template speaks protocol 2, so it needs a new version	ENFORCED	packages/cli/test/templates.test.ts:55-68 golden bundle hashes (shipped templates)
+60	A template that has not reported ready within 2 seconds is skipped	ENFORCED	packages/player-core/src/frame.ts:18 READY_TIMEOUT_MS, frame-host.ts:162; runtime check apps/template-check/src/runner/check.ts:258
+62	A fit report: 1 to 100 field names of at most 100 characters, scale 0 to 1; one that does not read is dropped	ENFORCED	packages/contract/src/validate.ts:1853-1860 templateFitShape (parseTemplateFit, parse.ts:58)
+62	The editor warns on a field reported below 0.6; a low fit never blocks a publish	RESTATES	apps/cms/src/lib/preview.ts:12 FIT_FLOOR = 0.6
+64	A template fits its copy in prepare from ctx.viewport and needs no resize handler of its own	ENFORCEABLE	lint main.ts for addEventListener('resize'), ResizeObserver, matchMedia
+64	A template that fails to become ready again within 2 s after a resize is removed	ENFORCED	packages/player-core/src/frame-host.ts:51,162 (reset resolves within READY_TIMEOUT_MS)
+66	prepare always starts from index.html's markup; a list is never built twice	ENFORCED	packages/template-test/src/index.ts:540-559 expectSameAsFresh, via useTemplate (:113-118) in all 12 templates
+67	Look elements up inside the hooks, not once at the top of main.ts	ENFORCED	useTemplate reset test (packages/template-test/src/index.ts:550,559): a stale top-level lookup leaves the reset document unlike a fresh one
+68	Clear any state kept outside the DOM (timer, module variable) in stop	ENFORCEABLE	useTemplate compares right after ready (index.ts:550); a leaked timer can fire after. Wait a timer period, then compare
+69	After each await in prepare, stop if new data came (check document.body, throw)	ENFORCEABLE	make useTemplate send new data while prepare is parked at an await; today only template-looks/test/looks.test.ts and alert test:658 do
+71	New data after the first init must leave the same document as a fresh load	ENFORCED	packages/template-test/src/index.ts:113-118 useTemplate 'update lifecycle'
+71	A new template gets test/browser.test.ts and is a devDependency of packages/cli, apps/api and apps/template-check	ENFORCED	scripts/check-template-deps.sh:13-24 (ci.yml:97). The script also requires apps/cms, which the doc omits
+78	Use --sf-duration to time the outro	ENFORCED	motionContract exits must end with the spot (packages/template-test/src/index.ts:995-998), run at 11 s, not the default, in every template's tests
+79	Use data-orientation for layout, not a media query	ENFORCEABLE	CSS lint: refuse @media (orientation…) or aspect-ratio queries in style.css; no shipped template has one
+81	Use formatter and dayKey for any date or time shown	ENFORCEABLE	lint main.ts for toLocale*String, Intl.DateTimeFormat, getHours/getDate outside the SDK helpers
+82	Call reportFit after ready, from play	ENFORCEABLE	lint: reportFit only inside the play hook; or harness asserts no 'fit' message before 'ready'
+84	Pass text on a fill the template does not choose, and accent-coloured text, through readableOn	ENFORCED	brandColourTests (packages/template-test/src/index.ts:591, poor on-colour and mid-tone kits) or paintedContrast (:447-479) in every shipped template's tests
+84	Call painted/readableOn once per backdrop, not per row	JUDGMENT	a cost on the Pi (1x1 canvas read); no correctness signal
+86	Read the image's sample, not the photo, for text over a photo	JUDGMENT	Pi prepare cost (70 ms); drawing the photo is the legitimate fallback without a sample
+87	Do not wait for the photo or let it paint while prepare runs	JUDGMENT	Pi decode ordering (spike/pi-perf/RESULTS.md); invisible on a laptop
+91	The QR code is dark on a white tile with its quiet zone; never recolour it	ENFORCEABLE	announcement test:258 checks it for one template; a CSS lint refusing fill/color/filter rules on the QR box would cover all
+91	Check on the Pi that a phone scans the code from where people will stand	JUDGMENT	physical scan at distance
+91	A longer QR limit needs a larger tile for the same module size	ENFORCED	templates/alert/test/browser.test.ts:132 and templates/announcement/test/browser.test.ts:258 decode the longest link at the drawn size
+91	Place the QR code in prepare and leave the box out when the field is empty	ENFORCEABLE	harness: with the url field '' assert the QR box is gone (announcement test:229 does it for one template)
+91	A template drawing a QR code carries the encoder's MIT notice	ENFORCED	packages/cli/test/templates.test.ts:124-130 (build carries it, fixtures/qr)
+92	Work out what depends on wallTime in prepare, from now()	JUDGMENT	where to compute is a design choice; now() use itself is covered at line 93
+93	Use now(), never new Date() or Date.now(), for anything that depends on the time	ENFORCED	packages/cli/test/templates.test.ts:49-51 (shipped templates' main.ts). Org templates unchecked
+93	Round to the minute what should change at most once a minute	JUDGMENT	depends on what the template shows
+94	Say the data is not current rather than show a fallback as if it were	JUDGMENT	product copy per template (room-status's 'Schedule unavailable')
+105	Measure a template on the Pi after moving it onto the brand fonts	JUDGMENT	Pi measurement
+107	Write every brand value with a fallback: var(--sf-x, literal)	ENFORCEABLE	extend brandColourWarnings (packages/contract/src/shapes.ts:477) to warn on var(--sf-*) with no fallback; it flags literals only today
+107	Give the logo <img> a src of its own or hide it when it has none	ENFORCEABLE	harness: play with no kit; no visible img[data-sf-src="$brand.logo"] without a src
+109	A colour field may default to "$brand.<colour>" from BRAND_COLORS; the compiler resolves it at publish	RESTATES	packages/compiler/src/brand.ts:50-55 token and isBrandColor
+109	Shipped colour fields default to a brand token	ENFORCED	packages/cli/test/templates.test.ts:30-35
+111	The colour lint warns on colour literals outside a var() fallback; a warning, not a failure	RESTATES	packages/contract/src/shapes.ts:477 brandColourWarnings; validate.ts:2066, template-build/src/index.ts:75
+111	The shipped templates have no colour lint warnings	ENFORCED	packages/cli/test/templates.test.ts:24-27
+113	Give each brand role its token (text --sf-text, page --sf-bg, cards --sf-surface…)	JUDGMENT	which role a colour plays is semantic; the lint sees only literals
+113	Pass a kit's hand-set on-colour or a colour field's fill through readableOn in prepare	ENFORCED	brandColourTests 'kit with poor on-colours' (packages/template-test/src/index.ts:580-591) and paintedContrast (:447-479), shipped templates
+113	Large text is >=24 px or >=18.66 px bold at 1080p and needs 3:1; smaller text 4.5:1	ENFORCED	packages/template-test/src/index.ts:479, :689, :736
+113	Asking 3:1 claims large text; measure on the backdrop the text is painted on	ENFORCED	threshold from painted size and backdrop screenshot, packages/template-test/src/index.ts:662-689
+114	Shades are the kit's background mixed with transparent, with the kit's text over them	JUDGMENT	design choice; the lint already refuses literal shades
+115	A non-brand colour is a mix of tokens whose two fallbacks are the same literal	ENFORCEABLE	CSS lint: in color-mix(var(--sf-a, X), var(--sf-b, Y)) require X == Y
+116	Canvas drawing reads a token with getComputedStyle to follow the kit	JUDGMENT	canvas colours are runtime values; no static signal
+120	A template offering the four looks takes them from the look kit instead of writing each	ENFORCEABLE	lint: a manifest with a look select must depend on @signforge/template-looks and call applyLook
+120	One template per kind has a look field; looks are not separate templates	JUDGMENT	catalogue design
+120	A look's type and shape are its own: kit fonts (--sf-font-*) and --sf-radius are not used	ENFORCEABLE	CSS lint: a template importing looks.css may not reference var(--sf-font-*) or var(--sf-radius)
+124	Put @import '@signforge/template-looks/looks.css' first in style.css	ENFORCEABLE	lint style.css: when package.json depends on template-looks, the first rule is that @import
+124	An @import is refused only if one is left in the built bundle	ENFORCED	packages/contract/src/shapes.ts:354 FORBIDDEN_CSS, checked on the bundle at validate.ts:2056
+125	Declare look as a select with options ["pop","poster","night","corporate"], default pop (LOOKS)	ENFORCEABLE	manifest lint: a template calling applyLook declares look with options equal to LOOKS
+126	In prepare, first await applyLook(ctx)	ENFORCEABLE	AST lint main.ts: prepare's first statement awaits applyLook
+130	Nothing to show is off: pass an empty element to applyLook as switched off	ENFORCEABLE	harness: empty each optional field and assert its element is removed (announcement test:229 does one template)
+131	A look-kit template's defaults fit at the first step (--fit-headline 1)	ENFORCED	templates/announcement/test/browser.test.ts:242 (only template doing the stepping)
+133	All four looks build within the bundle budget, pass the colour lint and carry the licence	ENFORCED	packages/cli/test/looks.test.ts
+146	Primary or accent text on the page uses --lk-*-ink (4.5:1), or -ink-large only for large text (3:1)	ENFORCED	paintedContrast size thresholds (packages/template-test/src/index.ts:479) in every look-kit template's tests
+146	Text on any other backdrop (a surface, a photo) goes through readableOn or readableOver	ENFORCED	paintedContrast in announcement, countdown, info-frame, news, room-status tests (painted pixels)
+150	Fonts are OFL with no Reserved Font Name	JUDGMENT	licence terms need a person; only the OFL text is tested (packages/cli/test/templates.test.ts:37-46)
+159	Every copy carries each font's copyright notice and the licence	ENFORCED	packages/cli/test/templates.test.ts:37-46 (shipped templates)
+163	Each switchable element has a boolean field show<Name> matching data-show="<name>"	ENFORCEABLE	lint: every data-show="x" in index.html/main.ts has a boolean field toggleOf(x) (packages/contract/src/validate.ts:645)
+163	Write the layout in flex or grid so it closes up over a removed element	JUDGMENT	layout choice; layoutFaults catches only the result
+163	An image whose show<Name> toggle is false is not required to publish	RESTATES	packages/contract/src/validate.ts:652-658 switchedOff, :713
+163	No template needs layout code in main.ts for a toggle	JUDGMENT	design guidance
+165	Every template moves within the motion limits	ENFORCED	motionContract (packages/template-test/src/index.ts:1017) in all 12 templates' browser tests
+167	Entrances decelerate (D, quart, quint or stamp), 400-800 ms, <=12vmin; heroes 600-1200 ms, <=30vmin; all ended by 3 s	ENFORCED	MOTION packages/template-test/src/index.ts:951-982 (introMs, heroMs, inVmin, heroVmin); INTRO_WINDOW_MS :802
+167	After 3 s only a part of something coming on mid-play enters, from nothing	ENFORCED	motionContract entrance rule, packages/template-test/src/index.ts:991-994
+168	Scale on entrance 0.5-1.35 only for elements <= a quarter of the screen; larger stay 0.94-1.04	ENFORCED	MOTION.enterScale and scale, packages/template-test/src/index.ts:969-971
+169	Only an entering scale overshoots, once, <=3%, back <=0.5%; opacity and position never	ENFORCED	MOTION.settle index.ts:973; overshoot checks :1301-1302
+170	A line rising from behind its edge moves by transform only: no clip-path or mask animation	ENFORCED	property allow-list packages/template-test/src/index.ts:1122
+171	In the hold nothing moves but a declared loop, progress or ambient motion	ENFORCED	loops only where selected (packages/template-test/src/index.ts:1124); mid-play moves <=1.5vmin
+171	New ambient motion needs a Pi measurement	JUDGMENT	Pi
+172	Exits accelerate, 300 ms, end with the spot, own keyframes not the entrance reversed, one gesture within 45°	ENFORCED	MOTION.easeOut/outroMs/oneWay packages/template-test/src/index.ts:953,966,977; rule :995-998
+173	A move mid-play, and ambient motion, travels 1.5vmin at most	ENFORCED	MOTION.moveVmin packages/template-test/src/index.ts:968
+174	Only transform and opacity move	ENFORCED	packages/template-test/src/index.ts:1122
+189	Under prefers-reduced-motion nothing moves (C-Store Promo)	ENFORCED	templates/cstore-promo/test/browser.test.ts:42
+191	Look kit motion: <=1.5vmin in, 0.6vmin out, 0.94-1.04, never overshoots	RESTATES	packages/template-looks/looks.css:164,174-175 (--lk-rise 1.5vmin, --lk-lift -0.6vmin)
+204	A kit element's outro ends as the spot ends	ENFORCED	motion() unended check packages/template-test/src/index.ts:925-928, plus motionContract
+204	A part entering with its card (--lk-motion: none) also leaves with it (--lk-leave: none)	ENFORCEABLE	CSS lint: a rule setting --lk-motion: none must set --lk-leave: none
+205	Every template's browser tests run motionContract in both orientations	ENFORCEABLE	false today: templates/announcement/test/browser.test.ts:293-299 runs it in landscape only. A harness helper looping both orientations would hold it
+210	A loop only where loops selects; it swings opacity by 0.75 at most	ENFORCED	MOTION.loopSwing packages/template-test/src/index.ts:981; loop check :1124
+211	Nothing flashes: at most 3 turns of 0.1+ in any second (WCAG 2.3.1)	ENFORCED	MOTION.flashes packages/template-test/src/index.ts:979
+215	Fails on rotation outside progress, a finite animation run more than once, an unfilled animation, an undefined keyframes name	ENFORCED	packages/template-test/src/index.ts:1113,1130,1305; unknown names :931-941
+216	Templates without the kit write the same motion into their own keyframes	ENFORCED	motionContract in agenda, alert, clock, menu-board, photo-promo, weather tests (the --d-in/--d-out/--out names are unchecked)
+217	An ambient class goes on an element inside one that has an intro	ENFORCEABLE	harness DOM check: each .lk-drift/.lk-ping has an ancestor with lk-text, lk-fade, lk-badge or lk-photo
+218	A crawl holds its content twice and slides by exactly one copy	RESTATES	packages/template-looks/src/index.ts:64-72 crawl()
+219	Under prefers-reduced-motion nothing animates; a crawl is one line with an ellipsis	ENFORCEABLE	tested in 7 of 12 (e.g. alert test:610, news :915); agenda, clock, menu-board, photo-promo, weather have none. Add to the harness
+220	At most about 50 elements animating at once	ENFORCEABLE	TEMPLATE_BUDGET.maxAnimatedElements (shapes.ts:223); motion().withinCap asserted only in countdown, info-frame, news, room-status (+announcement). Fold into motionContract
+220	Every element with a kit motion class has will-change: transform, opacity	RESTATES	packages/template-looks/looks.css:388
+221	lk-drift holds still in portrait	RESTATES	packages/template-looks/looks.css:427-428
+221	Keep drift off in portrait until a portrait template measures it under 1%	JUDGMENT	Pi
+223	An edit to looks.css or the kit's script needs a new version of every importing template	ENFORCED	packages/cli/test/templates.test.ts:55-68 golden hashes
+229	Alert's colours are the severity's, never the kit's; a change to use brand colours is refused	ENFORCED	templates/alert/test/browser.test.ts:61 'in its own colours whatever the kit'
+231	Alert does not import looks.css	ENFORCEABLE	lint templates/alert/style.css for the looks.css import (the 600 kB budget would not catch it)
+231	Alert: every line stays on screen and in its region at every field's limit	ENFORCED	templates/alert/test/browser.test.ts:207
+231	Alert's widest-copy prepare stays under 500 ms on the Pi	JUDGMENT	Pi
+231	Every Alert text field refuses more than four marks on one character	RESTATES	templates/alert/template.json:8,14,16 maxMarks 4; tested alert test:281
+231	Alert reports each text field's scale on play	ENFORCED	templates/alert/test/browser.test.ts:531
+232	Only an emergency pulses, at most once every 2 s	ENFORCED	templates/alert/test/browser.test.ts:550
+232	Alert: under prefers-reduced-motion nothing moves	ENFORCED	templates/alert/test/browser.test.ts:610
+242	Info frame: no text sits on the photo itself	ENFORCEABLE	harness: no text box intersects the photo element unless inside a filled card
+243	Info frame's clock and date come from now()	ENFORCED	packages/cli/test/templates.test.ts:49-51
+244	Info frame: nothing loops but the crawl	ENFORCED	templates/info-frame/test/browser.test.ts:511 motionContract loops '.lk-crawl'
+244	No figure is lower-cased	ENFORCEABLE	CSS lint: no text-transform: lowercase on figure-bearing classes, or a test rendering digits per look
+246	Info frame's fades drop under 1% of frames on the Pi	JUDGMENT	Pi
+252	News: the headline's left edge and first line sit in the same place in every story	ENFORCED	templates/news/test/browser.test.ts:297
+253	News: a photo is drawn whole, at most 1.25 times its size, never under text	ENFORCED	templates/news/test/browser.test.ts:256
+253	News: only the first story's photo loads in prepare	ENFORCED	templates/news/test/browser.test.ts:781
+256	News: only transform and opacity move, text <=1.5vmin, nothing overshoots	ENFORCED	templates/news/test/browser.test.ts:806-814,866
+256	News: under prefers-reduced-motion the first story stands still	ENFORCED	templates/news/test/browser.test.ts:915
+260	News: a headline is never clamped or clipped	ENFORCED	templates/news/test/browser.test.ts:474
+260	News: a story's text never runs past its story's foot	ENFORCED	templates/news/test/browser.test.ts:580
+266	A bound value is checked against the field's definition; one that fails is ignored, so a template can trust its data	RESTATES	packages/contract/src/validate.ts:719-740 validateBoundValue
+268	Each live field keeps its definition and default, which are the fallback	ENFORCED	packages/contract/src/validate.ts:717-718 (bound field needs a fallback)
+280	live.fields: never an image field; path a dot path (BINDING_PATH)	ENFORCED	packages/contract/src/validate.ts:593-594
+281	place: a text field the source does not fill	ENFORCED	packages/contract/src/validate.ts:603
+282	units: select fields with options from WEATHER_UNITS	ENFORCED	packages/contract/src/validate.ts:612
+282	A template showing a wind speed names its wind field rather than printing a unit itself	ENFORCEABLE	manifest lint: live.fields reading a wind path requires units.wind
+295	A source name is an id; a field is fed by one source; place/units fields shared by no two sources	ENFORCED	packages/contract/src/validate.ts:564-576
+298	A template that declares sources needs manifest schema 7	RESTATES	packages/contract/src/shapes.ts:24. Historical
+300	validateTemplateManifest checks all of live	RESTATES	packages/contract/src/validate.ts:442 liveProblems
+317	Every list property without a default needs a mapped column	ENFORCED	packages/contract/src/validate.ts:635
+318	cut is only for a list row's text and needs a maxLength	ENFORCED	packages/contract/src/validate.ts:333-335
+318	Mark cut only on text a cut leaves meaning the same, never a price, allergens, hours or a code	JUDGMENT	semantic
+321	A template with a table source or binding needs manifest schema 4	RESTATES	packages/contract/src/shapes.ts:24. Historical
+326	The server fetches feeds, never the screen	ENFORCED	packages/player-core/src/frame.ts:62 CSP default-src 'none' in the template frame
+333	Size everything relative to the viewport; no fixed pixel sizes	ENFORCEABLE	CSS lint on px lengths in style.css, allowing max(1px, …) hairlines and 9999px pills (countdown, info-frame use them)
+334	Handle every orientation you list	JUDGMENT	the runtime check renders each listed orientation (check.ts:27-30) but catches only errors; looking right needs review
+335	Read sizes from ctx.viewport, not innerWidth or innerHeight	ENFORCEABLE	lint main.ts for innerWidth/innerHeight/outerWidth/screen.width
+338	Animate transform and opacity only, never layout properties	ENFORCED	packages/template-test/src/index.ts:1122 in every shipped template's motionContract
+339	No backdrop-filter; the build rejects it	ENFORCED	packages/contract/src/shapes.ts:353 FORBIDDEN_CSS, validate.ts:2056
+340	Prefer once-drawn effects over CSS filter blur()/drop-shadow()	ENFORCEABLE	warning lint on filter: blur()/drop-shadow() in style.css, as the colour lint warns
+341	At most about 50 elements animating at once	ENFORCEABLE	same as line 220: withinCap asserted in 5 of 12 templates
+342	For particles, draw a small seamless tile and slide it by one tile	JUDGMENT	Pi frame drops decide it
+343	Draw an angle into what moves rather than rotating it	ENFORCEABLE	CSS lint: an element with a static rotate that is animated, or inside an animation; motionContract flags only animated rotation (index.ts:1305)
+343	Keep such a tile square and slide it a whole number of tiles	JUDGMENT	visual seam check
+344	No requestAnimationFrame loop; change text at most once a second	ENFORCEABLE	lint main.ts for requestAnimationFrame (no shipped template uses it)
+345	Give each element an intro and an outro	ENFORCEABLE	motion(f, d, every).unended (index.ts:925-928) covers kit classes only; extend to every visible .stage element
+346	Do not assume the default duration: derive end-of-spot timing from --sf-duration	ENFORCED	motionContract run at 11 s (non-default) requires exits to end with the spot, packages/template-test/src/index.ts:995-998
+349	Fit the space: clamp long text, drop list rows that do not fit rather than run off screen	ENFORCEABLE	layoutFaults (packages/template-test/src/index.ts:812) runs in 6 of 12 templates; run it for all at every field's maxLength
+350	Give grid and flex tracks a zero minimum (minmax(0, 1fr), min-width: 0)	ENFORCEABLE	CSS lint: a bare 1fr track in grid-template-* must be minmax(0, 1fr)
+351	A crawl or ticker holds its content twice and slides by exactly one copy	RESTATES	packages/template-looks/src/index.ts:64-72 crawl()
+354	No network: the frame's policy blocks every request, including navigating its own frame	ENFORCED	packages/player-core/src/frame.ts:62 CSP, :81 sandbox; runtime check apps/template-check/src/runner/check.ts:217-232; lint validate.ts:2034-2042
+354	No WebRTC: RTCPeerConnection is undefined in the template frame and any frame it adds	ENFORCED	packages/player-core/src/frame.ts:22 DISARM
+354	Scripts and styles must be inline after the build; images arrive from the player	ENFORCED	packages/contract/src/scripts.ts:83 external script refused; shapes.ts:354 @import; CSP img-src blob: data: frame.ts:62
+355	Only inline classic scripts run, each starting with exactly "use strict";	ENFORCED	packages/contract/src/scripts.ts:83-92
+355	A template may not hold a <select>	ENFORCED	packages/contract/src/scripts.ts:35,135-140
+355	No inline event handlers or javascript: URLs; use addEventListener or a property	ENFORCED	packages/contract/src/shapes.ts:333-343 FORBIDDEN_TEMPLATE_CODE; CSP frame.ts:62
+355	Nor do eval and new Function	ENFORCED	CSP without 'unsafe-eval', packages/player-core/src/frame.ts:62; runtime check reports CSP violations (check.ts:58)
+356	No storage, cookies or access outside its own frame	ENFORCED	TEMPLATE_SANDBOX 'allow-scripts' (opaque origin) packages/player-core/src/frame.ts:81; parent./top. refused shapes.ts:328-330
+357	Fonts ship inside the bundle: reference from style.css and the build inlines it	ENFORCED	CSP font-src data: packages/player-core/src/frame.ts:62; .woff2 dataurl loader packages/template-build/src/index.ts:53
+357	Use a font you may redistribute	JUDGMENT	licence review
+357	A shipped bundle inlining a font carries the OFL and its package's copyright line	ENFORCED	packages/cli/test/templates.test.ts:37-46
+358	Data is fixed for one play; new values arrive with the next init, from a clean document	RESTATES	packages/template-test/src/index.ts:540-559 (reset gives a fresh document)
+359	Decoration must not fail the spot: catch an optional effect's error and show the content	JUDGMENT	the runtime check refuses uncaught errors (check.ts:226) only on its Chromium with default data; device-specific failures need review
+365	Built bundle at most 600 kB	ENFORCED	packages/contract/src/shapes.ts:217, validate.ts:2057-2061
+366	init to ready within 500 ms, brand fonts included	JUDGMENT	Pi; TEMPLATE_BUDGET.maxReadyMs (shapes.ts:219) is checked by nothing; runtime timings are information only
+367	The first prepare after a page load about 600 ms, typical	JUDGMENT	Pi; typical, not a ceiling
+368	Brand font family at most 150 kB	ENFORCED	packages/compiler/test/fonts.test.ts:20 against MAX_FONT_FAMILY_BYTES (packages/compiler/src/fonts.ts:17)
+369	Dropped frames over a play at most 1%	JUDGMENT	Pi measurement (device/pi/isolate.py)
+370	Longest single frame at most 50 ms	JUDGMENT	Pi measurement
+374	sf build and push enforce manifest, forbidden CSS, size, no-network, forbidden code and the script rule	ENFORCED	packages/contract/src/validate.ts:1997-2066 checkTemplateBundle, called at packages/template-build/src/index.ts:68
+374	A quoted string or url() starting //, http:// or https:// in styles is refused, decorative text included	ENFORCED	packages/contract/src/validate.ts:2034-2042
+374	The server repeats the same checks when a version is registered	ENFORCED	packages/tools/src/templates.ts:249
+378	Runtime check refuses a request, a navigation, an uncaught error or rejected prepare, no ready in 2 s, no second of frames within 3 s of play	ENFORCED	apps/template-check/src/runner/check.ts:217-232,226,247,258,266 (PLAY_MS + GRACE_MS = 3000)
+386	An org may run about 10 checks a minute	RESTATES	apps/api/src/template-check.ts:12 TEMPLATE_CHECK_LIMIT
+386	Base templates go through the same runner in CI	ENFORCED	apps/template-check/test/check.test.ts
+388	submit_template_source: four files, at most 128 kB in all	ENFORCED	packages/contract/src/shapes.ts:402-404 TEMPLATE_SOURCE.maxBytes
+388	Submitted main.ts imports only template-sdk (and subpaths) and contract/frame; style.css names only the kit's font files	ENFORCED	apps/template-check/src/runner/build.ts:19-28
+388	An org may submit 50 a day	ENFORCED	packages/tools/src/templates.ts:395,434
+390	A registered version is immutable; identical bytes change nothing	ENFORCED	packages/tools/src/templates.ts:263-274
+390	Only approved versions are offered for new spots	ENFORCEABLE	gate found for Version moves only (packages/tools/src/spots.ts:72); a test that save_spot refuses a draft version on create
+392	A shipped template's bundle must not change under its version	ENFORCED	packages/cli/test/templates.test.ts:55-68 golden hashes
+392	A bundle carries from the contract only contract/frame and contract/sample	ENFORCEABLE	build test over esbuild's metafile inputs; doc is wrong: news carries contract/row-asset (packages/template-sdk/src/rows.ts:8), as line 77 says
+392	Bump the version in both template.json and package.json	ENFORCEABLE	test: each templates/*/package.json version equals template.json version (all match today; nothing checks)
+392	Redraw the New spot thumbnails for a new version	ENFORCED	apps/cms/test/template-thumbnails.test.ts:16
+392	SDK code only some templates use goes in its own entry point	JUDGMENT	design call; the golden test only forces the version bump it would cause
+398	Review: the version registered, so build, lint and runtime check passed	ENFORCED	registration path packages/tools/src/templates.ts:249 + runtime check
+399	Review: looks right in both orientations at the shortest and longest duration	JUDGMENT	visual review
+400	Review: each text field at its maxLength does not overflow or overlap	ENFORCEABLE	harness: fill every text field to maxLength, run layoutFaults in each orientation, for every template
+401	Review: on the Pi, under 1% dropped frames and no frame over 50 ms	JUDGMENT	Pi measurement
+402	Review: fonts and baked artwork are ones we may redistribute	JUDGMENT	licence review

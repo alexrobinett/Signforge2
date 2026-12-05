@@ -9,6 +9,9 @@ cp -a files/signforge/. "${sf}/"
 cp -a files/player/. "${sf}/players/0/"
 ln -sfn ../../content "${sf}/players/0/content"
 ln -sfn players/0 "${sf}/www"
+# What root runs, owned by root where the kiosk user cannot rewrite it, as on the signage OS image.
+install -d -m 755 "${ROOTFS_DIR}/usr/lib/signforge"
+install -m 644 files/lib/* "${ROOTFS_DIR}/usr/lib/signforge/"
 
 # device/pi's units and polkit rule name the user kiosk, the image's (build.sh's FIRST_USER_NAME).
 install -m 644 files/units/*.service "${ROOTFS_DIR}/etc/systemd/system/"

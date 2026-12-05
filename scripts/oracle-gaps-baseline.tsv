@@ -1,0 +1,20 @@
+# The ratchet's baseline (scripts/oracle-gaps.sh, docs/ci.md, "Oracles nightly"): each source file the oracles own, with
+# the gaps `oracle-gaps` finds in it at seed 20261203. A count only goes down. Tab-separated: package, source, gaps.
+packages/player-core	src/index.ts	12
+apps/cms	src/lib/audit.ts	0
+apps/cms	src/lib/command-menu.ts	9
+apps/cms	src/lib/fill-changes.ts	7
+apps/cms	src/lib/label-csv.ts	11
+apps/cms	src/lib/label-filter.ts	8
+apps/cms	src/lib/labels.ts	6
+apps/cms	src/lib/overview.ts	7
+apps/cms	src/lib/schedule.ts	5
+apps/cms	src/lib/screen-status.ts	47
+apps/cms	src/lib/targets.ts	3
+apps/cms	src/state/approvals.ts	28
+apps/cms	src/state/orgs.ts	28
+apps/cms	src/state/playlist-editor.ts	220
+apps/cms	src/state/proposals.ts	8
+apps/cms	src/state/publishing.ts	489
+apps/cms	src/state/spot-editor.ts	541
+apps/cms	src/state/versioned-draft.ts	70

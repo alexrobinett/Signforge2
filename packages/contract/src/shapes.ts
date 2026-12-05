@@ -394,6 +394,30 @@ export interface TemplateRuntimeReport {
   cost: { startMs: number; checkMs: number };
 }
 
+/**
+ * Template source sent for the server to build (`submit_template_source`, M4-14): the starter's four files, as text,
+ * at most `maxBytes` in all. It imports only `imports` (the SDK with its subpaths, and the frame contract): it is built
+ * in the org's check container with no network and no install step, so there is nothing else to import.
+ */
+export const TEMPLATE_SOURCE = {
+  files: ['template.json', 'index.html', 'style.css', 'main.ts'],
+  maxBytes: 128_000,
+  imports: ['@signforge/template-sdk', '@signforge/contract/frame'],
+} as const;
+
+/**
+ * What the check container's build of submitted source answers (`apps/template-check`, `POST /build`): the built
+ * template, or each problem that stopped it (a build error, an import outside `TEMPLATE_SOURCE.imports`, the lint).
+ */
+export interface TemplateBuildResult {
+  ok: boolean;
+  problems: string[];
+  /** The manifest with the bundled SDK's protocol, the one HTML file, and the sources as sent. Null when not ok. */
+  built: { manifest: TemplateManifest; html: string; sources: Record<string, string> } | null;
+  /** In ms: starting the container (0 when it was running) and the build in it. */
+  cost: { startMs: number; buildMs: number };
+}
+
 export interface TemplateRender {
   orientation: Orientation;
   viewport: { width: number; height: number };
@@ -856,7 +880,11 @@ export type TargetLevel = 'org' | 'group' | 'screen';
 /**
  * Where entries that apply overlap, the highest `priority` plays; of equal priority the more
  * specific target; then the later `startsAt` (an entry without one counts as earliest), so the
- * newest of two takeovers wins; then the one later in the manifest's `schedule`.
+ * newest of two takeovers wins; then the one later in the manifest's `schedule`, which lists a
+ * screen's entries in the order they were added: of two tied on everything, the one added later
+ * plays, and an edit keeps an entry's place (owner, 2026-12-04, #811). An entry whose
+ * playlist the manifest lacks never applies: a stored manifest is played even when this release's
+ * validator would refuse it (docs/architecture.md, Last known good).
  */
 export interface ScheduleEntry {
   id: string;
@@ -868,7 +896,24 @@ export interface ScheduleEntry {
   endDate?: string;
   /** 0 = Sunday. Omitted means every day. */
   days?: number[];
-  /** Local `HH:MM`. `from` is inclusive, `to` exclusive. A window may cross midnight. */
+  /**
+   * Local `HH:MM`. `from` is inclusive, `to` exclusive; a missing `from` is 00:00 and a missing `to`
+   * 24:00. A window with both, whose `to` is at or before its `from`, crosses midnight, and its part
+   * after midnight belongs to the day and date it started on; so `from` equal to `to` runs
+   * until the clock reads `from` again on the next date: 24 hours, or 23 or 25 across a daylight-saving change
+   * (owner, 2026-12-03). Only a window with both crosses midnight: one with only
+   * `to: '00:00'`, or only `from: '24:00'`, never plays. `from: '24:00'` is the end of its day, so with
+   * a `to` its window is only the next morning's part, before `to`: Monday's 24:00–02:00 plays from
+   * 00:00 to 02:00 on Tuesday, as Monday's.
+   *
+   * A window is one span per local date across a daylight-saving change (owner, 2026-12-04, #808). It starts the
+   * first moment the screen's clock reads `from` or later on that date, and ends the first moment after that when the
+   * clock reads `to` or later (on the next date, for a window that crosses midnight). Where the clock goes back and
+   * repeats an hour, a window plays once: in New York, 01:00–01:30 plays only the first 01:00–01:30, 00:00–01:30 ends
+   * at the first 01:30, and 01:30–03:00 plays on through the repeated hour until 03:00. Where it jumps forward, a
+   * window starts or ends at the jump when its edge is in the time skipped, and one wholly inside it does not play that
+   * day: 02:30–04:00 starts at 03:00, 00:00–02:30 ends at the jump, and 02:00–02:30 does not play.
+   */
   from?: string;
   to?: string;
   /**
@@ -880,9 +925,11 @@ export interface ScheduleEntry {
    * takeover forever, except a takeover whose playlist plays only base `alert` spots (owner, #200):
    * an alert that is live is not held back. It plays while the earliest the real time can be (the
    * player's build or its last sync, plus the time the screen has run since) is at or after its
-   * `startsAt` and before its `endsAt`. So one published to start at once plays, one scheduled for
-   * later waits until it has surely started, and one surely over stops, offline too; the first sync
-   * that makes the clock trusted again ends it on time.
+   * `startsAt` and before its `endsAt`, whatever its local window, days and dates say, since the
+   * local time is unknown and an alert is safety content (owner, 2026-12-03). So one published to
+   * start at once plays, one scheduled for later waits until it has surely started, and one surely
+   * over stops, offline too; the first sync that makes the clock trusted again ends it on time. An
+   * entry without bounds follows its window on that clock as on a trusted one.
    */
   startsAt?: string;
   endsAt?: string;
@@ -908,7 +955,12 @@ export interface ManifestFile {
 }
 
 /** Everything one screen needs. Immutable; a change produces a new manifest with a new id. */
-/** A daily window in the screen's time zone. A `to` at or before `from` crosses midnight and belongs to the day it starts on. `24:00` is end of day. */
+/**
+ * A daily window in the screen's time zone. A `to` at or before `from` crosses midnight and belongs to the day it starts on,
+ * so `from` equal to `to` runs until the clock reads `from` again on the next date (owner, 2026-12-03). `24:00` is end of day. A dated display-hours exception is
+ * stricter: its window must end after it starts, so it refuses equal edges and never crosses midnight. Across a
+ * daylight-saving change a window is one span per date, as a schedule entry's is (`ScheduleEntry`'s `from`, #808).
+ */
 export interface TimeWindow {
   from: string;
   to: string;
@@ -938,7 +990,7 @@ export interface ScreenManifest {
   spots: Record<string, Spot>;
   playlists: Record<string, Playlist>;
   dataSources: Record<string, DataSource>;
-  /** In the order the entries were published, oldest first: of two otherwise tied, the later wins. */
+  /** In the order the entries were added, oldest first, then by id: of two otherwise tied, the one added later wins (#811). */
   schedule: ScheduleEntry[];
   /** Plays when no schedule entry applies, so a screen is never blank. */
   defaultPlaylist: string;
@@ -957,9 +1009,49 @@ export interface ScreenManifest {
 export const SCREEN_KINDS = ['device', 'browser'] as const;
 export type ScreenKind = (typeof SCREEN_KINDS)[number];
 
+/** Codes are 6 of these 32 letters (about a billion codes): no 0/O, 1/I, so a code read off a screen types cleanly. */
+export const PAIRING_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const PAIRING_CODE_LENGTH = 6;
+
+/**
+ * A device API base a screen can be handed to (docs/proposals/screen-server.md): https, a dotted host name, an optional
+ * port, and a path of plain segments, such as `https://signage.example.com/v1/device`. No user, query or fragment. The
+ * host is a name a certificate can be issued for: no IP address (its last label would be a number), no bare name such
+ * as `localhost`, and nothing under `.localhost`, which browsers send to the screen itself. Local dev is http, so never
+ * one of these.
+ */
+export const DEVICE_API_BASE =
+  /^https:\/\/(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+(?!localhost(?![A-Za-z0-9-]))[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(:[0-9]{1,5})?(\/[A-Za-z0-9._~-]+)*$/i;
+
+/** An Ed25519 public key as base64 SPKI DER, the form of the API's `PLAYER_RELEASE_PUBLIC_KEY`: 60 characters. */
+export const RELEASE_PUBLIC_KEY = /^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$/;
+
+/**
+ * A screen's handoff key: the public half of an ECDSA P-256 key pair it made and keeps, as the raw uncompressed point
+ * (65 bytes, the first 0x04) in base64url without padding, 87 characters.
+ */
+export const HANDOFF_KEY = /^B[A-Za-z0-9_-]{86}$/;
+/** An ECDSA P-256 signature with SHA-256, as WebCrypto gives it (r then s, 64 bytes), in base64url: 86 characters. */
+export const HANDOFF_SIGNATURE = /^[A-Za-z0-9_-]{86}$/;
+/**
+ * What a handed-off screen signs to collect its credential: this, then the `api` it is polling, exactly as `handed-off`
+ * named it, a newline, and its code. The signature binds the poll to that one server and that one code, so a server
+ * the screen was wrongly sent to holds nothing it can collect with elsewhere.
+ */
+export const HANDOFF_POLL_CONTEXT = 'signforge-pair-poll.v1\n';
+/** 32 random bytes, or an HMAC-SHA256, in base64url: a handoff's `proof`, a vouch's `nonce` and its `answer`. */
+export const PAIR_VOUCH_VALUE = /^[A-Za-z0-9_-]{43}$/;
+
 /** `POST /v1/device/pair/start`. The screen says what it is; the claim makes a screen of that kind. An empty body is a device. */
 export interface PairStartRequest {
   kind?: ScreenKind;
+  /**
+   * The screen's handoff key (`HANDOFF_KEY`), whose private half it keeps. Sent to the default pairing server, so a
+   * server that claims the code elsewhere can give the screen its credential: the screen collects it there with a
+   * signature only it can make (`PairPollRequest`). A new key pair for every `pair/start`, never one used before: a
+   * public key proves nothing about who holds it. Absent: the code pairs only here.
+   */
+  handoffKey?: string;
 }
 
 /** `POST /v1/device/pair/start` */
@@ -969,14 +1061,75 @@ export interface PairStartResponse {
   /** Secret, kept by the screen, to collect the credential. Never shown. */
   pollToken: string;
   expiresAt: string;
+  /** The https page the screen's QR code opens: this server's CMS with the code, and a token a handoff can show. */
+  pairUrl?: string;
 }
 
-/** `POST /v1/device/pair/poll` with `{ pollToken }` */
+/**
+ * `POST /v1/device/pair/poll`. On the server the screen started on, the `pollToken` from `pair/start`. On the server a
+ * `handed-off` answer named, the screen's `code`, its `handoffKey`, and its `signature` (`HANDOFF_SIGNATURE`) of
+ * `HANDOFF_POLL_CONTEXT`, that server's `api`, a newline and the code.
+ */
+export type PairPollRequest = { pollToken: string } | { code: string; handoffKey: string; signature: string };
+
+/** `POST /v1/device/pair/poll` */
 export type PairPollResponse =
   | { status: 'waiting' }
   | { status: 'expired' }
-  /** Returned once. The credential is `sfd_<screenId>.<secret>`, sent as a bearer token on every device request. */
-  | { status: 'paired'; screenId: string; credential: string };
+  /**
+   * Returned once. The credential is `sfd_<screenId>.<secret>`, sent as a bearer token on every device request.
+   * `releaseKey`: the server's player release key, when it is not the one the screen's image carries. A screen pins
+   * it only from the server it started on, or from one a `handed-off` with `withToken` sent it to.
+   */
+  | { status: 'paired'; screenId: string; credential: string; releaseKey?: string }
+  /**
+   * Another server claimed the code: poll its `pair/poll` at `api` (a `DEVICE_API_BASE`), signing with the handoff
+   * key. A screen follows this once, and only from the server it started pairing on. It polls `api` until its code's
+   * `expiresAt`, through `expired` too: that is the answer while a claim that failed after the handoff is retried.
+   * `withToken`: the claiming server showed the token from the code's QR link, so its member scanned the screen and did
+   * not guess the code. Only then does the screen keep a `releaseKey` from that server.
+   */
+  | { status: 'handed-off'; api: string; withToken: boolean };
+
+/**
+ * `POST /v1/device/pair/handoff`, server to server: a member of another server typed a code this server gave out.
+ * `api` is the claiming server's device API base, where the screen will collect its credential. `token` is the one
+ * in the code's `pairUrl`, when the member came from its QR code. `proof` (`PAIR_VOUCH_VALUE`) is a value only the
+ * claiming server can make for this code, which it confirms when this server asks (`PairVouchRequest`).
+ */
+export interface PairHandoffRequest {
+  code: string;
+  api: string;
+  token?: string;
+  proof: string;
+}
+
+/** The answer to a handoff: the kind of screen showing the code, and its `handoffKey`, for the claiming server's own pairing. */
+export interface PairHandoffResponse {
+  kind: ScreenKind;
+  handoffKey: string;
+}
+
+/**
+ * `POST /v1/device/pair/vouch` on the server a handoff names as `api`, from the default pairing server: did you send
+ * this handoff? `directory` is the asking server's device API base, as the handoff reached it. `nonce` is 32 random
+ * bytes it made for this question (`PAIR_VOUCH_VALUE`). The claiming server answers only for a `proof` it made for
+ * `code`, asked by the default server it sent that proof to, and refuses any other with 404.
+ */
+export interface PairVouchRequest {
+  directory: string;
+  code: string;
+  proof: string;
+  nonce: string;
+}
+
+/**
+ * The claiming server's answer to a vouch: the HMAC-SHA256 of the nonce's characters, keyed with the proof's, in
+ * base64url. It changes with every nonce, so no fixed response passes, and only a server holding the proof can make it.
+ */
+export interface PairVouchResponse {
+  answer: string;
+}
 
 /**
  * A temporary display state set from the CMS, for someone standing at a dark screen. The server
@@ -1261,6 +1414,27 @@ export interface FailedPlayerRelease {
  */
 export interface SupervisorAliveResponse {
   failedRelease?: FailedPlayerRelease;
+}
+
+/** Where the supervisor's answer to "which server?" came from: the paired credential, the install's setup file, or the image. */
+export const SUPERVISOR_SERVER_SOURCES = ['credential', 'setup', 'default'] as const;
+
+/** `GET /server` on the device supervisor: the device API base a player opened without `content=` uses. */
+export interface SupervisorServer {
+  api: string;
+  source: (typeof SUPERVISOR_SERVER_SOURCES)[number];
+}
+
+/**
+ * `POST /credential` on the device supervisor: a credential from pairing, the device API base it is bound to, and
+ * that server's release key when the pairing named one (`PairPollResponse`'s `releaseKey`) and the screen keeps it: from
+ * the server it started on, or one a `handed-off` with `withToken` sent it to. A `releaseKey` comes only with an https
+ * `api`.
+ */
+export interface SupervisorCredential {
+  credential: string;
+  api: string;
+  releaseKey?: string;
 }
 
 /** Server to screen, over the socket. Kept rare: the socket exists to nudge, not to carry data. */

@@ -22,6 +22,7 @@ import { validateSpotField, type FieldDef, type Orientation, type ScreenManifest
 import type { ToolOutput } from '@signforge/tools/outputs';
 import type { AssetView } from './assets';
 import type { BindingInput } from './live-data';
+import { finds } from './targets';
 
 export type SpotKind = SavedDraft['kind'];
 type Fit = NonNullable<SavedDraft['fit']>;
@@ -165,7 +166,7 @@ function viewReads(assets: AssetView[], versions: Map<string, TemplateVersionVie
 }
 
 /** The editor's draft over the saved spot; with `live` false, unbound, so the player shows the fallback. */
-const editedDraft = (spot: SpotView, draft: SpotDraft, live: boolean): SavedDraft => ({
+const editedDraft = (spot: Pick<SpotView, 'id' | 'name' | 'kind'>, draft: SpotDraft, live: boolean): SavedDraft => ({
   ...spot,
   name: draft.name || spot.name,
   templateVersionId: draft.templateVersionId,
@@ -197,7 +198,8 @@ const stageProbe = (preview: SpotPreview['preview'], timezone: string | null, or
  * it cannot be a spot at all (an image still being checked), so no field of it is at fault.
  */
 export function compilePreview(opts: {
-  spot: SpotView;
+  /** Only which spot it is: a template version's preview (src/state/templates.ts) has no saved spot. */
+  spot: Pick<SpotView, 'id' | 'name' | 'kind'>;
   draft: SpotDraft;
   versions: Map<string, TemplateVersionView>;
   preview: SpotPreview['preview'];
@@ -270,8 +272,27 @@ const KIND_WORD = { image: 'Image', video: 'Video', url: 'Web page' } as const;
 export const spotWhat = (s: Pick<SpotView, 'kind' | 'templateVersionId'>, versions: Map<string, TemplateVersionView>) =>
   s.kind === 'template' ? (versions.get(s.templateVersionId ?? '')?.manifest.name ?? 'Template') : KIND_WORD[s.kind];
 
-/** A spot's name, as `save_spot` takes it: at most this many characters. */
-const NAME_MAX = 100;
+/** The spots the spot picker's search finds, by name and what each is. */
+export const spotsFound = <S extends Pick<SpotView, 'name' | 'kind' | 'templateVersionId'>>(
+  spots: readonly S[],
+  versions: Map<string, TemplateVersionView>,
+  query: string,
+) => spots.filter((s) => finds(query, [`${s.name} ${spotWhat(s, versions)}`]));
+
+/** The longest name `save_spot` takes, in UTF-16 code units, as the tools count it. */
+export const NAME_MAX = 100;
+
+const characters = new Intl.Segmenter('en', { granularity: 'grapheme' });
+
+/** The longest start of `text` of whole characters (graphemes) that fits in `max` code units: never half an emoji (#806). */
+function cut(text: string, max: number) {
+  let end = 0;
+  for (const { segment } of characters.segment(text)) {
+    if (end + segment.length > max) break;
+    end += segment.length;
+  }
+  return text.slice(0, end);
+}
 
 /**
  * A new spot's name from its template's (#360): the name itself while no spot has it, else the
@@ -280,7 +301,7 @@ const NAME_MAX = 100;
 export function nextName(template: string, spots: readonly { name: string }[]): string {
   const base = template.trim();
   const taken = new Set(spots.map((s) => s.name));
-  const named = (suffix: string) => `${base.slice(0, NAME_MAX - suffix.length).trimEnd()}${suffix}`;
+  const named = (suffix: string) => `${cut(base, NAME_MAX - suffix.length).trimEnd()}${suffix}`;
   if (!taken.has(named(''))) return named('');
   let n = 2;
   while (taken.has(named(` ${n}`))) n += 1;

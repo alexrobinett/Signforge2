@@ -51,6 +51,8 @@ ssh "$PI" 'touch ~/signforge/kiosk.env
   sudo systemctl disable -q --now signforge-datad 2>/dev/null || true
   sudo rm -f /etc/systemd/system/signforge-datad.service ~/signforge/signforge-datad.service ~/signforge/datad.py
   sudo cp ~/signforge/*.service /etc/systemd/system/ && sudo systemctl daemon-reload
+  # signforge-wifi-setup runs it as root, so root owns it, out of reach of the user. The unit is not enabled here.
+  sudo install -D -m 644 ~/signforge/wifi_setup.py /usr/lib/signforge/wifi_setup.py
   # Lets the supervisor restart a hung kiosk; polkit reloads rules on its own.
   sudo install -m 644 ~/signforge/signforge-supervisor.rules /etc/polkit-1/rules.d/50-signforge-supervisor.rules
   sudo systemctl enable -q signforge-player-web signforge-kiosk signforge-supervisor

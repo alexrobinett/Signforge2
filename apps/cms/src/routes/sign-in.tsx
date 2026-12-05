@@ -6,7 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert';
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
-import { NOT_FRAMED } from '~/lib/connect';
+import { notFramed } from '~/lib/connect';
 import { safeRedirect } from '~/lib/paths';
 import { backToPage } from '~/server/form-post.server';
 import { getShell, getSignInOptions, type SignInOptions } from '~/server/shell.functions';
@@ -20,7 +20,7 @@ export const Route = createFileRoute('/sign-in')({
   },
   loader: () => getSignInOptions(),
   // Part of an agent's connection (/connect sends a signed-out person here): never framed.
-  headers: () => NOT_FRAMED,
+  headers: notFramed,
   head: () => ({ meta: [{ title: 'Sign in · SignForge' }] }),
   component: SignInPage,
 });
@@ -87,7 +87,7 @@ function SignInForm({ options, next }: { options: SignInOptions; next: string })
             Check your email
           </h1>
           <p className="text-base leading-normal text-muted-foreground">
-            We sent a 6-digit code to <span className="font-medium text-foreground">{email.trim()}</span>. It expires in 10 minutes.
+            We sent an 8-digit code to <span className="font-medium text-foreground">{email.trim()}</span>. It expires in 10 minutes.
           </p>
         </div>
         {options.codesInTerminal && <DevCodeHint />}
@@ -101,16 +101,16 @@ function SignInForm({ options, next }: { options: SignInOptions; next: string })
               onChange={(e) => editCode(e.target.value)}
               inputMode="numeric"
               autoComplete="one-time-code"
-              pattern="[0-9]{6}"
-              maxLength={6}
+              pattern="[0-9]{8}"
+              maxLength={8}
               required
               aria-invalid={error ? true : undefined}
               aria-describedby={describedBy}
-              className="h-16 px-4 font-mono text-3xl tracking-[0.5em] md:text-3xl"
+              className="h-16 px-4 font-mono text-3xl tracking-[0.3em] md:text-3xl"
             />
           </div>
           <FormMessages error={error} errorId={errorId} notice={notice} />
-          <Button type="submit" size="lg" className="h-12 w-full text-base font-semibold" disabled={code.length !== 6 || pending !== null}>
+          <Button type="submit" size="lg" className="h-12 w-full text-base font-semibold" disabled={code.length !== 8 || pending !== null}>
             {pending === 'verify' && <LoaderCircleIcon className="animate-spin" aria-hidden />}
             {pending === 'verify' ? 'Signing in…' : 'Sign in'}
           </Button>
@@ -131,7 +131,7 @@ function SignInForm({ options, next }: { options: SignInOptions; next: string })
     <div className="space-y-7">
       <div className="space-y-2">
         <h1 className="text-4xl leading-tight font-semibold tracking-tight">Sign in to SignForge</h1>
-        <p className="text-base leading-normal text-muted-foreground">We will email you a 6-digit code. No password to remember.</p>
+        <p className="text-base leading-normal text-muted-foreground">We will email you an 8-digit code. No password to remember.</p>
       </div>
       <form method="post" onSubmit={onEmailSubmit} className="space-y-7" noValidate>
         <div className="space-y-2">

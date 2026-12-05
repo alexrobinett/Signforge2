@@ -47,6 +47,12 @@ class Score(unittest.TestCase):
         every["results"][1]["throttled"] = slow
         self.assertEqual(score_text(every), "2/2 held, score 2 (throttled to 30 fps from 2)")
 
+    def test_all_says_a_later_step_was_throttled_when_the_first_failed(self):
+        every = run([(1, False), (2, True)], None, options={"all": True})
+        every["track"] = "video"
+        every["results"][1]["throttled"] = {"fps": 30, "displayDroppedPct": 50}
+        self.assertEqual(score_text(every), "1/2 held (throttled to 30 fps from 2)")
+
 
 def ev(pid, **props):
     return {"method": "Media.playerPropertiesChanged", "params": {"playerId": pid, "properties": [{"name": k, "value": v} for k, v in props.items()]}}

@@ -13,12 +13,30 @@
  *   (`agentGrantForToken` in packages/db), so a failure between the two leaves nothing usable.
  * - **Removal.** A member removed from an org, or leaving it, loses their grants there: revoked,
  *   with the provider's tokens and consents for them, after Better Auth's change.
+ * - **The client's own end.** A client revoking its refresh token (RFC 7009, `sf logout`) ends the
+ *   grant it stands for, so nothing it left stays connected in Settings.
+ * - **A reused refresh token** (#779). The provider deletes the tokens of the grant a rotated-out
+ *   refresh token stands for (RFC 9700 §4.14.2; patched to that one grant, pnpm-workspace.yaml), and
+ *   the grant ends with them, audited as `refresh_token_reused`, so Settings lists only what can connect.
+ * - **The org in the token response.** A token response names the grant's org (`organization`, an
+ *   extra parameter RFC 6749 §5.1 allows), so a client that keeps tokens per org (`sf login`) knows
+ *   which the person chose.
  */
 import { type Role, SCOPES, type Scope, shownClient } from '@signforge/tools';
 import { verifyOAuthQueryParams } from '@better-auth/oauth-provider';
 import type { BetterAuthPlugin } from 'better-auth';
+import { stripAccessTokenAuthorizationScheme } from 'better-auth/oauth2';
 import { APIError, createAuthEndpoint, createAuthMiddleware, getSessionFromCtx, sessionMiddleware } from 'better-auth/api';
 import { z } from 'zod';
+
+/** SHA-256 in base64url, as the provider stores a token (`storeTokens: 'hashed'`). */
+export async function tokenHash(token: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
+  return btoa(String.fromCharCode(...digest))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+}
 
 /** What a client may ask for: the tool scopes, and `offline_access` for a refresh token. */
 export const OAUTH_SCOPES = [...SCOPES, 'offline_access'] as const;
@@ -42,9 +60,23 @@ export interface GrantDeps {
   revokeMember(orgId: string, userId: string, by: string): Promise<void>;
   /** Revokes one grant the provider issued no code for, audited as `by`. */
   revokeUnissued(orgId: string, grantId: string, by: string): Promise<void>;
+  /** The org of the grant an access token `clientId` was just issued stands for, by the token's hash. */
+  orgOfToken(accessTokenHash: string, clientId: string): Promise<{ id: string; name: string } | undefined>;
+  /** The grant a refresh token `clientId` holds stands for, by the token's hash. */
+  grantOfRefreshToken(refreshTokenHash: string, clientId: string): Promise<HeldGrant | undefined>;
+  /** Revokes `grant`, whose client revoked its refresh token, audited as the agent. */
+  revokeByClient(grant: HeldGrant, clientId: string): Promise<void>;
+  /**
+   * Revokes `grant`, with any token issued for it since, once the provider no longer stores the refresh token presented
+   * (by its hash), audited as the agent: after a refused refresh or revocation, the provider deleted its grant's tokens
+   * for a reused one. An expired token refused is kept, so its grant stays.
+   */
+  endIfReused(grant: HeldGrant, clientId: string, refreshTokenHash: string): Promise<void>;
   /** The user's orgs, each with their role and which of `requested` a grant there may hold now (for the consent page). */
   offers(userId: string, requested: Scope[]): Promise<{ orgId: string; name: string; role: Role; scopes: Scope[] }[]>;
 }
+
+export type HeldGrant = { grantId: string; orgId: string };
 
 type ConsentBody = { accept: boolean; oauth_query: string; scope?: string };
 
@@ -73,7 +105,21 @@ const ENDS_MEMBERSHIP: Record<string, (returned: Record<string, unknown>) => unk
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
+/**
+ * The token a token or revocation request presents, with its client, read from the field the provider acts on and as
+ * loosely: any string, whatever the grant type or hint, its scheme stripped as the provider strips it. A hash no refresh
+ * token has finds no grant.
+ */
+function presentedToken(path: string | undefined, body: unknown) {
+  if (!isRecord(body) || typeof body.client_id !== 'string') return undefined;
+  const token = path === '/oauth2/token' ? body.refresh_token : body.token;
+  return typeof token === 'string' ? { token: stripAccessTokenAuthorizationScheme(token), clientId: body.client_id } : undefined;
+}
+
 export function agentGrants(grants: GrantDeps, link: ConsentLink) {
+  // The grant of the refresh token this request presents, found before the provider runs: on a reused token it
+  // deletes the token, and the grant's link with it. The instance is per request (`createAuth`), as `link` is.
+  let presented: { grant: HeldGrant; clientId: string; tokenHash: string } | undefined;
   return {
     id: 'agent-grants',
     endpoints: {
@@ -146,7 +192,42 @@ export function agentGrants(grants: GrantDeps, link: ConsentLink) {
       ),
     },
     hooks: {
+      before: [
+        {
+          matcher: (ctx: { path?: string }) => ctx.path === '/oauth2/token' || ctx.path === '/oauth2/revoke',
+          handler: createAuthMiddleware(async (ctx) => {
+            const token = presentedToken(ctx.path, ctx.body);
+            if (!token) return;
+            const hash = await tokenHash(token.token);
+            const grant = await grants.grantOfRefreshToken(hash, token.clientId);
+            presented = grant && { grant, clientId: token.clientId, tokenHash: hash };
+          }),
+        },
+      ],
       after: [
+        {
+          matcher: (ctx: { path?: string }) => ctx.path === '/oauth2/token',
+          handler: createAuthMiddleware(async (ctx) => {
+            const returned = ctx.context.returned;
+            if (returned instanceof Error) {
+              if (presented) await grants.endIfReused(presented.grant, presented.clientId, presented.tokenHash);
+              return;
+            }
+            const clientId = isRecord(ctx.body) ? ctx.body.client_id : undefined;
+            if (!isRecord(returned) || typeof returned.access_token !== 'string' || typeof clientId !== 'string') return;
+            const organization = await grants.orgOfToken(await tokenHash(returned.access_token), clientId);
+            if (!organization) throw new Error(`a token issued to ${clientId} stands for no grant`);
+            return ctx.json({ ...returned, organization });
+          }),
+        },
+        {
+          matcher: (ctx: { path?: string }) => ctx.path === '/oauth2/revoke',
+          handler: createAuthMiddleware(async (ctx) => {
+            if (!presented) return;
+            if (ctx.context.returned instanceof Error) await grants.endIfReused(presented.grant, presented.clientId, presented.tokenHash);
+            else await grants.revokeByClient(presented.grant, presented.clientId);
+          }),
+        },
         {
           matcher: (ctx: { path?: string }) => Boolean(ctx.path && ENDS_MEMBERSHIP[ctx.path]),
           handler: createAuthMiddleware(async (ctx) => {

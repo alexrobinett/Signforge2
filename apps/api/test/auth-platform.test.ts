@@ -82,11 +82,15 @@ describe("packages/db's migrations", () => {
           create: async () => ({ ok: false, refused: 'not_a_member' }),
           revokeMember: async () => {},
           revokeUnissued: async () => {},
+          orgOfToken: async () => undefined,
+          grantOfRefreshToken: async () => undefined,
+          revokeByClient: async () => {},
+          endIfReused: async () => {},
           offers: async () => [],
         },
         consent: { complete: async () => ({ redirect: false, url: '' }) },
-        inviteCounts: async () => true,
-      }),
+        counts: { take: async () => true, reached: async () => false },
+          }),
       database: env.DB,
     });
     expect(plan.toBeCreated.map((t) => t.table)).toEqual([]);

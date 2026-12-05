@@ -12,7 +12,8 @@ import { emailOTP, organization } from 'better-auth/plugins';
 import type { EmailSender } from '../email';
 import { agentGrants, type ConsentLink, type GrantDeps, OAUTH_SCOPES } from './agent-grants';
 import { clientNameRefusal } from './client-names';
-import { inviteLimits, type TakeCount } from './invite-limits';
+import { type Counts, codeLimits } from './code-limits';
+import { inviteLimits } from './invite-limits';
 import { orgNameRefusal } from './org-names';
 import { ac, ROLES, roles } from './roles';
 
@@ -228,14 +229,14 @@ export interface AuthDeps {
   grants: GrantDeps;
   /** This instance's consent link (./agent-grants.ts); `createAuth` completes it. */
   consent: ConsentLink;
-  /** Invitations sent, per org, inviter and recipient (./invite-limits.ts). */
-  inviteCounts: TakeCount;
+  /** Sign-in codes sent and tried (./code-limits.ts), and invitations sent (./invite-limits.ts). */
+  counts: Counts;
 }
 
 const HOUR_S = 60 * 60;
 const DAY_S = 24 * HOUR_S;
 
-export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, grants, consent, inviteCounts }: AuthDeps) {
+export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, grants, consent, counts }: AuthDeps) {
   const codeSends = codeSendFailures();
   return {
     basePath: '/api/auth',
@@ -272,6 +273,7 @@ export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, gr
     },
     // Stored in D1, so limits hold across isolates and restarts. Per IP and path; Better Auth's
     // defaults are 100 per 10 s, 3 per 10 s for sign-in, and 3 per minute for sending a code.
+    // Codes are limited per email too (./code-limits.ts).
     rateLimit: { enabled: true, storage: 'database' as const },
     advanced: {
       cookiePrefix: COOKIE_PREFIX,
@@ -287,8 +289,10 @@ export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, gr
     telemetry: { enabled: false },
     hooks: { after: refreshCacheAfterOrgChange },
     plugins: [
+      codeLimits(counts),
+      // Eight digits: with the per-email tries (./code-limits.ts), a guesser's chance an hour is 10 in 10^8.
       emailOTP({
-        otpLength: 6,
+        otpLength: 8,
         expiresIn: 10 * 60,
         storeOTP: 'hashed',
         async sendVerificationOTP({ email: to, otp, type }) {
@@ -332,7 +336,7 @@ export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, gr
         },
       }),
       codeSends.plugin,
-      inviteLimits(inviteCounts),
+      inviteLimits(counts.take),
       membershipAudit(audit),
       // Agents' OAuth (M4-04; spike/m4-oauth/RESULTS.md). The issuer is `<appUrl>/api/auth`, the one resource `/mcp`.
       oauthProvider({

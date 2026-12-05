@@ -4,7 +4,7 @@
  */
 import { and, eq, gt, isNull, lt, notInArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
-import { agentGrants, member, oauthAccessToken, oauthClient, oauthConsent } from './schema';
+import { agentGrants, member, oauthAccessToken, oauthClient, oauthConsent, oauthRefreshToken, organization } from './schema';
 
 /** A grant ends 90 days after it was last used (owner default on #109). */
 export const AGENT_GRANT_IDLE_MS = 90 * 24 * 60 * 60_000;
@@ -47,6 +47,47 @@ export async function agentGrantForToken(d1: D1Database, tokenHash: string, reso
         gt(g.expiresAt, now),
       ),
     )
+    .get();
+}
+
+/**
+ * The grant a token `clientId` holds stands for, with its org's name, live or not: for the provider's
+ * routes, which have the token and its client but not the org (the token response, a client's
+ * revocation). A token by its SHA-256 (base64url), as `agentGrantForToken` takes it.
+ */
+export async function grantOfToken(d1: D1Database, token: { kind: 'access_token' | 'refresh_token'; hash: string; clientId: string }) {
+  const t = token.kind === 'access_token' ? oauthAccessToken : oauthRefreshToken;
+  const g = agentGrants;
+  return drizzle(d1)
+    .select({ grantId: g.id, orgId: g.orgId, orgName: organization.name })
+    .from(t)
+    .innerJoin(g, and(eq(g.id, t.referenceId), eq(g.clientId, t.clientId)))
+    .innerJoin(organization, eq(organization.id, g.orgId))
+    .where(and(eq(t.token, token.hash), eq(t.clientId, token.clientId)))
+    .get();
+}
+
+/**
+ * Whether the provider still stores the refresh token with hash `tokenHash`, live or not. After a refused refresh or
+ * revocation, gone means the provider deleted its grant's tokens for a reused one (#779); an expired one is kept.
+ */
+export async function refreshTokenStored(d1: D1Database, tokenHash: string): Promise<boolean> {
+  const t = oauthRefreshToken;
+  return (await drizzle(d1).select({ id: t.id }).from(t).where(eq(t.token, tokenHash)).get()) !== undefined;
+}
+
+/**
+ * The org's grant `grantId` at `now`, with its member's role in the org now, or undefined unless it is live: unrevoked,
+ * unexpired, and its user still a member. For work a grant's call started that finishes later (the template build
+ * queue, M4-14): it stops when the grant does, as the grant's tokens do.
+ */
+export async function liveAgentGrant(d1: D1Database, orgId: string, grantId: string, now: number) {
+  const g = agentGrants;
+  return drizzle(d1)
+    .select({ grantId: g.id, userId: g.userId, clientId: g.clientId, scopesJson: g.scopesJson, role: member.role })
+    .from(g)
+    .innerJoin(member, and(eq(member.organizationId, g.orgId), eq(member.userId, g.userId)))
+    .where(and(eq(g.orgId, orgId), eq(g.id, grantId), isNull(g.revokedAt), gt(g.expiresAt, now)))
     .get();
 }
 

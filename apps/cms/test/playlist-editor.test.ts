@@ -1,40 +1,21 @@
 // The playlist editor's store slice: each save belongs to the playlist it was made for, a draft
 // waiting to be saved is saved before another playlist is opened, and Undo puts a removed spot
 // back where it was. Tool calls go through a stubbed `fetch`, held open until the test answers.
+import './store-mocks';
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStore } from 'zustand/vanilla';
 import type { PlaylistView } from '../src/lib/playlists';
 import { saveWord } from '../src/components/editor';
+import { spotsFound } from '../src/lib/spots';
 import { playlistKeys } from '../src/queries/playlists';
 import { createPlaylistEditorSlice, type PlaylistEditorSlice } from '../src/state/playlist-editor';
+import { playlistView } from './store-kit';
+import { toasts } from './toast-stub';
 
-// The tab's org comes from the page's router, which a store test has none of.
-vi.mock('~/lib/tab-org', () => ({ tabOrgHeaders: async () => ({}) }));
-vi.mock('~/server/playlists.functions', () => ({ getPlaylists: vi.fn(), getPlaylist: vi.fn() }));
-vi.mock('~/server/spots.functions', () => ({ getBrandKits: vi.fn(), getSpot: vi.fn(), getSpotPreview: vi.fn(), getSpots: vi.fn(), getTemplates: vi.fn() }));
-vi.mock('~/server/assets.functions', () => ({ getAssets: vi.fn() }));
-const toasts: { message: string; undo: () => void }[] = [];
-vi.mock('sonner', () => ({
-  toast: (message: string, opts: { action: { onClick: () => void } }) => toasts.push({ message, undo: opts.action.onClick }),
-}));
+vi.mock('sonner', () => import('./toast-stub'));
 
 const ORG = 'org_1';
-const playlist = (id: string, version: number, spotIds: string[]): PlaylistView => ({
-  id,
-  name: id,
-  transition: { type: 'cut' },
-  spotIds,
-  version,
-  isDefault: false,
-  published: false,
-  draftChanged: true,
-  publishedSpotCount: 0,
-  publishedAt: null,
-  createdAt: 0,
-  updatedAt: 0,
-});
-
 /** Each tool call, held open: `answer` resolves it with the tool's output (or a refusal and its status). */
 interface Call {
   name: string;
@@ -93,8 +74,8 @@ afterEach(() => {
 describe('saves belong to the playlist they were made for (review 2)', () => {
   it("does not apply A's answer to B, opened while A's save was in flight", async () => {
     const { store, open, editor } = setup();
-    const a = playlist('pls_a', 4, ['s1']);
-    const b = playlist('pls_b', 1, ['s1']);
+    const a = playlistView('pls_a', 4, ['s1']);
+    const b = playlistView('pls_b', 1, ['s1']);
     open(a);
     open(b);
     store.getState().editPlaylist(ORG, a.id, (d) => ({ ...d, spotIds: [] }));
@@ -103,7 +84,7 @@ describe('saves belong to the playlist they were made for (review 2)', () => {
     expect(calls).toMatchObject([{ name: 'save_playlist', input: { playlistId: 'pls_a', ifVersion: 4 } }]);
 
     store.getState().editPlaylist(ORG, b.id, (d) => ({ ...d, name: 'B, renamed' }));
-    calls[0]!.answer({ playlist: playlist('pls_a', 5, []) });
+    calls[0]!.answer({ playlist: playlistView('pls_a', 5, []) });
     await settle();
     expect(editor().playlistId).toBe('pls_b');
     expect(editor().drafts.pls_b).toMatchObject({ version: 1, state: { kind: 'editing' } });
@@ -114,8 +95,8 @@ describe('saves belong to the playlist they were made for (review 2)', () => {
 
   it("saves A's waiting edit when B is opened, at the version A's save in flight returns", async () => {
     const { store, open, queryClient } = setup();
-    const a = playlist('pls_a', 4, ['s1', 's2']);
-    const b = playlist('pls_b', 1, ['s1']);
+    const a = playlistView('pls_a', 4, ['s1', 's2']);
+    const b = playlistView('pls_b', 1, ['s1']);
     open(a);
     open(b);
     store.getState().editPlaylist(ORG, a.id, (d) => ({ ...d, spotIds: ['s2', 's1'] }));
@@ -124,18 +105,18 @@ describe('saves belong to the playlist they were made for (review 2)', () => {
     // A second edit of A, still waiting out its second when B gets its first edit.
     store.getState().editPlaylist(ORG, a.id, (d) => ({ ...d, spotIds: ['s2'] }));
     store.getState().editPlaylist(ORG, b.id, (d) => ({ ...d, name: 'B, renamed' }));
-    calls[0]!.answer({ playlist: playlist('pls_a', 5, ['s2', 's1']) });
+    calls[0]!.answer({ playlist: playlistView('pls_a', 5, ['s2', 's1']) });
     await settle();
 
     expect(calls[1]).toMatchObject({ name: 'save_playlist', input: { playlistId: 'pls_a', spotIds: ['s2'], ifVersion: 5 } });
-    calls[1]!.answer({ playlist: playlist('pls_a', 6, ['s2']) });
+    calls[1]!.answer({ playlist: playlistView('pls_a', 6, ['s2']) });
     await settle();
     expect(queryClient.getQueryData(playlistKeys.one(ORG, 'pls_a'))).toMatchObject({ version: 6, spotIds: ['s2'] });
   });
 
   it('does not write a playlist deleted meanwhile back into the cache', async () => {
     const { store, open, queryClient } = setup();
-    const a = playlist('pls_a', 4, ['s1']);
+    const a = playlistView('pls_a', 4, ['s1']);
     open(a);
     store.getState().editPlaylist(ORG, a.id, (d) => ({ ...d, spotIds: [] }));
     void store.getState().savePlaylistDraft('pls_a');
@@ -144,14 +125,14 @@ describe('saves belong to the playlist they were made for (review 2)', () => {
     await settle();
     calls[1]!.answer({ deleted: 'pls_a' });
     await settle();
-    calls[0]!.answer({ playlist: playlist('pls_a', 5, []) });
+    calls[0]!.answer({ playlist: playlistView('pls_a', 5, []) });
     await settle();
     expect(queryClient.getQueryData(playlistKeys.one(ORG, 'pls_a'))).toBeUndefined();
   });
 
   it('keeps the waiting save when a delete is refused', async () => {
     const { store, open, editor } = setup();
-    const a = playlist('pls_a', 4, ['s1']);
+    const a = playlistView('pls_a', 4, ['s1']);
     open(a);
     store.getState().editPlaylist(ORG, a.id, (d) => ({ ...d, name: 'Renamed' }));
     void store.getState().deletePlaylist(ORG, 'pls_a');
@@ -165,7 +146,7 @@ describe('saves belong to the playlist they were made for (review 2)', () => {
 
   it('says so, and stops saving, when someone else deleted the playlist', async () => {
     const { store, open, editor } = setup();
-    const a = playlist('pls_a', 4, ['s1']);
+    const a = playlistView('pls_a', 4, ['s1']);
     open(a);
     store.getState().editPlaylist(ORG, a.id, (d) => ({ ...d, name: 'Renamed' }));
     void store.getState().savePlaylistDraft('pls_a');
@@ -184,7 +165,7 @@ describe('saves belong to the playlist they were made for (review 2)', () => {
 describe('a save answered after an org switch (versioned draft)', () => {
   it('changes nothing: the draft is not marked saved, and its version stays', async () => {
     const { store, open, editor } = setup();
-    const a = playlist('pls_a', 4, ['s1']);
+    const a = playlistView('pls_a', 4, ['s1']);
     open(a);
     store.getState().editPlaylist(ORG, a.id, (d) => ({ ...d, name: 'Renamed' }));
     void store.getState().savePlaylistDraft('pls_a');
@@ -199,7 +180,7 @@ describe('a save answered after an org switch (versioned draft)', () => {
 describe('Undo of a removed spot (review 2 and 3)', () => {
   it('puts the spot back at its place in the order as it is now, keeping what was done since', async () => {
     const { store, open, editor } = setup();
-    const a = playlist('pls_a', 1, ['opening', 'lunch', 'closing']);
+    const a = playlistView('pls_a', 1, ['opening', 'lunch', 'closing']);
     open(a);
     store.getState().removeSpotFromPlaylist(ORG, a.id, 1, 'Lunch');
     store.getState().addSpotToPlaylist(ORG, a.id, 'extra');
@@ -215,8 +196,8 @@ describe('Undo of a removed spot (review 2 and 3)', () => {
 
   it('does nothing once another playlist is being edited', () => {
     const { store, open, editor } = setup();
-    const a = playlist('pls_a', 1, ['s1', 's2']);
-    const b = playlist('pls_b', 1, ['s3']);
+    const a = playlistView('pls_a', 1, ['s1', 's2']);
+    const b = playlistView('pls_b', 1, ['s3']);
     open(a);
     open(b);
     store.getState().removeSpotFromPlaylist(ORG, a.id, 0, 'S1');
@@ -231,12 +212,12 @@ describe('Undo of a removed spot (review 2 and 3)', () => {
 describe('Undo pressed after the removal autosaved (re-check of #153, 2)', () => {
   it('puts the spot back once, on the version the removal saved', async () => {
     const { store, open, editor, queryClient } = setup();
-    const a = playlist('pls_a', 1, ['opening', 'lunch', 'closing']);
+    const a = playlistView('pls_a', 1, ['opening', 'lunch', 'closing']);
     open(a);
     store.getState().removeSpotFromPlaylist(ORG, a.id, 1, 'Lunch');
     await vi.advanceTimersByTimeAsync(1000);
     expect(calls.at(-1)).toMatchObject({ name: 'save_playlist', input: { spotIds: ['opening', 'closing'], ifVersion: 1 } });
-    calls.at(-1)!.answer({ playlist: playlist('pls_a', 2, ['opening', 'closing']) });
+    calls.at(-1)!.answer({ playlist: playlistView('pls_a', 2, ['opening', 'closing']) });
     await settle();
     expect(queryClient.getQueryData(playlistKeys.one(ORG, 'pls_a'))).toMatchObject({ version: 2 });
 
@@ -263,7 +244,7 @@ describe('New playlist from elsewhere (#367, review of #458)', () => {
     // Neither a playlist nor a spot: the page offers New spot instead, and nothing is left asked for.
     expect(await start([], [])).toBe(false);
     // An empty playlist and no spot: the page's own button is there, so is ⌘K's.
-    expect(await start([playlist('pls_a', 1, [])], [])).toBe(true);
+    expect(await start([playlistView('pls_a', 1, [])], [])).toBe(true);
     expect(await start([], [{ id: 'spt_1' }])).toBe(true);
   });
 
@@ -282,5 +263,17 @@ describe('New playlist from elsewhere (#367, review of #458)', () => {
     answer({ spots: [{ id: 'spt_1' }] });
     await starting;
     expect(store.getState().playlistEditor.newPlaylist.open).toBe(false);
+  });
+});
+
+describe('the spot picker’s search', () => {
+  it('finds spots by name and what each is, with case and accents aside: cafe finds Café', () => {
+    const spots = [
+      { name: 'Café menu', kind: 'image' as const, templateVersionId: null },
+      { name: 'Lobby', kind: 'url' as const, templateVersionId: null },
+    ];
+    expect(spotsFound(spots, new Map(), 'cafe').map((s) => s.name)).toEqual(['Café menu']);
+    expect(spotsFound(spots, new Map(), ' WEB PAGE ').map((s) => s.name)).toEqual(['Lobby']);
+    expect(spotsFound(spots, new Map(), '')).toHaveLength(2);
   });
 });

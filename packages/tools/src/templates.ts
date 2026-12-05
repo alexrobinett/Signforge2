@@ -1,5 +1,5 @@
 /**
- * Templates: read the catalogue, register a built version, approve or retire one.
+ * Templates: read the catalogue, register a built version, submit source for the server to build, approve or retire one.
  *
  * The registering and status tools are shared: dispatched with an org's scope they write the
  * org's own templates, dispatched by `/admin` with `platform(db)` (the platform registry) they
@@ -14,6 +14,9 @@
  * An org's new version is then rendered by the runtime check (`apps/template-check`, through
  * `templateCheck`), which sees what the lint cannot: a request, a navigation, an error, no ready.
  * Base templates skip it here; CI checks every one, so a failure there fails a build, not a seed.
+ *
+ * Submitted source (M4-14) is built in the org's check container by the API's build queue (`templateBuilds`), which
+ * then runs `register_template_version` as the submitter, so a submission meets exactly the checks an upload does.
  */
 import {
   canonicalJson,
@@ -26,13 +29,13 @@ import {
   type TemplateRuntimeReport,
 } from '@signforge/contract';
 import { breakingChanges, compareVersions, majorOf } from '@signforge/compiler/versions';
-import type { Template, TemplateVersion } from '@signforge/db';
+import type { Template, TemplateSubmission, TemplateVersion } from '@signforge/db';
 import { z } from 'zod';
 import { page, type SortKey } from './paging';
 import { baseBlobKey, orgBlobKey, templateUploadKey } from './r2';
 import { clearOfSweep, UPLOAD_URL_SECONDS } from './assets';
 import { defineSharedTool, defineTool, notFound, ToolError, type DataScope } from './tool';
-import { outputs, type TemplateVersionView, type TemplateView } from './outputs';
+import { outputs, type TemplateSubmissionView, type TemplateVersionView, type TemplateView } from './outputs';
 import { inputs } from './inputs';
 
 export type StoredCheckReport = TemplateCheckReport & { checkedAt: number; sourcesSha256: string };
@@ -323,7 +326,8 @@ const registerTemplateVersion = defineSharedTool({
       const stored: string[] = [];
       // A batch that fails leaves what this call stored to the sweep, which deletes it once nothing names it. Not deleted
       // here: a concurrent register of the same bytes may have found it stored and named it in a batch that committed.
-      onDiscard(() => org.commit(org.storage.stage.queue(stored, Date.now()).writes));
+      // Queued as of `since`: a tombstone from since then stays, for the sweep may have deleted what this call stored (#774).
+      onDiscard(() => org.commit(org.storage.stage.queue(stored, since).writes));
       for (const f of uploaded) {
         // R2 checks the hash again as it writes, so the content-addressed key never holds other bytes.
         if (!(await blobs.head(orgBlobKey(org.orgId, f.sha256)))) {
@@ -360,6 +364,107 @@ const registerTemplateVersion = defineSharedTool({
     );
     return { template: templateView(template, [version]), version: versionView(version), changed: true };
   },
+  // Another register committed first: of the same version, whose template or version insert failed this batch, or of
+  // another first version of a template this call found missing, whose template insert did (#774).
+  refuseFailedCommit: async ({ org, input, by }) => {
+    // Parsed by the handler, or there would be no batch.
+    const parsed = parseTemplateManifest(input.manifest);
+    if (!parsed.ok) return undefined;
+    const manifest = parsed.value;
+    const existing = await org.templates.ownByKey(manifest.id);
+    if (!existing) return undefined;
+    const prior = await org.templates.versions.ownVersion(existing.id, manifest.version);
+    if (prior) {
+      return new ToolError('conflict', `${templateKey(manifest, org.orgId ?? 'base')} was registered by another call meanwhile; read it before trying again`, {
+        versionId: prior.id,
+        bundleSha256: prior.bundleSha256,
+      });
+    }
+    // The template being there now does not say this batch inserted it. A unique index failing it does: with no prior
+    // version, the version's index cannot have, so the template's key did.
+    if (by !== 'unique') return undefined;
+    return new ToolError('conflict', `template ${manifest.id} was created by another call meanwhile; read it, then register ${manifest.version} again`, {
+      templateId: existing.id,
+    });
+  },
+});
+
+/** Submissions an org may send in a UTC day: each starts its check container and runs a build and a check. */
+export const TEMPLATE_SUBMISSIONS_PER_DAY = 50;
+const DAY_MS = 24 * 60 * 60_000;
+/** The start of `now`'s UTC day, in ms. */
+const utcDay = (now: number) => now - (now % DAY_MS);
+
+const submissionView = (s: TemplateSubmission): TemplateSubmissionView => ({
+  id: s.id,
+  status: s.status,
+  problems: s.problemsJson ? z.array(z.string()).parse(JSON.parse(s.problemsJson)) : [],
+  templateVersionId: s.templateVersionId,
+  cost: s.costJson ? submissionCost.parse(JSON.parse(s.costJson)) : null,
+  createdAt: s.createdAt,
+  updatedAt: s.updatedAt,
+});
+const submissionCost = z.object({ startMs: z.number(), buildMs: z.number(), checkMs: z.number().nullable() });
+
+const submitTemplateSource = defineTool({
+  name: 'submit_template_source',
+  description:
+    "Send a template's source for the server to build, check and register as a draft version, which a person approves. describe(template) has the rules. Returns { submission }; read template_submission for how it ends.",
+  scope: 'content:draft',
+  minRole: 'editor',
+  mutates: true,
+  idempotent: true,
+  needs: ['templateBuilds'],
+  input: inputs.submit_template_source,
+  output: outputs.submit_template_source,
+  example: {
+    files: {
+      'template.json': '{"id":"promo","version":"1.0.0"}',
+      'index.html': '<!doctype html>',
+      'style.css': 'body{}',
+      'main.ts': "import { defineTemplate } from '@signforge/template-sdk';",
+    },
+  },
+  target: (_input, output) => (output ? { kind: 'template_submission', id: output.submission.id } : undefined),
+  refuseFailedCommit: async ({ org }) => {
+    const now = Date.now();
+    const day = utcDay(now);
+    if ((await org.templateSubmissions.countSince(day)) < TEMPLATE_SUBMISSIONS_PER_DAY) return undefined;
+    return new ToolError('rate_limited', `the org has sent ${TEMPLATE_SUBMISSIONS_PER_DAY} template submissions today (UTC); try again tomorrow`, {
+      retryAfterSeconds: Math.ceil((day + DAY_MS - now) / 1000),
+    });
+  },
+  handler: async ({ org, actor, input, write, onCommit, services: { templateBuilds } }) => {
+    if (actor.kind !== 'user' && actor.kind !== 'agent') throw new ToolError('forbidden', 'only a person or an agent submits template source');
+    // Counted as the batch commits: submissions racing in the org cannot pass the cap between them.
+    write(org.templateSubmissions.under(utcDay(Date.now()), TEMPLATE_SUBMISSIONS_PER_DAY));
+    const submission = write(
+      org.templateSubmissions.stage.insert({
+        actorKind: actor.kind,
+        actorId: actor.id,
+        clientId: actor.clientId ?? null,
+        sourcesJson: JSON.stringify(input.files),
+      }),
+    );
+    onCommit(() => templateBuilds({ orgId: org.orgId, submissionId: submission.id }));
+    return { submission: submissionView(submission) };
+  },
+});
+
+const getTemplateSubmission = defineTool({
+  name: 'get_template_submission',
+  description: 'Get a template submission: building, refused with each problem, or registered with its draft version. Returns { submission }.',
+  scope: 'content:read',
+  minRole: 'viewer',
+  mutates: false,
+  input: inputs.get_template_submission,
+  output: outputs.get_template_submission,
+  example: { submissionId: 'tsb_example' },
+  handler: async ({ org, input }) => {
+    const submission = await org.templateSubmissions.get(input.submissionId);
+    if (!submission) throw notFound('template submission', input.submissionId);
+    return { submission: submissionView(submission) };
+  },
 });
 
 const setTemplateVersionStatus = defineSharedTool({
@@ -385,7 +490,15 @@ const setTemplateVersionStatus = defineSharedTool({
   },
 });
 
-export const templateTools = [listTemplates, getTemplate, createTemplateUpload, registerTemplateVersion, setTemplateVersionStatus];
+export const templateTools = [
+  listTemplates,
+  getTemplate,
+  createTemplateUpload,
+  registerTemplateVersion,
+  submitTemplateSource,
+  getTemplateSubmission,
+  setTemplateVersionStatus,
+];
 
 /** The tools `/admin` runs with `platform(db)` on base templates. */
 export const platformTemplateTools = [registerTemplateVersion, setTemplateVersionStatus];

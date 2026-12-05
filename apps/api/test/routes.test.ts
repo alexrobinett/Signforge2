@@ -32,13 +32,17 @@ const WRITERS: Record<string, string> = {
   'PUT /admin/screens/:screen/blobs/:sha256': 'sf push: content-addressed bytes in R2, inert until a publish names them',
   'PUT /admin/base/blobs/:sha256': 'sf push: content-addressed bytes in R2, inert until a publish names them',
   'PUT /admin/screens/:screen/manifest': 'sf push: stores the manifest file, then publishes through the dispatcher (admin.test.ts checks the audit row)',
-  'PUT /admin/orgs/:org/blobs/:sha256': 'sf template push: content-addressed bytes in R2, inert until a template version names them',
+  'PUT /admin/orgs/:org/blobs/:sha256':
+    'templates.test.ts only (sf template push --org uses /mcp): content-addressed bytes in R2, inert until a template version names them',
   'PUT /admin/base/templates': 'sf template push: registers a base template version through the dispatcher, audited in platform_audit_log (templates.test.ts)',
   'PUT /admin/orgs/:org/templates':
-    "sf template push: registers an org's template version through the dispatcher, audited in its audit_log (templates.test.ts)",
+    "templates.test.ts only (sf template push --org uses /mcp): registers an org's template version through the dispatcher, audited in its audit_log",
   'POST /v1/device/pair/start': 'an unpaired screen asking for a code: a pairing_codes row, which belongs to no org (not audited: no actor yet)',
   'POST /v1/device/pair/poll':
     "an unpaired screen collecting its credential: once a member's audited claim_screen bound the code, its first screen_credentials row (packages/db/src/pairing.ts)",
+  'POST /v1/device/pair/handoff':
+    "another server claiming a code this one gave out (#762): marks the code's pairing_codes row handed off, and counts failures in limit_counts (not audited: no actor here; the claim is audited on the claiming server)",
+  'POST /v1/device/pair/vouch': "the default pairing server asking whether this server sent a handoff (#797): a POST that writes nothing, an HMAC's answer",
   'POST /mcp':
     "agents (M4-06): each tool call through the dispatcher as the grant's member, the agent as the actor (mcp.test.ts checks the audit row); and the grant's last use, at most once an hour, not audited (bookkeeping, as M4-04 has it)",
   'DELETE /mcp': 'answers 405: no sessions to end',
@@ -121,6 +125,7 @@ describe('requests', () => {
   let baseVersion: string;
   let grantId: string;
   let publishRequestId: string;
+  let submissionId: string;
   let orgId: string;
 
   beforeAll(async () => {
@@ -162,6 +167,10 @@ describe('requests', () => {
     );
     await testScope(env.DB, org.id).commit(asked.writes);
     publishRequestId = asked.row.id;
+    // get_template_submission's: the agent's template source, still building.
+    const submitted = testScope(env.DB, org.id).templateSubmissions.stage.insert({ actorKind: 'agent', actorId: grantId, sourcesJson: '{}' });
+    await testScope(env.DB, org.id).commit(submitted.writes);
+    submissionId = submitted.row.id;
     // The same session, on a D1 binding that records writes.
     owner = new Client(t, setup.ip, { ...env, DB: recordingD1(env.DB, writes) });
     for (const [k, v] of setup.jar) owner.jar.set(k, v);
@@ -208,6 +217,7 @@ describe('requests', () => {
         playlistId,
         grantId,
         publishRequestId,
+        submissionId,
       };
       const input = Object.fromEntries(Object.entries(example).map(([k, v]) => [k, orgIds[k] ?? v]));
       const res = await owner.tool(tool.name, input);

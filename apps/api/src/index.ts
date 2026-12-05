@@ -10,7 +10,7 @@
  * Two queue consumers: one tells the screens a publish switched (src/publish.ts), the other stores
  * the photos of news feeds' stories that the poller queues (src/data/feed-photos.ts).
  * Two Cron Triggers: the data-source poller (src/data) and the offline alert check (src/alerts.ts) with the
- * alert deliveries it queues (src/deliveries.ts), whose first run each UTC day also expires old idempotency
+ * alert deliveries it queues (src/deliveries.ts) and, but at midnight, the sweep of template submissions still building past their time, whose first run each UTC day also expires old idempotency
  * keys, audit rows and alert deliveries (packages/db retention.ts), and prunes OAuth clients nobody consented to. The poller's run at half
  * past each hour sweeps unneeded feed photos (src/data/feed-photos.ts), at 01:00 UTC ended limit counts, and at 02:00 UTC what an org stores that nothing needs (src/storage.ts).
  *
@@ -32,6 +32,7 @@ import {
   expireLimitCounts,
   expirePublishRequests,
   pruneUnconsentedClients,
+  refuseStuckSubmissions,
 } from '@signforge/db';
 import { checkScreenAlerts, finishRollouts } from './alerts';
 import { deliverAlerts } from './deliveries';
@@ -42,6 +43,7 @@ import { refuseSession } from './auth/guards';
 import { emailSenderFor } from './email';
 import type { PublishNotice } from './device/screens';
 import { deliverNotices } from './publish';
+import { buildSubmissions, type TemplateSubmissionJob } from './template-builds';
 import { ingest } from './data/ingest';
 import { squareWebhook } from './connectors/square-webhook';
 
@@ -99,6 +101,9 @@ const CRON_JOBS: Record<string, (env: Env, now: number) => Promise<unknown>> = {
   // (M4-04), 14 on deliveries, and 4 on finding alerts and rollouts. One write per check leaves room for their
   // context reads and fallback writes (up to 5 calls each, 50 total). The remaining work is due again at 00:05.
   // Settled, not raced: a failed retention delete must not end the run before an alert's email goes.
+  // Every other run refuses the template submissions still building past their time (packages/db template-submissions.ts),
+  // one statement: a submission whose queue send failed after its commit would otherwise build for good. The midnight run
+  // has no call to spare for it, and five minutes are nothing against the sweep's 30.
   '*/5 * * * *': async (env, now) => {
     const daily = now % DAY_MS < FIVE_MIN_MS;
     const email = emailSenderFor(env);
@@ -117,9 +122,10 @@ const CRON_JOBS: Record<string, (env: Env, now: number) => Promise<unknown>> = {
             pruneUnconsentedClients(env.DB, now),
             expirePublishRequests(env.DB, now),
           ]
-        : []),
+        : [refuseStuckSubmissions(env.DB, now)]),
     ]);
-    const audit = results[checks.length + 1];
+    // Only the midnight run expires audit rows; every other run's slot here is the submissions sweep's.
+    const audit = daily ? results[checks.length + 1] : undefined;
     if (audit?.status === 'fulfilled' && audit.value === AUDIT_ROWS_PER_RUN)
       console.warn(`audit retention hit its cap of ${AUDIT_ROWS_PER_RUN} rows: a backlog is left for the next runs`);
     const failed = results.filter((r) => r.status === 'rejected').map((r) => r.reason);
@@ -128,16 +134,19 @@ const CRON_JOBS: Record<string, (env: Env, now: number) => Promise<unknown>> = {
 };
 
 /** Whether a batch is the photos queue's: each environment names its queues with its own suffix (wrangler.jsonc). */
-const isFeedImages = (batch: MessageBatch<PublishNotice | FeedImageJob>): batch is MessageBatch<FeedImageJob> =>
+const isFeedImages = (batch: MessageBatch<PublishNotice | FeedImageJob | TemplateSubmissionJob>): batch is MessageBatch<FeedImageJob> =>
   batch.queue.startsWith('signforge-feed-images');
-const isNotices = (batch: MessageBatch<PublishNotice | FeedImageJob>): batch is MessageBatch<PublishNotice> =>
+const isNotices = (batch: MessageBatch<PublishNotice | FeedImageJob | TemplateSubmissionJob>): batch is MessageBatch<PublishNotice> =>
   batch.queue.startsWith('signforge-publish-notices');
+const isSubmissions = (batch: MessageBatch<PublishNotice | FeedImageJob | TemplateSubmissionJob>): batch is MessageBatch<TemplateSubmissionJob> =>
+  batch.queue.startsWith('signforge-template-submissions');
 
 export default {
   fetch: app.fetch,
   queue: async (batch, env) => {
     if (isFeedImages(batch)) return storeFeedImages(batch, env.DB, photoDeps(env, Date.now()));
     if (isNotices(batch)) return deliverNotices(batch, env);
+    if (isSubmissions(batch)) return buildSubmissions(batch, env);
     throw new Error(`No consumer for queue "${batch.queue}"`);
   },
   scheduled(controller, env, ctx) {
@@ -145,7 +154,7 @@ export default {
     if (!job) throw new Error(`No job for cron "${controller.cron}"`);
     ctx.waitUntil(job(env, controller.scheduledTime));
   },
-} satisfies ExportedHandler<Env, PublishNotice | FeedImageJob>;
+} satisfies ExportedHandler<Env, PublishNotice | FeedImageJob | TemplateSubmissionJob>;
 
 // Durable Object classes are exported from the Worker's entry point.
 export { ScreenObject } from './device/screen-object';

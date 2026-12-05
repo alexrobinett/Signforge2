@@ -9,7 +9,7 @@
   "workspaces": {
     // Hand-run scripts (`tsx scripts/<name>.ts`). The stress-v2 ladder's scripts are loaded by its HTML page, and its
     // verdict test is run by `node --test`.
-    ".": { "entry": ["scripts/*.ts", "spike/stress-v2/ladder/*.{js,mjs}"] },
+    ".": { "entry": ["scripts/*.ts", "spike/stress-v2/ladder/*.{js,mjs}", "spike/pq-signing/verify.mjs", "spike/pq-signing/worker/index.js"] },
     // The Worker entry (wrangler.jsonc names `main` per environment, which knip's plugin misses: its
     // exports include the Durable Object classes). auth.config.ts and the `auth` package are the
     // Better Auth CLI (`pnpm exec auth generate --config auth.config.ts`).
@@ -22,12 +22,14 @@
     // one changes, and build the player before the CMS.
     // The fixture templates are built and pushed by the e2e's global setup.
     "apps/cms": {
-      "entry": ["e2e/fixtures/*/main.ts", "e2e/fixtures/*/style.css"],
+      "entry": ["e2e/fixtures/*/main.ts", "e2e/fixtures/*/style.css", "oracles/**/*.oracle.ts"],
       "ignoreIssues": { "src/components/ui/**": ["exports"] },
       "ignoreDependencies": ["@signforge/player", "@signforge/template-.*"]
     },
     // The fixture template is bundled by the browser tests' global setup; sw.js is served as is.
     // takeover.test.ts plays the Alert template from templates/alert: declared as for apps/api.
+    // `test` runs Vitest twice, the second time with the oracles' config; knip reads only that config's files as entries.
+    "packages/player-core": { "entry": ["src/**/*.test.ts"] },
     "packages/player": { "entry": ["browser/fixtures/template.ts", "public/sw.js"], "ignoreDependencies": ["@signforge/template-(?!sdk).*"] },
     // The hostile fixture is built by the runner's tests, which check every template in templates/:
     // declared as for apps/api. src/runner/main.ts is the container's entry, bundled by build.ts.
