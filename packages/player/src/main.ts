@@ -23,7 +23,8 @@
  *                                 output left as the panel's own. Turning the output instead costs the Pi's compositor a draw
  *                                 of every frame (#709). Anything else stops the player at load
  *                 ?supervisor=<url>  the device supervisor that powers the panel (default http://127.0.0.1:8091)
- *                 ?source=preview  the CMS editor's preview: play drafts the framing CMS page posts (src/preview.ts)
+ *                 ?source=preview  the CMS editor's preview: play drafts the framing CMS page posts (src/preview.ts).
+ *                                 Without it, a framed player stops at load
  *                 ?pairmove=<seconds> how often the pairing code moves (default 60; testing)
  *                 ?kind=browser   a test screen in a browser tab (M3-41): content from the API even on the
  *                                 player's own origin, the credential kept in IndexedDB, no supervisor, and
@@ -111,6 +112,10 @@ if (ROTATE !== null) {
   if (ROTATE !== '90' && ROTATE !== '270') throw new Error(`?rotate=${ROTATE}: expected 90 or 270`);
   document.documentElement.dataset.rotate = ROTATE;
 }
+// A URL spot's page can navigate its frame, or a frame of its own, to the player's origin. A second player there would
+// pair with whatever API its address names and overwrite the manifests this origin's screen boots from. Only the CMS
+// frames the player, as its preview, which stores nothing.
+if (window !== window.top && SOURCE !== 'preview') throw new Error('the player runs framed only as the CMS preview (?source=preview)');
 /** The longest a spot waits for its data feeds' first load. */
 const DATA_WAIT_MS = 3000;
 const SUPERVISOR = query.get('supervisor') ?? 'http://127.0.0.1:8091';

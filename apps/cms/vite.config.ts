@@ -17,20 +17,24 @@ const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javas
  * Its own uses here name this site only: the test screen's device API, and the stage's drafts and files.
  */
 const PLAYER_POLICY = "connect-src 'self'";
+/**
+ * Who may frame each mount. The stage at `/player/` is framed by the CMS's own pages, as the preview; the test screen
+ * is a tab of its own. A page shown in a URL spot could otherwise load a second player into its frame, on this origin.
+ */
+const MOUNTS = { '/test-screen': "frame-ancestors 'none'", '/player': "frame-ancestors 'self'" };
 
 /**
  * The player build served as static files at `/test-screen/` (the browser test screen, M3-41) and at
  * `/player/` (the spot editor's stage, M3-16). Two paths, so each gets its own service worker scope. A
- * deploy copies it into the site's assets; `vite dev` serves it from the build. Either way under `PLAYER_POLICY`:
+ * deploy copies it into the site's assets; `vite dev` serves it from the build. Either way under `PLAYER_POLICY` and the mount's framing rule:
  * a deploy's assets get it from `_headers`, the file Workers Static Assets reads response headers from.
  */
 function playerBuild(): Plugin {
-  const MOUNTS = ['/test-screen', '/player'];
   const missing = () => new Error(`no player build at ${PLAYER}: run pnpm build:player first`);
   return {
     name: 'signforge-player-build',
     configureServer(server) {
-      for (const mount of MOUNTS) {
+      for (const [mount, framing] of Object.entries(MOUNTS)) {
         server.middlewares.use(mount, (req, res) => {
           const path = new URL(req.url ?? '/', 'http://x').pathname;
           if (req.originalUrl?.split('?')[0] === mount) {
@@ -46,7 +50,7 @@ function playerBuild(): Plugin {
           res.writeHead(200, {
             'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
             'cache-control': 'no-store',
-            'content-security-policy': PLAYER_POLICY,
+            'content-security-policy': `${PLAYER_POLICY}; ${framing}`,
           });
           res.end(readFileSync(file));
         });
@@ -55,11 +59,11 @@ function playerBuild(): Plugin {
     writeBundle(options) {
       if (this.environment.name !== 'client' || !options.dir) return;
       if (!existsSync(PLAYER)) throw missing();
-      for (const mount of MOUNTS) {
+      for (const [mount, framing] of Object.entries(MOUNTS)) {
         cpSync(PLAYER, join(options.dir, mount.slice(1)), { recursive: true });
         // Every file under the mount: the player's workers take their policy from their own script's response.
         // On a line of its own, whatever a `_headers` in public/ ends with.
-        appendFileSync(join(options.dir, '_headers'), `\n${mount}/*\n  Content-Security-Policy: ${PLAYER_POLICY}\n`);
+        appendFileSync(join(options.dir, '_headers'), `\n${mount}/*\n  Content-Security-Policy: ${PLAYER_POLICY}; ${framing}\n`);
       }
     },
   };

@@ -142,3 +142,15 @@ for (const player of ['/test-screen/?', '/player/?', '/test-screen/?kind=browser
     }
   });
 }
+
+// A page shown in a URL spot could load a second player into its frame on this origin. The stage is framed only by the
+// CMS's own pages (spots.spec.ts plays drafts in it); the test screen by none.
+test("the player's two paths are framed by no other site", async ({ request }) => {
+  for (const [path, framing] of Object.entries({
+    '/test-screen/': "frame-ancestors 'none'",
+    '/player/index.html?source=preview': "frame-ancestors 'self'",
+  })) {
+    const policy = (await request.get(path)).headers()['content-security-policy'];
+    expect(policy?.split('; ')).toEqual(expect.arrayContaining(["connect-src 'self'", framing]));
+  }
+});
