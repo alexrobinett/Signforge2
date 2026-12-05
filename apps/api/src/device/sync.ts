@@ -231,13 +231,18 @@ export async function syncRoute(c: Context<DeviceEnv>): Promise<Response> {
   // What the contract says the server keeps (`PLAY_COUNT_MAX_AGE_MS`): the rest are dropped, and the batch still
   // acknowledged, so one stale count never holds back a screen's others. The org's spots, not the screen's manifests: a
   // screen back after days offline sends hours played from a manifest it has since replaced, over several syncs.
-  const told = req.playCounts
-    .map((p) => ({ hour: Date.parse(p.hour), spotId: p.spot, plays: p.plays, ms: Math.round(p.ms) }))
-    .filter((p) => p.hour > now - PLAY_COUNT_MAX_AGE_MS && p.hour <= now + FUTURE_SLACK_MS && p.plays <= MAX_HOUR_PLAYS && p.ms <= p.plays * MAX_PLAY_MS);
+  const told = req.playCounts.map((p) => ({ hour: Date.parse(p.hour), spotId: p.spot, plays: p.plays, ms: Math.round(p.ms) }));
+  const inWindow = told.filter((p) => p.hour >= now - PLAY_COUNT_MAX_AGE_MS && p.hour <= now + FUTURE_SLACK_MS);
+  const sized = inWindow.filter((p) => p.plays <= MAX_HOUR_PLAYS && p.ms <= p.plays * MAX_PLAY_MS);
   // No read when none is left: `getMany` of nothing makes no query.
-  const spots = new Set((await scoped(c.env.DB, screen.orgId).spots.getMany([...new Set(told.map((p) => p.spotId))])).map((r) => r.id));
-  const counts = told.filter((p) => spots.has(p.spotId));
-  const playCountsDropped = req.playCounts.length - counts.length;
+  const spots = new Set((await scoped(c.env.DB, screen.orgId).spots.getMany([...new Set(sized.map((p) => p.spotId))])).map((r) => r.id));
+  const counts = sized.filter((p) => spots.has(p.spotId));
+  const playCountsDropped = told.length - counts.length;
+  // The heartbeat keeps only the last sync's number: the log keeps each, with why.
+  if (playCountsDropped)
+    console.warn(
+      `[sync] screen ${screen.screenId} dropped ${playCountsDropped} play counts: age ${told.length - inWindow.length}, size ${inWindow.length - sized.length}, spot ${sized.length - counts.length}`,
+    );
 
   // The parser gives back only the contract's fields (#156): the device lookup reads this row with json_extract, which
   // a deeply nested unknown key would break.

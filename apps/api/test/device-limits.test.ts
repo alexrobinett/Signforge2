@@ -13,7 +13,8 @@ const BASE = 'https://api.test/v1/device';
 // The rate limits count on the tests' clock, so each test says which minute each call falls in.
 const MINUTE = Date.parse('2026-11-20T12:00:00Z');
 const HOUR_MS = 3_600_000;
-const SYNCS = 20;
+const SYNCS = 60;
+const FLOOD = SYNCS + 20;
 const CALLS = 1200;
 
 const bindings = clockLimits();
@@ -75,6 +76,21 @@ describe('syncs', () => {
     }
     expect(tally(codes)).toEqual({ 200: 150 });
   });
+
+  it('never refuse a screen whose four push sources each nudge it every 10 s, besides its own 15 s pace, minute after minute', async () => {
+    const seed = await seedOrg(env.DB, 'limit-pushes');
+    const credential = await paired(seed);
+    // The org's object spaces each source's nudges NUDGE_GAP_MS (10 s) apart, per source, not per screen, and a
+    // `manifest` message wakes the sync loop at once: four sources out of step, and the photo pace (MORE_PHOTOS_SYNC_S).
+    const nudges = [0, 2_500, 5_000, 7_500].flatMap((offset) => Array.from({ length: 30 }, (_, i) => offset + i * 10_000));
+    const paced = Array.from({ length: 20 }, (_, i) => i * 15_000 + 1_000);
+    const codes: number[] = [];
+    for (const at of [...nudges, ...paced].sort((x, y) => x - y)) {
+      vi.setSystemTime(MINUTE + at);
+      codes.push((await sync(credential)).status);
+    }
+    expect(tally(codes)).toEqual({ 200: 140 });
+  });
 });
 
 describe('every credentialed call', () => {
@@ -102,7 +118,7 @@ describe('one credential syncing as fast as it can', () => {
   const flood = async (credential: string, counts: (i: number) => SyncRequest['playCounts']) => {
     const codes: number[] = [];
     // A new epoch each time, so no batch is a repeat of another.
-    for (let i = 0; i < 40; i++) codes.push((await sync(credential, syncBody({ epoch: `epoch-${i}`, seq: 1, playCounts: counts(i) }))).status);
+    for (let i = 0; i < FLOOD; i++) codes.push((await sync(credential, syncBody({ epoch: `epoch-${i}`, seq: 1, playCounts: counts(i) }))).status);
     return tally(codes);
   };
 
@@ -119,7 +135,7 @@ describe('one credential syncing as fast as it can', () => {
       }));
     // The seeded org has one count of its own.
     const before = await rows(seed.orgId);
-    expect(await flood(credential, junk)).toEqual({ 200: SYNCS, 429: 40 - SYNCS });
+    expect(await flood(credential, junk)).toEqual({ 200: SYNCS, 429: FLOOD - SYNCS });
     expect(await rows(seed.orgId)).toEqual(before);
     expect(await epochs(seed.orgId)).toBe(SYNCS);
   });
@@ -136,7 +152,7 @@ describe('one credential syncing as fast as it can', () => {
         plays: MAX_HOUR_PLAYS,
         ms: 0,
       }));
-    expect(await flood(credential, real)).toEqual({ 200: SYNCS, 429: 40 - SYNCS });
+    expect(await flood(credential, real)).toEqual({ 200: SYNCS, 429: FLOOD - SYNCS });
     const { n, most } = await rows(seed.orgId);
     expect(n).toBeLessThanOrEqual(spots.length * hours);
     expect(most).toBe(MAX_HOUR_PLAYS);

@@ -206,7 +206,11 @@ describe('play counts', () => {
       { hour: hourAt(NOW - 3_600_000), spot: 'menu', plays: MAX_HOUR_PLAYS + 1, ms: 8000 },
       { hour: hourAt(NOW - 3_600_000), spot: 'menu', plays: 1, ms: MAX_PLAY_MS + 1 },
     ];
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
     expect(await sync(r, body({ seq: 1, playCounts: [...dropped, ...kept] }))).toMatchObject({ ackSeq: 1 });
+    // The log keeps each sync's drops, by reason.
+    expect(warn).toHaveBeenCalledWith(`[sync] screen ${r.seed.screen} dropped 6 play counts: age 2, size 2, spot 2`);
     // Up to NOW: each seeded org also has a count of its own, at SEED_HOUR.
     const stored = await r.seed.scope.playCounts.list({ from: 0, to: NOW, screenId: r.seed.screen });
     expect(stored.map((c) => ({ hour: hourAt(c.hour), spot: c.spotId, plays: c.plays, ms: c.ms }))).toEqual([...kept].reverse());
