@@ -2,7 +2,7 @@
  * Writes a Worker's deploy config: a Wrangler config with each `${NAME}` placeholder replaced by that environment
  * variable. Wrangler reads no variables inside its config, and the deployment's own values (account, database,
  * hostname, sender) are kept out of the repository: locally in a gitignored .env (.env.example lists them), in CI in
- * repository variables and secrets (docs/self-hosting.md). Refuses while any placeholder's variable is unset.
+ * the deploy environment's secrets (docs/self-hosting.md). Refuses while any placeholder's variable is unset.
  *
  *   pnpm render:wrangler apps/api/wrangler.jsonc apps/api/wrangler.deploy.jsonc
  *

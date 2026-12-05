@@ -84,17 +84,18 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # Required reviewers: Settings → Environments → demo → Required reviewers. For the approval to guard the token,
-    # CLOUDFLARE_API_TOKEN must be a secret of this environment, not of the repository (docs/ci.md, "Deploying").
+    # The environment runs on master only, and CLOUDFLARE_API_TOKEN is its secret, not the repository's: a workflow
+    # on another branch cannot read it (docs/ci.md, "Deploying").
     environment: demo
-    # The deployment's own values are variables and secrets (.env.example says what each is), rendered into the configs.
-    # The account ID is no credential; the token is on each step that runs Wrangler.
+    # The deployment's own values (.env.example says what each is), rendered into the configs. None is confidential,
+    # but all are secrets of this environment: each steers the deploy, such as the origin the API trusts for sign-in,
+    # and fewer can set a secret than a variable. The token is on each step that runs Wrangler.
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
-      CMS_HOSTNAME: ${{ vars.CMS_HOSTNAME }}
-      EMAIL_FROM: ${{ vars.EMAIL_FROM }}
-      PAIR_DIRECTORY: ${{ vars.PAIR_DIRECTORY }}
+      D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+      CMS_HOSTNAME: ${{ secrets.CMS_HOSTNAME }}
+      EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+      PAIR_DIRECTORY: ${{ secrets.PAIR_DIRECTORY }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -176,6 +177,7 @@ jobs:
     needs: deploy
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    environment: demo # for SF_DEMO_ADMIN_TOKEN and the host it is sent to
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -200,7 +202,7 @@ jobs:
       - name: Seed base templates (demo)
         env:
           SF_ADMIN_TOKEN: ${{ secrets.SF_DEMO_ADMIN_TOKEN }}
-          WORKERS_DEV_SUBDOMAIN: ${{ vars.WORKERS_DEV_SUBDOMAIN }}
+          WORKERS_DEV_SUBDOMAIN: ${{ secrets.WORKERS_DEV_SUBDOMAIN }}
         run: |
           if [ -n "$SF_ADMIN_TOKEN" ]; then
             pnpm seed:templates --api "https://signforge-api-demo.$WORKERS_DEV_SUBDOMAIN.workers.dev"
