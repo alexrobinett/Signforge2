@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { getMigrations } from 'better-auth/db/migration';
 import { describe, expect, it } from 'vitest';
 import { authOptions } from '../src/auth/options';
-import { CloudflareEmailSender, RecordingEmailSender } from '../src/email';
+import { CloudflareProvider, RecordingEmailSender } from '../src/email';
 import { Client, email, testApp } from './client';
 
 describe('rate limiting', () => {
@@ -56,14 +56,14 @@ describe('email', () => {
   it('sends through the Cloudflare binding from the configured address', async () => {
     const sent: unknown[] = [];
     const binding = { send: async (m: unknown) => (sent.push(m), { messageId: 'm1' }) } as unknown as SendEmail;
-    await new CloudflareEmailSender(binding, 'SignForge <no-reply@example.com>').send({ to: 'a@example.com', subject: 'Hi', text: 'Body', pool: 'alert' });
+    await new CloudflareProvider(binding, 'SignForge <no-reply@example.com>').send({ to: 'a@example.com', subject: 'Hi', text: 'Body', pool: 'invitation' });
     expect(sent).toEqual([{ from: 'SignForge <no-reply@example.com>', to: 'a@example.com', subject: 'Hi', text: 'Body' }]);
   });
 
   it('records in dev', async () => {
     const r = new RecordingEmailSender();
-    await r.send({ to: 'a@example.com', subject: 'One', text: '1', pool: 'alert' });
-    await r.send({ to: 'a@example.com', subject: 'Two', text: '2', pool: 'alert' });
+    await r.send({ to: 'a@example.com', subject: 'One', text: '1', pool: 'invitation' });
+    await r.send({ to: 'a@example.com', subject: 'Two', text: '2', pool: 'invitation' });
     expect(r.last('a@example.com')?.subject).toBe('Two');
     expect(r.last('b@example.com')).toBeUndefined();
   });
@@ -92,6 +92,8 @@ describe("packages/db's migrations", () => {
         counts: { take: async () => 0, reached: async () => false, giveBack: async () => {} },
         isMember: async () => true,
         githubSignIn: false,
+        invitationsPerDay: 5,
+        waitUntil: () => {},
       }),
       database: env.DB,
     });

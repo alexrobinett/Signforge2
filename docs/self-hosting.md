@@ -101,7 +101,7 @@ The built-in agent has no server-side model key: each org saves its own in the C
 | `PLAYER_RELEASE_PUBLIC_KEY` | Your release key, base64 SPKI DER (the `.pub` PEM's body on one line). Empty in prod: no releases. |
 | `FEED_PHOTOS_ORG_DAILY`, `FEED_PHOTOS_SOURCE_DAILY`, `FEED_PHOTOS_QUEUE_DAILY`, `IMAGES_MONTHLY_TRANSFORMS` | Optional budgets; the defaults are in `env.d.ts`. |
 | `ANALYTICS_ACCOUNT_ID` | Your account id, with `ANALYTICS_TOKEN`. |
-| `EMAIL_DAILY_LIMIT` | The variable `EMAIL_DAILY_LIMIT`, optional: messages the API sends a UTC day, all mail together (100 when empty). Set it at or under your account's Email Sending daily limit, which Cloudflare raises over time. It is split into pools counted apart: 40% for members' sign-in codes, 20% for codes to emails with no account or one made in the last day, 25% for invitations and 15% for alerts. A spent pool is logged and stops only its own mail. A value that is not a whole number is logged as an error and 100 used. |
+| `EMAIL_DAILY_LIMIT` | The variable `EMAIL_DAILY_LIMIT`, optional: messages the API sends a UTC day, all mail together (100 when empty; at least 4). **Set it to your account's Email Sending daily quota**, which Cloudflare raises over time: at 100 each org may send 5 invitations a day. It is split into pools counted apart: 40% for members' sign-in codes, 20% for codes to emails with no account or one made in the last day, 25% for invitations and 15% for alerts, and each org may have a fifth of the invitation and alert pools. A spent pool is logged and stops only its own mail. A value that is not a whole number of at least 4 is logged once as an error and 100 used. |
 
 **Template check:** the var `MAX_CONTAINERS` (10), how many orgs' containers run at once. No secrets.
 

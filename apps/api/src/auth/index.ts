@@ -5,7 +5,7 @@
 import { countReached, findMembership, giveBackCount, isLastOwnerRefusal, scoped, startingOrg, takeCount } from '@signforge/db';
 import { betterAuth } from 'better-auth';
 import { APIError } from 'better-auth/api';
-import type { EmailSender } from '../email';
+import { dailyLimit, dailyPools, type EmailSender, orgShare } from '../email';
 import type { ConsentLink } from './agent-grants';
 import { grantStore } from './grant-store';
 import { authOptions } from './options';
@@ -58,7 +58,7 @@ function sayingWhyAnOwnerStays(d1: D1Database): D1Database {
   });
 }
 
-export function createAuth(env: Env, request: Request, email: EmailSender) {
+export function createAuth(env: Env, request: Request, email: EmailSender, waitUntil: (work: Promise<unknown>) => void) {
   const origin = new URL(request.url).origin;
   const secret = authSecret(env);
   const appUrl = env.CMS_ORIGIN ?? origin;
@@ -82,6 +82,8 @@ export function createAuth(env: Env, request: Request, email: EmailSender) {
       },
       isMember: async (orgId, userId) => (await findMembership(env.DB, orgId, userId)) !== undefined,
       githubSignIn: 'github' in github,
+      invitationsPerDay: orgShare(dailyPools(dailyLimit(env.EMAIL_DAILY_LIMIT)).invitation),
+      waitUntil,
     }),
     database: sayingWhyAnOwnerStays(env.DB),
     baseURL: origin,

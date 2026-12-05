@@ -713,17 +713,22 @@ export const createSettingsSlice: SliceCreator<SettingsSlice> = (set, get, { rou
         'invite',
         async () => {
           if (!emails.length) throw new Error('Enter at least one email address.');
-          const sent: string[] = [];
-          for (const email of emails) {
+          for (const [i, email] of emails.entries()) {
             try {
               await auth(authClient.organization.inviteMember({ email, role }), `Could not invite ${email}.`);
             } catch (err) {
+              const sent = emails.slice(0, i);
+              const untried = emails.slice(i + 1);
               // The list shows what was saved before the refusal, and an invitation saved with no email, to resend.
               if (sent.length || unsentInvitation(err)) await router.invalidate({ sync: true });
-              if (!sent.length) throw err;
-              throw new Error(`Invited ${sent.join(', ')}. ${email}: ${err instanceof Error ? err.message : 'not invited.'}`, { cause: err });
+              if (!sent.length && !untried.length) throw err;
+              const said = [
+                sent.length ? `Invited ${sent.join(', ')}.` : null,
+                `${email}: ${err instanceof Error ? err.message : 'not invited.'}`,
+                untried.length ? `Not tried: ${untried.join(', ')}.` : null,
+              ];
+              throw new Error(said.filter(Boolean).join(' '), { cause: err });
             }
-            sent.push(email);
           }
         },
         emails.length === 1 ? 'Invite sent' : `${emails.length} invites sent`,

@@ -11,21 +11,28 @@
  * Asking for a code is how anyone, signed in or not, makes the API send mail, so one network (an IPv4 address, or an
  * IPv6 /64) may ask for `FROM_NETWORK` an hour, whatever emails it names.
  *
- * No answer here or in the after hook depends on whether the email has an account, which would tell anyone who has one.
- * The day's mail budget (../email) keeps codes to members and to everyone else in separate pools, so when one pool is
- * spent and the other is not, a code request that drew on the spent one answers 200 as if it were sent, and the
- * operator's log says why. Only when both are spent, or the send itself failed, does it answer 503, the same for all.
+ * No answer depends on whether the email has an account, which would tell anyone who has one. A code to an account
+ * older than `SETTLED_MS` comes from the members' pool of the day's mail (../email), any other from the pool for new
+ * emails. Both are reserved before Better Auth makes a code, and the email goes to the provider after the answer
+ * (`waitUntil`), so the answer waits on neither the provider nor whether it took the message.
+ * - Both code pools spent: 503 for everyone, saying when email sign-in works again.
+ * - The pool this email draws on spent, the other not: 200, no code made (the email's last one still works) and
+ *   nothing sent, as for an email whose code went.
+ * - Either pool spent: every answer carries the same `notice`, which the CMS's code step shows.
+ * - The provider refuses the send after the answer: the counts are given back and the log says so.
  */
 import type { BetterAuthPlugin } from 'better-auth';
 import { APIError, createAuthMiddleware, getIP } from 'better-auth/api';
 import type { CountWindow } from '@signforge/db';
-import { MailBudgetSpent } from '../email';
+import type { EmailSender, Reservation } from '../email';
 
 const HOUR_MS = 60 * 60_000;
 const SENDS: CountWindow = { limit: 5, ms: HOUR_MS };
 const SENDS_A_DAY: CountWindow = { limit: 10, ms: 24 * HOUR_MS };
 const TRIES: CountWindow = { limit: 10, ms: HOUR_MS };
 const FROM_NETWORK: CountWindow = { limit: 20, ms: HOUR_MS };
+/** An account younger than this gets its codes from the pool for new emails. */
+const SETTLED_MS = 24 * HOUR_MS;
 
 /** Better Auth's paths that email a code to the `email` in their body. */
 const SEND_PATHS = new Set(['/email-otp/send-verification-otp', '/email-otp/request-password-reset', '/forget-password/email-otp']);
@@ -76,21 +83,35 @@ const refusedNetwork = () =>
     message: 'Too many sign-in codes were asked for from your network. Try again in an hour.',
   });
 
-/** Why a code's email was not sent: its pool spent while the other code pool is not (answered as sent), or anything else. */
-type Unsent = { identifier: string; answer: 'as-sent' | 'paused' | 'failed' };
+export interface CodeMailDeps {
+  counts: Counts;
+  email: EmailSender;
+  githubSignIn: boolean;
+  /** Keeps the Worker running for the provider's send after the answer (`ExecutionContext.waitUntil`). */
+  waitUntil: (work: Promise<unknown>) => void;
+}
 
 /**
- * The limits, and what a code request answers when its email was not sent: `unsent` is called from the send callback
- * (./options.ts), on this request's instance (`createAuth` builds one per request).
+ * The limits, the pools, and the code's email: `send` is the emailOTP plugin's send callback (./options.ts), on this
+ * request's instance (`createAuth` builds one per request).
  */
-export function codeLimits(counts: Counts, { githubSignIn }: { githubSignIn: boolean }) {
-  let emailCounts: Taken[] = [];
-  let unsent: Unsent | undefined;
+export function codeLimits({ counts, email, githubSignIn, waitUntil }: CodeMailDeps) {
+  const github = githubSignIn ? '; until then, sign in with GitHub' : '';
+  let reserved: { reservation: Reservation; emailCounts: Taken[] } | undefined;
+  let notice: string | undefined;
   return {
-    /** Note that the code stored under `identifier` was not emailed, and why. */
-    unsent(identifier: string, err: unknown) {
-      const answer = !(err instanceof MailBudgetSpent) ? 'failed' : err.codesPaused ? 'paused' : 'as-sent';
-      unsent = { identifier, answer };
+    /** Hand the code's email to the provider after the answer; a refused send gives the email's counts back. */
+    send(to: string, text: { subject: string; text: string }) {
+      const sending = reserved;
+      reserved = undefined;
+      // The before hook reserved for every path that sends a code.
+      if (!sending) throw new Error(`no mail reserved for a code to ${to}`);
+      waitUntil(
+        sending.reservation.send({ to, ...text }).catch(async (err: unknown) => {
+          await giveBackAll(counts, sending.emailCounts);
+          console.error('sign-in code email failed', err);
+        }),
+      );
     },
     plugin: {
       id: 'code-limits',
@@ -102,13 +123,13 @@ export function codeLimits(counts: Counts, { githubSignIn }: { githubSignIn: boo
               const body: unknown = ctx.body;
               const raw = typeof body === 'object' && body !== null && 'email' in body ? body.email : undefined;
               // Better Auth refuses a body with no email itself.
-              if (typeof raw !== 'string') return;
+              if (typeof raw !== 'string') return undefined;
               // Lower-cased as Better Auth keys the stored code.
-              const email = raw.toLowerCase();
-              const tries = `code-tries:${email}`;
+              const address = raw.toLowerCase();
+              const tries = `code-tries:${address}`;
               if (TRY_PATHS.has(ctx.path)) {
                 if ((await counts.take(tries, TRIES)) === undefined) throw refused();
-                return;
+                return undefined;
               }
               // As Better Auth's own limits read it (`cf-connecting-ip`, ./options.ts), an IPv6 address by its /64.
               // Cloudflare sets that header on every request from the Internet, and the CMS passes it on; a request
@@ -119,10 +140,27 @@ export function codeLimits(counts: Counts, { githubSignIn }: { githubSignIn: boo
               if (await counts.reached(tries, TRIES)) throw refused();
               const taken = await takeAll(counts, [
                 { key: `code-from:${network}`, window: FROM_NETWORK, refusal: refusedNetwork },
-                { key: `code-sends:${email}`, window: SENDS, refusal: refused },
-                { key: `code-sends-day:${email}`, window: SENDS_A_DAY, refusal: refused },
+                { key: `code-sends:${address}`, window: SENDS, refusal: refused },
+                { key: `code-sends-day:${address}`, window: SENDS_A_DAY, refusal: refused },
               ]);
-              emailCounts = taken.slice(1);
+              const emailCounts = taken.slice(1);
+
+              const spent = await email.spentCodePools();
+              if (spent.member && spent.new) {
+                await giveBackAll(counts, emailCounts);
+                throw new APIError('SERVICE_UNAVAILABLE', {
+                  code: 'CODE_NOT_SENT',
+                  message: `We can send no more sign-in codes today. Email sign-in works again at 00:00 UTC${github}.`,
+                });
+              }
+              notice = spent.member || spent.new ? `If no code arrives within two minutes, email sign-in may be paused until 00:00 UTC${github}.` : undefined;
+              const found = await ctx.context.internalAdapter.findUserByEmail(address);
+              const settled = found !== null && Date.now() - found.user.createdAt.getTime() >= SETTLED_MS;
+              const reservation = await email.reserve({ pool: settled ? 'member-code' : 'new-code' });
+              // Answered as a code that went, and no code made, so the email's last one still works.
+              if (!reservation) return ctx.json({ success: true, notice });
+              reserved = { reservation, emailCounts };
+              return undefined;
             }),
           },
         ],
@@ -130,21 +168,15 @@ export function codeLimits(counts: Counts, { githubSignIn }: { githubSignIn: boo
           {
             matcher: (ctx: { path?: string }) => Boolean(ctx.path && SEND_PATHS.has(ctx.path)),
             handler: createAuthMiddleware(async (ctx) => {
-              const failed = unsent;
-              const given = emailCounts;
-              unsent = undefined;
-              emailCounts = [];
-              if (failed === undefined) return;
-              // No code outlives an email that was never sent.
-              await ctx.context.internalAdapter.deleteVerificationByIdentifier(failed.identifier);
-              if (failed.answer === 'as-sent') return;
-              // Nothing went, to any email: the email's codes are not spent on it.
-              await giveBackAll(counts, given);
-              const message =
-                failed.answer === 'paused'
-                  ? `We can send no more sign-in codes today. Email sign-in works again at 00:00 UTC${githubSignIn ? '; until then, sign in with GitHub' : ''}.`
-                  : 'We could not email a code just now. Try again in a few minutes.';
-              throw new APIError('SERVICE_UNAVAILABLE', { code: 'CODE_NOT_SENT', message });
+              const told = notice;
+              const returned = ctx.context.returned;
+              // Better Auth sends no code on some paths, such as a password reset for an email with no account.
+              const unused = reserved;
+              notice = undefined;
+              reserved = undefined;
+              await unused?.reservation.release();
+              if (told === undefined || returned instanceof Error || typeof returned !== 'object' || returned === null) return undefined;
+              return ctx.json({ ...returned, notice: told });
             }),
           },
         ],

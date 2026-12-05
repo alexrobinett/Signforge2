@@ -25,6 +25,8 @@ export const auth = betterAuth({
     counts: { take: async () => 0, reached: async () => false, giveBack: async () => {} },
     isMember: async () => true,
     githubSignIn: false,
+    invitationsPerDay: 5,
+    waitUntil: () => {},
   }),
   database: new DatabaseSync(':memory:'),
 });

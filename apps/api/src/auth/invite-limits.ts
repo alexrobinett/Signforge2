@@ -13,8 +13,11 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
-/** Each limit: its key, its window, and what the person is told past it. */
-const LIMITS: { key: (org: string, by: string, to: string) => string; window: CountWindow; message: string }[] = [
+/**
+ * Each limit: its key, its window, and what the person is told past it. An org and an inviter each get `perDay` a day,
+ * their share of the day's invitation pool (`orgShare` in ../email), so a few accounts cannot spend it for every org.
+ */
+const limits = (perDay: number): { key: (org: string, by: string, to: string) => string; window: CountWindow; message: string }[] => [
   {
     key: (org, _, to) => `invite-again:${org}:${to}`,
     window: { limit: 1, ms: 5 * MINUTE_MS },
@@ -25,15 +28,20 @@ const LIMITS: { key: (org: string, by: string, to: string) => string; window: Co
     window: { limit: 3, ms: HOUR_MS },
     message: 'This address was sent too many invitations in the last hour. Try again later.',
   },
-  { key: (_, by) => `invite-by:${by}`, window: { limit: 20, ms: DAY_MS }, message: 'You sent too many invitations today. Try again tomorrow.' },
-  { key: (org) => `invite-org:${org}`, window: { limit: 50, ms: DAY_MS }, message: 'This organization sent too many invitations today. Try again tomorrow.' },
+  { key: (_, by) => `invite-by:${by}`, window: { limit: perDay, ms: DAY_MS }, message: 'You sent too many invitations today. Try again tomorrow.' },
+  {
+    key: (org) => `invite-org:${org}`,
+    window: { limit: perDay, ms: DAY_MS },
+    message: 'This organization sent too many invitations today. Try again tomorrow.',
+  },
 ];
 
 /**
  * The limits, and what an invitation answers when its email was not sent: `unsent` is called from the send callback
  * (./options.ts), on this request's instance (`createAuth` builds one per request).
  */
-export function inviteLimits(counts: Counts, isMember: (orgId: string, userId: string) => Promise<boolean>) {
+export function inviteLimits(counts: Counts, isMember: (orgId: string, userId: string) => Promise<boolean>, perDay: number) {
+  const wanted = limits(perDay);
   let taken: Taken[] = [];
   let mailFailed = false;
   return {
@@ -62,7 +70,7 @@ export function inviteLimits(counts: Counts, isMember: (orgId: string, userId: s
               const to = raw.toLowerCase();
               taken = await takeAll(
                 counts,
-                LIMITS.map(({ key, window, message }) => ({
+                wanted.map(({ key, window, message }) => ({
                   key: key(org, session.user.id, to),
                   window,
                   refusal: () => new APIError('TOO_MANY_REQUESTS', { code: 'INVITATION_LIMIT', message }),
