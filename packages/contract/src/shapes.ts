@@ -1179,6 +1179,17 @@ export interface PlayCount {
 export const MAX_SYNC_PLAY_COUNTS = 500;
 
 /**
+ * What the server keeps of a `PlayCount`: one for a spot of the screen's org, for an hour that began at most
+ * `PLAY_COUNT_MAX_AGE_MS` ago, with at most `MAX_HOUR_PLAYS` plays and at most `MAX_PLAY_MS` a play. It drops any
+ * other and still acknowledges the batch, so one stale count never holds back the rest.
+ */
+export const PLAY_COUNT_MAX_AGE_MS = 31 * 24 * 3_600_000;
+/** A spot lasts at least a second (`save_spot`'s `durationMs`); twice that many, for plays a takeover or the display cut short. */
+export const MAX_HOUR_PLAYS = 7_200;
+/** A spot lasts at most a day, and a play counts its spot's whole duration. */
+export const MAX_PLAY_MS = 24 * 3_600_000;
+
+/**
  * The most sources a player reports in `snapshots` or `dataRejected`: it sends only the sources of
  * the manifests it holds. A sync with more is still taken, as players before gh-45 send every
  * source seen since they started; the server keeps at most this many of `dataRejected`, so that map

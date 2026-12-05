@@ -33,6 +33,8 @@ export interface ScreenHeartbeat {
    * anyway, so a report costs no write of its own.
    */
   failedReleases?: NonNullable<SyncRequest['failedRelease']>[];
+  /** The play counts this sync carried that the server did not keep (contract `PLAY_COUNT_MAX_AGE_MS`). Absent for none. */
+  playCountsDropped?: number;
 }
 
 export function parseHeartbeat(json: string | null | undefined): ScreenHeartbeat | undefined {

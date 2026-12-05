@@ -36,6 +36,8 @@
       // Agent calls (src/agents/grant-object.ts): per agent grant, AGENT_LIMITS' 120 a minute. Writes are counted in the grant's object.
       // Player releases (src/releases): per address, before the secret is checked, so it cannot be guessed at speed.
       // Pushes (src/data/ingest.ts, #86): per push source, once its token is checked, so no one without it can use its allowance up.
+      // Screens (src/device/index.ts): per screen, once its credential is checked, so no one else can spend its allowance: its
+      // syncs, and all its credentialed calls. Each push source of its manifest may nudge a sync every 10 s, and it fetches its files one at a time.
       // Template checks (src/template-check.ts): per org, which has one check container. Also counted per
       // location, so an org pushing through two gets two allowances; its container's queue (4) is the exact bound.
       "ratelimits": [
@@ -51,6 +53,8 @@
         { "name": "CHAT_TURN_LIMIT", "namespace_id": "809", "simple": { "limit": 10, "period": 60 } },
         { "name": "AGENT_CALL_LIMIT", "namespace_id": "807", "simple": { "limit": 120, "period": 60 } },
         { "name": "PLAYER_RELEASE_LIMIT", "namespace_id": "800", "simple": { "limit": 10, "period": 60 } },
+        { "name": "DEVICE_LIMIT", "namespace_id": "839", "simple": { "limit": 1200, "period": 60 } },
+        { "name": "DEVICE_SYNC_LIMIT", "namespace_id": "840", "simple": { "limit": 60, "period": 60 } },
         { "name": "INGEST_LIMIT", "namespace_id": "830", "simple": { "limit": 60, "period": 60 } }
       ],
       "send_email": [{ "name": "EMAIL" }],
@@ -155,6 +159,8 @@
       // Agent calls (src/agents/grant-object.ts): per agent grant, AGENT_LIMITS' 120 a minute. Writes are counted in the grant's object.
       // Player releases (src/releases): per address, before the secret is checked, so it cannot be guessed at speed.
       // Pushes (src/data/ingest.ts, #86): per push source, once its token is checked, so no one without it can use its allowance up.
+      // Screens (src/device/index.ts): per screen, once its credential is checked, so no one else can spend its allowance: its
+      // syncs, and all its credentialed calls. Each push source of its manifest may nudge a sync every 10 s, and it fetches its files one at a time.
       "ratelimits": [
         { "name": "PAIR_START_LIMIT", "namespace_id": "811", "simple": { "limit": 10, "period": 60 } },
         { "name": "PAIR_POLL_LIMIT", "namespace_id": "812", "simple": { "limit": 600, "period": 60 } },
@@ -168,6 +174,8 @@
         { "name": "CHAT_TURN_LIMIT", "namespace_id": "819", "simple": { "limit": 10, "period": 60 } },
         { "name": "AGENT_CALL_LIMIT", "namespace_id": "817", "simple": { "limit": 120, "period": 60 } },
         { "name": "PLAYER_RELEASE_LIMIT", "namespace_id": "810", "simple": { "limit": 10, "period": 60 } },
+        { "name": "DEVICE_LIMIT", "namespace_id": "841", "simple": { "limit": 1200, "period": 60 } },
+        { "name": "DEVICE_SYNC_LIMIT", "namespace_id": "842", "simple": { "limit": 60, "period": 60 } },
         { "name": "INGEST_LIMIT", "namespace_id": "831", "simple": { "limit": 60, "period": 60 } }
       ],
       "send_email": [{ "name": "EMAIL" }],
@@ -243,6 +251,8 @@
       // Agent calls (src/agents/grant-object.ts): per agent grant, AGENT_LIMITS' 120 a minute. Writes are counted in the grant's object.
       // Player releases (src/releases): per address, before the secret is checked, so it cannot be guessed at speed.
       // Pushes (src/data/ingest.ts, #86): per push source, once its token is checked, so no one without it can use its allowance up.
+      // Screens (src/device/index.ts): per screen, once its credential is checked, so no one else can spend its allowance: its
+      // syncs, and all its credentialed calls. Each push source of its manifest may nudge a sync every 10 s, and it fetches its files one at a time.
       "ratelimits": [
         { "name": "PAIR_START_LIMIT", "namespace_id": "821", "simple": { "limit": 10, "period": 60 } },
         { "name": "PAIR_POLL_LIMIT", "namespace_id": "822", "simple": { "limit": 600, "period": 60 } },
@@ -256,6 +266,8 @@
         { "name": "CHAT_TURN_LIMIT", "namespace_id": "829", "simple": { "limit": 10, "period": 60 } },
         { "name": "AGENT_CALL_LIMIT", "namespace_id": "827", "simple": { "limit": 120, "period": 60 } },
         { "name": "PLAYER_RELEASE_LIMIT", "namespace_id": "820", "simple": { "limit": 10, "period": 60 } },
+        { "name": "DEVICE_LIMIT", "namespace_id": "843", "simple": { "limit": 1200, "period": 60 } },
+        { "name": "DEVICE_SYNC_LIMIT", "namespace_id": "844", "simple": { "limit": 60, "period": 60 } },
         { "name": "INGEST_LIMIT", "namespace_id": "832", "simple": { "limit": 60, "period": 60 } }
       ],
       "send_email": [{ "name": "EMAIL" }],
