@@ -22,6 +22,8 @@ export interface CountWindow {
  * refused, which counts nothing.
  */
 export async function takeCount(d1: D1Database, key: string, { limit, ms }: CountWindow, now: number): Promise<number | undefined> {
+  // A key's first count is an insert, which the statement's limit does not guard.
+  if (limit <= 0) return undefined;
   // SQLite's SET reads the row as it was, so `count`'s CASE sees the old `resets_at`.
   const rows = await drizzle(d1).all<{ resetsAt: number }>(sql`INSERT INTO ${lc} (key, count, resets_at) VALUES (${key}, 1, ${now + ms})
     ON CONFLICT (key) DO UPDATE SET

@@ -24,6 +24,13 @@ describe('limit counts', () => {
     expect(await takeCount(env.DB, 'test:other', window, T0)).toBe(T0 + HOUR);
   });
 
+  it('refuses every take under a limit of 0 or less, the first one included', async () => {
+    for (const limit of [0, -1]) {
+      expect(await takeCount(env.DB, `test:none:${limit}`, { limit, ms: HOUR }, T0)).toBeUndefined();
+      expect(await countReached(env.DB, `test:none:${limit}`, { limit: 1, ms: HOUR }, T0)).toBe(false);
+    }
+  });
+
   it('lets callers racing for one key take no more than the limit between them', async () => {
     const taken = await Promise.all(Array.from({ length: 20 }, () => takeCount(env.DB, 'test:race', window, T0)));
     expect(taken.filter(Boolean)).toHaveLength(3);

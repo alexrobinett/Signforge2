@@ -223,7 +223,7 @@ Required GitHub Actions secrets:
 - `CLOUDFLARE_ACCOUNT_ID`
 - `SF_DEMO_ADMIN_TOKEN` (optional: seeds base templates after deploy; a repository secret, read by `seed`)
 
-Required variables, of the repository or the `demo` environment: `D1_DATABASE_ID`, `CMS_HOSTNAME`, `EMAIL_FROM` and `WORKERS_DEV_SUBDOMAIN`. A run with any unset fails at its render step, before it deploys anything.
+Required variables, of the repository or the `demo` environment: `D1_DATABASE_ID`, `CMS_HOSTNAME`, `EMAIL_FROM` and `WORKERS_DEV_SUBDOMAIN`. A run with any unset fails at its render step, before it deploys anything. Optional: `PAIR_DIRECTORY`, and `EMAIL_DAILY_LIMIT`, the messages the API may send a day (set it to the account's Email Sending quota; empty, 100).
 
 The `demo` environment has no required reviewer: the first run creates it without one. To require approval before every deploy, open Settings → Environments → `demo`, tick "Required reviewers" and add yourself, with "Prevent self-review" off so you can approve your own runs. Under "Deployment branches and tags", allow `master` only. Then move `CLOUDFLARE_API_TOKEN` into the environment (`gh secret set CLOUDFLARE_API_TOKEN --env demo`, then `gh secret delete CLOUDFLARE_API_TOKEN`). The comment on the `deploy` job says the same.
 

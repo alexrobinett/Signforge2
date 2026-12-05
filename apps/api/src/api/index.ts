@@ -112,7 +112,10 @@ export function createApi(deps: ApiDeps = {}) {
 
   api.use('*', refuseDeviceCredential);
   api.use('*', async (c, next) => {
-    c.set('auth', createAuth(c.env, c.req.raw, deps.email ?? emailSenderFor(c.env)));
+    c.set(
+      'auth',
+      createAuth(c.env, c.req.raw, deps.email ?? emailSenderFor(c.env), (work) => c.executionCtx.waitUntil(work)),
+    );
     await next();
   });
 
