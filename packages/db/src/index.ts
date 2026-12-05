@@ -36,6 +36,7 @@ export {
   grantOfToken,
   liveAgentGrant,
   pruneUnconsentedClients,
+  refreshTokenStored,
   UNCONSENTED_CLIENT_MS,
 } from './agent-grants';
 export { refuseStuckSubmissions, SUBMISSION_BUILD_MS } from './template-submissions';

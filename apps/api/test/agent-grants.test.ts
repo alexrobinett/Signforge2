@@ -140,6 +140,187 @@ describe('the first-party CLI (sf login, sf logout: M4-13)', () => {
   });
 });
 
+describe('a reused refresh token (#779, RFC 9700 §4.14.2)', () => {
+  const refresh = (t: App, clientId: string, token: string) =>
+    form(t, '/api/auth/oauth2/token', { grant_type: 'refresh_token', refresh_token: token, client_id: clientId, resource: RESOURCE });
+
+  /** A grant of `clientId`'s for `c` in `orgId`, and its tokens. */
+  async function grantIn(t: App, c: Client, clientId: string, orgId: string) {
+    const { back, verifier } = await authorize(c, clientId, { organizationId: orgId, scopes: ['content:read'] });
+    const tokens = await exchange(t, clientId, back!.searchParams.get('code')!, verifier);
+    return { tokens, grantId: (await check(tokens.access_token))!.grantId };
+  }
+
+  /** One client's grants for the owner in two orgs. */
+  async function twoOrgs() {
+    const { t, owner, org } = await team();
+    const other = await owner.createOrg('Other Co');
+    const clientId = await register(t);
+    return {
+      t,
+      owner,
+      clientId,
+      a: { org, ...(await grantIn(t, owner, clientId, org.id)) },
+      b: { org: other, ...(await grantIn(t, owner, clientId, other.id)) },
+    };
+  }
+
+  const revokeAudit = async (orgId: string) => (await scoped(env.DB, orgId).auditLog.list({ limit: 50 })).filter((e) => e.action === 'revoke_agent_grant');
+
+  /** `grant` ended for the reuse: its tokens refused, gone from Settings, and one audit row as the agent saying why. */
+  async function endedForReuse(t: App, clientId: string, orgId: string, grantId: string, latest: { access_token: string; refresh_token: string }) {
+    expect(await check(latest.access_token)).toBeUndefined();
+    expect((await refresh(t, clientId, latest.refresh_token)).status).toBe(400);
+    expect(await scoped(env.DB, orgId).agentGrants.connected()).toEqual([]);
+    const audit = await revokeAudit(orgId);
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ actorKind: 'agent', actorId: grantId, clientId, targetKind: 'agent_grant', targetId: grantId });
+    expect(JSON.parse(audit[0]!.detailJson!)).toEqual({ reason: 'refresh_token_reused' });
+  }
+
+  /** `grant` untouched: its access token live, its refresh token refreshing, listed, and no revoke audit row. */
+  async function stillConnected(t: App, clientId: string, orgId: string, grantId: string, tokens: { access_token: string; refresh_token: string }) {
+    expect(await check(tokens.access_token)).toMatchObject({ grantId });
+    expect((await refresh(t, clientId, tokens.refresh_token)).status).toBe(200);
+    expect((await scoped(env.DB, orgId).agentGrants.connected()).map((c) => c.grant.id)).toContain(grantId);
+    expect(await revokeAudit(orgId)).toEqual([]);
+  }
+
+  it("on a refresh ends only that token's grant, and says so; the client's grant in another org keeps working", async () => {
+    const { t, clientId, a, b } = await twoOrgs();
+    const rotated = await refresh(t, clientId, a.tokens.refresh_token);
+    expect(rotated.status).toBe(200);
+    const latest = await rotated.json<{ access_token: string; refresh_token: string }>();
+    expect((await refresh(t, clientId, a.tokens.refresh_token)).status).toBe(400);
+    await endedForReuse(t, clientId, a.org.id, a.grantId, latest);
+    await stillConnected(t, clientId, b.org.id, b.grantId, b.tokens);
+  });
+
+  it("on a revocation ends only that token's grant, and says so", async () => {
+    const { t, clientId, a, b } = await twoOrgs();
+    const latest = await (await refresh(t, clientId, a.tokens.refresh_token)).json<{ access_token: string; refresh_token: string }>();
+    await form(t, '/api/auth/oauth2/revoke', { token: a.tokens.refresh_token, token_type_hint: 'refresh_token', client_id: clientId });
+    await endedForReuse(t, clientId, a.org.id, a.grantId, latest);
+    await stillConnected(t, clientId, b.org.id, b.grantId, b.tokens);
+  });
+
+  it('on a revocation that names its token with a Bearer scheme, as the provider accepts it', async () => {
+    const { t, clientId, a, b } = await twoOrgs();
+    const latest = await (await refresh(t, clientId, a.tokens.refresh_token)).json<{ access_token: string; refresh_token: string }>();
+    await form(t, '/api/auth/oauth2/revoke', { token: `Bearer ${a.tokens.refresh_token}`, token_type_hint: 'refresh_token', client_id: clientId });
+    await endedForReuse(t, clientId, a.org.id, a.grantId, latest);
+    await stillConnected(t, clientId, b.org.id, b.grantId, b.tokens);
+  });
+
+  it('on a refresh whose grant type the provider reads more loosely than it is spelled', async () => {
+    const { t, clientId, a, b } = await twoOrgs();
+    const latest = await (await refresh(t, clientId, a.tokens.refresh_token)).json<{ access_token: string; refresh_token: string }>();
+    await form(t, '/api/auth/oauth2/token', { grant_type: ' refresh_token ', refresh_token: a.tokens.refresh_token, client_id: clientId, resource: RESOURCE });
+    await endedForReuse(t, clientId, a.org.id, a.grantId, latest);
+    await stillConnected(t, clientId, b.org.id, b.grantId, b.tokens);
+  });
+
+  /** A grant rotated once, and its first refresh token deleted, as the provider deletes a reused token's family. */
+  async function familyDeleted() {
+    const { t, owner, org } = await team();
+    const clientId = await register(t);
+    const { tokens, grantId } = await grantIn(t, owner, clientId, org.id);
+    const latest = await (await refresh(t, clientId, tokens.refresh_token)).json<{ access_token: string; refresh_token: string }>();
+    const presented = await sha256Base64Url(tokens.refresh_token);
+    await env.DB.prepare('DELETE FROM oauthRefreshToken WHERE token = ?').bind(presented).run();
+    return { t, org, clientId, grant: { grantId, orgId: org.id }, presented, latest };
+  }
+
+  it('ends the grant with a token a rotation issued after the family was deleted', async () => {
+    // `latest` stands for a rotation that landed between the provider's delete and the hook: the grant still holds it.
+    const { t, org, clientId, grant, presented, latest } = await familyDeleted();
+    await grantStore(env.DB).endIfReused(grant, clientId, presented);
+    await endedForReuse(t, clientId, org.id, grant.grantId, latest);
+  });
+
+  it('ends the grant once, with one audit row, when two presentations of the token end it at once', async () => {
+    const { org, clientId, grant, presented } = await familyDeleted();
+    // The other presentation revokes the grant between this one's read and its batch.
+    const { bindings } = counted(() => grantStore(env.DB).endIfReused(grant, clientId, presented));
+    await grantStore(bindings.DB).endIfReused(grant, clientId, presented);
+    expect(await revokeAudit(org.id)).toHaveLength(1);
+    expect(await scoped(env.DB, org.id).agentGrants.connected()).toEqual([]);
+  });
+
+  it('ends the grant once, with one audit row, when its scopes change between the read and the batch', async () => {
+    const { org, clientId, grant, presented } = await familyDeleted();
+    const scope = scoped(env.DB, org.id);
+    const { bindings } = counted(async () => {
+      const row = (await scope.agentGrants.get(grant.grantId))!;
+      await scope.commit(scope.agentGrants.stage.update(row, { scopesJson: JSON.stringify(['content:read', 'content:draft']) }, row.rowVersion).writes);
+    });
+    await grantStore(bindings.DB).endIfReused(grant, clientId, presented);
+    expect(await revokeAudit(org.id)).toHaveLength(1);
+    expect(await scope.agentGrants.connected()).toEqual([]);
+  });
+
+  it('on a revocation naming two tokens, acts on the grant of the one the provider revokes', async () => {
+    const { t, owner, org } = await team();
+    const clientId = await register(t);
+    const named = await grantIn(t, owner, clientId, org.id);
+    const other = await grantIn(t, owner, clientId, org.id);
+    const revoked = await form(t, '/api/auth/oauth2/revoke', {
+      token: named.tokens.refresh_token,
+      refresh_token: other.tokens.refresh_token,
+      token_type_hint: 'refresh_token',
+      client_id: clientId,
+    });
+    expect(revoked.status).toBe(200);
+    expect((await revokeAudit(org.id)).map((e) => e.targetId)).toEqual([named.grantId]);
+    expect(await check(other.tokens.access_token)).toMatchObject({ grantId: other.grantId });
+    expect((await refresh(t, clientId, other.tokens.refresh_token)).status).toBe(200);
+    expect((await scoped(env.DB, org.id).agentGrants.connected()).map((c) => c.grant.id)).toEqual([other.grantId]);
+  });
+
+  it("leaves the client's other grant in the same org connected", async () => {
+    const { t, owner, org } = await team();
+    const clientId = await register(t);
+    const first = await grantIn(t, owner, clientId, org.id);
+    const second = await grantIn(t, owner, clientId, org.id);
+    await refresh(t, clientId, first.tokens.refresh_token);
+    expect((await refresh(t, clientId, first.tokens.refresh_token)).status).toBe(400);
+    expect(await check(second.tokens.access_token)).toMatchObject({ grantId: second.grantId });
+    expect((await refresh(t, clientId, second.tokens.refresh_token)).status).toBe(200);
+    expect((await scoped(env.DB, org.id).agentGrants.connected()).map((c) => c.grant.id)).toEqual([second.grantId]);
+  });
+
+  it('does not end the grant for an expired refresh token', async () => {
+    const { t, owner, org } = await team();
+    const clientId = await register(t);
+    const { tokens, grantId } = await grantIn(t, owner, clientId, org.id);
+    // A copy of the grant's refresh token that expired long ago, as one kept past its 30 days.
+    const expired = 'expired-refresh-token';
+    await env.DB.prepare(
+      `INSERT INTO oauthRefreshToken (id, token, clientId, userId, referenceId, resources, scopes, expiresAt, createdAt)
+       SELECT 'expired', ?, clientId, userId, referenceId, resources, scopes, '2000-01-01T00:00:00.000Z', createdAt FROM oauthRefreshToken WHERE token = ?`,
+    )
+      .bind(await sha256Base64Url(expired), await sha256Base64Url(tokens.refresh_token))
+      .run();
+    expect((await refresh(t, clientId, expired)).status).toBe(400);
+    await stillConnected(t, clientId, org.id, grantId, tokens);
+  });
+
+  it('changes neither grant when another client presents the token, on a refresh or a revocation', async () => {
+    const { t, owner, org } = await team();
+    const clientId = await register(t);
+    const otherId = await register(t);
+    const mine = await grantIn(t, owner, clientId, org.id);
+    const theirs = await grantIn(t, owner, otherId, org.id);
+    const latest = await (await refresh(t, clientId, mine.tokens.refresh_token)).json<{ access_token: string; refresh_token: string }>();
+    expect((await refresh(t, otherId, mine.tokens.refresh_token)).status).toBe(400);
+    expect((await form(t, '/api/auth/oauth2/revoke', { token: mine.tokens.refresh_token, token_type_hint: 'refresh_token', client_id: otherId })).status).toBe(
+      200,
+    );
+    await stillConnected(t, clientId, org.id, mine.grantId, latest);
+    await stillConnected(t, otherId, org.id, theirs.grantId, theirs.tokens);
+  });
+});
+
 describe("a grant's org and scopes", () => {
   it("works in the org chosen at consent only, not the session's active org", async () => {
     const { t, owner, org } = await team();

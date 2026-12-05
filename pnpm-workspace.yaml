@@ -24,7 +24,11 @@ minimumReleaseAgeExclude:
 # cmdk 1.1.1 leaves the search's aria-activedescendant unset at opening and, after a filter, on a row it removed
 # (dip/cmdk#413, open; #209). The patch sets selectedItemId on every emit: the first rendered item, disabled or not, whose
 # value is the selected value, the test Item uses for aria-selected. Drop it once a release fixes #413.
+# @better-auth/oauth-provider 1.7.25 answers a reused refresh token by deleting every token of that client for that person,
+# in every org, and lets another client's revocation of a reused token do so for its own tokens (#779). The patch narrows the
+# deletion to the reused token's family, its grant (referenceId; RFC 9700 §4.14.2), and checks the client before reuse on revoke.
 patchedDependencies:
+  "@better-auth/oauth-provider@1.7.25": patches/@better-auth__oauth-provider@1.7.25.patch
   cmdk@1.1.1: patches/cmdk@1.1.1.patch
 # Security overrides; drop each once its parents admit the patched version.
 overrides:
