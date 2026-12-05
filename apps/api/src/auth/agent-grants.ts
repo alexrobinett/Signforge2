@@ -106,12 +106,13 @@ const ENDS_MEMBERSHIP: Record<string, (returned: Record<string, unknown>) => unk
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
 /**
- * The token a token or revocation request presents, with its client, read as loosely as the provider reads it: any
- * string, whatever the grant type or hint, its scheme stripped as the provider strips it. A hash no refresh token has finds no grant.
+ * The token a token or revocation request presents, with its client, read from the field the provider acts on and as
+ * loosely: any string, whatever the grant type or hint, its scheme stripped as the provider strips it. A hash no refresh
+ * token has finds no grant.
  */
-function presentedToken(body: unknown) {
+function presentedToken(path: string | undefined, body: unknown) {
   if (!isRecord(body) || typeof body.client_id !== 'string') return undefined;
-  const token = typeof body.refresh_token === 'string' ? body.refresh_token : body.token;
+  const token = path === '/oauth2/token' ? body.refresh_token : body.token;
   return typeof token === 'string' ? { token: stripAccessTokenAuthorizationScheme(token), clientId: body.client_id } : undefined;
 }
 
@@ -195,7 +196,7 @@ export function agentGrants(grants: GrantDeps, link: ConsentLink) {
         {
           matcher: (ctx: { path?: string }) => ctx.path === '/oauth2/token' || ctx.path === '/oauth2/revoke',
           handler: createAuthMiddleware(async (ctx) => {
-            const token = presentedToken(ctx.body);
+            const token = presentedToken(ctx.path, ctx.body);
             if (!token) return;
             const hash = await tokenHash(token.token);
             const grant = await grants.grantOfRefreshToken(hash, token.clientId);

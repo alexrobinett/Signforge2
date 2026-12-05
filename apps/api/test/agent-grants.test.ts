@@ -247,6 +247,36 @@ describe('a reused refresh token (#779, RFC 9700 §4.14.2)', () => {
     expect(await scoped(env.DB, org.id).agentGrants.connected()).toEqual([]);
   });
 
+  it('ends the grant once, with one audit row, when its scopes change between the read and the batch', async () => {
+    const { org, clientId, grant, presented } = await familyDeleted();
+    const scope = scoped(env.DB, org.id);
+    const { bindings } = counted(async () => {
+      const row = (await scope.agentGrants.get(grant.grantId))!;
+      await scope.commit(scope.agentGrants.stage.update(row, { scopesJson: JSON.stringify(['content:read', 'content:draft']) }, row.rowVersion).writes);
+    });
+    await grantStore(bindings.DB).endIfReused(grant, clientId, presented);
+    expect(await revokeAudit(org.id)).toHaveLength(1);
+    expect(await scope.agentGrants.connected()).toEqual([]);
+  });
+
+  it('on a revocation naming two tokens, acts on the grant of the one the provider revokes', async () => {
+    const { t, owner, org } = await team();
+    const clientId = await register(t);
+    const named = await grantIn(t, owner, clientId, org.id);
+    const other = await grantIn(t, owner, clientId, org.id);
+    const revoked = await form(t, '/api/auth/oauth2/revoke', {
+      token: named.tokens.refresh_token,
+      refresh_token: other.tokens.refresh_token,
+      token_type_hint: 'refresh_token',
+      client_id: clientId,
+    });
+    expect(revoked.status).toBe(200);
+    expect((await revokeAudit(org.id)).map((e) => e.targetId)).toEqual([named.grantId]);
+    expect(await check(other.tokens.access_token)).toMatchObject({ grantId: other.grantId });
+    expect((await refresh(t, clientId, other.tokens.refresh_token)).status).toBe(200);
+    expect((await scoped(env.DB, org.id).agentGrants.connected()).map((c) => c.grant.id)).toEqual([other.grantId]);
+  });
+
   it("leaves the client's other grant in the same org connected", async () => {
     const { t, owner, org } = await team();
     const clientId = await register(t);

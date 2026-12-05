@@ -30,23 +30,26 @@ const revoking = (org: Org, grant: NonNullable<Awaited<ReturnType<Org['agentGran
 /** Revokes a grant its client's own request ended, the agent as the actor, as on its calls. */
 async function endedByAgent(d1: D1Database, held: HeldGrant, clientId: string, reason: 'client_revoked' | 'refresh_token_reused') {
   const org = scoped(d1, held.orgId);
-  const grant = await org.agentGrants.get(held.grantId);
-  if (!grant || grant.revokedAt !== null) return;
-  const audit = org.auditLog.stage({
-    actorKind: 'agent',
-    actorId: grant.id,
-    clientId,
-    action: 'revoke_agent_grant',
-    targetKind: 'agent_grant',
-    targetId: grant.id,
-    detailJson: JSON.stringify({ reason }),
-  });
-  try {
-    await org.commit([...org.agentGrants.stage.revoke(grant, grant.id, Date.now()).writes, ...audit.writes]);
-  } catch (err) {
-    // Another request ended it between the read and this batch: revoked once, with its one audit row.
-    if (err instanceof StaleVersionError) return;
-    throw err;
+  // A change between the read and the batch (another request ending it, a scope change) fails the batch: read it
+  // again, so it is revoked once, with one audit row, whatever changed.
+  for (;;) {
+    const grant = await org.agentGrants.get(held.grantId);
+    if (!grant || grant.revokedAt !== null) return;
+    const audit = org.auditLog.stage({
+      actorKind: 'agent',
+      actorId: grant.id,
+      clientId,
+      action: 'revoke_agent_grant',
+      targetKind: 'agent_grant',
+      targetId: grant.id,
+      detailJson: JSON.stringify({ reason }),
+    });
+    try {
+      await org.commit([...org.agentGrants.stage.revoke(grant, grant.id, Date.now()).writes, ...audit.writes]);
+      return;
+    } catch (err) {
+      if (!(err instanceof StaleVersionError)) throw err;
+    }
   }
 }
 
