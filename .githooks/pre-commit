@@ -1,2 +1,14 @@
 #!/bin/sh
-exec sh scripts/check-contract-commits.sh --staged
+# "The contract leads": a commit that changes packages/contract changes nothing else, apart from the lockfile and
+# generated files. CI checks pushed commits with scripts/check-contract-commits.sh, which keeps the same list. The
+# check lives here rather than calling that script, because an installed hook must run nothing from the tree it
+# commits: that tree may be a pull request's.
+set -eu
+files=$(git diff --cached --name-only)
+printf '%s\n' "$files" | grep -q '^packages/contract/' || exit 0
+rest=$(printf '%s\n' "$files" | grep -v -e '^packages/contract/' -e '^pnpm-lock\.yaml$' -e '\.gen\.ts$' -e 'worker-configuration\.d\.ts$' || true)
+[ -z "$rest" ] && exit 0
+echo "Commit refused: it changes packages/contract and also:"
+printf '%s\n' "$rest" | sed 's/^/  /'
+echo "Put the contract change in a commit of its own, before the code that uses it. Unstage the rest with: git restore --staged <paths>"
+exit 1

@@ -105,7 +105,7 @@ Without the stress media the stress golden test skips, loudly; CI fetches it and
 
 ### Conventions
 
-- [AGENTS.md](AGENTS.md) is what an agent needs that no file or check gives it: what SignForge is, when a change is done, and the owner's sign-off authorization. The rules are in [CONTRIBUTING.md](CONTRIBUTING.md#the-rules); hooks (`.githooks`), lints and CI enforce the mechanical ones. [docs/research/agent-text-ablation.md](docs/research/agent-text-ablation.md) is why it is that short.
+- [AGENTS.md](AGENTS.md) is what an agent needs that no file or check gives it: what SignForge is, when a change is done, and the owner's sign-off authorization. The rules are in [CONTRIBUTING.md](CONTRIBUTING.md#the-rules); hooks (`.githooks`, which `pnpm install` copies into the clone), lints and CI enforce the mechanical ones. [docs/research/agent-text-ablation.md](docs/research/agent-text-ablation.md) is why it is that short.
 - `pnpm lint` (Biome, warnings fail, then the CMS's ESLint) and `pnpm typecheck` must pass. The formatter checks only files a change touches: `pnpm format:check`, `pnpm format` to fix.
 - No narrowing `x as T` outside tests, `packages/db/src` and the contract's validators; the files that had them are listed in `biome.jsonc`, and that list only shrinks.
 - `pnpm knip` (unused code), `pnpm dupes` (copied code), `pnpm exec turbo boundaries` (imports across packages), `sh scripts/check-contract-commits.sh <base>` (contract changes in their own commit), `sh scripts/check-oracle-baseline.sh <base>` (no oracle gap baseline rises) and `sh scripts/check-template-deps.sh` run in CI too.
