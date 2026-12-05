@@ -7,15 +7,19 @@
  * D1 writes per sync: one (the screen row) plus, for each play count, one if its hour's row
  * exists or three if it is new (the row and two index entries), and one for a batch that moves its
  * epoch's mark (two for an epoch's first). The player sends an hour's counts once the hour has
- * ended, so each (hour, spot) row is written about once.
+ * ended, so each (hour, spot) row is written about once. A sync carrying counts also reads which of
+ * their spots are the org's, one query per 99.
  */
 import { boundedBytes } from '../body';
 import {
   canPlay,
+  MAX_HOUR_PLAYS,
+  MAX_PLAY_MS,
   MAX_SYNC_REQUEST_BYTES,
   MAX_SYNC_RESPONSE_BLOBS,
   MAX_SYNC_SOURCES,
   parseSyncRequest,
+  PLAY_COUNT_MAX_AGE_MS,
   type DataSnapshot,
   type DeviceCommand,
   type DisplayOverride,
@@ -224,6 +228,17 @@ export async function syncRoute(c: Context<DeviceEnv>): Promise<Response> {
   // Since when it has run this release: carried on while the release is the one the last heartbeat had.
   const releaseSince = running === undefined ? undefined : running === screen.release.running && screen.release.since !== null ? screen.release.since : now;
 
+  // What the contract says the server keeps (`PLAY_COUNT_MAX_AGE_MS`): the rest are dropped, and the batch still
+  // acknowledged, so one stale count never holds back a screen's others. The org's spots, not the screen's manifests: a
+  // screen back after days offline sends hours played from a manifest it has since replaced, over several syncs.
+  const told = req.playCounts
+    .map((p) => ({ hour: Date.parse(p.hour), spotId: p.spot, plays: p.plays, ms: Math.round(p.ms) }))
+    .filter((p) => p.hour > now - PLAY_COUNT_MAX_AGE_MS && p.hour <= now + FUTURE_SLACK_MS && p.plays <= MAX_HOUR_PLAYS && p.ms <= p.plays * MAX_PLAY_MS);
+  // No read when none is left: `getMany` of nothing makes no query.
+  const spots = new Set((await scoped(c.env.DB, screen.orgId).spots.getMany([...new Set(told.map((p) => p.spotId))])).map((r) => r.id));
+  const counts = told.filter((p) => spots.has(p.spotId));
+  const playCountsDropped = req.playCounts.length - counts.length;
+
   // The parser gives back only the contract's fields (#156): the device lookup reads this row with json_extract, which
   // a deeply nested unknown key would break.
   const heartbeat: ScreenHeartbeat = {
@@ -246,10 +261,8 @@ export async function syncRoute(c: Context<DeviceEnv>): Promise<Response> {
     },
     ...(releaseSince !== undefined && { releaseSince }),
     ...(failedReleases.length && { failedReleases }),
+    ...(playCountsDropped && { playCountsDropped }),
   };
-  const counts = req.playCounts
-    .map((p) => ({ hour: Date.parse(p.hour), spotId: p.spot, plays: p.plays, ms: Math.round(p.ms) }))
-    .filter((p) => p.hour <= now + FUTURE_SLACK_MS);
 
   const stored = await scoped(c.env.DB, screen.orgId).screens.sync(screen.screenId, {
     at: now,

@@ -1,9 +1,21 @@
 // The sync (M3-07): one periodic call carries the heartbeat and play counts up, and the desired
 // manifest, changed snapshots, a socket ticket, the server time and commands down.
-import { MANIFEST_SCHEMA, MAX_SYNC_BLOBS, MAX_SYNC_REQUEST_BYTES, MAX_SYNC_RESPONSE_BLOBS, MAX_SYNC_SOURCES, type SyncRequest } from '@signforge/contract';
+import {
+  MANIFEST_SCHEMA,
+  MAX_HOUR_PLAYS,
+  MAX_PLAY_MS,
+  MAX_SYNC_BLOBS,
+  MAX_SYNC_PLAY_COUNTS,
+  MAX_SYNC_REQUEST_BYTES,
+  MAX_SYNC_RESPONSE_BLOBS,
+  MAX_SYNC_SOURCES,
+  PLAY_COUNT_MAX_AGE_MS,
+  type SyncRequest,
+} from '@signforge/contract';
+import { PlayLedger } from '@signforge/player-core';
 import { registerRelease, seedOrg, type SeededOrg } from '@signforge/db/testing';
 import { env, exports } from 'cloudflare:workers';
-import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { mintCredential } from '../src/device/credential';
 import { parseHeartbeat } from '@signforge/tools';
 import { manifestKey } from '../src/r2';
@@ -26,6 +38,11 @@ async function setUp(orgId: string): Promise<Screen> {
   await seed.scope.screens.credentials.insert({ screenId: seed.screen, secretHash });
   return { seed, credential };
 }
+
+/** Image spots of the screen's org with these ids: a play count is kept only for one of the org's spots. */
+const addSpots = async (s: Screen, ...ids: string[]) => {
+  for (const id of ids) await s.seed.scope.spots.insert({ id, name: id, kind: 'image', durationMs: 8000, assetId: s.seed.asset, fit: 'cover' });
+};
 
 /** Put a manifest in R2, with what every manifest has, and make it the screen's desired one. */
 async function publish(
@@ -55,10 +72,17 @@ const plays = async (s: Screen) =>
   (await s.seed.scope.playCounts.list({ from: HOUR_MS, to: HOUR_MS + 3_600_000, screenId: s.seed.screen })).map((c) => [c.spotId, c.plays, c.ms]);
 
 describe('play counts', () => {
+  /** The server's clock for these tests: three hours after HOUR began (the Worker runs in the tests' isolate). */
+  const NOW = Date.parse('2026-11-17T12:10:00Z');
+  const DAY_MS = 24 * 3_600_000;
+  const hourAt = (ms: number) => `${new Date(ms).toISOString().slice(0, 13)}:00Z`;
   let s: Screen;
   beforeAll(async () => {
     s = await setUp('sync-counts');
+    await addSpots(s, 'menu', 'news');
   });
+  beforeEach(() => vi.setSystemTime(NOW));
+  afterEach(() => vi.useRealTimers());
 
   it('are stored once per seq, and acknowledged in the request epoch', async () => {
     const counts = [
@@ -93,6 +117,7 @@ describe('play counts', () => {
 
   it('count once when retries from before and after a re-image interleave', async () => {
     const r = await setUp('sync-reimage');
+    await addSpots(r, 'menu');
     const batch = (epoch: string, seq: number, n: number) => body({ epoch, seq, playCounts: [{ hour: HOUR, spot: 'menu', plays: n, ms: n * 1000 }] });
     const acks: [string, number][] = [];
     const deliveries: [string, number, number][] = [
@@ -123,7 +148,7 @@ describe('play counts', () => {
   });
 
   it('for an hour that has not begun are dropped, the rest kept', async () => {
-    const future = new Date(Date.now() + 3 * 3_600_000).toISOString().slice(0, 13) + ':00Z';
+    const future = hourAt(NOW + 3 * 3_600_000);
     expect(
       await sync(
         s,
@@ -139,6 +164,65 @@ describe('play counts', () => {
     ).toMatchObject({ ackSeq: 2 });
     expect(await s.seed.scope.playCounts.list({ from: Date.parse(future), to: Date.parse(future) + 3_600_000 })).toEqual([]);
     expect((await plays(s)).at(-1)).toEqual(['news', 3, 24_000]);
+  });
+
+  it('from a screen back after nine days offline arrive over several syncs, every one kept', async () => {
+    const r = await setUp('sync-offline');
+    await addSpots(r, 'menu', 'news', 'promo');
+    // As the player counts them (player-core's ledger): a play of each spot every hour it was offline.
+    const ledger = PlayLedger.fresh('ep-offline');
+    const from = NOW - 9 * DAY_MS;
+    for (let at = from; at < NOW; at += 3_600_000) for (const spot of ['menu', 'news', 'promo']) ledger.record(at, spot, 8000);
+    const recorded = 9 * 24 * 3;
+    const batches: number[] = [];
+    for (let b = ledger.batch(NOW, MAX_SYNC_PLAY_COUNTS); b.counts.length; b = ledger.batch(NOW, MAX_SYNC_PLAY_COUNTS)) {
+      batches.push(b.counts.length);
+      const res = await sync(r, body({ epoch: b.epoch, seq: b.seq, playCounts: b.counts }));
+      ledger.acknowledge(res.epoch, res.ackSeq);
+    }
+    expect(batches).toEqual([MAX_SYNC_PLAY_COUNTS, recorded - MAX_SYNC_PLAY_COUNTS]);
+    const stored = await r.seed.scope.playCounts.list({ from: from - 3_600_000, to: NOW, screenId: r.seed.screen });
+    expect([stored.length, stored.reduce((n, c) => n + c.plays, 0)]).toEqual([recorded, recorded]);
+    expect(parseHeartbeat((await r.seed.scope.screens.get(r.seed.screen))!.heartbeatJson)).not.toHaveProperty('playCountsDropped');
+  });
+
+  it('that the server does not keep are dropped, and counted, while the rest of the batch is kept and acknowledged', async () => {
+    const r = await setUp('sync-dropped');
+    await addSpots(r, 'menu');
+    const other = await setUp('sync-dropped-other');
+    const kept = [
+      { hour: HOUR, spot: 'menu', plays: 4, ms: 32_000 },
+      // The oldest hour kept, and a count as large as one hour can hold.
+      { hour: hourAt(NOW - PLAY_COUNT_MAX_AGE_MS + 3_600_000), spot: 'menu', plays: MAX_HOUR_PLAYS, ms: MAX_HOUR_PLAYS * MAX_PLAY_MS },
+    ];
+    const dropped = [
+      // A spot the org does not have, and another org's.
+      { hour: HOUR, spot: 'nosuchspot', plays: 1, ms: 8000 },
+      { hour: HOUR, spot: other.seed.imageSpot, plays: 1, ms: 8000 },
+      // An hour too long ago, and one that has not begun.
+      { hour: hourAt(NOW - PLAY_COUNT_MAX_AGE_MS), spot: 'menu', plays: 1, ms: 8000 },
+      { hour: hourAt(NOW + 2 * 3_600_000), spot: 'menu', plays: 1, ms: 8000 },
+      // More plays than an hour holds, and more time than its plays can take.
+      { hour: hourAt(NOW - 3_600_000), spot: 'menu', plays: MAX_HOUR_PLAYS + 1, ms: 8000 },
+      { hour: hourAt(NOW - 3_600_000), spot: 'menu', plays: 1, ms: MAX_PLAY_MS + 1 },
+    ];
+    expect(await sync(r, body({ seq: 1, playCounts: [...dropped, ...kept] }))).toMatchObject({ ackSeq: 1 });
+    // Up to NOW: each seeded org also has a count of its own, at SEED_HOUR.
+    const stored = await r.seed.scope.playCounts.list({ from: 0, to: NOW, screenId: r.seed.screen });
+    expect(stored.map((c) => ({ hour: hourAt(c.hour), spot: c.spotId, plays: c.plays, ms: c.ms }))).toEqual([...kept].reverse());
+    expect(await other.seed.scope.playCounts.list({ from: 0, to: NOW, screenId: other.seed.screen })).toEqual([]);
+    const beat = async () => parseHeartbeat((await r.seed.scope.screens.get(r.seed.screen))!.heartbeatJson);
+    expect(await beat()).toMatchObject({ playCountsDropped: dropped.length });
+    // Counted per sync: the next one drops none.
+    await sync(r, body({ seq: 2, playCounts: [{ hour: hourAt(NOW - 3_600_000), spot: 'menu', plays: 1, ms: 8000 }] }));
+    expect(await beat()).not.toHaveProperty('playCountsDropped');
+  });
+
+  it('of one spot in one hour stop at what one screen can play in it, however many batches add to them', async () => {
+    const r = await setUp('sync-capped');
+    await addSpots(r, 'menu');
+    for (const seq of [1, 2, 3]) await sync(r, body({ seq, playCounts: [{ hour: HOUR, spot: 'menu', plays: MAX_HOUR_PLAYS, ms: 1000 }] }));
+    expect(await plays(r)).toEqual([['menu', MAX_HOUR_PLAYS, 3000]]);
   });
 });
 

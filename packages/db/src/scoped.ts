@@ -8,7 +8,7 @@
  * D1 has no row-level security and may not enforce foreign keys everywhere, so this filter is
  * the isolation boundary. The schema's composite `(org_id, id)` foreign keys are a second line.
  */
-import type { ScreenKind } from '@signforge/contract';
+import { MAX_HOUR_PLAYS, MAX_PLAY_MS, type ScreenKind } from '@signforge/contract';
 import {
   and,
   asc,
@@ -932,7 +932,8 @@ export function scoped(d1: D1Database, orgId: string) {
        * the hourly totals if the batch's `seq` is above the highest stored in its `epoch`
        * (`sync_epochs`; seq 0 is no batch). Each epoch keeps its own mark, so retries from before
        * and after a re-image count once in any order. The check is in the statements, so two
-       * copies of one request racing still count once. Leaves `updatedAt`, the settings' change
+       * copies of one request racing still count once. An hour's totals stop at what one screen can
+       * play in it (`MAX_HOUR_PLAYS`), however many batches add to them. Leaves `updatedAt`, the settings' change
        * time, alone. Returns the highest seq stored in the epoch, and the rows D1 wrote (the
        * budget's unit), or undefined if the org has no such screen.
        */
@@ -945,9 +946,17 @@ export function scoped(d1: D1Database, orgId: string) {
               `INSERT INTO play_counts (org_id, screen_id, hour, spot_id, plays, ms)
                SELECT column1, column2, column3, column4, column5, column6 FROM (VALUES ${part.map(() => '(?, ?, ?, ?, ?, ?)').join(', ')})
                WHERE EXISTS (SELECT 1 FROM screens WHERE org_id = ? AND id = ?) AND ? > ${mark}
-               ON CONFLICT (org_id, screen_id, hour, spot_id) DO UPDATE SET plays = plays + excluded.plays, ms = ms + excluded.ms`,
+               ON CONFLICT (org_id, screen_id, hour, spot_id) DO UPDATE SET plays = min(plays + excluded.plays, ?), ms = min(ms + excluded.ms, ?)`,
             )
-            .bind(...part.flatMap((c) => [orgId, screenId, c.hour, c.spotId, c.plays, c.ms]), orgId, screenId, v.seq, ...markArgs),
+            .bind(
+              ...part.flatMap((c) => [orgId, screenId, c.hour, c.spotId, c.plays, c.ms]),
+              orgId,
+              screenId,
+              v.seq,
+              ...markArgs,
+              MAX_HOUR_PLAYS,
+              MAX_HOUR_PLAYS * MAX_PLAY_MS,
+            ),
         );
         // A repeat or an older seq leaves the mark, and writes nothing.
         const advance = d1
