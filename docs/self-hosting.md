@@ -36,7 +36,7 @@ The API's bindings, in `env.prod` of `apps/api/wrangler.jsonc`:
 | `IMAGES` | Images | None to create. Transformations count against the account's monthly allowance ([Images budget](#images-and-queues-budgets)). |
 | `EMAIL` | Email Sending | A sending domain on the account that matches the variable `EMAIL_FROM`. |
 | `AGENT_CALLS` | Analytics Engine | Dataset `signforge_agent_calls_prod`; Cloudflare creates it on the first write. |
-| `PAIR_START_LIMIT` and eleven more `*_LIMIT` | Rate limiting | None to create: each has its own `namespace_id` in the config. |
+| `PAIR_START_LIMIT` and fourteen more `*_LIMIT` | Rate limiting | None to create: each has its own `namespace_id` in the config. |
 | `TEMPLATE_CHECK` | Service binding | The `signforge-template-check` Worker, deployed first. |
 
 It also has two Cron Triggers (`* * * * *` and `*/5 * * * *`: the data-source poller, cleanup, offline alerts).

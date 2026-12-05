@@ -8,6 +8,7 @@ import { platform, PUSH_FORMATS, scoped } from '@signforge/db';
 import { boundImageHashes, hasBoundListImage, snapshotFit, staleAge } from '@signforge/player-core';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { createMiddleware } from 'hono/factory';
 import { feedBlobKey } from '../data/feed-photos';
 import { baseBlobKey, blobHeaders, manifestKey, matches, orgBlobKey, playerReleaseKey } from '../r2';
 import { deviceAuth, type DeviceEnv } from './auth';
@@ -46,7 +47,21 @@ device.post('/pair/handoff', pairHandoff);
 device.post('/pair/vouch', pairVouch);
 device.use('*', deviceAuth);
 
-device.post('/sync', syncRoute);
+/**
+ * Per screen, once its credential is checked, so nothing without it can spend the screen's allowance. A player treats
+ * any refusal but a 401 as a failed call and tries again: a sync at its poll interval, files with backoff.
+ */
+const perScreen = (limit: 'DEVICE_LIMIT' | 'DEVICE_SYNC_LIMIT') =>
+  createMiddleware<DeviceEnv>(async (c, next) => {
+    if ((await c.env[limit].limit({ key: c.get('screen').screenId })).success) return next();
+    return c.json({ error: 'rate_limited', message: 'too many requests from this screen; try again in a minute' }, 429, {
+      'retry-after': '60',
+      'cache-control': 'no-store',
+    });
+  });
+device.use('*', perScreen('DEVICE_LIMIT'));
+
+device.post('/sync', perScreen('DEVICE_SYNC_LIMIT'), syncRoute);
 
 // A player build for the device supervisor (#628): the newest release the screen's own channel is offered, as CI
 // signed it, and the schema this server compiles. The channel is the screen's, read with its credential: a request
