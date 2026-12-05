@@ -2,7 +2,7 @@
  * Better Auth, built per request from the environment (proven in M3-00). Passing the D1 binding
  * as `database` makes Better Auth use its own D1 dialect with transactions off.
  */
-import { countReached, isLastOwnerRefusal, scoped, startingOrg, takeCount } from '@signforge/db';
+import { countReached, findMembership, giveBackCount, isLastOwnerRefusal, scoped, startingOrg, takeCount } from '@signforge/db';
 import { betterAuth } from 'better-auth';
 import { APIError } from 'better-auth/api';
 import type { EmailSender } from '../email';
@@ -76,9 +76,12 @@ export function createAuth(env: Env, request: Request, email: EmailSender) {
       grants: grantStore(env.DB),
       consent,
       counts: {
-        take: async (key, window) => (await takeCount(env.DB, key, window, Date.now())) !== undefined,
+        take: (key, window) => takeCount(env.DB, key, window, Date.now()),
         reached: (key, window) => countReached(env.DB, key, window, Date.now()),
+        giveBack: (key, resetsAt) => giveBackCount(env.DB, key, resetsAt),
       },
+      isMember: async (orgId, userId) => (await findMembership(env.DB, orgId, userId)) !== undefined,
+      githubSignIn: 'github' in github,
     }),
     database: sayingWhyAnOwnerStays(env.DB),
     baseURL: origin,

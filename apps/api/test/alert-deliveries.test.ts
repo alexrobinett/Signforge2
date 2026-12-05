@@ -10,7 +10,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { alertAgentRefused, checkScreenAlerts, finishRollouts } from '../src/alerts';
 import type { FetchGuards } from '../src/data/fetch';
 import { CONCURRENT_LANES, deliverAlert, deliverAlerts, DELIVERIES_PER_RUN } from '../src/deliveries';
-import { emailSenderFor, RecordingEmailSender } from '../src/email';
+import { type EmailMessage, emailSenderFor, RecordingEmailSender } from '../src/email';
 import worker from '../src/index';
 import { Client, email, testApp } from './client';
 import { agentToken, check } from './oauth';
@@ -347,6 +347,7 @@ describe('alerts to Slack and webhooks', () => {
           to: addr,
           subject: `SignForge: Ada asks to publish 1 draft in ${org.name}`,
           text: `Ada asks to publish 1 draft in ${org.name}. Approve or decline it in SignForge before ${new Date(request.expiresAt).toISOString()} (UTC); after that it expires.\n\nWho gets these is in Settings, Notifications.`,
+          pool: 'alert',
         },
       ]);
     }
@@ -379,7 +380,7 @@ describe('alerts to Slack and webhooks', () => {
     // One mailbox that fails stops no other, and its retry sends to it alone (re-check of #386).
     await owner.ok('/api/tools/update_org_settings', { editorsPublish: true });
     const failing = {
-      send: async (m: { to: string; subject: string; text: string }) => (m.to === other.email ? Promise.reject(new Error('mailbox full')) : outbox.send(m)),
+      send: async (m: EmailMessage) => (m.to === other.email ? Promise.reject(new Error('mailbox full')) : outbox.send(m)),
     };
     await ask('lunch');
     await deliverAlerts(env, failing, { now: start + 3 * MIN, guards });

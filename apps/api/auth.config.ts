@@ -22,7 +22,9 @@ export const auth = betterAuth({
       offers: async () => [],
     },
     consent: { complete: async () => ({ redirect: false, url: '' }) },
-    counts: { take: async () => true, reached: async () => false },
+    counts: { take: async () => 0, reached: async () => false, giveBack: async () => {} },
+    isMember: async () => true,
+    githubSignIn: false,
   }),
   database: new DatabaseSync(':memory:'),
 });

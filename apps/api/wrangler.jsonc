@@ -127,6 +127,8 @@
         "ENVIRONMENT": "demo",
         "BUILD_VERSION": "dev",
         "EMAIL_FROM": "${EMAIL_FROM}",
+        // Messages a UTC day, all mail together (src/email). Optional: empty, 100.
+        "EMAIL_DAILY_LIMIT": "${EMAIL_DAILY_LIMIT?}",
         "CMS_ORIGIN": "https://${CMS_HOSTNAME}",
         // The default pairing server's device API base, where claims of codes this server did not give out go
         // (src/device/pairing.ts). Optional: empty, codes pair only here.
@@ -217,6 +219,8 @@
         "ENVIRONMENT": "prod",
         "BUILD_VERSION": "dev",
         "EMAIL_FROM": "${EMAIL_FROM}",
+        // Messages a UTC day, all mail together (src/email). Optional: empty, 100.
+        "EMAIL_DAILY_LIMIT": "${EMAIL_DAILY_LIMIT?}",
         "CMS_ORIGIN": "https://${CMS_HOSTNAME}",
         // The default pairing server's device API base, where claims of codes this server did not give out go
         // (src/device/pairing.ts). Optional: empty, codes pair only here.

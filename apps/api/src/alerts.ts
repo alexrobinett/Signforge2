@@ -50,8 +50,8 @@ const minutes = (ms: number) => {
   return m === 1 ? '1 minute' : `${m} minutes`;
 };
 
-async function sendAll(email: EmailSender, to: string[], message: Omit<EmailMessage, 'to'>) {
-  const sent = await Promise.allSettled(to.map((addr) => email.send({ ...message, to: addr })));
+async function sendAll(email: EmailSender, to: string[], message: Omit<EmailMessage, 'to' | 'pool'>) {
+  const sent = await Promise.allSettled(to.map((addr) => email.send({ ...message, to: addr, pool: 'alert' })));
   for (const r of sent) if (r.status === 'rejected') console.error('alert email failed', r.reason);
 }
 

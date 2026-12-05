@@ -5,24 +5,22 @@
  *   The default outside dev (owner decision Q3 is open; see docs/tickets/M3-09).
  * - `RecordingEmailSender`: keeps every message, so tests can read a sign-in code, and logs it,
  *   so a developer running `wrangler dev` sees the code in the terminal. Used in dev.
- * - `BudgetedEmailSender`: the day's budget for all mail, outside dev, so a flood of mail cannot spend the
- *   account's sending quota unseen and leave members unable to get a sign-in code.
+ * - `BudgetedEmailSender`: the day's budget for all mail, outside dev, in pools by kind, so a flood of one kind can
+ *   spend neither the account's sending quota nor another kind's share of it.
  */
-import { takeCount } from '@signforge/db';
+import { countReached, giveBackCount, takeCount } from '@signforge/db';
+
+/** Sign-in codes to members, codes to emails with no account (or a new one), invitations, and alerts and other operational mail. */
+export type MailPool = 'member-code' | 'new-code' | 'invitation' | 'alert';
 
 export interface EmailMessage {
   to: string;
   subject: string;
   text: string;
   html?: string;
-  /**
-   * A sign-in code, to a `member` (an address with an account) or a `new-address`, which may use more or less of the
-   * day's budget than other mail (`BudgetedEmailSender`).
-   */
-  signInCode?: SignInCodeTo;
+  /** Which of the day's pools it is counted in (`BudgetedEmailSender`). */
+  pool: MailPool;
 }
-
-export type SignInCodeTo = 'member' | 'new-address';
 
 export interface EmailSender {
   send(message: EmailMessage): Promise<void>;
@@ -52,56 +50,92 @@ export class CloudflareEmailSender implements EmailSender {
 
   async send({ to, subject, text, html }: EmailMessage): Promise<void> {
     // Throws on a rejected send (unverified sender, suppressed recipient, quota). Better Auth only logs a throw from
-    // its send callbacks; for a sign-in code ../auth/options.ts answers 503 and deletes the code.
+    // its send callbacks; ../auth/code-limits.ts and ../auth/invite-limits.ts answer it.
     await this.binding.send({ from: this.from, to, subject, text, ...(html ? { html } : {}) });
   }
 }
 
 const DAY_MS = 24 * 60 * 60_000;
-/** Messages a UTC day when `EMAIL_DAILY_LIMIT` is unset: under what Cloudflare gives a new account. */
+/** Messages a UTC day when `EMAIL_DAILY_LIMIT` is unset or unreadable: under what Cloudflare gives a new account. */
 const DEFAULT_DAILY_LIMIT = 100;
-/**
- * How much of the day's budget each kind of mail may reach. Anyone may ask for a code to an address with no account,
- * so those stop at half and can never spend what members need to sign in; other mail (invitations, alerts) stops at
- * 80%; members' codes may use the last of it.
- */
-const SHARE: Record<SignInCodeTo | 'other', number> = { 'new-address': 0.5, other: 0.8, member: 1 };
 
 /**
- * Counts every message against the UTC day's budget in D1, which every isolate shares, before it is sent; past
- * its kind's share (`SHARE`) the send throws, nothing is sent, and the operator is told in the log.
+ * Each pool's share of the day's messages, each counted apart, so one running out never touches another. Anyone may
+ * ask for a code to an email with no account, or one made in the last day (../auth/options.ts), so those come from
+ * their own pool and never from the members'. Members' codes are most members' only way in, and take what rounding
+ * leaves (`dailyPools`).
+ */
+const SHARES: Record<MailPool, number> = { 'member-code': 0.4, 'new-code': 0.2, invitation: 0.25, alert: 0.15 };
+const POOLS: MailPool[] = ['member-code', 'new-code', 'invitation', 'alert'];
+
+/** Each pool's messages a day out of `daily`, summing to it: each share rounded down, the rest to members' codes. */
+export function dailyPools(daily: number): Record<MailPool, number> {
+  const pools: Record<MailPool, number> = { 'member-code': 0, 'new-code': 0, invitation: 0, alert: 0 };
+  for (const pool of POOLS) pools[pool] = Math.floor(daily * SHARES[pool]);
+  pools['member-code'] += daily - POOLS.reduce((sum, pool) => sum + pools[pool], 0);
+  return pools;
+}
+
+/** A message refused because its pool is spent for the UTC day; nothing was sent. */
+export class MailBudgetSpent extends Error {
+  constructor(
+    readonly pool: MailPool,
+    /** Both code pools are spent: no sign-in code goes to anyone until 00:00 UTC. */
+    readonly codesPaused: boolean,
+  ) {
+    super(`the day's ${pool} email budget is spent`);
+  }
+}
+
+const CODE_POOLS: MailPool[] = ['member-code', 'new-code'];
+
+/**
+ * Counts every message against its pool for the UTC day in D1, which every isolate shares, before it is sent. Past the
+ * pool's amount it sends nothing, logs it for the operator, and throws `MailBudgetSpent`. A send that fails gives its
+ * count back.
  */
 export class BudgetedEmailSender implements EmailSender {
+  private readonly pools: Record<MailPool, number>;
   constructor(
     private readonly inner: EmailSender,
     private readonly db: D1Database,
-    private readonly daily: number,
-    private readonly now: () => number = Date.now,
-  ) {}
+    daily: number,
+    private readonly now: () => number = () => Date.now(),
+  ) {
+    this.pools = dailyPools(daily);
+  }
 
   async send(message: EmailMessage): Promise<void> {
     const now = this.now();
     const day = new Date(now).toISOString().slice(0, 10);
-    const kind = message.signInCode ?? 'other';
-    const limit = Math.floor(this.daily * SHARE[kind]);
-    if ((await takeCount(this.db, `mail:${day}`, { limit, ms: DAY_MS }, now)) === undefined) {
-      if (kind === 'member')
-        console.error(`email budget: all ${this.daily} of ${day}'s messages are spent; no mail is sent until 00:00 UTC (EMAIL_DAILY_LIMIT)`);
-      else {
-        const stopped = kind === 'other' ? 'only sign-in codes are sent' : 'no codes go to addresses with no account';
-        console.warn(`email budget: ${limit} of ${day}'s ${this.daily} messages are spent; ${stopped} until 00:00 UTC (EMAIL_DAILY_LIMIT)`);
-      }
-      throw new Error(`the day's email budget is spent`);
+    const key = (pool: MailPool) => `mail:${pool}:${day}`;
+    const window = (pool: MailPool) => ({ limit: this.pools[pool], ms: DAY_MS });
+    const resetsAt = await takeCount(this.db, key(message.pool), window(message.pool), now);
+    if (resetsAt === undefined) {
+      const other = CODE_POOLS.includes(message.pool) ? CODE_POOLS.find((p) => p !== message.pool) : undefined;
+      const codesPaused = other !== undefined && (await countReached(this.db, key(other), window(other), now));
+      const log = codesPaused || message.pool === 'member-code' ? console.error : console.warn;
+      log(`email budget: all ${this.pools[message.pool]} of ${day}'s ${message.pool} messages are spent; none is sent until 00:00 UTC (EMAIL_DAILY_LIMIT)`);
+      throw new MailBudgetSpent(message.pool, codesPaused);
     }
-    await this.inner.send(message);
+    try {
+      await this.inner.send(message);
+    } catch (err) {
+      await giveBackCount(this.db, key(message.pool), resetsAt);
+      throw err;
+    }
   }
 }
 
-/** `EMAIL_DAILY_LIMIT`, a whole number of at least 1, or the default; anything else fails loudly rather than send unbudgeted. */
-function dailyLimit(value: string | undefined): number {
-  if (value === undefined) return DEFAULT_DAILY_LIMIT;
-  if (!/^[1-9]\d*$/.test(value)) throw new Error(`EMAIL_DAILY_LIMIT must be a whole number of at least 1, not ${JSON.stringify(value)}`);
-  return Number(value);
+/**
+ * `EMAIL_DAILY_LIMIT`, a whole number of at least 1. Unset or empty (`${EMAIL_DAILY_LIMIT?}` in wrangler.jsonc) it is
+ * the default; anything else is logged as an error and the default used, so a typo stops neither requests nor mail.
+ */
+export function dailyLimit(value: string | undefined): number {
+  if (value === undefined || value === '') return DEFAULT_DAILY_LIMIT;
+  if (/^[1-9]\d*$/.test(value)) return Number(value);
+  console.error(`EMAIL_DAILY_LIMIT must be a whole number of at least 1, not ${JSON.stringify(value)}; using ${DEFAULT_DAILY_LIMIT}`);
+  return DEFAULT_DAILY_LIMIT;
 }
 
 /** One per isolate, so `wrangler dev` keeps a history; nothing depends on it surviving. */

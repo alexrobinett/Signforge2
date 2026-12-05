@@ -5,6 +5,7 @@ import {
   axe,
   choose,
   createOrg,
+  d1,
   createOrgFromAccountMenu,
   disabledOnServer,
   holdFirst,
@@ -439,6 +440,11 @@ test('a role select or an invitation button keeps keyboard focus while its chang
   await expect(resend).not.toHaveAttribute('aria-disabled');
   await expect(resend).toBeFocused();
   expect(resending.calls()).toBe(1);
+
+  // The 5 minutes ended, as the test cannot wait for them: Resend sends it again.
+  await d1(`UPDATE limit_counts SET resets_at = 0 WHERE key LIKE 'invite-again:%:${waitingEmail.toLowerCase()}'`);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Invite sent again')).toBeVisible();
 
   await page.reload();
   await hydrated(page);

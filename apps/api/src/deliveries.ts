@@ -187,7 +187,7 @@ async function send(
     }
     const member = members.find((m) => m.userId === row.toUserId);
     if (!member) throw new Undeliverable('no-member');
-    await email.send({ to: member.email, subject: `SignForge: ${summary(event)}`, text: emailText(event) });
+    await email.send({ to: member.email, subject: `SignForge: ${summary(event)}`, text: emailText(event), pool: 'alert' });
     return null;
   }
   const channel = reach.channel(row.orgId, row.channel);

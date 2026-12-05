@@ -271,9 +271,13 @@ async function auth<T extends { error: { message?: string; code?: string; status
   const res = await call.catch((cause: unknown) => {
     throw new Error(fallback, { cause });
   });
-  if (res.error) throw new Error(authErrorMessage(res.error, fallback));
+  if (res.error) throw new Error(authErrorMessage(res.error, fallback), { cause: res.error });
   return res;
 }
+
+/** The API saved the invitation but could not email it (`INVITATION_NOT_SENT`): it is in the list, to resend. */
+const unsentInvitation = (err: unknown) =>
+  err instanceof Error && typeof err.cause === 'object' && err.cause !== null && 'code' in err.cause && err.cause.code === 'INVITATION_NOT_SENT';
 
 /** `whsec_` and 32 random bytes in base64url: what `set_alert_channel` asks of a webhook. */
 function newSigningSecret(): string {
@@ -709,7 +713,18 @@ export const createSettingsSlice: SliceCreator<SettingsSlice> = (set, get, { rou
         'invite',
         async () => {
           if (!emails.length) throw new Error('Enter at least one email address.');
-          for (const email of emails) await auth(authClient.organization.inviteMember({ email, role }), `Could not invite ${email}.`);
+          const sent: string[] = [];
+          for (const email of emails) {
+            try {
+              await auth(authClient.organization.inviteMember({ email, role }), `Could not invite ${email}.`);
+            } catch (err) {
+              // The list shows what was saved before the refusal, and an invitation saved with no email, to resend.
+              if (sent.length || unsentInvitation(err)) await router.invalidate({ sync: true });
+              if (!sent.length) throw err;
+              throw new Error(`Invited ${sent.join(', ')}. ${email}: ${err instanceof Error ? err.message : 'not invited.'}`, { cause: err });
+            }
+            sent.push(email);
+          }
         },
         emails.length === 1 ? 'Invite sent' : `${emails.length} invites sent`,
       );
@@ -718,7 +733,12 @@ export const createSettingsSlice: SliceCreator<SettingsSlice> = (set, get, { rou
       void (await run(
         members(orgId),
         `resend:${email}`,
-        () => auth(authClient.organization.inviteMember({ email, role, resend: true }), 'Could not resend it.'),
+        () =>
+          auth(authClient.organization.inviteMember({ email, role, resend: true }), 'Could not resend it.').catch(async (err: unknown) => {
+            // Its new expiry is saved though the email failed: the list shows it.
+            if (unsentInvitation(err)) await router.invalidate({ sync: true });
+            throw err;
+          }),
         'Invite sent again',
       )),
     cancelInvitation: async (orgId, invitationId) =>

@@ -56,14 +56,14 @@ describe('email', () => {
   it('sends through the Cloudflare binding from the configured address', async () => {
     const sent: unknown[] = [];
     const binding = { send: async (m: unknown) => (sent.push(m), { messageId: 'm1' }) } as unknown as SendEmail;
-    await new CloudflareEmailSender(binding, 'SignForge <no-reply@example.com>').send({ to: 'a@example.com', subject: 'Hi', text: 'Body' });
+    await new CloudflareEmailSender(binding, 'SignForge <no-reply@example.com>').send({ to: 'a@example.com', subject: 'Hi', text: 'Body', pool: 'alert' });
     expect(sent).toEqual([{ from: 'SignForge <no-reply@example.com>', to: 'a@example.com', subject: 'Hi', text: 'Body' }]);
   });
 
   it('records in dev', async () => {
     const r = new RecordingEmailSender();
-    await r.send({ to: 'a@example.com', subject: 'One', text: '1' });
-    await r.send({ to: 'a@example.com', subject: 'Two', text: '2' });
+    await r.send({ to: 'a@example.com', subject: 'One', text: '1', pool: 'alert' });
+    await r.send({ to: 'a@example.com', subject: 'Two', text: '2', pool: 'alert' });
     expect(r.last('a@example.com')?.subject).toBe('Two');
     expect(r.last('b@example.com')).toBeUndefined();
   });
@@ -89,7 +89,9 @@ describe("packages/db's migrations", () => {
           offers: async () => [],
         },
         consent: { complete: async () => ({ redirect: false, url: '' }) },
-        counts: { take: async () => true, reached: async () => false },
+        counts: { take: async () => 0, reached: async () => false, giveBack: async () => {} },
+        isMember: async () => true,
+        githubSignIn: false,
       }),
       database: env.DB,
     });
