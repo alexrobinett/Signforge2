@@ -15,9 +15,14 @@ export interface EmailMessage {
   subject: string;
   text: string;
   html?: string;
-  /** A sign-in code, which may use the share of the day's budget kept for codes (`BudgetedEmailSender`). */
-  signInCode?: true;
+  /**
+   * A sign-in code, to a `member` (an address with an account) or a `new-address`, which may use more or less of the
+   * day's budget than other mail (`BudgetedEmailSender`).
+   */
+  signInCode?: SignInCodeTo;
 }
+
+export type SignInCodeTo = 'member' | 'new-address';
 
 export interface EmailSender {
   send(message: EmailMessage): Promise<void>;
@@ -55,13 +60,16 @@ export class CloudflareEmailSender implements EmailSender {
 const DAY_MS = 24 * 60 * 60_000;
 /** Messages a UTC day when `EMAIL_DAILY_LIMIT` is unset: under what Cloudflare gives a new account. */
 const DEFAULT_DAILY_LIMIT = 100;
-/** The share of the day's budget only sign-in codes may use, so other mail never spends the last of it. */
-const CODE_SHARE = 0.2;
+/**
+ * How much of the day's budget each kind of mail may reach. Anyone may ask for a code to an address with no account,
+ * so those stop at half and can never spend what members need to sign in; other mail (invitations, alerts) stops at
+ * 80%; members' codes may use the last of it.
+ */
+const SHARE: Record<SignInCodeTo | 'other', number> = { 'new-address': 0.5, other: 0.8, member: 1 };
 
 /**
  * Counts every message against the UTC day's budget in D1, which every isolate shares, before it is sent; past
- * it the send throws and nothing is sent. Mail other than sign-in codes stops at 80% of the budget, and that is
- * logged for the operator, so the last fifth is left for codes.
+ * its kind's share (`SHARE`) the send throws, nothing is sent, and the operator is told in the log.
  */
 export class BudgetedEmailSender implements EmailSender {
   constructor(
@@ -74,11 +82,15 @@ export class BudgetedEmailSender implements EmailSender {
   async send(message: EmailMessage): Promise<void> {
     const now = this.now();
     const day = new Date(now).toISOString().slice(0, 10);
-    const limit = message.signInCode ? this.daily : Math.floor(this.daily * (1 - CODE_SHARE));
-    if (!(await takeCount(this.db, `mail:${day}`, { limit, ms: DAY_MS }, now))) {
-      if (message.signInCode)
+    const kind = message.signInCode ?? 'other';
+    const limit = Math.floor(this.daily * SHARE[kind]);
+    if ((await takeCount(this.db, `mail:${day}`, { limit, ms: DAY_MS }, now)) === undefined) {
+      if (kind === 'member')
         console.error(`email budget: all ${this.daily} of ${day}'s messages are spent; no mail is sent until 00:00 UTC (EMAIL_DAILY_LIMIT)`);
-      else console.warn(`email budget: ${limit} of ${day}'s ${this.daily} messages are spent; only sign-in codes are sent until 00:00 UTC (EMAIL_DAILY_LIMIT)`);
+      else {
+        const stopped = kind === 'other' ? 'only sign-in codes are sent' : 'no codes go to addresses with no account';
+        console.warn(`email budget: ${limit} of ${day}'s ${this.daily} messages are spent; ${stopped} until 00:00 UTC (EMAIL_DAILY_LIMIT)`);
+      }
       throw new Error(`the day's email budget is spent`);
     }
     await this.inner.send(message);

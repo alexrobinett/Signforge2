@@ -12,7 +12,7 @@ import { emailOTP, organization } from 'better-auth/plugins';
 import type { EmailSender } from '../email';
 import { agentGrants, type ConsentLink, type GrantDeps, OAUTH_SCOPES } from './agent-grants';
 import { clientNameRefusal } from './client-names';
-import { type Counts, codeLimits } from './code-limits';
+import { type Counts, codeLimits, SEND_PATHS } from './code-limits';
 import { inviteLimits } from './invite-limits';
 import { orgNameRefusal } from './org-names';
 import { ac, ROLES, roles } from './roles';
@@ -160,28 +160,38 @@ const refusePublicOnly = {
 } satisfies BetterAuthPlugin;
 
 /**
- * Better Auth awaits a sign-in code's email but only logs a send that throws, and answers 200 with the code stored
- * (`runInBackgroundOrAwait`, 1.7.25). So a failed send is noted here, on this request's instance (`createAuth` builds one
- * per request), and the after hook deletes the stored code and answers 503: the member is told, and no code outlives
- * an email that was never sent.
+ * Better Auth awaits a sign-in code's or an invitation's email but only logs a send that throws, and answers 200
+ * (`runInBackgroundOrAwait`, 1.7.25). So a failed send is noted here, on this request's instance (`createAuth` builds
+ * one per request), and the after hook answers 503: the person is told no email went. A code's stored copy is deleted,
+ * so no code outlives an email that was never sent. An invitation stays, and can be resent.
  */
-function codeSendFailures() {
-  let unsent: string | undefined;
+function sendFailures() {
+  let unsent: { code: string } | { invitation: true } | undefined;
   return {
     /** Note that the code stored under `identifier` was not emailed. */
-    failed: (identifier: string) => {
-      unsent = identifier;
+    codeFailed: (identifier: string) => {
+      unsent = { code: identifier };
+    },
+    invitationFailed: () => {
+      unsent = { invitation: true };
     },
     plugin: {
-      id: 'code-send-failures',
+      id: 'send-failures',
       hooks: {
         after: [
           {
-            matcher: (ctx: { path?: string }) => ctx.path === '/email-otp/send-verification-otp',
+            matcher: (ctx: { path?: string }) => Boolean(ctx.path && (SEND_PATHS.has(ctx.path) || ctx.path === '/organization/invite-member')),
             handler: createAuthMiddleware(async (ctx) => {
-              if (unsent === undefined) return;
-              await ctx.context.internalAdapter.deleteVerificationByIdentifier(unsent);
+              const failed = unsent;
               unsent = undefined;
+              if (failed === undefined) return;
+              if ('invitation' in failed) {
+                throw new APIError('SERVICE_UNAVAILABLE', {
+                  code: 'INVITATION_NOT_SENT',
+                  message: 'The invitation is saved, but its email could not be sent just now. Resend it in a few minutes.',
+                });
+              }
+              await ctx.context.internalAdapter.deleteVerificationByIdentifier(failed.code);
               throw new APIError('SERVICE_UNAVAILABLE', { code: 'CODE_NOT_SENT', message: 'We could not email a code just now. Try again in a few minutes.' });
             }),
           },
@@ -237,7 +247,7 @@ const HOUR_S = 60 * 60;
 const DAY_S = 24 * HOUR_S;
 
 export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, grants, consent, counts }: AuthDeps) {
-  const codeSends = codeSendFailures();
+  const failures = sendFailures();
   return {
     basePath: '/api/auth',
     // The provider's routes that would go around the grant, none of which the CMS uses. Its own consent
@@ -295,17 +305,19 @@ export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, gr
         otpLength: 8,
         expiresIn: 10 * 60,
         storeOTP: 'hashed',
-        async sendVerificationOTP({ email: to, otp, type }) {
+        // Better Auth passes `ctx` from every route that sends a code.
+        async sendVerificationOTP({ email: to, otp, type }, ctx) {
           try {
+            const member = await ctx?.context.internalAdapter.findUserByEmail(to);
             await email.send({
               to,
               subject: `Your SignForge code: ${otp}`,
               text: `Your SignForge sign-in code is ${otp}. It expires in 10 minutes.\n\nIf you did not ask for it, ignore this email.`,
-              signInCode: true,
+              signInCode: member ? 'member' : 'new-address',
             });
           } catch (err) {
             // Better Auth's identifier for the stored code (`toOTPIdentifier`, 1.7.25).
-            codeSends.failed(`${type}-otp-${to.toLowerCase()}`);
+            failures.codeFailed(`${type}-otp-${to.toLowerCase()}`);
             throw err;
           }
         },
@@ -328,16 +340,22 @@ export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, gr
         // The subject holds nothing a member typed; the org's name comes after who sent it (./org-names.ts).
         async sendInvitationEmail({ id, email: to, role, organization: org, inviter }) {
           const link = `${appUrl}/accept-invitation/${id}`;
-          await email.send({
-            to,
-            subject: 'You were invited to an organization on SignForge',
-            text: `${inviter.user.email} invited you to join an organization on SignForge as ${role}.\n\n${invitedOrgLine(org.name)}Accept: ${link}\n\nIf you did not expect this, ignore this email.\n\nInvitation id: ${id}`,
-          });
+          try {
+            await email.send({
+              to,
+              subject: 'You were invited to an organization on SignForge',
+              text: `${inviter.user.email} invited you to join an organization on SignForge as ${role}.\n\n${invitedOrgLine(org.name)}Accept: ${link}\n\nIf you did not expect this, ignore this email.\n\nInvitation id: ${id}`,
+            });
+          } catch (err) {
+            failures.invitationFailed();
+            throw err;
+          }
         },
       }),
-      codeSends.plugin,
       inviteLimits(counts.take),
       membershipAudit(audit),
+      // After the audit hook, which writes nothing once a hook has answered with an error.
+      failures.plugin,
       // Agents' OAuth (M4-04; spike/m4-oauth/RESULTS.md). The issuer is `<appUrl>/api/auth`, the one resource `/mcp`.
       oauthProvider({
         // One CMS page for both: signed out, it sends the person through sign-in and back to itself.

@@ -1,15 +1,18 @@
 // Outgoing mail's limits: invitations per org, inviter and recipient, and again only after 5 minutes (src/auth/invite-limits.ts);
 // no member's text in an invitation's subject, and no link in an org's name (src/auth/org-names.ts); the day's budget for all
-// mail, with a share kept for sign-in codes (src/email); and a sign-in code whose email failed answers 503, its code gone.
+// mail, with shares that keep strangers from spending members' codes (src/email); codes to new addresses per network
+// (src/auth/code-limits.ts); and a code or an invitation whose email failed answers 503, the code gone.
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BudgetedEmailSender, type EmailMessage, RecordingEmailSender } from '../src/email';
-import { Client, email, testApp } from './client';
+import { BudgetedEmailSender, type EmailMessage, RecordingEmailSender, type SignInCodeTo } from '../src/email';
+import { Client, email, nextIp, testApp } from './client';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const T0 = Date.parse('2027-02-01T09:00:00Z');
 const INVITE = '/api/auth/organization/invite-member';
+const SEND = '/api/auth/email-otp/send-verification-otp';
+const SIGN_IN = '/api/auth/sign-in/email-otp';
 
 afterEach(() => void vi.useRealTimers());
 
@@ -141,27 +144,110 @@ describe('invitation limits', () => {
 });
 
 describe("the day's email budget", () => {
-  const message = (signInCode?: true): EmailMessage => ({ to: 'someone@signforge.test', subject: 's', text: 't', ...(signInCode ? { signInCode } : {}) });
+  const message = (signInCode?: SignInCodeTo): EmailMessage => ({
+    to: 'someone@signforge.test',
+    subject: 's',
+    text: 't',
+    ...(signInCode ? { signInCode } : {}),
+  });
 
-  it('keeps a fifth for sign-in codes, says so when the rest is spent, and starts again the next UTC day', async () => {
+  it('stops codes to new addresses at half, other mail at 80%, members’ codes at all of it, and starts again the next UTC day', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const inner = new RecordingEmailSender();
     let now = Date.parse('2027-03-01T23:00:00Z');
     const sender = new BudgetedEmailSender(inner, env.DB, 10, () => now);
 
-    for (let i = 0; i < 8; i++) await sender.send(message());
+    for (let i = 0; i < 5; i++) await sender.send(message('new-address'));
+    await expect(sender.send(message('new-address'))).rejects.toThrow(/budget/);
+    expect(warn).toHaveBeenLastCalledWith(expect.stringMatching(/5 of 2027-03-01's 10 messages are spent; no codes go to addresses with no account/));
+    for (let i = 0; i < 3; i++) await sender.send(message());
     await expect(sender.send(message())).rejects.toThrow(/budget/);
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/8 of 2027-03-01's 10 messages are spent; only sign-in codes are sent/));
-    await sender.send(message(true));
-    await sender.send(message(true));
-    await expect(sender.send(message(true))).rejects.toThrow(/budget/);
+    expect(warn).toHaveBeenLastCalledWith(expect.stringMatching(/8 of 2027-03-01's 10 messages are spent; only sign-in codes are sent/));
+    await sender.send(message('member'));
+    await sender.send(message('member'));
+    await expect(sender.send(message('member'))).rejects.toThrow(/budget/);
     expect(error).toHaveBeenCalledWith(expect.stringMatching(/all 10 of 2027-03-01's messages are spent/));
     expect(inner.messages).toHaveLength(10);
 
     now = Date.parse('2027-03-02T00:00:00Z');
-    await sender.send(message());
+    await sender.send(message('new-address'));
     expect(inner.messages).toHaveLength(11);
+  });
+
+  it('leaves members a code after strangers spend what codes to new addresses may use', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.parse('2027-03-05T09:00:00Z'));
+    // Records only what the budget lets through, as the Worker's sender would send it.
+    class BudgetedOutbox extends RecordingEmailSender {
+      private readonly budget = new BudgetedEmailSender({ send: (m) => super.send(m) }, env.DB, 10);
+      override send(m: EmailMessage) {
+        return this.budget.send(m);
+      }
+    }
+    const t = testApp({ outbox: new BudgetedOutbox() });
+    const memberEmail = email('member');
+    await new Client(t).signIn(memberEmail);
+
+    // Each from its own network, so only the budget refuses: 4 more codes to new addresses go, the fifth does not.
+    const statuses: number[] = [];
+    for (let i = 0; i < 5; i++) statuses.push((await new Client(t).post(SEND, { email: email(`stranger-${i}`), type: 'sign-in' })).status);
+    expect(statuses).toEqual([200, 200, 200, 200, 503]);
+    expect(t.outbox.messages).toHaveLength(5);
+
+    const member = new Client(t);
+    expect((await member.post(SEND, { email: memberEmail, type: 'sign-in' })).status).toBe(200);
+    expect((await member.post(SIGN_IN, { email: memberEmail, otp: member.codeFor(memberEmail) })).status).toBe(200);
+  });
+});
+
+describe('codes to new addresses from one network', () => {
+  it('are refused past 10 an hour, while a member there still gets one', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T0);
+    const t = testApp();
+    const memberEmail = email('member');
+    await new Client(t).signIn(memberEmail);
+
+    // One network, a new address each time, a minute apart so Better Auth's own limit per network never applies.
+    const ip = nextIp();
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      vi.setSystemTime(T0 + i * MIN);
+      statuses.push((await new Client(t, ip).post(SEND, { email: email(`new-${i}`), type: 'sign-in' })).status);
+    }
+    expect(statuses).toEqual([...Array(10).fill(200), 429]);
+    expect(t.outbox.messages.filter((m) => m.to.startsWith('new-'))).toHaveLength(10);
+
+    vi.setSystemTime(T0 + 11 * MIN);
+    const refused = await new Client(t, ip).post(SEND, { email: email('new-again'), type: 'sign-in' });
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toMatchObject({ code: 'CODE_LIMIT_FOR_NETWORK' });
+    vi.setSystemTime(T0 + 12 * MIN);
+    expect((await new Client(t, ip).post(SEND, { email: memberEmail, type: 'sign-in' })).status).toBe(200);
+
+    vi.setSystemTime(T0 + HOUR);
+    expect((await new Client(t, ip).post(SEND, { email: email('new-later'), type: 'sign-in' })).status).toBe(200);
+  });
+});
+
+describe('an invitation whose email failed', () => {
+  it('answers 503, and the invitation is saved to resend', async () => {
+    class FailingInvitations extends RecordingEmailSender {
+      override async send(m: EmailMessage): Promise<void> {
+        if (m.subject.startsWith('You were invited')) throw new Error('daily sending quota exceeded');
+        await super.send(m);
+      }
+    }
+    const t = testApp({ outbox: new FailingInvitations() });
+    const { c } = await owner(t, 'Quiet Org');
+    const to = email('unreached');
+    const res = await c.post(INVITE, { email: to, role: 'viewer' });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: 'INVITATION_NOT_SENT' });
+    const invitations = (await (await c.get('/api/auth/organization/list-invitations')).json()) as { email: string; status: string }[];
+    expect(invitations).toContainEqual(expect.objectContaining({ email: to, status: 'pending' }));
   });
 });
 
@@ -177,11 +263,11 @@ describe('a sign-in code whose email failed', () => {
     const t = testApp({ outbox: new Failing() });
     const to = email('unsent');
     const asker = new Client(t);
-    const res = await asker.post('/api/auth/email-otp/send-verification-otp', { email: to, type: 'sign-in' });
+    const res = await asker.post(SEND, { email: to, type: 'sign-in' });
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ code: 'CODE_NOT_SENT' });
     const rows = await env.DB.prepare('SELECT identifier FROM verification WHERE identifier = ?').bind(`sign-in-otp-${to}`).all();
     expect(rows.results).toHaveLength(0);
-    expect((await new Client(t).post('/api/auth/sign-in/email-otp', { email: to, otp: asker.codeFor(to) })).status).toBe(400);
+    expect((await new Client(t).post(SIGN_IN, { email: to, otp: asker.codeFor(to) })).status).toBe(400);
   });
 });

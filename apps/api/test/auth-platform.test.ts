@@ -90,7 +90,7 @@ describe("packages/db's migrations", () => {
         },
         consent: { complete: async () => ({ redirect: false, url: '' }) },
         counts: { take: async () => true, reached: async () => false },
-          }),
+      }),
       database: env.DB,
     });
     expect(plan.toBeCreated.map((t) => t.table)).toEqual([]);
