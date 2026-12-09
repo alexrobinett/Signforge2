@@ -182,13 +182,14 @@ jobs:
         # (two while the repository was private), and browser tests then miss their waits (#277).
         run: pnpm exec turbo run ${{ steps.plan.outputs.tasks }} ${{ steps.plan.outputs.affected }} --summarize --concurrency=100%
         # Turbo's remote cache (docs/ci.md, "Remote cache"), on this step alone: the plan's dry run needs no cache. The
-        # token goes out only with TURBO_API, so it never reaches Turbo's default server, Vercel's. Turbo hands TURBO_*
+        # token goes out only with TURBO_API, so it never reaches Turbo's default server, Vercel's. TURBO_API is a secret
+        # because it names where the token is sent. Turbo hands TURBO_*
         # on to every task it runs, so the tests in this step can read them.
         env:
           TURBO_SCM_BASE: ${{ steps.plan.outputs.base }} # what --affected compares against
-          TURBO_API: ${{ vars.TURBO_API }}
+          TURBO_API: ${{ secrets.TURBO_API }}
           TURBO_TEAM: ${{ vars.TURBO_TEAM }}
-          TURBO_TOKEN: ${{ vars.TURBO_API != '' && secrets.TURBO_TOKEN || '' }}
+          TURBO_TOKEN: ${{ secrets.TURBO_API != '' && secrets.TURBO_TOKEN || '' }}
           TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
 
       - name: Timing summary

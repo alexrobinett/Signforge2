@@ -1,6 +1,6 @@
 # Hosting your own SignForge
 
-What it takes to run SignForge on your own Cloudflare account, with your own screens, as the code stands on 2026-12-02. It is written from the code. A deployment's own values (account, database, hostname, sender) are not in the repository: you set them as variables, in a `.env` locally or as repository variables and secrets in CI, and nothing tracked is edited ([Your values](#your-values)). What is still tied to the owner's deployment is in [Not ready yet](#not-ready-yet); [#758](https://github.com/alexrobinett/Signforge2/issues/758) tracks closing it.
+What it takes to run SignForge on your own Cloudflare account, with your own screens, as the code stands on 2026-12-02. It is written from the code. A deployment's own values (account, database, hostname, sender) are not in the repository: you set them as variables, in a `.env` locally or as GitHub secrets in CI, and nothing tracked is edited ([Your values](#your-values)). What is still tied to the owner's deployment is in [Not ready yet](#not-ready-yet); [#758](https://github.com/alexrobinett/Signforge2/issues/758) tracks closing it.
 
 **Self-hosting means your own Cloudflare account.** That is the supported way to host SignForge; there is no other target.
 
@@ -107,7 +107,7 @@ The built-in agent has no server-side model key: each org saves its own in the C
 
 **CMS:** the var `ENVIRONMENT` only. No secrets.
 
-**GitHub Actions**, if you deploy from your fork with `.github/workflows/deploy-demo.yml` ([docs/ci.md](ci.md#deploying)): [your values](#your-values) as secrets (`CLOUDFLARE_API_TOKEN`, below; `CLOUDFLARE_ACCOUNT_ID`) and repository variables (`D1_DATABASE_ID`, `CMS_HOSTNAME`, `EMAIL_FROM`, `WORKERS_DEV_SUBDOMAIN`), and optionally the API's `ADMIN_TOKEN` as the secret `SF_DEMO_ADMIN_TOKEN` to seed templates. The workflow deploys the `demo` environment. Player releases need the `player-release` environment ([docs/ci.md](ci.md#player-releases)). Images use the variable `SIGNFORGE_KIOSK_URL`.
+**GitHub Actions**, if you deploy from your fork with `.github/workflows/deploy-demo.yml` ([docs/ci.md](ci.md#deploying)): [your values](#your-values) as secrets (`CLOUDFLARE_API_TOKEN`, below; `CLOUDFLARE_ACCOUNT_ID`, `D1_DATABASE_ID`, `CMS_HOSTNAME`, `EMAIL_FROM`, `WORKERS_DEV_SUBDOMAIN`) of the `demo` environment, and optionally the API's `ADMIN_TOKEN` as the `demo` environment's secret `SF_DEMO_ADMIN_TOKEN` to seed templates. The workflow deploys the `demo` environment; allow it `master` only. Player releases need the `player-release` environment ([docs/ci.md](ci.md#player-releases)). Images use the repository secret `SIGNFORGE_KIOSK_URL`.
 
 The deploy token needs only what the `deploy` job calls. Make an account API token (Manage account → API Tokens) with:
 
@@ -185,7 +185,7 @@ A screen opens its player at `http://127.0.0.1:8090/index.html?content=https://<
 When your `PLAYER_RELEASE_PUBLIC_KEY` is not the key in SignForge's images, your API names it to each screen it pairs (`releaseKey`), for the supervisor to trust beside the image's key once it can.
 
 **The kiosk URL.**
-- Pi image (`device/pi/image/build.sh`): `KIOSK_URL` at build time, or in CI the repository variable `SIGNFORGE_KIOSK_URL` (`.github/workflows/pi-image.yml`). Unset, it is the placeholder `https://api.example.com/v1/device`, which pairs with nothing. It is written to `~/signforge/kiosk.env` on the card.
+- Pi image (`device/pi/image/build.sh`): `KIOSK_URL` at build time, or in CI the repository secret `SIGNFORGE_KIOSK_URL` (`.github/workflows/pi-image.yml`). Unset, it is the placeholder `https://api.example.com/v1/device`, which pairs with nothing. It is written to `~/signforge/kiosk.env` on the card.
 - Signage OS (`device/bootc`): the build argument `KIOSK_URL` (`Containerfile`), from `SIGNFORGE_KIOSK_URL` in CI (`device-os.yml`), with the same placeholder. It lands in `/etc/signage/config.env`, which can also be edited on one device over SSH ([device/bootc/README.md](../device/bootc/README.md#the-url-and-the-pairing)).
 
 **The OS update channel** (signage OS only). Devices update nightly from the image tag they were installed from (`bootc-fetch-apply-updates.timer`). `device/bootc/build-iso.sh` installs `IMAGE`, by default `ghcr.io/<owner>/signforge-os:stable` with `<owner>` the owner of the checkout's GitHub `origin`: a clone of the owner's repository installs the owner's channel. A device installed from the owner's tag runs the owner's builds from then on: the owner's OS and player build, the owner's release key, and the owner's kiosk URL unless you edited `/etc/signage/config.env` on it, an edit bootc keeps across updates. To have your own channel, run `device-os.yml` in your fork: it pushes to `ghcr.io/<your account>/signforge-os` (`:canary`, then `:stable` when promoted), which must be public or each device needs a pull secret. Then build the installer from your fork's checkout, or pass your image as `IMAGE`. A Pi has no OS channel: it stays on the image it was written with ([device/pi/README.md](../device/pi/README.md#the-pi-image)).
