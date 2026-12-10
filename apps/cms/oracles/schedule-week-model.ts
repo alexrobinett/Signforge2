@@ -133,14 +133,14 @@ function spanDate(e: Entry, at: number, timezone: string): string | undefined {
   const from = e.from === null ? 0 : hhmm(e.from);
   const to = e.to === null ? 1440 : hhmm(e.to);
   const ends = (e.from !== null && e.to !== null && to <= from ? 1440 : 0) + to;
-  const read = localTime(at, timezone).date;
-  return [-1, 0, 1]
-    .map((d) => addDays(read, d))
-    .find((date) => {
-      const midnight = Date.parse(`${date}T00:00:00Z`);
-      const start = firstReading(timezone, midnight + from * MINUTE, Number.NEGATIVE_INFINITY);
-      return start <= at && at < firstReading(timezone, midnight + ends * MINUTE, start);
-    });
+  // The dates as their midnights UTC, as localTime reads them: the rule asks this of every entry at every minute, and
+  // writing each date out and parsing it back was a third of the oracle's time.
+  const read = Math.floor((at + offsetAt(timezone, at) * MINUTE) / DAY) * DAY;
+  const found = [read - DAY, read, read + DAY].find((midnight) => {
+    const start = firstReading(timezone, midnight + from * MINUTE, Number.NEGATIVE_INFINITY);
+    return start <= at && at < firstReading(timezone, midnight + ends * MINUTE, start);
+  });
+  return found === undefined ? undefined : dateOf(found);
 }
 
 /** Whether `e` applies at the instant `at`: its span, then its dates and days, then its bounds. */
