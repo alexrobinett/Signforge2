@@ -160,6 +160,7 @@ The owner's decisions of 2026-12-03 (#805, #807, #809), which the oracles in `or
 - **Drafts and orgs.** No draft outlives an org switch (`switchOrg` forgets them).
 - **Empty against missing.** A fill review compares values as screens draw them: `''` draws empty, while a missing or null value draws the field's default (`value ?? default` in the compiler), and a missing value with no default reads "(not set)" (`fillChanges`).
 - **Wording.** How `ago` rounds and how the entry preview words a loss across midnight are wording, not rules: unit tests cover them, and no oracle does.
+- **A window into the next day.** A window that ends at or before its start runs into the next day, and one that ends at its start is 24 hours (#801). The entry preview says "(into the next day)" after such a window, "09:00–09:00 (into the next day)" included, so a 24-hour window never reads as no time (owner, 2026-12-10, #836).
 
 ## React rules
 

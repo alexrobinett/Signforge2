@@ -1254,10 +1254,14 @@ function expectPreview(plan: PreviewPlan) {
     });
   const name = nameOf(plan.draft.playlistId);
   const kind = alone === 0 ? 'does not play' : lost === alone ? 'would not play' : lost ? 'plays, except' : 'plays';
+  // A window that ends at or before its start runs into the next day; ending at its start, it is 24 hours (#801).
+  const { from, to } = plan.draft;
+  const nextDay = from !== null && to !== null && minutesOf(to) <= minutesOf(from);
   return {
     name,
     kind,
     throughRepeat,
+    nextDay,
     raise: beaten && beaten.priority < 99 ? { priority: beaten.priority + 1, above: [...beaten.playlistIds].map(nameOf) } : null,
   };
 }
@@ -1287,6 +1291,8 @@ const previewOf = (trace: readonly Observation[]) => {
   return isPreview(v) ? v : undefined;
 };
 
+/** How the line marks a window that runs into the next day. */
+const NEXT_DAY = ' (into the next day)';
 /** A stretch the line marks as a repeated hour's second reading: "01:00–03:00 again". */
 const AGAIN = /\d\d:\d\d–\d\d:\d\d again/;
 
@@ -1308,6 +1314,7 @@ const PREVIEW_STATES = [
   'edits an entry',
   'an edit tied with another entry',
   'a new entry tied with another entry',
+  'a 24-hour window',
 ] as const;
 type PreviewState = (typeof PREVIEW_STATES)[number];
 
@@ -1334,6 +1341,7 @@ function reachedPreview(plan: PreviewPlan, _trace: readonly Observation[], expec
   if (plan.entries.some((e) => e.priority === 99 && !e.deleted)) out.push('beaten at 99');
   if (plan.entries.some((e) => e.endsAt !== null && !e.deleted && e.priority > plan.draft.priority)) out.push('beaten by a takeover');
   if (plan.draft.replaces !== null) out.push('edits an entry');
+  if (plan.draft.from !== null && plan.draft.from === plan.draft.to) out.push('a 24-hour window');
   if (plan.entries.some(tiesDraft(plan))) out.push(plan.draft.replaces === null ? 'a new entry tied with another entry' : 'an edit tied with another entry');
   return out;
 }
@@ -1386,6 +1394,12 @@ const previewConstructed: ConstructedHistory<PreviewHistory>[] = [
     name: 'a draft alone',
     enters: ['draft never loses'],
     build: (h): PreviewHistory => ({ ...h, entries: [], draft: { ...quietDraft, playlist: h.draft.playlist } }),
+  },
+  {
+    // 09:00–09:00 is 24 hours (#801), and the line says so, not a window of no time (owner, 2026-12-10, #836).
+    name: 'a 24-hour draft alone',
+    enters: ['a 24-hour window', 'draft never loses'],
+    build: (h): PreviewHistory => ({ ...h, entries: [], draft: { ...quietDraft, from: 36, to: 36 } }),
   },
   {
     name: 'a draft under an entry at priority 99',
@@ -1446,8 +1460,8 @@ oracleProperty({
   id: 'schedule.preview-says',
   law: {
     statement:
-      "For every draft aimed at a screen, over the local minutes of the week holding `at` at which the draft alone would play: the preview says '<name> does not play this week' when there are none; '<name> would not play' when, with every other entry as drafted (the one it changes left out; an edit in its entry's place in the draft order, a new entry last), another entry wins all of them; else 'Plays <name> …', followed by ', except …' exactly when another entry wins some of them. Where the week has an hour the clock reads twice and, through each such hour, the draft would play alone and one other entry wins from the first minute the clock repeats to the end of both readings, the line marks no stretch 'again'.",
-    authority: `${PREVIEW_AUTHORITY}; ${RULES} (Clock changes: a loss through the repeated hour to one entry stays one stretch; owner, 2026-12-10, #836); new law, owner approves: the opening words of the "does not play" and "would not play" cases`,
+      "For every draft aimed at a screen, over the local minutes of the week holding `at` at which the draft alone would play: the preview says '<name> does not play this week' when there are none; '<name> would not play' when, with every other entry as drafted (the one it changes left out; an edit in its entry's place in the draft order, a new entry last), another entry wins all of them; else 'Plays <name> …', followed by ', except …' exactly when another entry wins some of them. The 'does not play' and 'Plays' lines describe a window that ends at or before its start (24 hours when they are equal) with '(into the next day)', and no other window so. Where the week has an hour the clock reads twice and, through each such hour, the draft would play alone and one other entry wins from the first minute the clock repeats to the end of both readings, the line marks no stretch 'again'.",
+    authority: `${PREVIEW_AUTHORITY}; ${RULES} (Clock changes: a loss through the repeated hour to one entry stays one stretch; Wording: a window into the next day; owner, 2026-12-10, #836); #801 (a window whose from equals its to is 24 hours); new law, owner approves: the opening words of the "does not play" and "would not play" cases`,
     limits: LIMITS,
   },
   owns: ['src/lib/schedule.ts#entryPreview'],
@@ -1463,6 +1477,7 @@ oracleProperty({
         'edits an entry',
         'an edit tied with another entry',
         'a new entry tied with another entry',
+        'a 24-hour window',
       ],
       PREVIEW_STATES,
       previewConstructed,
@@ -1479,10 +1494,20 @@ oracleProperty({
       (expected.throughRepeat
         ? differs('preview', 'preview says', p && AGAIN.test(p.text), false, 'a loss through the repeated hour to one entry is split (#825)')
         : undefined) ??
+      (expected.kind === 'would not play'
+        ? undefined
+        : differs('preview', 'preview says', p?.text.includes(NEXT_DAY), expected.nextDay, "the window's description says otherwise of the next day")) ??
       pass
     );
   },
   calibrations: [
+    {
+      name: 'a 24-hour window described as no time',
+      law: 'preview says',
+      history: { constructed: 'a 24-hour draft alone' },
+      corrupt: (trace) =>
+        trace.map((o) => (o.checkpoint === 'preview' && isPreview(o.value) ? { ...o, value: { ...o.value, text: o.value.text.replace(NEXT_DAY, '') } } : o)),
+    },
     {
       name: 'says it plays where it always loses',
       law: 'preview says',
