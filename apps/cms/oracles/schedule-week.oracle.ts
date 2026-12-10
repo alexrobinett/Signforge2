@@ -1545,6 +1545,12 @@ const publishedAsSelf = (entries: readonly ScheduleEntryView[]): ScheduleEntryVi
 const pinnedAsSelf = (entries: readonly ScheduleEntryView[], saved: string): ScheduleEntryView[] =>
   entries.flatMap((e) => (e.id === saved ? [liveAsSelf(e)] : e.live ? [{ ...e, live: { ...e.live, playlistId: e.id } }] : []));
 
+/**
+ * The player's picks, by manifest and minutes. The tool drives a history more than once (determinism, calibrations),
+ * player-core builds a clock at every instant it is asked, and the picks read nothing of the CMS's `src/`.
+ */
+const picked = new Map<string, string[]>();
+
 const savedDriver = async (plan: SavedPlan, observe: (checkpoint: string, value: unknown) => void) => {
   const step = stepper(observe);
   const shown = { screen: { id: SCREEN.id, timezone: plan.now.timezone }, groups: cmsGroups(plan.now), defaultPlaylistId: DEFAULT, names: nameOf };
@@ -1562,8 +1568,15 @@ const savedDriver = async (plan: SavedPlan, observe: (checkpoint: string, value:
       entries.map((e) => e.id),
     );
     if (!manifest) return observe(checkpoint, { problems });
-    const view = scheduleOf(manifest);
-    step(checkpoint, () => plan.alone.map((at) => playing(view, new Date(at)).playlist));
+    const key = JSON.stringify([manifest, plan.alone]);
+    step(checkpoint, () => {
+      const known = picked.get(key);
+      if (known) return known;
+      const view = scheduleOf(manifest);
+      const answers = plan.alone.map((at) => playing(view, new Date(at)).playlist);
+      picked.set(key, answers);
+      return answers;
+    });
   };
   await picks('player', publishedAsSelf(entries));
   await picks('pinned player', pinnedAsSelf(entries, plan.saved.id));
