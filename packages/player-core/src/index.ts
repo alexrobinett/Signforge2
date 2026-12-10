@@ -37,18 +37,28 @@ export interface LocalTime {
 
 const DAY_INDEX: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
-/** The wall clock in an IANA time zone, read at any instant: one formatter, which costs more to build than to use. */
+/**
+ * One formatter per time zone, kept: building one costs about 2 ms on the Pi and reading it a few hundredths, and the
+ * CMS's week view reads hundreds of instants a render.
+ */
+const formats = new Map<string, Intl.DateTimeFormat>();
+
+/** The wall clock in an IANA time zone, read at any instant. */
 function clockIn(timezone: string): (ms: number) => LocalTime {
-  const format = new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone,
-    hourCycle: 'h23',
-    weekday: 'short',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  let format = formats.get(timezone);
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      hourCycle: 'h23',
+      weekday: 'short',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    formats.set(timezone, format);
+  }
   return (ms) => {
     const parts = format.formatToParts(ms);
     const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
