@@ -1238,9 +1238,25 @@ function expectPreview(plan: PreviewPlan) {
         if (!beaten || w.priority > beaten.priority) beaten = { priority: w.priority, playlistIds: new Set([w.playlistId]) };
         else if (w.priority === beaten.priority) beaten.playlistIds.add(w.playlistId);
       }
+  // Whether, through each hour the clock reads twice, the draft would play alone and loses to one entry from the first
+  // minute the clock repeats to the end of both readings: that loss stays one stretch (#825).
+  const repeats = hours.flat().flatMap((hour) => (hour.again ? [{ first: hour.minutes, again: hour.again.minutes }] : []));
+  const throughRepeat =
+    repeats.length > 0 &&
+    repeats.every(({ first, again }) => {
+      const from = again.findIndex(Boolean);
+      const through = [...first.slice(from), ...again.slice(from)];
+      const to = through[0] && winner(through[0].at);
+      return to !== undefined && to !== mine && through.every((m) => m && draftPlays(m.at) && winner(m.at) === to);
+    });
   const name = nameOf(plan.draft.playlistId);
   const kind = alone === 0 ? 'does not play' : lost === alone ? 'would not play' : lost ? 'plays, except' : 'plays';
-  return { name, kind, raise: beaten && beaten.priority < 99 ? { priority: beaten.priority + 1, above: [...beaten.playlistIds].map(nameOf) } : null };
+  return {
+    name,
+    kind,
+    throughRepeat,
+    raise: beaten && beaten.priority < 99 ? { priority: beaten.priority + 1, above: [...beaten.playlistIds].map(nameOf) } : null,
+  };
 }
 type ExpectedPreview = ReturnType<typeof expectPreview>;
 
@@ -1267,6 +1283,9 @@ const previewOf = (trace: readonly Observation[]) => {
   const v = seen(trace, 'preview');
   return isPreview(v) ? v : undefined;
 };
+
+/** A stretch the line marks as a repeated hour's second reading: "01:00–03:00 again". */
+const AGAIN = /\d\d:\d\d–\d\d:\d\d again/;
 
 /** Which case the line says, read off its opening words. */
 function kindOf(text: string, name: string): string {
@@ -1345,6 +1364,22 @@ const previewConstructed: ConstructedHistory<PreviewHistory>[] = [
     }),
   },
   {
+    // #825: on the night New York falls back, the draft would play 01:00–03:00 and an entry above wins every minute of it,
+    // the repeated hour's two readings included. The loss runs through the repeat to the same entry, so it stays one
+    // stretch and the week reads as any other: no stretch "again".
+    name: 'New York, clocks back: a draft under an entry above through the repeated hour',
+    enters: ['draft always loses'],
+    build: (h): PreviewHistory => ({
+      ...h,
+      zone: NEW_YORK,
+      zoneThen: null,
+      week: 3,
+      at: THURSDAY + 48,
+      entries: [entry(sched({ priority: 2, playlist: 1 }))],
+      draft: { ...quietDraft, priority: 1, from: 4, to: 12 },
+    }),
+  },
+  {
     name: 'a draft alone',
     enters: ['draft never loses'],
     build: (h): PreviewHistory => ({ ...h, entries: [], draft: { ...quietDraft, playlist: h.draft.playlist } }),
@@ -1408,8 +1443,8 @@ oracleProperty({
   id: 'schedule.preview-says',
   law: {
     statement:
-      "For every draft aimed at a screen, over the local minutes of the week holding `at` at which the draft alone would play: the preview says '<name> does not play this week' when there are none; '<name> would not play' when, with every other entry as drafted (the one it changes left out; an edit in its entry's place in the draft order, a new entry last), another entry wins all of them; else 'Plays <name> …', followed by ', except …' exactly when another entry wins some of them.",
-    authority: `${PREVIEW_AUTHORITY}; new law, owner approves: the opening words of the "does not play" and "would not play" cases`,
+      "For every draft aimed at a screen, over the local minutes of the week holding `at` at which the draft alone would play: the preview says '<name> does not play this week' when there are none; '<name> would not play' when, with every other entry as drafted (the one it changes left out; an edit in its entry's place in the draft order, a new entry last), another entry wins all of them; else 'Plays <name> …', followed by ', except …' exactly when another entry wins some of them. Where, through each hour the clock reads twice, the draft would play alone and one other entry wins from the first minute the clock repeats to the end of both readings, the line marks no stretch 'again'.",
+    authority: `${PREVIEW_AUTHORITY}; #825 (a loss that runs through the repeat to the same entry stays one stretch, so the fall-back week reads as any other); new law, owner approves: the opening words of the "does not play" and "would not play" cases`,
     limits: LIMITS,
   },
   owns: ['src/lib/schedule.ts#entryPreview'],
@@ -1436,7 +1471,13 @@ oracleProperty({
   driver: previewDriver,
   check: (_plan, trace, expected) => {
     const p = previewOf(trace);
-    return differs('preview', 'preview says', p && kindOf(p.text, expected.name), expected.kind) ?? pass;
+    return (
+      differs('preview', 'preview says', p && kindOf(p.text, expected.name), expected.kind) ??
+      (expected.throughRepeat
+        ? differs('preview', 'preview says', p && AGAIN.test(p.text), false, 'a loss through the repeated hour to one entry is split (#825)')
+        : undefined) ??
+      pass
+    );
   },
   calibrations: [
     {
@@ -1444,6 +1485,23 @@ oracleProperty({
       law: 'preview says',
       history: { constructed: 'a draft under an entry for every screen, always, a priority above' },
       corrupt: (trace) => trace.map((o) => (o.checkpoint === 'preview' ? { ...o, value: { text: 'Plays Breakfast all day.', raise: null } } : o)),
+    },
+    {
+      name: '#825: splits a loss through the repeated hour at the repeat',
+      law: 'preview says',
+      history: { constructed: 'New York, clocks back: a draft under an entry above through the repeated hour' },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === 'preview'
+            ? {
+                ...o,
+                value: {
+                  text: 'Breakfast would not play: Mon–Sat 01:00–03:00 when Lunch on every screen wins (priority 2); Sun 01:00–02:00 when Lunch on every screen wins (priority 2); Sun 01:00–03:00 again when Lunch on every screen wins (priority 2).',
+                  raise: { priority: 3, above: 'Lunch' },
+                },
+              }
+            : o,
+        ),
     },
     {
       name: '#803: says the edited entry would not play',
