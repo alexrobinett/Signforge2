@@ -593,6 +593,9 @@ oracleProperty({
     { name: 'another playlist', law: 'trusted winner', corrupt: otherPlaylist, history: { fixed: overnight.name } },
     { name: 'a window played again in the repeated hour', law: 'trusted winner', corrupt: otherPlaylist, history: { fixed: CHANGE_CASES[0]?.name ?? '' } },
   ],
+  // clockIn keeps one formatter per zone because building one costs about 2 ms on the Pi (#810). The constructor counts
+  // as a single site, so a run that rebuilds formatters does only 1% more counted work; the bound is that tight to see it.
+  work: { ratio: 1.01 },
 });
 
 oracleProperty({
