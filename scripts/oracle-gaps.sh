@@ -15,12 +15,20 @@ case $# in
   *) echo "usage: sh scripts/oracle-gaps.sh [<package> <source>]" >&2; exit 2 ;;
 esac
 minutes=${ORACLE_GAPS_ROW_MINUTES:-40}
-case $minutes in '' | *[!0-9]*) echo "ORACLE_GAPS_ROW_MINUTES is not a whole number of minutes: $minutes" >&2; exit 2 ;; esac
+case $minutes in '' | 0?* | *[!0-9]*) echo "ORACLE_GAPS_ROW_MINUTES is not a whole number of minutes: $minutes" >&2; exit 2 ;; esac
 # ORACLE_GAPS_CONTEXTS sets how many mutants run at once; unset, oracle-gaps picks the machine's CPUs minus 2.
 contexts=${ORACLE_GAPS_CONTEXTS:-}
-case $contexts in *[!0-9]*) echo "ORACLE_GAPS_CONTEXTS is not a whole number: $contexts" >&2; exit 2 ;; esac
+case $contexts in 0* | *[!0-9]*) echo "ORACLE_GAPS_CONTEXTS is not a positive whole number: $contexts" >&2; exit 2 ;; esac
 tmp=$(mktemp -d)
+pid=
 trap 'rm -rf "$tmp"' EXIT
+# Stopped from outside, stop the running row's oracle-gaps too, or it runs on, orphaned, to the end of its row.
+stop() {
+  [ -z "$pid" ] || { kill -TERM "$pid" 2> /dev/null; wait "$pid" 2> /dev/null; }
+  exit "$1"
+}
+trap 'stop 143' TERM
+trap 'stop 130' INT
 tab=$(printf '\t')
 status=0
 found=
@@ -59,6 +67,7 @@ while IFS=$tab read -r pkg source allowed; do
   done
   code=0
   wait "$pid" || code=$?
+  pid=
   gaps=$(sed -n 's/^oracle-gaps: done completed, \([0-9]*\) gaps.*/\1/p' "$log" | tail -n 1)
   # Each line comes on stdout and stderr alike, hence the awk that drops repeats.
   if [ -n "$over" ]; then
