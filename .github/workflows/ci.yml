@@ -200,12 +200,15 @@ jobs:
           TURBO_SCM_BASE: ${{ steps.plan.outputs.base }}
           NIGHTLY_SKIPPED: ${{ steps.plan.outcome == 'success' && steps.plan.outputs.tasks == '' }}
 
-  # The oracles on a fresh seed, and the gap ratchet (docs/ci.md, "Oracles nightly"). Nightly and by hand only.
+  # The oracles on a fresh seed, and the gap ratchet's rows for `oracle-gaps` (docs/ci.md, "Oracles nightly").
+  # Nightly and by hand only.
   oracles:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    # The ratchet took 31.5 min and the campaign 1.5 on the runner (47249909639).
-    timeout-minutes: 60
+    # The campaign took 1.5 min on the runner (47249909639) and about 3 (48253525372).
+    timeout-minutes: 15
+    outputs:
+      rows: ${{ steps.rows.outputs.rows }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0, version from package.json's packageManager
@@ -228,12 +231,52 @@ jobs:
         run: sh scripts/ci-plan.sh
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Ratchet rows # one `oracle-gaps` job per row of the baseline
+        id: rows
+        if: steps.plan.outputs.tasks != ''
+        run: >-
+          echo "rows=$(jq -Rnc '[inputs | select(length > 0 and (startswith("#") | not)) | split("\t") | {pkg: .[0], source: .[1]}]'
+          scripts/oracle-gaps-baseline.tsv)" >> "$GITHUB_OUTPUT"
       - name: Oracle campaign
         if: steps.plan.outputs.tasks != ''
         run: sh scripts/oracle-campaign.sh
+
+  # The gap ratchet, one job per row of scripts/oracle-gaps-baseline.tsv (docs/ci.md, "Oracles nightly"), so a slow
+  # row holds up no other and fails by name. It runs even when the campaign failed.
+  oracle-gaps:
+    name: gaps ${{ matrix.pkg }} ${{ matrix.source }}
+    needs: oracles
+    if: ${{ !cancelled() && needs.oracles.outputs.rows != '' && needs.oracles.outputs.rows != '[]' }}
+    runs-on: ubuntu-24.04
+    # A row took about 2.5 min on the runner, and apps/cms src/lib/schedule.ts over 38 (48253525372). The script stops
+    # a row at ORACLE_GAPS_ROW_MINUTES (40) and fails it by name; the other 10 are for setup.
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false # one row's failure does not hide another's
+      matrix:
+        include: ${{ fromJSON(needs.oracles.outputs.rows) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0, version from package.json's packageManager
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+      - name: pnpm store path
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - name: Restore pnpm store
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-
+      - name: Install
+        run: pnpm install --frozen-lockfile
       - name: Gap ratchet
-        if: ${{ !cancelled() && steps.plan.outputs.tasks != '' }}
-        run: sh scripts/oracle-gaps.sh
+        run: sh scripts/oracle-gaps.sh "$PKG" "$SOURCE"
+        env:
+          PKG: ${{ matrix.pkg }}
+          SOURCE: ${{ matrix.source }}
 
   # The CMS e2e, split across runners beside `check` (docs/ci.md, "The CMS e2e's shards"). Each job starts its
   # own API and CMS. Never on a pull request: run it locally before marking one ready.
