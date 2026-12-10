@@ -1447,7 +1447,7 @@ oracleProperty({
   law: {
     statement:
       "For every draft aimed at a screen, over the local minutes of the week holding `at` at which the draft alone would play: the preview says '<name> does not play this week' when there are none; '<name> would not play' when, with every other entry as drafted (the one it changes left out; an edit in its entry's place in the draft order, a new entry last), another entry wins all of them; else 'Plays <name> …', followed by ', except …' exactly when another entry wins some of them. Where the week has an hour the clock reads twice and, through each such hour, the draft would play alone and one other entry wins from the first minute the clock repeats to the end of both readings, the line marks no stretch 'again'.",
-    authority: `${PREVIEW_AUTHORITY}; new law, owner approves: the opening words of the "does not play" and "would not play" cases, and that a loss running through the repeated hour to one entry stays one stretch (as #825 built it)`,
+    authority: `${PREVIEW_AUTHORITY}; ${RULES} (Clock changes: a loss through the repeated hour to one entry stays one stretch; owner, 2026-12-10, #836); new law, owner approves: the opening words of the "does not play" and "would not play" cases`,
     limits: LIMITS,
   },
   owns: ['src/lib/schedule.ts#entryPreview'],
