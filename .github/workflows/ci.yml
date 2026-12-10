@@ -277,6 +277,9 @@ jobs:
         env:
           PKG: ${{ matrix.pkg }}
           SOURCE: ${{ matrix.source }}
+          # oracle-gaps' default on 4 vCPUs is 2. On 4 pinned CPUs, 3 judged a mutant 18% faster than 2, and 4 and 6
+          # no faster than 3 (60 sampled schedule.ts mutants, two runs each; #833).
+          ORACLE_GAPS_CONTEXTS: 3
 
   # The CMS e2e, split across runners beside `check` (docs/ci.md, "The CMS e2e's shards"). Each job starts its
   # own API and CMS. Never on a pull request: run it locally before marking one ready.

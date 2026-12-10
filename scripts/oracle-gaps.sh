@@ -16,6 +16,9 @@ case $# in
 esac
 minutes=${ORACLE_GAPS_ROW_MINUTES:-40}
 case $minutes in '' | *[!0-9]*) echo "ORACLE_GAPS_ROW_MINUTES is not a whole number of minutes: $minutes" >&2; exit 2 ;; esac
+# ORACLE_GAPS_CONTEXTS sets how many mutants run at once; unset, oracle-gaps picks the machine's CPUs minus 2.
+contexts=${ORACLE_GAPS_CONTEXTS:-}
+case $contexts in *[!0-9]*) echo "ORACLE_GAPS_CONTEXTS is not a whole number: $contexts" >&2; exit 2 ;; esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 tab=$(printf '\t')
@@ -43,7 +46,7 @@ while IFS=$tab read -r pkg source allowed; do
   # its run started, then exits 143. The loop polls rather than sleeping in a background killer, which could
   # outlive the row and signal a PID that has since been reused.
   start=$(date +%s)
-  "$root/$pkg/node_modules/.bin/oracle-gaps" --package "$root/$pkg" --source "$source" --config vitest.oracle.config.ts --seed "$seed" < /dev/null > "$log" 2>&1 &
+  "$root/$pkg/node_modules/.bin/oracle-gaps" --package "$root/$pkg" --source "$source" --config vitest.oracle.config.ts --seed "$seed" ${contexts:+--contexts "$contexts"} < /dev/null > "$log" 2>&1 &
   pid=$!
   over=
   while kill -0 "$pid" 2> /dev/null; do
