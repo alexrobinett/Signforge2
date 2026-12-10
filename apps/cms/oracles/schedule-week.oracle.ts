@@ -208,8 +208,11 @@ const weekFields = {
   /** The screen's zone at the last publish, by index, when it has moved since. */
   zoneThen: fc.option(fc.integer({ min: 0, max: ZONE_NAMES.length - 1 }), { freq: 4 }),
 };
-/** A takeover that may end 30 seconds early (the key left out or true), for the week laws. */
-const endingTakeoverArb: fc.Arbitrary<TakeoverVersion> = fc.record({ ...takeoverFields, endsEarly: fc.constant(true) }, { requiredKeys: TAKEOVER_KEYS });
+/**
+ * A takeover that ends 30 seconds early in about 5 draws of 12, for the week laws. The key stays optional so the
+ * constructed takeovers, built without it, can be taken back.
+ */
+const endingTakeoverArb: fc.Arbitrary<TakeoverVersion> = fc.record({ ...takeoverFields, endsEarly: fc.boolean() }, { requiredKeys: TAKEOVER_KEYS });
 /** The week laws' histories. The preview's draw from `weekFields` as before, so a seed gives them the histories it did. */
 const historyArb = fc.record({ ...weekFields, entries: fc.array(fc.oneof(entryArbOf(scheduleArb), entryArbOf(endingTakeoverArb)), { maxLength: 6 }) });
 type History = typeof historyArb extends fc.Arbitrary<infer H> ? H : never;
@@ -1443,8 +1446,8 @@ oracleProperty({
   id: 'schedule.preview-says',
   law: {
     statement:
-      "For every draft aimed at a screen, over the local minutes of the week holding `at` at which the draft alone would play: the preview says '<name> does not play this week' when there are none; '<name> would not play' when, with every other entry as drafted (the one it changes left out; an edit in its entry's place in the draft order, a new entry last), another entry wins all of them; else 'Plays <name> …', followed by ', except …' exactly when another entry wins some of them. Where, through each hour the clock reads twice, the draft would play alone and one other entry wins from the first minute the clock repeats to the end of both readings, the line marks no stretch 'again'.",
-    authority: `${PREVIEW_AUTHORITY}; #825 (a loss that runs through the repeat to the same entry stays one stretch, so the fall-back week reads as any other); new law, owner approves: the opening words of the "does not play" and "would not play" cases`,
+      "For every draft aimed at a screen, over the local minutes of the week holding `at` at which the draft alone would play: the preview says '<name> does not play this week' when there are none; '<name> would not play' when, with every other entry as drafted (the one it changes left out; an edit in its entry's place in the draft order, a new entry last), another entry wins all of them; else 'Plays <name> …', followed by ', except …' exactly when another entry wins some of them. Where the week has an hour the clock reads twice and, through each such hour, the draft would play alone and one other entry wins from the first minute the clock repeats to the end of both readings, the line marks no stretch 'again'.",
+    authority: `${PREVIEW_AUTHORITY}; new law, owner approves: the opening words of the "does not play" and "would not play" cases, and that a loss running through the repeated hour to one entry stays one stretch (as #825 built it)`,
     limits: LIMITS,
   },
   owns: ['src/lib/schedule.ts#entryPreview'],
@@ -1497,7 +1500,7 @@ oracleProperty({
                 ...o,
                 value: {
                   text: 'Breakfast would not play: Mon–Sat 01:00–03:00 when Lunch on every screen wins (priority 2); Sun 01:00–02:00 when Lunch on every screen wins (priority 2); Sun 01:00–03:00 again when Lunch on every screen wins (priority 2).',
-                  raise: { priority: 3, above: 'Lunch' },
+                  raise: { priority: 3, above: ['Lunch'] },
                 },
               }
             : o,
