@@ -56,9 +56,9 @@
  * takeovers are drawn apart, as the tools take them (packages/tools/src/schedule.ts): an entry has a priority of 0 to
  * 99, days that are never empty and dates in order; a takeover has both bounds, at most a day apart, no local window,
  * and priority 100. Windows are on a quarter-hour grid, `24:00` and a 24-hour `from` equal to `to` among them;
- * takeovers' bounds are on it or 30 seconds past it. A published entry's draft may change anything, its target and
- * timing too. The driver calls the production function once per history and records its answer whole; the checks walk
- * every minute.
+ * takeovers' bounds are on it or 30 seconds past it, or an end 30 seconds before it. A published entry's draft may
+ * change anything, its target and timing too. The driver calls the production function once per history and records
+ * its answer whole; the checks walk every minute.
  *
  * Limits. Zones are those in the model's table, in 2026 only. The player is asked at instants the plan samples, not
  * every instant: each quarter hour, each minute what plays changes, and each takeover bound and the millisecond before
@@ -138,6 +138,8 @@ interface TakeoverVersion {
   length: number;
   /** Bounds 30 seconds past their quarter hour. */
   offMinute: boolean;
+  /** Ends 30 seconds before its last quarter hour, inside the minute before it: the tools take any instant for a bound. */
+  endsEarly?: boolean;
 }
 type Version = ScheduleVersion | TakeoverVersion;
 
@@ -171,14 +173,16 @@ const scheduleArb: fc.Arbitrary<ScheduleVersion> = fc.record({
   aim: fc.integer({ min: 0, max: AIMS.length - 1 }),
   ...windows,
 });
-const takeoverArb: fc.Arbitrary<TakeoverVersion> = fc.record({
+const takeoverFields = {
   kind: fc.constant('takeover' as const),
   playlist: fc.integer({ min: 0, max: 2 }),
   aim: fc.integer({ min: 0, max: AIMS.length - 1 }),
   startsAt: fc.integer({ min: -96, max: SPAN + 96 }),
   length: fc.integer({ min: 1, max: 96 }),
   offMinute: fc.boolean(),
-});
+};
+const takeoverArb: fc.Arbitrary<TakeoverVersion> = fc.record(takeoverFields);
+const TAKEOVER_KEYS: (keyof typeof takeoverFields)[] = ['kind', 'playlist', 'aim', 'startsAt', 'length', 'offMinute'];
 const entryArbOf = (version: fc.Arbitrary<Version>): fc.Arbitrary<EntryHistory> =>
   fc.record({
     idKey: fc.integer({ min: 0, max: 5 }),
@@ -204,7 +208,13 @@ const weekFields = {
   /** The screen's zone at the last publish, by index, when it has moved since. */
   zoneThen: fc.option(fc.integer({ min: 0, max: ZONE_NAMES.length - 1 }), { freq: 4 }),
 };
-const historyArb = fc.record(weekFields);
+/**
+ * A takeover that ends 30 seconds early in about 5 draws of 12, for the week laws. The key stays optional so the
+ * constructed takeovers, built without it, can be taken back.
+ */
+const endingTakeoverArb: fc.Arbitrary<TakeoverVersion> = fc.record({ ...takeoverFields, endsEarly: fc.boolean() }, { requiredKeys: TAKEOVER_KEYS });
+/** The week laws' histories. The preview's draw from `weekFields` as before, so a seed gives them the histories it did. */
+const historyArb = fc.record({ ...weekFields, entries: fc.array(fc.oneof(entryArbOf(scheduleArb), entryArbOf(endingTakeoverArb)), { maxLength: 6 }) });
 type History = typeof historyArb extends fc.Arbitrary<infer H> ? H : never;
 
 const draftFields = { playlist: fc.integer({ min: 0, max: 2 }), priority: fc.integer({ min: 0, max: 2 }), ...windows };
@@ -245,7 +255,7 @@ function fieldsOf(v: Version, base: number, monday: string) {
     ...aim,
     ...none,
     startsAt: new Date(start).toISOString(),
-    endsAt: new Date(start + v.length * QUARTER).toISOString(),
+    endsAt: new Date(start + v.length * QUARTER - (v.endsEarly ? 30_000 : 0)).toISOString(),
     takeover: true,
   };
 }
@@ -697,6 +707,21 @@ const constructed: ConstructedHistory<History>[] = [
     }),
   ),
   {
+    // A takeover ending at 06:59:30 EST: its last minute is still drawn as the takeover, and the hour's segments tile it
+    // to minute 60, none starting at 60 (the week laws' layout check; M3-19, to the minute). The tools take any instant for
+    // a bound.
+    name: 'a takeover ending 30 seconds before an hour',
+    enters: ['bound off the minute'],
+    build: (h): History => ({
+      ...h,
+      zone: NEW_YORK,
+      zoneThen: null,
+      week: 4,
+      at: THURSDAY,
+      entries: [entry(takeover({ startsAt: 2 * 96 + 44, length: 4, endsEarly: true }))],
+    }),
+  },
+  {
     name: 'two entries of one priority, every screen and the screen',
     enters: ['tie: target'],
     // Alone: a generated entry above them at every hour would leave no tie (seed 2161436436).
@@ -844,7 +869,7 @@ const RULE =
 const RULES = 'apps/cms/README.md, Decided rules';
 const ADDED =
   "packages/contract/src/shapes.ts, ScheduleEntry and ScreenManifest.schedule (a screen's entries in the order they were added; an edit keeps an entry's place; owner, 2026-12-04, #811)";
-const LIMITS = "The zones in the model's table, in 2026 only. Windows on quarter hours, takeovers' bounds on them or 30 s past.";
+const LIMITS = "The zones in the model's table, in 2026 only. Windows on quarter hours, takeovers' bounds on them or 30 s past, or an end 30 s before one.";
 
 // ------------------------------------------------------------------------------------------------ the week view, as drafted
 
@@ -1216,9 +1241,25 @@ function expectPreview(plan: PreviewPlan) {
         if (!beaten || w.priority > beaten.priority) beaten = { priority: w.priority, playlistIds: new Set([w.playlistId]) };
         else if (w.priority === beaten.priority) beaten.playlistIds.add(w.playlistId);
       }
+  // Whether, through each hour the clock reads twice, the draft would play alone and loses to one entry from the first
+  // minute the clock repeats to the end of both readings: that loss stays one stretch (#825).
+  const repeats = hours.flat().flatMap((hour) => (hour.again ? [{ first: hour.minutes, again: hour.again.minutes }] : []));
+  const throughRepeat =
+    repeats.length > 0 &&
+    repeats.every(({ first, again }) => {
+      const from = again.findIndex(Boolean);
+      const through = [...first.slice(from), ...again.slice(from)];
+      const to = through[0] && winner(through[0].at);
+      return to !== undefined && to !== mine && through.every((m) => m && draftPlays(m.at) && winner(m.at) === to);
+    });
   const name = nameOf(plan.draft.playlistId);
   const kind = alone === 0 ? 'does not play' : lost === alone ? 'would not play' : lost ? 'plays, except' : 'plays';
-  return { name, kind, raise: beaten && beaten.priority < 99 ? { priority: beaten.priority + 1, above: [...beaten.playlistIds].map(nameOf) } : null };
+  return {
+    name,
+    kind,
+    throughRepeat,
+    raise: beaten && beaten.priority < 99 ? { priority: beaten.priority + 1, above: [...beaten.playlistIds].map(nameOf) } : null,
+  };
 }
 type ExpectedPreview = ReturnType<typeof expectPreview>;
 
@@ -1245,6 +1286,9 @@ const previewOf = (trace: readonly Observation[]) => {
   const v = seen(trace, 'preview');
   return isPreview(v) ? v : undefined;
 };
+
+/** A stretch the line marks as a repeated hour's second reading: "01:00–03:00 again". */
+const AGAIN = /\d\d:\d\d–\d\d:\d\d again/;
 
 /** Which case the line says, read off its opening words. */
 function kindOf(text: string, name: string): string {
@@ -1323,6 +1367,22 @@ const previewConstructed: ConstructedHistory<PreviewHistory>[] = [
     }),
   },
   {
+    // #825: on the night New York falls back, the draft would play 01:00–03:00 and an entry above wins every minute of it,
+    // the repeated hour's two readings included. The loss runs through the repeat to the same entry, so it stays one
+    // stretch and the week reads as any other: no stretch "again".
+    name: 'New York, clocks back: a draft under an entry above through the repeated hour',
+    enters: ['draft always loses'],
+    build: (h): PreviewHistory => ({
+      ...h,
+      zone: NEW_YORK,
+      zoneThen: null,
+      week: 3,
+      at: THURSDAY + 48,
+      entries: [entry(sched({ priority: 2, playlist: 1 }))],
+      draft: { ...quietDraft, priority: 1, from: 4, to: 12 },
+    }),
+  },
+  {
     name: 'a draft alone',
     enters: ['draft never loses'],
     build: (h): PreviewHistory => ({ ...h, entries: [], draft: { ...quietDraft, playlist: h.draft.playlist } }),
@@ -1386,8 +1446,8 @@ oracleProperty({
   id: 'schedule.preview-says',
   law: {
     statement:
-      "For every draft aimed at a screen, over the local minutes of the week holding `at` at which the draft alone would play: the preview says '<name> does not play this week' when there are none; '<name> would not play' when, with every other entry as drafted (the one it changes left out; an edit in its entry's place in the draft order, a new entry last), another entry wins all of them; else 'Plays <name> …', followed by ', except …' exactly when another entry wins some of them.",
-    authority: `${PREVIEW_AUTHORITY}; new law, owner approves: the opening words of the "does not play" and "would not play" cases`,
+      "For every draft aimed at a screen, over the local minutes of the week holding `at` at which the draft alone would play: the preview says '<name> does not play this week' when there are none; '<name> would not play' when, with every other entry as drafted (the one it changes left out; an edit in its entry's place in the draft order, a new entry last), another entry wins all of them; else 'Plays <name> …', followed by ', except …' exactly when another entry wins some of them. Where the week has an hour the clock reads twice and, through each such hour, the draft would play alone and one other entry wins from the first minute the clock repeats to the end of both readings, the line marks no stretch 'again'.",
+    authority: `${PREVIEW_AUTHORITY}; ${RULES} (Clock changes: a loss through the repeated hour to one entry stays one stretch; owner, 2026-12-10, #836); new law, owner approves: the opening words of the "does not play" and "would not play" cases`,
     limits: LIMITS,
   },
   owns: ['src/lib/schedule.ts#entryPreview'],
@@ -1414,7 +1474,13 @@ oracleProperty({
   driver: previewDriver,
   check: (_plan, trace, expected) => {
     const p = previewOf(trace);
-    return differs('preview', 'preview says', p && kindOf(p.text, expected.name), expected.kind) ?? pass;
+    return (
+      differs('preview', 'preview says', p && kindOf(p.text, expected.name), expected.kind) ??
+      (expected.throughRepeat
+        ? differs('preview', 'preview says', p && AGAIN.test(p.text), false, 'a loss through the repeated hour to one entry is split (#825)')
+        : undefined) ??
+      pass
+    );
   },
   calibrations: [
     {
@@ -1422,6 +1488,23 @@ oracleProperty({
       law: 'preview says',
       history: { constructed: 'a draft under an entry for every screen, always, a priority above' },
       corrupt: (trace) => trace.map((o) => (o.checkpoint === 'preview' ? { ...o, value: { text: 'Plays Breakfast all day.', raise: null } } : o)),
+    },
+    {
+      name: '#825: splits a loss through the repeated hour at the repeat',
+      law: 'preview says',
+      history: { constructed: 'New York, clocks back: a draft under an entry above through the repeated hour' },
+      corrupt: (trace) =>
+        trace.map((o) =>
+          o.checkpoint === 'preview'
+            ? {
+                ...o,
+                value: {
+                  text: 'Breakfast would not play: Mon–Sat 01:00–03:00 when Lunch on every screen wins (priority 2); Sun 01:00–02:00 when Lunch on every screen wins (priority 2); Sun 01:00–03:00 again when Lunch on every screen wins (priority 2).',
+                  raise: { priority: 3, above: ['Lunch'] },
+                },
+              }
+            : o,
+        ),
     },
     {
       name: '#803: says the edited entry would not play',
