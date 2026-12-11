@@ -106,6 +106,15 @@ describe('pairing', () => {
     expect((await owner.tool('claim_screen', { ...claimInput('AB'), name: 'x' })).status).toBe(400);
   });
 
+  it('refuses a screen name with a line break or a control character, and leaves the code to claim (#839)', async () => {
+    const p = await start();
+    for (const name of ['Lobby\nBcc: everyone', 'Lobby\r\neast', 'Lobby\u2028east', 'Lobby\u0000']) {
+      const refused = await owner.tool('claim_screen', { ...claimInput(p.code), name });
+      expect(refused.status, JSON.stringify(name)).toBe(400);
+    }
+    expect((await owner.tool('claim_screen', { ...claimInput(p.code), name: '  Café 👨‍👩‍👧  ' })).status).toBe(200);
+  });
+
   it('answers an unknown or malformed poll token as expired or invalid', async () => {
     expect(await poll({ pollToken: 'A'.repeat(43), ip: nextIp() })).toEqual({ status: 'expired' });
     expect((await device('/pair/poll', { pollToken: 3 }, nextIp())).status).toBe(400);
