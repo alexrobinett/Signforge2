@@ -1,7 +1,7 @@
 /**
  * The QR code's page, `/pair?code=X#token=Y` (#797): where the code went, if this tab holds its token, and otherwise
- * which SignForge the member's organisation is on. This SignForge goes to the Screens page here, through sign-in if
- * need be, with the token kept in the tab as `pairLink` (src/lib/pair-link.ts). Another SignForge is typed, checked
+ * which SignForge the member's organisation is on. This SignForge goes to the Screens page here in a new document,
+ * through sign-in if need be, with the token kept in the tab as `pairLink` (src/lib/pair-link.ts). Another SignForge is typed, checked
  * (src/lib/pair-server.ts), confirmed by its host, and then gets the code and token by a top-level navigation. The phone
  * remembers the host chosen, so the next screen is one tap.
  */
@@ -42,7 +42,7 @@ interface PairPageState {
 export interface PairSlice {
   pair: PairPageState;
   /** This SignForge: remembered, then the Screens page here with the code. */
-  pairHere: (code: string) => Promise<void>;
+  pairHere: (code: string) => void;
   chooseAnotherServer: () => void;
   /** Sets the remembered host aside and shows both choices. */
   useDifferentServer: () => void;
@@ -107,7 +107,7 @@ async function codeStatus(code: string, token: string): Promise<PairCodeStatus> 
   }
 }
 
-export const createPairSlice: SliceCreator<PairSlice> = (set, get, { router }) => {
+export const createPairSlice: SliceCreator<PairSlice> = (set, get) => {
   const pair = (change: Partial<PairPageState>) => set((s) => ({ pair: { ...s.pair, ...change } }));
 
   /** The page leaves for `server` with the code and the tab's token for it, which this origin then no longer keeps. */
@@ -137,12 +137,12 @@ export const createPairSlice: SliceCreator<PairSlice> = (set, get, { router }) =
     return { ...checked.identity, origin: typed.origin };
   }
 
-  const pairHere = async (code: string) => {
+  const pairHere = (code: string) => {
     rememberServer(get().pair.here);
     pair({ pending: 'leave', error: null });
-    await router.navigate({ to: '/screens', search: { code } });
-    // Back on this page, its choices again.
-    pair({ pending: null });
+    // A new document, not the router: this page's policy lets it connect to any https server, and sign-in and the app
+    // must not keep that. The token stays in the tab's sessionStorage, where the Screens page reads it.
+    window.location.assign(`/screens?${new URLSearchParams({ code })}`);
   };
 
   return {

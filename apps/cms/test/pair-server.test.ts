@@ -144,8 +144,7 @@ describe('sending the code to another server', () => {
 
   /** The pair slice over a tab holding the link's token for ABC234. */
   function page() {
-    const navigate = vi.fn(async () => {});
-    const deps = { router: { navigate }, queryClient: new QueryClient() };
+    const deps = { router: { navigate: vi.fn(async () => {}) }, queryClient: new QueryClient() };
     const store = createStore<PairSlice & Pick<ScreensSlice, 'screens'>>()((set, get) => ({
       // @ts-expect-error: only pairLink of the screens slice is read here.
       screens: { pairLink: { code: 'ABC234', token: TOKEN, until: T0 + 60_000 } },
@@ -153,7 +152,7 @@ describe('sending the code to another server', () => {
       ...createPairSlice(set, get, deps),
     }));
     store.setState((s) => ({ pair: { ...s.pair, here: 'pair.example.com' } }));
-    return { store, navigate };
+    return { store };
   }
 
   beforeEach(() => {
@@ -213,19 +212,20 @@ describe('sending the code to another server', () => {
     expect(went).toEqual([`https://signage.example.com/screens?code=ABC234#token=${TOKEN}`]);
   });
 
-  it('goes to the Screens page here for this SignForge, keeping the token in the tab, and remembers this host', async () => {
+  it('loads the Screens page here, in a new document, for this SignForge, keeping the token in the tab, and remembers this host', async () => {
     const { local, session, went } = browser();
-    const { store, navigate } = page();
-    await store.getState().pairHere('ABC234');
-    expect(navigate).toHaveBeenCalledWith({ to: '/screens', search: { code: 'ABC234' } });
+    const { store } = page();
+    store.getState().pairHere('ABC234');
+    // A new document, not the router: /pair's wider connect-src stays on /pair.
+    expect(went).toEqual(['/screens?code=ABC234']);
     expect(local.get('sf-pair-server')).toBe('pair.example.com');
     expect(session.has('sf-pair-link')).toBe(true);
     expect(store.getState().screens.pairLink).not.toBeNull();
-    expect(went).toEqual([]);
     // This server's own address typed as another is this SignForge too.
+    store.setState((s) => ({ pair: { ...s.pair, pending: null } }));
     store.getState().typeServerAddress('pair.example.com');
     await store.getState().checkServerAddress('ABC234');
-    expect(navigate).toHaveBeenCalledTimes(2);
+    expect(went).toEqual(['/screens?code=ABC234', '/screens?code=ABC234']);
     expect(fetched).toEqual([]);
   });
 
