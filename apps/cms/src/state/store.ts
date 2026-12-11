@@ -23,6 +23,7 @@ import { createGroupsSlice, type GroupsSlice } from './groups';
 import { createIntegrationsSlice, type IntegrationsSlice } from './integrations';
 import { connectLabels, createLabelsSlice, type LabelsSlice } from './labels';
 import { createOrgsSlice, type OrgsSlice } from './orgs';
+import { connectPair, createPairSlice, type PairSlice } from './pair';
 import { createPlaylistEditorSlice, type PlaylistEditorSlice } from './playlist-editor';
 import { createProposalsSlice, type ProposalsSlice } from './proposals';
 import { createPublishingSlice, type PublishingSlice } from './publishing';
@@ -41,6 +42,7 @@ export type AppState = UiSlice &
   SignInSlice &
   OrgsSlice &
   ScreensSlice &
+  PairSlice &
   LabelsSlice &
   AssetsSlice &
   CommandMenuSlice &
@@ -82,6 +84,7 @@ export function createAppStore(deps: StoreDeps): AppStore {
     ...createSignInSlice(set, get, deps),
     ...createOrgsSlice(set, get, deps),
     ...createScreensSlice(set, get, deps),
+    ...createPairSlice(set, get, deps),
     ...createLabelsSlice(set, get, deps),
     ...createAssetsSlice(set, get, deps),
     ...createCommandMenuSlice(set, get, deps),
@@ -112,6 +115,8 @@ export function createAppStore(deps: StoreDeps): AppStore {
     connectLabels(store, deps);
     connectSaveAsGroup(store, deps);
     connectScreens(store);
+    // After connectScreens: the QR code's page asks where its code went with the token that reads.
+    connectPair(store);
     // An edit still to be saved would go with the tab: its save goes now, and the browser asks before the tab closes.
     window.addEventListener('beforeunload', (e) => {
       if (!savesWaiting()) return;

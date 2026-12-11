@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as ConnectRouteImport } from './routes/connect'
 import { Route as McpRouteImport } from './routes/mcp'
+import { Route as PairRouteImport } from './routes/pair'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as DotwellKnownSplatRouteImport } from './routes/[.]well-known/$'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
@@ -61,6 +62,11 @@ const ConnectRoute = ConnectRouteImport.update({
 const McpRoute = McpRouteImport.update({
   id: '/mcp',
   path: '/mcp',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PairRoute = PairRouteImport.update({
+  id: '/pair',
+  path: '/pair',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignInRoute = SignInRouteImport.update({
@@ -253,6 +259,7 @@ export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/connect': typeof ConnectRoute
   '/mcp': typeof McpRoute
+  '/pair': typeof PairRoute
   '/sign-in': typeof SignInRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
   '/account': typeof AppAccountRoute
@@ -292,6 +299,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/connect': typeof ConnectRoute
   '/mcp': typeof McpRoute
+  '/pair': typeof PairRoute
   '/sign-in': typeof SignInRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
   '/account': typeof AppAccountRoute
@@ -333,6 +341,7 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/connect': typeof ConnectRoute
   '/mcp': typeof McpRoute
+  '/pair': typeof PairRoute
   '/sign-in': typeof SignInRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
   '/_app/account': typeof AppAccountRoute
@@ -376,6 +385,7 @@ export interface FileRouteTypes {
     | '/'
     | '/connect'
     | '/mcp'
+    | '/pair'
     | '/sign-in'
     | '/.well-known/$'
     | '/account'
@@ -415,6 +425,7 @@ export interface FileRouteTypes {
   to:
     | '/connect'
     | '/mcp'
+    | '/pair'
     | '/sign-in'
     | '/.well-known/$'
     | '/account'
@@ -455,6 +466,7 @@ export interface FileRouteTypes {
     | '/_app'
     | '/connect'
     | '/mcp'
+    | '/pair'
     | '/sign-in'
     | '/.well-known/$'
     | '/_app/account'
@@ -497,6 +509,7 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   ConnectRoute: typeof ConnectRoute
   McpRoute: typeof McpRoute
+  PairRoute: typeof PairRoute
   SignInRoute: typeof SignInRoute
   DotwellKnownSplatRoute: typeof DotwellKnownSplatRoute
   AcceptInvitationInvitationIdRoute: typeof AcceptInvitationInvitationIdRoute
@@ -526,6 +539,13 @@ declare module '@tanstack/react-router' {
       path: '/mcp'
       fullPath: '/mcp'
       preLoaderRoute: typeof McpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pair': {
+      id: '/pair'
+      path: '/pair'
+      fullPath: '/pair'
+      preLoaderRoute: typeof PairRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sign-in': {
@@ -865,6 +885,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   ConnectRoute: ConnectRoute,
   McpRoute: McpRoute,
+  PairRoute: PairRoute,
   SignInRoute: SignInRoute,
   DotwellKnownSplatRoute: DotwellKnownSplatRoute,
   AcceptInvitationInvitationIdRoute: AcceptInvitationInvitationIdRoute,
