@@ -28,7 +28,7 @@ import { createProposalsSlice, type ProposalsSlice } from './proposals';
 import { createPublishingSlice, type PublishingSlice } from './publishing';
 import { connectSaveAsGroup, createSaveAsGroupSlice, type SaveAsGroupSlice } from './save-as-group';
 import { createScheduleSlice, type ScheduleSlice } from './schedule';
-import { createScreensSlice, type ScreensSlice } from './screens';
+import { connectScreens, createScreensSlice, type ScreensSlice } from './screens';
 import { createSettingsSlice, type SettingsSlice } from './settings';
 import { createSignInSlice, type SignInSlice } from './sign-in';
 import { createSpotEditorSlice, type SpotEditorSlice } from './spot-editor';
@@ -111,6 +111,7 @@ export function createAppStore(deps: StoreDeps): AppStore {
     connectCommandMenu(store, deps);
     connectLabels(store, deps);
     connectSaveAsGroup(store, deps);
+    connectScreens(store);
     // An edit still to be saved would go with the tab: its save goes now, and the browser asks before the tab closes.
     window.addEventListener('beforeunload', (e) => {
       if (!savesWaiting()) return;

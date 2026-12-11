@@ -9,26 +9,32 @@ import type { ScreenPlace } from '@signforge/compiler/weather';
 import type { ToolName } from '@signforge/tools/outputs';
 import { toast } from 'sonner';
 import { labelsOf, labelsReady } from '~/lib/labels';
+import { forgetPairLink, normaliseCode, readPairLink, type PairLink } from '~/lib/pair-link';
 import type { PlaceView } from '~/lib/live-data';
 import { orgOnScreen } from '~/lib/live';
 import type { DisplayHours, GroupView, ScreenView } from '~/lib/screen-types';
-import { callTool, toolMessage } from '~/lib/tools';
+import { callTool, Refusal, toolMessage } from '~/lib/tools';
 import { putGroup } from '~/queries/screens';
 import { labelRowsOf } from './labels';
-import type { SliceCreator } from './store';
+import type { AppStore, SliceCreator } from './store';
 import { createVersionedDrafts, realClock, type Drafts } from './versioned-draft';
 
 type Orientation = 'landscape' | 'portrait';
 
-/** What a new screen gets unless the pairing form chose otherwise: the org's defaults, else the browser's zone and always on. */
+/**
+ * What a new screen gets unless the pairing form chose otherwise: the code from the QR code's link (`?code=`), and the
+ * org's defaults, else the browser's zone and always on.
+ */
 interface NewScreenDefaults {
+  code: string;
   timezone: string;
   locale: string | null;
   hours: DisplayHours | null;
 }
 
 interface PairingDraft {
-  code: string;
+  /** Null until typed: the form shows the link's `?code=`. */
+  code: string | null;
   name: string;
   /** Null until chosen: the form shows the browser's own zone. */
   timezone: string | null;
@@ -82,6 +88,8 @@ type ScreenEdit = { kind: 'settings'; settings: SettingsDraft } | { kind: 'hours
 
 interface ScreensState {
   pairing: PairingDraft;
+  /** The QR code's link this tab was opened from, with its token (src/lib/pair-link.ts): null for none, or once spent. */
+  pairLink: PairLink | null;
   page: ScreenPageState;
   /** The editors' drafts, by `editorKey`: one record, the screen, so their saves take turns and move each other's version. */
   drafts: Drafts<ScreenEdit>;
@@ -159,7 +167,7 @@ export interface ScreensSlice {
 }
 
 const newPairing = (): PairingDraft => ({
-  code: '',
+  code: null,
   name: '',
   timezone: null,
   orientation: 'landscape',
@@ -192,6 +200,7 @@ const newPage = (): ScreenPageState => ({
 
 const initialScreens: ScreensState = {
   pairing: newPairing(),
+  pairLink: null,
   page: newPage(),
   drafts: {},
   selection: { orgId: null, ids: [] },
@@ -236,6 +245,12 @@ export function hoursDraftOf(s: ScreensState, screenId: string): DisplayHours | 
 const madeOf = ({ group }: { group: { id: string; version: number } }) => ({ record: group.id, version: group.version });
 
 const toggled = (ids: string[], id: string, member: boolean) => (member ? [...new Set([...ids, id])] : ids.filter((x) => x !== id));
+
+/** In the browser: the QR code's link this tab was opened from, kept through sign-in by the head script. */
+export function connectScreens(store: AppStore) {
+  const pairLink = readPairLink(Date.now());
+  if (pairLink) store.setState((s) => ({ screens: { ...s.screens, pairLink } }));
+}
 
 export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { router, queryClient }) => {
   const pairing = (change: (p: PairingDraft) => PairingDraft) => set((s) => ({ screens: { ...s.screens, pairing: change(s.screens.pairing) } }));
@@ -359,6 +374,16 @@ export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { route
       const key = get().screens.pairing.key ?? crypto.randomUUID();
       pairing((p) => ({ ...p, key, pending: true, error: null }));
       const d = get().screens.pairing;
+      const code = d.code ?? defaults.code;
+      // The link's token goes only with the link's own code, while that code can still be open.
+      const link = get().screens.pairLink;
+      const token = link && link.code === normaliseCode(code) && Date.now() < link.until ? link.token : undefined;
+      const spent = () => {
+        forgetPairLink();
+        screens((s) => ({ ...s, pairLink: null }));
+      };
+      // Past its window the link is no use to anyone: it goes now, not at the next page load.
+      if (link && !token && Date.now() >= link.until) spent();
       const hours = d.hours === undefined ? defaults.hours : d.hours;
       const rows = labelRowsOf(get().labels, 'pairing');
       // As the label editor saves: no row lost without a word (review of #597).
@@ -367,7 +392,7 @@ export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { route
       try {
         const screenId = (
           await callTool('claim_screen', {
-            code: d.code,
+            code,
             name: d.name.trim(),
             timezone: d.timezone ?? defaults.timezone,
             orientation: d.orientation,
@@ -375,15 +400,19 @@ export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { route
             ...(hours ? { displayHours: hours } : {}),
             ...(Object.keys(labels).length ? { labels } : {}),
             ...(d.place ? { place: d.place } : {}),
+            ...(token ? { token } : {}),
             idempotencyKey: key,
           })
         ).screen.id;
+        if (token) spent();
         for (const groupId of d.groupIds) await callTool('save_group', { groupId, screenIds: [screenId], membership: 'add' });
         await router.invalidate();
         await router.navigate({ to: '/screens/$screenId', params: { screenId } });
         screens((s) => ({ ...s, pairing: newPairing(), page: newPage() }));
         get().clearPairingLabels();
       } catch (err) {
+        // Not open: the code is gone, and its token with it. A limit or a lost connection is worth another try.
+        if (token && err instanceof Refusal && err.code === 'not_found') spent();
         pairing((p) => ({ ...p, pending: false, error: toolMessage(err) }));
       }
     },

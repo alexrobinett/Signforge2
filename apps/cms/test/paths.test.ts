@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { initials, orgHues, safeRedirect, signInBack, slugify } from '../src/lib/paths';
+import { backHere, initials, orgHues, safeRedirect, signInBack, slugify } from '../src/lib/paths';
+
+describe('backHere', () => {
+  it("is the page's path and query, never its fragment", () => {
+    // As the router's location has it: its `href` holds the fragment too.
+    const location = {
+      pathname: '/screens',
+      searchStr: '?code=234E56',
+      hash: 'token=Pq7_xR2-kL9mN4vB8cD1eF',
+      href: '/screens?code=234E56#token=Pq7_xR2-kL9mN4vB8cD1eF',
+    };
+    expect(backHere(location)).toBe('/screens?code=234E56');
+    expect(backHere({ pathname: '/spots', searchStr: '' })).toBe('/spots');
+  });
+});
 
 describe('signInBack', () => {
   const fn = 'https://cms.test/_serverFn/abc';

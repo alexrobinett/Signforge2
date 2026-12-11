@@ -67,3 +67,9 @@ export function orgHues(ids: string[]): Map<string, number> {
   const sorted = [...ids].sort();
   return new Map(sorted.map((id, i) => [id, (228 + (i * 360) / sorted.length) % 360]));
 }
+
+/**
+ * The page sign-in comes back to: its path and query, never its fragment, which the router's `href` includes and a QR
+ * code's link holds its pairing token in (src/lib/pair-link.ts).
+ */
+export const backHere = (location: { pathname: string; searchStr: string }) => location.pathname + location.searchStr;

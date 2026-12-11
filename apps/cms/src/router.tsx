@@ -3,6 +3,7 @@ import { createRouter } from '@tanstack/react-router';
 import { getGlobalStartContext } from '@tanstack/react-start';
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query';
 import { PageSkeleton } from './components/pending';
+import { parseSearch, stringifySearch } from './lib/pair-link';
 import { RouteError } from './components/route-error';
 import { retryUnlessRedirect } from './queries/retry';
 import { routeTree } from './routeTree.gen';
@@ -23,6 +24,9 @@ export function getRouter() {
     routeTree,
     context: { queryClient },
     scrollRestoration: true,
+    // A QR code's `?code=` is read as the address has it, never as JSON (src/lib/pair-link.ts).
+    parseSearch,
+    stringifySearch,
     defaultPreload: 'intent',
     // The page's script nonce (start.ts); in the browser the router reads it back from the page.
     ssr: { nonce: pageNonce() },

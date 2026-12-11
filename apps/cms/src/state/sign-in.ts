@@ -1,5 +1,6 @@
 /** Signing in: the email step, the code step, and GitHub. */
 import { authClient, authErrorMessage } from '~/lib/auth-client';
+import { forgetPairLink } from '~/lib/pair-link';
 import { initialOrgs } from './orgs';
 import type { SliceCreator } from './store';
 
@@ -28,6 +29,8 @@ export interface SignInSlice {
   changeEmail: () => void;
   /** Hands the browser to GitHub, which returns to `next`. */
   signInWithGitHub: (next: string) => Promise<void>;
+  /** Signs out, forgets a QR code's pairing token the tab still holds, and goes to sign-in. */
+  signOut: () => Promise<void>;
 }
 
 const initialSignIn: SignInState = { step: 'email', email: '', code: '', pending: null, error: null, notice: null };
@@ -70,6 +73,15 @@ export const createSignInSlice: SliceCreator<SignInSlice> = (set, get, { router 
       set((s) => ({ signIn: { ...s.signIn, pending: 'github', error: null } }));
       const { error } = await authClient.signIn.social({ provider: 'github', callbackURL: next, errorCallbackURL: '/sign-in' });
       if (error) failed(authErrorMessage(error, 'GitHub sign-in is not available right now.'));
+    },
+
+    async signOut() {
+      await authClient.signOut();
+      // The token was for the member who opened the link: the next one to sign in on this tab never sends it.
+      forgetPairLink();
+      set((s) => ({ screens: { ...s.screens, pairLink: null } }));
+      await router.invalidate();
+      await router.navigate({ to: '/sign-in', replace: true });
     },
   };
 };

@@ -123,7 +123,7 @@ describe('rows that cannot be saved as they are (review of #597)', () => {
     s.getState().typeLabel('pairing', 0, { key: 'store', value: '' });
     s.getState().enterPairingCode('ABC123');
     s.getState().nameNewScreen('Till 3');
-    await s.getState().pairScreen({ timezone: 'UTC', locale: null, hours: null });
+    await s.getState().pairScreen({ code: '', timezone: 'UTC', locale: null, hours: null });
     expect(calls).toEqual([]);
     expect(s.getState().screens.pairing).toMatchObject({ pending: false, error: 'Fix the labels marked above first.' });
   });
@@ -137,7 +137,7 @@ describe("the pairing form's labels", () => {
     s.getState().enterPairingCode('ABC123');
     s.getState().nameNewScreen('Till 2');
     replies.push({ status: 200, body: { screen: { id: 'scr_2' } } });
-    await s.getState().pairScreen({ timezone: 'UTC', locale: null, hours: null });
+    await s.getState().pairScreen({ code: '', timezone: 'UTC', locale: null, hours: null });
     expect(calls[0]).toMatchObject({ name: 'claim_screen', input: { labels: { region: 'north', store: '0142', type: 'kiosk' } } });
     expect(labelRowsOf(s.getState().labels, 'pairing')).toEqual([]);
   });

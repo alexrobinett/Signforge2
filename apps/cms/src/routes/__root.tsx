@@ -5,6 +5,7 @@ import { getGlobalStartContext } from '@tanstack/react-start';
 import type { ReactNode } from 'react';
 import { useHydrated } from '~/lib/hydrated';
 import { pageHeaders } from '~/lib/page-policy';
+import { pairLinkScript } from '~/lib/pair-link';
 import { themeScript } from '~/lib/theme';
 import styles from '~/styles.css?url';
 
@@ -42,6 +43,9 @@ function RootDocument({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        {/* First of all: a QR code's pairing token leaves the address before the router can copy it anywhere (src/lib/pair-link.ts). */}
+        {/* biome-ignore lint/security/noDangerouslySetInnerHtml: pairLinkScript is a constant, not user input. */}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: pairLinkScript }} />
         {/* Before first paint, so the page never flashes the wrong theme. */}
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: themeScript is a constant in this file, not user input. */}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeScript }} />

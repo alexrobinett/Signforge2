@@ -11,11 +11,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/com
 import { getInvitation } from '~/server/settings.functions';
 import { getShell } from '~/server/shell.functions';
 import { useAppStore } from '~/state/provider';
+import { backHere } from '~/lib/paths';
 
 export const Route = createFileRoute('/accept-invitation/$invitationId')({
   loader: async ({ params, location }) => {
     const shell = await getShell();
-    if (!shell) throw redirect({ to: '/sign-in', search: { redirect: location.href } });
+    if (!shell) throw redirect({ to: '/sign-in', search: { redirect: backHere(location) } });
     const invitation = await getInvitation({ data: params.invitationId });
     return { invitation, open: invitation?.status === 'pending' && Date.parse(invitation.expiresAt) > Date.now(), email: shell.user.email };
   },
