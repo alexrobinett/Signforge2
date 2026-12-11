@@ -5,7 +5,7 @@ import { CreateOrgForm } from '~/components/create-org-form';
 import { OrgAvatar } from '~/components/org-switcher';
 import { PageHeader } from '~/components/page';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '~/components/ui/card';
-import { orgHues } from '~/lib/paths';
+import { backHere, orgHues } from '~/lib/paths';
 import { getShell, type Shell } from '~/server/shell.functions';
 import { useAppStore } from '~/state/provider';
 
@@ -16,7 +16,7 @@ import { useAppStore } from '~/state/provider';
 export const Route = createFileRoute('/_app')({
   loader: async ({ location }) => {
     const shell = await getShell();
-    if (!shell) throw redirect({ to: '/sign-in', search: location.href === '/' ? {} : { redirect: location.href } });
+    if (!shell) throw redirect({ to: '/sign-in', search: backHere(location) === '/' ? {} : { redirect: backHere(location) } });
     return shell;
   },
   staleTime: 30_000,

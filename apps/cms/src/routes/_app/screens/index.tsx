@@ -75,6 +75,7 @@ import {
   type LabelTerm,
 } from '~/lib/label-filter';
 import { acrossWords, labelsAcross, lonelyValue, MAX_BULK_SCREENS, type LabelKey } from '~/lib/labels';
+import { normaliseCode } from '~/lib/pair-link';
 import { ago, describeScreen, isRetired, summarise } from '~/lib/screen-status';
 import { isStateKind, listedGroups, STATE_KINDS, type GroupView, type ScreenView, type StateKind } from '~/lib/screen-types';
 import { useCanManage, useCanPublish, useNow, useOrgId } from '~/lib/live';
@@ -106,9 +107,13 @@ interface Search {
   by?: string;
   /** The Pair a screen dialog is open: ⌘K's Pair a screen comes here (#358). */
   pair?: true;
+  /** The code from a screen's QR code: the dialog opens with it typed (src/lib/pair-link.ts). */
+  code?: string;
 }
 
 const isStatusFilter = (v: unknown): v is StatusFilter => v === 'retired' || isStateKind(v);
+/** The router reads `?code=123456` as a number. */
+const linkCode = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? normaliseCode(String(v)) : '');
 
 export const Route = createFileRoute('/_app/screens/')({
   validateSearch: (s: Record<string, unknown>): Search => ({
@@ -120,6 +125,7 @@ export const Route = createFileRoute('/_app/screens/')({
     ...(termsOf(s.l).length ? { l: termsParam(termsOf(s.l)) } : {}),
     ...(typeof s.by === 'string' && s.by ? { by: s.by } : {}),
     ...(s.pair === true ? { pair: true as const } : {}),
+    ...(linkCode(s.code) ? { code: linkCode(s.code) } : {}),
   }),
   // The org's settings give the pairing form its defaults for new screens. The list is read again
   // on every load, as after a change (`router.invalidate()` in the store's actions), never from the cache.
@@ -331,10 +337,13 @@ function Summary({ screens }: { screens: ScreenView[] }) {
 
 /** Pair a screen: open while the URL says `pair`, so ⌘K can open it from any page (#358). */
 function PairDialog({ groups }: { groups: GroupView[] }) {
-  const { pair } = Route.useSearch();
+  const { pair, code } = Route.useSearch();
   const navigate = Route.useNavigate();
   return (
-    <Dialog open={pair === true} onOpenChange={(open) => void navigate({ search: (s) => ({ ...s, pair: open ? true : undefined }), replace: true })}>
+    <Dialog
+      open={pair === true || code !== undefined}
+      onOpenChange={(open) => void navigate({ search: (s) => ({ ...s, pair: open ? true : undefined, code: undefined }), replace: true })}
+    >
       <DialogTrigger asChild>
         <Button size="lg">
           <PlusIcon aria-hidden /> Pair a screen

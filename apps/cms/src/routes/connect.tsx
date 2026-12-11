@@ -19,6 +19,7 @@ import { Select } from '~/components/ui/select';
 import { CONNECT_SCOPES, type ConnectRequest, type ConnectScope, notFramed, SCOPE_WORDS, startsOn } from '~/lib/connect';
 import { getConnectRequest, getSignedQuery } from '~/server/connect.functions';
 import { useAppStore } from '~/state/provider';
+import { backHere } from '~/lib/paths';
 
 /** What a page that can't use its request shows, when there is no request at all. */
 const NO_REQUEST = 'This page opens when an app asks to connect to SignForge.';
@@ -35,7 +36,7 @@ export const Route = createFileRoute('/connect')({
     if (deps.signed) throw redirect({ to: '/connect', search: { q: await getSignedQuery() }, replace: true });
     if (!deps.q) return { oauthQuery: '', read: { ok: false as const, signedOut: false, message: NO_REQUEST } };
     const read = await getConnectRequest({ data: deps.q });
-    if (!read.ok && read.signedOut) throw redirect({ to: '/sign-in', search: { redirect: location.href } });
+    if (!read.ok && read.signedOut) throw redirect({ to: '/sign-in', search: { redirect: backHere(location) } });
     return { oauthQuery: deps.q, read };
   },
   headers: notFramed,

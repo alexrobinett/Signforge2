@@ -3,15 +3,8 @@
  * any box fills them all. Case, spaces and dashes do not matter; the server reads it the same way.
  */
 import { useRef } from 'react';
+import { normaliseCode, PAIRING_CODE_LENGTH } from '~/lib/pair-link';
 import { cn } from '~/lib/utils';
-
-export const PAIRING_CODE_LENGTH = 6;
-
-export const normaliseCode = (raw: string) =>
-  raw
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '')
-    .slice(0, PAIRING_CODE_LENGTH);
 
 export function PairingCodeInput({
   value,
