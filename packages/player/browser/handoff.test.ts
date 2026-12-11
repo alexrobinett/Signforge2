@@ -197,3 +197,20 @@ it('a screen opened with content= sends no handoff key, and never asks the super
   expect(p.server.pairings.find((x) => x.code === code)!.handoffKey).toBeUndefined();
   expect(p.server.requestsTo(/^\/supervisor\/server$/)).toEqual([]);
 });
+
+it('names the server it is paired with on its status screen, and never over content', async () => {
+  const p = await h.openPlayer((server) => (server.supervisorServes = true), {});
+  const statusText = () =>
+    p.page.evaluate(() => ({
+      text: document.getElementById('status')!.textContent,
+      shown: getComputedStyle(document.getElementById('status')!).display !== 'none',
+    }));
+  await expect
+    .poll(async () => (await statusText()).text, { timeout: 10_000 })
+    .toBe(`SignForge\nPaired with ${new URL(p.server.deviceApi).host}\nWaiting for content…`);
+  const content = h.content([{ id: 'a', durationMs: 800 }]);
+  p.server.publish(content);
+  p.server.push({ type: 'manifest', id: content.manifest.id });
+  await p.until((s) => s.played > 0, 15_000);
+  expect((await statusText()).shown).toBe(false);
+});

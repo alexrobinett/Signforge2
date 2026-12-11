@@ -1059,6 +1059,9 @@ function syncSoon(): void {
   if (performance.now() - syncTiming.at >= syncGapMs(timing())) poll.wake();
 }
 
+/** Whether the status screen has named the server since the credential was held. */
+let namedServer = false;
+
 async function syncLoop(): Promise<never> {
   return loopRestartingOnError('sync', async () => {
     syncTiming.at = performance.now();
@@ -1076,6 +1079,9 @@ async function syncLoop(): Promise<never> {
           if (!playback.manifest) status('SignForge\nThis screen is paired with another API than its address names.');
         }
         if (credential.held) {
+          // Once, as the credential is first held: the boot's status screen could not yet say which server it is.
+          if (!namedServer && !playback.manifest) status(waiting());
+          namedServer = true;
           await apiSync();
           syncTiming.ok = true;
         }
