@@ -136,11 +136,14 @@ Each one leaves the screens working.
    - A `releaseKey` from a paired poll goes to `POST /credential` only with an https API. The supervisor refuses a key with an http API, as the contract does, so the player drops it there (the dev stack serves over http with its own key).
 
    Verified by the player's unit tests and its Playwright tests against a stub supervisor and two stub APIs. The CMS's test screen keeps its `content=` and its `connect-src 'self'` (#645). Touches rendering only on the code card, so no Pi measurement unless the owner wants one.
-6. **Updater: keys.** A pinned key beside the image's. State per key. Dropping the key, and its players, when the credential goes. Verified by `device/pi/test_updater.py` on fixed clocks:
-   - a release under the pinned key installs;
-   - one under neither key is refused;
-   - unpairing switches back to the image key's build;
-   - each key's floor is its own.
+6. **Updater: keys.** **Done** (#762, this step's PR):
+   - **The pinned key** is the credential file's third line, as step 4 stores it. `POST /credential` now also refuses a key that is not an Ed25519 point of large order (`updater.release_key`): one off the curve verifies nothing, and one of small order, the identity among them, verifies forgeries.
+   - **Verification** tries the image key, then the pinned key. A release under the pinned key installs as `players/pinned-<version>`; one under neither is refused before anything is written.
+   - **State per key**: `state.json`'s `keys`, by key, each `{ passed, bad }`. A key's floor is the highest of the build served if it signed it, its `passed`, and for the image key `player-release.floor`. A state file from before keeps its top-level `passed` and `bad` as the image key's. A release numbered as the build served under the other key is refused, since the gate tells builds apart by their beat's number.
+   - **Dropping the key**: on every poll, and at once when `POST`/`DELETE /credential` wakes the update thread, the updater compares the credential's key with the one it holds. On a change it switches to the newest image-key build, ends a pinned release's gate, deletes the pinned builds, and saves last, so a crash part way does it again at start. `keep` always leaves the newest image-key build for this. A forgotten key keeps its floor and `bad` (the last 8 keys), so pinning it again cannot bring back an older release. A key that changes during a download installs nothing.
+   - **Not in this step: "only my key"** (owner's decision 4, a server setting that stops SignForge's releases). It needs a contract field first (on `paired` and `SupervisorCredential`), the API setting, and the player passing it on, so it is a step after 5 and 6; in the updater it is a refusal of the image key's slot in `Updater.verified`, while the image key's builds stay the way back when the screen is unpaired.
+
+   Verified by `device/pi/test_updater.py` on fixed clocks: a release under the pinned key installs; one under neither key is refused; a tampered one under the pinned key is refused; unpairing, or pairing elsewhere, switches back to the image key's build and deletes the pinned key's; each key's floor is its own; plus a drop that stopped part way, a gate open at unpairing, and a key that changes during a download. `device/pi/test_supervisor.py`: a key that is not a valid Ed25519 point is refused at storage, and storing or deleting a credential wakes the update thread. The signage OS runs the same `updater.py` and `supervisor.py` (`device/bootc/Containerfile`), so the same tests cover it. On hardware (step 11): a Pi paired with a server with its own key takes its release, then is revoked and goes back to the image key's build.
 7. **Images.**
    - `KIOSK_URL` loses `content=`, and the CI variable becomes the default pairing server.
    - `build-iso.sh` takes `SIGNFORGE_SERVER`.
