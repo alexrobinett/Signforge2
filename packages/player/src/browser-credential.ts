@@ -8,6 +8,7 @@
  * is that one, as a Pi's is (src/credential.ts). The tab runs on the CMS's origin, where anyone can
  * open `/test-screen/?kind=browser&content=<another API>`; the stored credential must not follow.
  */
+import type { SupervisorCredential } from '@signforge/contract';
 import type { CredentialState, ScreenCredential } from './credential';
 
 const DB = 'sf-device';
@@ -54,7 +55,8 @@ export class BrowserCredential implements ScreenCredential {
     return this.value ? { authorization: `Bearer ${this.value}` } : {};
   }
 
-  async adopt(credential: string): Promise<void> {
+  /** A browser test screen pairs only with the API its address names, and keeps no release key: it runs no supervisor. */
+  async adopt({ credential }: SupervisorCredential): Promise<void> {
     this.value = credential;
     try {
       await request((await store('readwrite')).put({ credential, api: this.api }, KEY));

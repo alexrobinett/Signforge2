@@ -15,6 +15,8 @@
  * reloads. A browser test screen keeps its own in the browser instead (src/browser-credential.ts).
  */
 
+import type { SupervisorCredential } from '@signforge/contract';
+
 /** A request to the supervisor that needs its token (the player's `supervisorFetch`). */
 export type SupervisorSend = (path: string, init: RequestInit) => Promise<Response>;
 
@@ -30,8 +32,8 @@ export interface ScreenCredential {
   check(): Promise<CredentialState>;
   /** Headers for a device request. Empty while there is no credential. */
   headers(): Promise<Record<string, string>>;
-  /** A credential from pairing: used from now on, and kept. */
-  adopt(credential: string): Promise<void>;
+  /** A credential from pairing with this API: used from now on, and kept, with a release key to pin if pairing kept one. */
+  adopt(paired: SupervisorCredential): Promise<void>;
   /** The server refused the credential: drop it and delete what is kept. */
   revoke(): Promise<void>;
   readonly held: boolean;
@@ -41,8 +43,9 @@ export class DeviceCredential implements ScreenCredential {
   private value = '';
   /** Credentials the server refused: if the supervisor still has one, it is not used again. */
   private readonly refused = new Set<string>();
-  /** A paired credential the supervisor has not taken yet. */
+  /** A paired credential the supervisor has not taken yet, with the release key it came with. */
   private unsaved = false;
+  private releaseKey: string | undefined;
   /** When the last save was tried (`Date.now()`), so a missing supervisor is not asked on every request. */
   private triedSaveAt = 0;
 
@@ -82,10 +85,20 @@ export class DeviceCredential implements ScreenCredential {
   }
 
   /** A credential from pairing with this API: used from now on, and handed to the supervisor to keep with it (retried a minute later until it takes it). */
-  async adopt(credential: string): Promise<void> {
+  async adopt({ credential, api, releaseKey }: SupervisorCredential): Promise<void> {
+    if (api !== this.api) throw new Error('a credential for another API is handed over, never adopted here');
     this.value = credential;
+    this.releaseKey = releaseKey;
     this.unsaved = true;
     await this.save();
+  }
+
+  /**
+   * A credential from pairing that a handoff bound to another API: never used here, where it would go to the server this
+   * player was opened on, only handed to the supervisor, whose `/server` then names that API. True once it took it.
+   */
+  async handOver(paired: SupervisorCredential): Promise<boolean> {
+    return this.store(paired);
   }
 
   /** The server refused the credential: drop it, never use it again, and delete it from the supervisor. */
@@ -106,15 +119,16 @@ export class DeviceCredential implements ScreenCredential {
 
   private async save(): Promise<void> {
     this.triedSaveAt = Date.now();
+    if (await this.store({ credential: this.value, api: this.api, ...(this.releaseKey ? { releaseKey: this.releaseKey } : {}) })) this.unsaved = false;
+  }
+
+  private async store(paired: SupervisorCredential): Promise<boolean> {
     try {
-      const res = await this.send('/credential', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ credential: this.value, api: this.api }),
-      });
-      if (res.ok) this.unsaved = false;
+      const res = await this.send('/credential', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(paired) });
+      return res.ok;
     } catch {
       // Tried again at the next check.
+      return false;
     }
   }
 }
