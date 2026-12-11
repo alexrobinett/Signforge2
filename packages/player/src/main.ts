@@ -57,7 +57,7 @@ import { displayOn, manifestSnapshotFiles, spotSnapshotFiles } from '@signforge/
 import { openSpareFrame } from '@signforge/player-core/frame-host';
 import { clock, now, synced } from './clock';
 import { BrowserCredential } from './browser-credential';
-import { DeviceCredential, type ScreenCredential } from './credential';
+import { DeviceCredential, type HandOver, type ScreenCredential } from './credential';
 import { identify } from './identify';
 import { pair } from './pairing';
 import {
@@ -82,7 +82,7 @@ import { bundleHangs } from './bundles';
 import { Slot, stopKeepingFrames, warmBundles } from './slot';
 import { NudgeSocket, UnauthorisedSync } from './socket';
 import { contentRetryMs, syncGapMs, syncWaitMs, type SyncTiming } from './sync-interval';
-import { contentBase } from './server';
+import { contentBase, serverNamed } from './server';
 import { SOURCE } from './source';
 import { parseTransitionOverride } from './transition-override';
 import {
@@ -169,11 +169,14 @@ async function supervisorFetch(path: string, init: RequestInit, retry = true): P
  * supervisor which server it plays (src/server.ts); only such a screen sends a handoff key when it pairs, so only a
  * server its supervisor named can hand it to another.
  */
-const { base: CONTENT, fromSupervisor: FROM_SUPERVISOR } = await contentBase({
+const SERVED = await contentBase({
   content: query.get('content'),
   supervisor: SUPERVISOR,
   ask: KIND === 'device' && SOURCE === 'device',
 });
+const { base: CONTENT, fromSupervisor: FROM_SUPERVISOR } = SERVED;
+// No answer from the supervisor (one restarting as the kiosk loads): the static content plays only until it names a server.
+if (SERVED.unanswered) void serverNamed(SUPERVISOR).then((api) => api && location.reload());
 const BASE = new URL(CONTENT, location.href).href.replace(/\/$/, '');
 /** The server's host, for the status screens: which server this screen is paired with is visible from the room. */
 const HOST = new URL(BASE).host;
@@ -674,34 +677,43 @@ function revoked(): Promise<void> {
 /** Show a code until it is claimed, or until a credential turns up another way (installed by hand, the supervisor back). */
 async function pairScreen(): Promise<void> {
   if (!credential) return;
-  state.auth = 'pairing';
-  status('');
-  const got = await pair({
-    base: BASE,
-    kind: KIND,
-    handoff: FROM_SUPERVISOR,
-    moveMs: query.get('pairmove') ? Number(query.get('pairmove')) * 1000 : undefined,
-    // A credential for another API turning up stops it too: pairing here would replace it.
-    stop: async () => ['held', 'elsewhere'].includes(await credential.check()),
-    onCode: (code) => (state.pairing = code),
-  });
-  if (got && got.api !== BASE && deviceCredential) {
-    // Handed off: the credential is for the server that claimed the code. It never goes to this one: the supervisor
-    // keeps it, and the player starts again on the server its `/server` now names.
-    const host = new URL(got.api).host;
-    console.info(`[sf] paired with ${host}`);
-    state.auth = 'paired elsewhere';
-    status(`SignForge\nPaired with ${host}\nStarting…`);
-    while (!(await deviceCredential.handOver(got))) await sleep(5000);
-    location.reload();
-    await new Promise(() => {}); // the page is going
+  for (;;) {
+    state.auth = 'pairing';
+    status('');
+    const got = await pair({
+      base: BASE,
+      kind: KIND,
+      handoff: FROM_SUPERVISOR,
+      moveMs: query.get('pairmove') ? Number(query.get('pairmove')) * 1000 : undefined,
+      // A credential for another API turning up stops it too: pairing here would replace it.
+      stop: async () => ['held', 'elsewhere'].includes(await credential.check()),
+      onCode: (code) => (state.pairing = code),
+    });
+    if (got && got.api !== BASE && deviceCredential) {
+      // Handed off: the credential is for the server that claimed the code. It never goes to this one: the supervisor
+      // keeps it, and the player starts again on the server its `/server` now names.
+      const host = new URL(got.api).host;
+      console.info(`[sf] paired with ${host}`);
+      state.auth = 'paired elsewhere';
+      if (!playback.manifest) status(`SignForge\nPaired with ${host}\nStarting…`);
+      let handed: HandOver;
+      while ((handed = await deviceCredential.handOver(got)) === 'retry') await sleep(5000);
+      if (handed === 'taken') {
+        location.reload();
+        await new Promise(() => {}); // the page is going
+      }
+      // The supervisor will never keep it: pair again, with a new code where this one started.
+      console.warn(`[sf] the supervisor refused the credential from ${host}: pairing again`);
+      continue;
+    }
+    if (got) {
+      console.info(`[sf] paired with ${HOST}`);
+      await credential.adopt(got);
+    }
+    state.auth = '';
+    if (!playback.manifest) status(waiting());
+    return;
   }
-  if (got) {
-    console.info(`[sf] paired with ${HOST}`);
-    await credential.adopt(got);
-  }
-  state.auth = '';
-  if (!playback.manifest) status(waiting());
 }
 
 /** The status screen while there is nothing to play: from the API, with the host of the server the screen plays. */

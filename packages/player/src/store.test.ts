@@ -476,10 +476,19 @@ describe('DeviceCredential', () => {
     const c = new DeviceCredential(API, 'http://127.0.0.1:8091', send, noSupervisor);
     const elsewhere = { credential: 'sfd_scr_3.claimed', api: 'https://claim.example/v1/device' };
     await expect(c.adopt(elsewhere)).rejects.toThrow();
-    expect(await c.handOver(elsewhere)).toBe(true);
+    expect(await c.handOver(elsewhere)).toBe('taken');
     expect(JSON.parse(String(send.mock.calls[0]![1].body))).toEqual(elsewhere);
     expect(await c.headers()).toEqual({});
     expect(c.held).toBe(false);
+  });
+
+  it("takes a supervisor's 4xx for a handed-over credential as final, and retries only when it fails or does not answer", async () => {
+    const elsewhere = { credential: 'sfd_scr_3.claimed', api: 'https://claim.example/v1/device' };
+    const answering = (res: () => Promise<Response>) => new DeviceCredential(API, 'http://127.0.0.1:8091', vi.fn(res), noSupervisor);
+    expect(await answering(async () => Response.json({ error: 'bad credential' }, { status: 400 })).handOver(elsewhere)).toBe('refused');
+    expect(await answering(async () => Response.json({ error: 'forbidden' }, { status: 403 })).handOver(elsewhere)).toBe('refused');
+    expect(await answering(async () => Response.json({ error: 'disk full' }, { status: 500 })).handOver(elsewhere)).toBe('retry');
+    expect(await answering(() => Promise.reject(new TypeError('Failed to fetch'))).handOver(elsewhere)).toBe('retry');
   });
 
   it('does not use a credential bound to another API base, or to none', async () => {

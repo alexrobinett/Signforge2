@@ -33,7 +33,8 @@
   #pair .card:has(.qr) { display: flex; align-items: center; gap: 5vmin; }
   @container (orientation: portrait) { #pair .card:has(.qr) { flex-direction: column; } }
   #pair .qr svg { display: block; width: 30vmin; height: 30vmin; }
-  #pair .server { margin-top: 2.5vmin; color: #6e7681; font-size: 2.2vmin; }
+  /* No wider than the lines above it (width 0, min-width 100%): a long host wraps inside the card, never off screen. */
+  #pair .server { width: 0; min-width: 100%; margin-top: 2.5vmin; color: #6e7681; font-size: 2.2vmin; white-space: normal; overflow-wrap: anywhere; }
   /* Identify (src/identify.ts): the screen's name in a bright frame, for a few seconds on request. */
   #identify { position: fixed; inset: 0; z-index: 60; display: none; place-items: center; box-sizing: border-box; border: 2vmin solid #ffd60a; pointer-events: none; }
   #identify .card { padding: 4vmin 6vmin; background: rgba(0,0,0,.85); border-radius: 2vmin; text-align: center; max-width: 80%; }

@@ -41,6 +41,9 @@ export interface ScreenCredential {
   readonly held: boolean;
 }
 
+/** What came of handing a credential bound to another API to the supervisor (`DeviceCredential.handOver`). */
+export type HandOver = 'taken' | 'refused' | 'retry';
+
 export class DeviceCredential implements ScreenCredential {
   private value = '';
   /** Credentials the server refused: if the supervisor still has one, it is not used again. */
@@ -97,10 +100,12 @@ export class DeviceCredential implements ScreenCredential {
 
   /**
    * A credential from pairing that a handoff bound to another API: never used here, where it would go to the server this
-   * player was opened on, only handed to the supervisor, whose `/server` then names that API. True once it took it.
+   * player was opened on, only handed to the supervisor, whose `/server` then names that API. `taken` once it took it;
+   * `refused` if it never will (a 4xx: it would refuse the same credential again); `retry` if it did not answer or failed.
    */
-  async handOver(paired: SupervisorCredential): Promise<boolean> {
-    return this.store(paired);
+  async handOver(paired: SupervisorCredential): Promise<HandOver> {
+    const res = await this.post(paired);
+    return !res ? 'retry' : res.ok ? 'taken' : res.status >= 400 && res.status < 500 ? 'refused' : 'retry';
   }
 
   /** The server refused the credential: drop it, never use it again, and delete it from the supervisor. */
@@ -121,16 +126,17 @@ export class DeviceCredential implements ScreenCredential {
 
   private async save(): Promise<void> {
     this.triedSaveAt = Date.now();
-    if (await this.store({ credential: this.value, api: this.api, ...(this.releaseKey ? { releaseKey: this.releaseKey } : {}) })) this.unsaved = false;
+    const res = await this.post({ credential: this.value, api: this.api, ...(this.releaseKey ? { releaseKey: this.releaseKey } : {}) });
+    if (res?.ok) this.unsaved = false;
   }
 
-  private async store(paired: SupervisorCredential): Promise<boolean> {
+  /** `POST /credential`: the supervisor's answer, or undefined if there was none. */
+  private async post(paired: SupervisorCredential): Promise<Response | undefined> {
     try {
-      const res = await this.send('/credential', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(paired) });
-      return res.ok;
+      return await this.send('/credential', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(paired) });
     } catch {
-      // Tried again at the next check.
-      return false;
+      // No supervisor, or not up yet.
+      return undefined;
     }
   }
 }

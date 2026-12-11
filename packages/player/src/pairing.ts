@@ -34,6 +34,8 @@ const FADE_MS = 600;
  * flashed may have no network time yet, and must neither drop a handoff at once nor follow it for ever.
  */
 const CODE_TTL_MS = 15 * 60_000;
+/** The longest a rate limit is waited out, whatever its `Retry-After` says. */
+const MAX_RATE_WAIT_MS = 5 * 60_000;
 
 /** What pairing gives the screen: its credential, the device API it is bound to, and a release key to pin, if any. */
 export type Paired = SupervisorCredential;
@@ -63,8 +65,10 @@ export interface PairingOptions {
 export interface PairingDeps {
   fetch: typeof fetch;
   sleep: (ms: number) => Promise<void>;
-  /** The time, ms since the epoch: when a handed-off code expires. */
+  /** The time, ms since the epoch: read once, at a handoff, against the code's `expiresAt`. */
   now: () => number;
+  /** A clock the system time cannot move (`performance.now()`): what a handoff's time left is counted down on. */
+  monotonic: () => number;
   /** Where the card is drawn: the page's own `#pair`, unless a test gives another. */
   view?: PairingView;
 }
@@ -79,6 +83,7 @@ const defaults: PairingDeps = {
   fetch: (...a) => fetch(...a),
   sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)),
   now: () => Date.now(),
+  monotonic: () => performance.now(),
 };
 
 const encoder = new TextEncoder();
@@ -114,10 +119,10 @@ function keptKey(api: string, releaseKey: string | undefined, trusted: boolean):
   return releaseKey && trusted && api.startsWith('https://') ? { releaseKey } : {};
 }
 
-/** When a code expires on this screen's clock: its `expiresAt`, unless that is in the past or too far ahead to be right. */
-function deadline(start: PairStartResponse, now: number): number {
+/** How long a code has left by this screen's clock: to its `expiresAt`, unless that is in the past or too far ahead to be right. */
+function timeLeft(start: PairStartResponse, now: number): number {
   const left = Date.parse(start.expiresAt) - now;
-  return now + (left > 0 && left <= 4 * CODE_TTL_MS ? left : CODE_TTL_MS);
+  return left > 0 && left <= 4 * CODE_TTL_MS ? left : CODE_TTL_MS;
 }
 
 /**
@@ -125,7 +130,16 @@ function deadline(start: PairStartResponse, now: number): number {
  * rate limits are waited out; an expired code is replaced with a new one.
  */
 export async function pair(opts: PairingOptions, deps: Partial<PairingDeps> = {}): Promise<Paired | undefined> {
-  const { fetch: fetchImpl, sleep, now, view = new CodeView(opts.moveMs ?? 60_000) } = { ...defaults, ...deps };
+  const { fetch: fetchImpl, sleep, now, monotonic, view = new CodeView(opts.moveMs ?? 60_000) } = { ...defaults, ...deps };
+
+  /** Wait `ms` a poll at a time: true as soon as `stop` says to stop. */
+  async function waitOrStop(ms: number): Promise<boolean> {
+    for (let left = ms; left > 0; left -= POLL_MS) {
+      await sleep(Math.min(left, POLL_MS));
+      if (await opts.stop()) return true;
+    }
+    return false;
+  }
 
   async function post<T>(url: string, body: unknown, parse: (r: unknown) => Parsed<T>): Promise<T> {
     const res = await fetchImpl(url, {
@@ -147,7 +161,7 @@ export async function pair(opts: PairingOptions, deps: Partial<PairingDeps> = {}
   try {
     let start: PairStartResponse | undefined;
     let key: HandoffKey | undefined;
-    /** Where the code was handed off to, with the poll signed for it there, and until when to poll it. */
+    /** Where the code was handed off to, with the poll signed for it there, and until when to poll it (`monotonic`). */
     let handed: { api: string; withToken: boolean; poll: PairPollRequest; until: number } | undefined;
     for (;;) {
       if (await opts.stop()) return undefined;
@@ -161,7 +175,7 @@ export async function pair(opts: PairingOptions, deps: Partial<PairingDeps> = {}
           opts.onCode(start.code);
         }
         if (handed) {
-          if (now() >= handed.until) {
+          if (monotonic() >= handed.until) {
             start = undefined;
             continue;
           }
@@ -178,7 +192,7 @@ export async function pair(opts: PairingOptions, deps: Partial<PairingDeps> = {}
           // Followed only by a screen that sent a handoff key, which it needs to collect there.
           if (r.status === 'handed-off' && key) {
             const poll: PairPollRequest = { code: start.code, handoffKey: key.publicKey, signature: await key.sign(r.api, start.code) };
-            handed = { api: r.api, withToken: r.withToken, poll, until: deadline(start, now()) };
+            handed = { api: r.api, withToken: r.withToken, poll, until: monotonic() + timeLeft(start, now()) };
             console.info(`[sf] pairing: handed off to ${new URL(r.api).host}`);
             view.show({ code: start.code, ...(start.pairUrl ? { pairUrl: start.pairUrl } : {}), host: new URL(r.api).host });
             continue;
@@ -186,7 +200,11 @@ export async function pair(opts: PairingOptions, deps: Partial<PairingDeps> = {}
         }
       } catch (err) {
         console.warn('[sf] pairing:', err instanceof Error ? err.message : String(err));
-        if (err instanceof RateLimited) await sleep(err.waitMs);
+        if (err instanceof RateLimited) {
+          // Never past a handed-off code's time, nor for longer than a few minutes, and never deaf to `stop`.
+          const wait = Math.min(err.waitMs, MAX_RATE_WAIT_MS, handed ? handed.until - monotonic() : Infinity);
+          if (await waitOrStop(wait)) return undefined;
+        }
       }
       await sleep(POLL_MS);
     }
@@ -210,7 +228,17 @@ class CodeView implements PairingView {
   show({ code, pairUrl, host }: { code: string; pairUrl?: string; host: string }): void {
     const drawing = JSON.stringify([code, pairUrl, host]);
     if (drawing === this.drawn) return;
-    this.drawn = drawing;
+    // QR generation only here, on the code card: never in the play loop. A page too long for a QR code leaves the code.
+    let qr: HTMLElement | undefined;
+    if (pairUrl) {
+      try {
+        qr = Object.assign(document.createElement('div'), { className: 'qr' });
+        qr.append(qrSvg(pairUrl, 'QR code to pair this screen'));
+      } catch (err) {
+        console.warn('[sf] pairing: no QR code for this page:', err instanceof Error ? err.message : String(err));
+        qr = undefined;
+      }
+    }
     const old = this.el.querySelector<HTMLElement>('.card');
     const spaced = code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
     const card = Object.assign(document.createElement('div'), { className: 'card' });
@@ -220,20 +248,16 @@ class CodeView implements PairingView {
       Object.assign(document.createElement('div'), { className: 'code', textContent: spaced }),
       Object.assign(document.createElement('div'), {
         className: 'hint',
-        textContent: pairUrl ? 'Scan the code, or enter this code in SignForge' : 'Enter this code in SignForge to add the screen',
+        textContent: qr ? 'Scan the code, or enter this code in SignForge' : 'Enter this code in SignForge to add the screen',
       }),
       Object.assign(document.createElement('div'), { className: 'server', textContent: `Pairing with ${host}` }),
     );
-    // QR generation only here, on the code card: never in the play loop.
-    if (pairUrl) {
-      const qr = Object.assign(document.createElement('div'), { className: 'qr' });
-      qr.append(qrSvg(pairUrl, 'QR code to pair this screen'));
-      card.append(qr);
-    }
+    if (qr) card.append(qr);
     card.append(text);
     // The same place as the card it replaces, so a new line does not make it jump.
     for (const p of ['--x', '--y']) if (old?.style.getPropertyValue(p)) card.style.setProperty(p, old.style.getPropertyValue(p));
     this.el.replaceChildren(card);
+    this.drawn = drawing;
     this.el.style.display = 'block';
     if (!old) this.move();
     this.timer ??= setInterval(() => this.move(), this.moveMs);
