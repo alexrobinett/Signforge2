@@ -51,7 +51,12 @@ The release key: a server whose player release key is not the image's names it a
 as base64 SPKI DER), and the player passes it on with the credential. It is kept on the credential file's third line, so
 it goes with the credential: a new pairing replaces it, DELETE /credential forgets it. Only from an https API, as the
 contract's SupervisorCredential says: over http anyone on the path could put their own there, so a key with an http API
-is refused, credential and all (the player leaves out a key from an http API). Nothing uses it yet: the updater will.
+is refused, credential and all (the player leaves out a key from an http API), and so is one that is not a point of
+large order on Ed25519's curve, which verifies nothing or, of small order, forgeries (updater.release_key). A screen
+that cannot check a key (no `cryptography`) keeps the credential without it and replies {"pinned": false}: it still
+pairs, and installs no release, since the updater needs the same library. The updater verifies releases against it
+as well as the image's key, and when it goes or is replaced, drops it and the builds it signed (updater.py, "Two
+keys"): a change wakes the update thread to do that at once, not at its next poll.
 
 Which server (docs/proposals/screen-server.md): GET /server answers {"api", "source"} under the rule GET /credential
 follows, with the first of:
@@ -208,6 +213,19 @@ def server():
             return {"api": api, "source": "setup"}
         print(f"{path} is not a device API base: {line[:120]!r}", flush=True)
     return {"api": DEFAULT_SERVER, "source": "default"} if DEFAULT_SERVER else None
+
+
+def pinnable(key):
+    """`key`, which matched RELEASE_KEY, when this screen can check it is a key a release can be signed with; ValueError when
+    it is not one. None when the screen cannot check it (no `cryptography`): the credential is kept without it, so the
+    screen still pairs, and the updater, which needs the same library, installs nothing. Fails closed."""
+    try:
+        import updater as checks
+    except ImportError as e:
+        print(f"release key not pinned: this screen cannot check one: {e}", flush=True)
+        return None
+    checks.release_key(key)
+    return key
 
 
 def delete_credential():
@@ -604,7 +622,16 @@ def load_updater():
         import updater
 
         return updater.Updater(
-            os.path.expanduser("~/signforge"), key, api_get, api_download, kiosk_restart, lambda: state["on"], time.time, time.monotonic, random.random
+            os.path.expanduser("~/signforge"),
+            key,
+            api_get,
+            api_download,
+            kiosk_restart,
+            lambda: state["on"],
+            time.time,
+            time.monotonic,
+            random.random,
+            pinned=lambda: (load_credential() or (None, None, None))[2],
         )
     except FileNotFoundError as e:
         # The release key is deployed only once there is one (deploy-pi.sh): until then, this is the usual reason.
@@ -619,16 +646,20 @@ updates = None
 # Held through a poll, which may be a download: the display's lock stays free for /display, and a beat that finds it
 # held skips the gate, which is never open while a release downloads.
 update_lock = threading.Lock()
+# Set when the credential is stored or deleted: the update thread follows its release key at once.
+credential_changed = threading.Event()
 
 
 def watch_updates():
     while True:
-        # About every POLL_S, with jitter, so a fleet's screens do not ask at once.
-        time.sleep(updater.POLL_S * (0.8 + 0.4 * random.random()))
+        # About every POLL_S, with jitter, so a fleet's screens do not ask at once; sooner for a new credential.
+        woken = credential_changed.wait(updater.POLL_S * (0.8 + 0.4 * random.random()))
+        credential_changed.clear()
         try:
             with update_lock:
-                done = updates.poll()
-            print(f"player update: {done}", flush=True)
+                done = updates.follow_credential() if woken else updates.poll()
+            if done:
+                print(f"player update: {done}", flush=True)
         except Exception as e:
             print(f"player update failed: {e!r}", flush=True)
 
@@ -737,9 +768,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(400, {"error": "releaseKey must be an Ed25519 public key as base64 SPKI DER, 60 characters"})
             if sent_key and not api.startswith("https://"):
                 return self.reply(400, {"error": "releaseKey needs an https api"})
+            if sent_key:
+                try:
+                    key = pinnable(key)
+                except ValueError as e:
+                    return self.reply(400, {"error": f"releaseKey is not a key a release can be signed with: {e}"})
             store_credential(cred, api, key)
+            credential_changed.set()
             print("credential stored" + (" with its server's release key" if key else ""), flush=True)
-            self.reply(200, {})
+            self.reply(200, {"pinned": False} if sent_key and not key else {})
         else:
             self.reply(404, {"error": "not found"})
 
@@ -749,6 +786,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/credential":
             return self.reply(404, {"error": "not found"})
         delete_credential()
+        credential_changed.set()
         print("credential deleted", flush=True)
         self.reply(200, {})
 
