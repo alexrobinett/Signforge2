@@ -3,12 +3,15 @@
 import { QueryClient } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStore } from 'zustand/vanilla';
-import { PAIR_LINK_MS, pairLinkOf, pairLinkScript } from '../src/lib/pair-link';
+import { PAIR_LINK_MS, pairLinkOf, pairLinkScript, parseSearch, stringifySearch } from '../src/lib/pair-link';
 import { createLabelsSlice, type LabelsSlice } from '../src/state/labels';
 import { connectScreens, createScreensSlice, type ScreensSlice } from '../src/state/screens';
+import { createSignInSlice, type SignInSlice } from '../src/state/sign-in';
 
 vi.mock('~/lib/tab-org', () => ({ tabOrgHeaders: async () => ({}) }));
 vi.mock('~/server/screens.functions', () => ({ getScreens: vi.fn(), getScreenStatus: vi.fn(), getLabelKeys: vi.fn() }));
+const auth = vi.hoisted(() => ({ signOut: vi.fn(async () => ({ data: null, error: null })) }));
+vi.mock('~/lib/auth-client', async (original) => ({ ...(await original<typeof import('../src/lib/auth-client')>()), authClient: auth }));
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
 const TOKEN = 'abcdefghijklmnopqrstuv';
@@ -59,12 +62,38 @@ describe('the head script', () => {
   });
 });
 
+/** Codes the router would read as JSON numbers: an exponent, one too big to print, and digits alone. */
+const NUMBER_SHAPED = ['234E56', '2E3456', '234567'];
+
+describe("the router's search", () => {
+  it.each(NUMBER_SHAPED)('keeps the code %s as the address has it, both ways', (code) => {
+    expect(parseSearch(`?code=${code}`)).toEqual({ code });
+    expect(stringifySearch({ code })).toBe(`?code=${code}`);
+  });
+
+  it('reads and writes every other value as before, in order', () => {
+    expect(parseSearch('?pair=true&code=234E56&n=1')).toEqual({ pair: true, code: '234E56', n: 1 });
+    expect(stringifySearch({ view: 'table', code: '234567', pair: true, q: undefined })).toBe('?view=table&code=234567&pair=true');
+    expect(stringifySearch({ q: '12' })).toBe('?q=%2212%22');
+    expect(stringifySearch({})).toBe('');
+  });
+
+  it("writes sign-in's way back with the code in it as it is", () => {
+    expect(stringifySearch({ redirect: '/screens?code=234567' })).toBe(`?redirect=${encodeURIComponent('/screens?code=234567')}`);
+  });
+});
+
 describe('the stored link', () => {
   const stored = (page: string, token = TOKEN) => JSON.stringify({ token, page, at: T0 });
 
   it('names the code, normalised, until its pairing window has passed', () => {
     expect(pairLinkOf(stored('/screens?code=abc-234'), T0 + PAIR_LINK_MS - 1)).toEqual({ code: 'ABC234', token: TOKEN, until: T0 + PAIR_LINK_MS });
     expect(pairLinkOf(stored('/screens?code=ABC234'), T0 + PAIR_LINK_MS)).toBeNull();
+  });
+
+  it.each(NUMBER_SHAPED)('names the number-shaped code %s exactly, on the page or through sign-in', (code) => {
+    expect(pairLinkOf(stored(`/screens?code=${code}`), T0)?.code).toBe(code);
+    expect(pairLinkOf(loadPage(`/sign-in?redirect=${encodeURIComponent(`/screens?code=${code}`)}#token=${TOKEN}`).stored, T0)?.code).toBe(code);
   });
 
   it('is nothing without a code, with a token claim_screen would refuse, or malformed', () => {
@@ -98,8 +127,9 @@ describe('the claim', () => {
   function opened(page = '/screens?code=ABC234') {
     storage.setItem('sf-pair-link', JSON.stringify({ token: TOKEN, page, at: T0 }));
     const queryClient = new QueryClient();
-    const s = createStore<LabelsSlice & ScreensSlice>()((set, get) => ({
+    const s = createStore<LabelsSlice & ScreensSlice & SignInSlice>()((set, get) => ({
       ...createLabelsSlice(set as never, get as never, { router, queryClient } as never),
+      ...createSignInSlice(set as never, get as never, { router, queryClient } as never),
       ...createScreensSlice(set as never, get as never, { router, queryClient } as never),
     }));
     connectScreens(s as never);
@@ -138,11 +168,33 @@ describe('the claim', () => {
     expect(claims()[2]).not.toHaveProperty('token');
   });
 
-  it('sends no token once the pairing window has passed', async () => {
+  it('keeps the token through a lost connection', async () => {
+    const s = opened();
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await pair(s);
+    expect(s.getState().screens.pairing.error).toBeTruthy();
+    expect(storage.items.size).toBe(1);
+    expect(s.getState().screens.pairLink).toMatchObject({ token: TOKEN });
+  });
+
+  it('sends no token once the pairing window has passed, and forgets it then', async () => {
     const s = opened();
     vi.setSystemTime(T0 + PAIR_LINK_MS);
     await pair(s);
     expect(claims()[0]).not.toHaveProperty('token');
+    expect(storage.items.size).toBe(0);
+    expect(s.getState().screens.pairLink).toBeNull();
+  });
+
+  it('forgets the token on sign-out, so the next member on the tab never sends it', async () => {
+    const s = opened();
+    await s.getState().signOut();
+    expect(auth.signOut).toHaveBeenCalled();
+    expect(storage.items.size).toBe(0);
+    expect(s.getState().screens.pairLink).toBeNull();
+    expect(router.navigate).toHaveBeenLastCalledWith({ to: '/sign-in', replace: true });
   });
 
   it('holds nothing for a link opened past its window', () => {

@@ -382,6 +382,8 @@ export const createScreensSlice: SliceCreator<ScreensSlice> = (set, get, { route
         forgetPairLink();
         screens((s) => ({ ...s, pairLink: null }));
       };
+      // Past its window the link is no use to anyone: it goes now, not at the next page load.
+      if (link && !token && Date.now() >= link.until) spent();
       const hours = d.hours === undefined ? defaults.hours : d.hours;
       const rows = labelRowsOf(get().labels, 'pairing');
       // As the label editor saves: no row lost without a word (review of #597).

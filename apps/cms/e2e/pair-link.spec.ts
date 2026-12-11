@@ -53,3 +53,30 @@ test("a QR code's link pairs through sign-in, and its token never reaches a URL'
   // Spent: the tab no longer keeps it.
   expect(await page.evaluate(() => sessionStorage.getItem('sf-pair-link'))).toBeNull();
 });
+
+/** Codes the router once read as JSON numbers, and wrote back as another code (`234E56`) or quoted (`234567`). */
+const NUMBER_SHAPED = ['234E56', '234567'];
+const NUMBER_ADDRESS = '192.0.2.28';
+
+test('a number-shaped code goes through sign-in and into the claim exactly as the link has it', async ({ page }) => {
+  const email = `e2e-pair-link-number-${Date.now()}@example.com`;
+  await signInAs(page, email, NUMBER_ADDRESS);
+  await createOrg(page, 'Pair Link Numbers', NUMBER_ADDRESS);
+  for (const code of NUMBER_SHAPED) {
+    await page.context().clearCookies();
+    await page.goto(`/screens?code=${code}#token=${TOKEN}`);
+    await expect(page).toHaveURL(new URL(`/sign-in?redirect=${encodeURIComponent(`/screens?code=${code}`)}`, page.url()).href);
+    expect(await page.evaluate(() => sessionStorage.getItem('sf-pair-link'))).toContain(code);
+
+    await signIn(page, email);
+    await expect(page).toHaveURL(new RegExp(`/screens\\?code=${code}$`));
+    await expect(page.getByLabel('Character 1 of 6')).toHaveValue(code[0]!);
+    await expect(page.getByLabel('Character 4 of 6')).toHaveValue(code[3]!);
+    await expect(page.getByLabel('Character 6 of 6')).toHaveValue(code.at(-1)!);
+    await page.getByLabel('Name it').fill('Numbers');
+    // No screen showed this code, so the server has none open: what matters is what the claim names.
+    const claim = page.waitForRequest((r) => r.url().endsWith('/api/tools/claim_screen'));
+    await page.getByRole('button', { name: 'Pair', exact: true }).click();
+    expect((await claim).postDataJSON()).toMatchObject({ code, token: TOKEN });
+  }
+});

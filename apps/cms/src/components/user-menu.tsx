@@ -1,4 +1,4 @@
-import { Link, useNavigate, useRouter } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { LogOutIcon, MonitorIcon, MoonIcon, PlusIcon, SunIcon, UserIcon } from 'lucide-react';
 import { Button } from '~/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
@@ -15,7 +15,6 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '~/components/ui/dropdown-menu';
-import { authClient } from '~/lib/auth-client';
 import { initials } from '~/lib/paths';
 import type { Theme } from '~/lib/theme';
 import { cn } from '~/lib/utils';
@@ -36,20 +35,13 @@ const ACCOUNT_TIP = 'Account and settings';
  */
 export function UserMenu({ user, compact: small = false, rail = false }: { user: Shell['user']; compact?: boolean; rail?: boolean }) {
   const compact = small || rail;
-  const router = useRouter();
-  const navigate = useNavigate();
   const theme = useAppStore((s) => s.ui.theme);
   const setTheme = useAppStore((s) => s.setTheme);
   const tip = useAppStore((s) => s.ui.tip);
   const showTip = useAppStore((s) => s.showTip);
   const openCreateOrg = useAppStore((s) => s.openCreateOrg);
+  const signOut = useAppStore((s) => s.signOut);
   const display = user.name || user.email;
-
-  async function signOut() {
-    await authClient.signOut();
-    await router.invalidate();
-    await navigate({ to: '/sign-in', replace: true });
-  }
 
   // In the compact button the initials are the only visible text, so they stay in its name.
   const avatar = (

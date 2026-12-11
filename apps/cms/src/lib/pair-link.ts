@@ -6,6 +6,8 @@
  * src/state/screens.ts) and sends it with `claim_screen` when the code typed is the link's.
  */
 
+import { defaultParseSearch, defaultStringifySearch } from '@tanstack/react-router';
+
 const KEY = 'sf-pair-link';
 
 export const PAIRING_CODE_LENGTH = 6;
@@ -16,6 +18,29 @@ export const normaliseCode = (raw: string) =>
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '')
     .slice(0, PAIRING_CODE_LENGTH);
+
+/**
+ * The router's search parsing, except `code`, which stays the string the address holds. The router reads every value
+ * as JSON, and a code's alphabet has digits and `E`: `234E56` would be read as a number, and written back as another
+ * code (`2.34e+61`, so `234E61`); `234567` would be written back quoted. Either way the redirect, the stored link and
+ * the form would name a code the screen did not show.
+ */
+export function parseSearch(searchStr: string): Record<string, unknown> {
+  const search = defaultParseSearch(searchStr);
+  const code = new URLSearchParams(searchStr).get('code');
+  return code === null ? search : { ...search, code };
+}
+
+/** The router's, with `code` written as it is, in its place among the others. */
+export function stringifySearch(search: Record<string, unknown>): string {
+  const query = Object.entries(search)
+    .map(([key, value]) =>
+      key === 'code' && typeof value === 'string' ? new URLSearchParams({ code: value }).toString() : defaultStringifySearch({ [key]: value }).slice(1),
+    )
+    .filter(Boolean)
+    .join('&');
+  return query ? `?${query}` : '';
+}
 
 /**
  * A code lasts 15 minutes from `pair/start` (`PAIRING_TTL_MS` in @signforge/db), and its link is opened after that: 15

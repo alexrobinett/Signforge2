@@ -57,7 +57,17 @@ export function PairScreenForm({ groups: all, compact = false }: { groups: Group
   const browser = useBrowserZone();
   const orgDefaults = screensPage.useLoaderData({ select: (d) => d.settings });
   const linkCode = screensPage.useSearch({ select: (s) => s.code ?? '' });
-  const { code: typedCode, name, timezone: chosenZone, orientation, groupIds, hours: chosenHours, place, pending, error } = useAppStore((s) => s.screens.pairing);
+  const {
+    code: typedCode,
+    name,
+    timezone: chosenZone,
+    orientation,
+    groupIds,
+    hours: chosenHours,
+    place,
+    pending,
+    error,
+  } = useAppStore((s) => s.screens.pairing);
   const enterPairingCode = useAppStore((s) => s.enterPairingCode);
   const nameNewScreen = useAppStore((s) => s.nameNewScreen);
   const chooseNewScreenZone = useAppStore((s) => s.chooseNewScreenZone);
@@ -75,7 +85,12 @@ export function PairScreenForm({ groups: all, compact = false }: { groups: Group
     .toSorted(byName);
   const source = labelled.find((s) => s.id === copyFrom);
   const code = typedCode ?? linkCode;
-  const defaults = { code: linkCode, timezone: orgDefaults?.timezone ?? browser, locale: orgDefaults?.locale ?? null, hours: orgDefaults?.displayHours ?? null };
+  const defaults = {
+    code: linkCode,
+    timezone: orgDefaults?.timezone ?? browser,
+    locale: orgDefaults?.locale ?? null,
+    hours: orgDefaults?.displayHours ?? null,
+  };
   const timezone = chosenZone ?? defaults.timezone;
   const hours = chosenHours === undefined ? defaults.hours : chosenHours;
 

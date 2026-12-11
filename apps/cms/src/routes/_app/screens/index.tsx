@@ -112,8 +112,8 @@ interface Search {
 }
 
 const isStatusFilter = (v: unknown): v is StatusFilter => v === 'retired' || isStateKind(v);
-/** The router reads `?code=123456` as a number. */
-const linkCode = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? normaliseCode(String(v)) : '');
+/** The router keeps `code` the string the address holds (`parseSearch` in src/lib/pair-link.ts). */
+const linkCode = (v: unknown) => (typeof v === 'string' ? normaliseCode(v) : '');
 
 export const Route = createFileRoute('/_app/screens/')({
   validateSearch: (s: Record<string, unknown>): Search => ({
