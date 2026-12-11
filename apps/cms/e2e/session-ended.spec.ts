@@ -85,27 +85,34 @@ test('a session that ends on Spots or in the spot editor goes to sign-in at once
     await page.context().addCookies(session);
   }
 
-  // From Overview, follow the link to Spots once Overview's own reads have answered, so the link finds the session
-  // ended (#397). The first is awaited by its answer: before it is sent, no call is open either (review of #471).
-  const status = page.waitForResponse((r) => r.url().includes('/_serverFn/getScreenStatus'));
-  await page.goto('/');
-  await hydrated(page);
-  await status;
-  await expect.poll(() => open.size).toBe(0);
+  /**
+   * Go to `path` and wait until the reads it makes as it opens have answered, so what the step does next, not one of
+   * them, is what finds the session ended (#397). `read` is one the page sends only once it has mounted, never in the
+   * server's HTML: it can leave after `body[data-hydrated]` (#831, where the sidebar's counts left after the session
+   * ended and sent sign-in back to the page, not to the link's). It is awaited by its answer: before it is sent, no
+   * call is open either (review of #471).
+   */
+  async function show(path: string, read: string) {
+    const answered = page.waitForResponse((r) => r.url().includes(`/_serverFn/${read}`));
+    await page.goto(path);
+    await hydrated(page);
+    await answered;
+    await expect.poll(() => open.size).toBe(0);
+  }
+
+  // From Overview, follow the link to Spots once Overview's own reads have answered.
+  await show('/', 'getScreenStatus');
   await ends(() => spotsLink.click(), '/spots');
 
   // From Spots, open the editor.
-  await page.goto('/spots');
-  await hydrated(page);
+  await show('/spots', 'getNavCounts');
   await ends(() => page.getByRole('link', { name: 'Window clock' }).click(), editor);
 
   // Spots left until its reads are stale (its clock moved past Query's 10 s), then shown again.
   // As on CI (run 44575937095), assets answers once the address is sign-in's, and sign-in checks the
   // session after that: such late reads must not nest sign-in. A function id is its name (vite.config.ts).
   await page.clock.install();
-  await page.goto('/spots');
-  await hydrated(page);
-  await page.clock.fastForward(11_000);
+  await show('/spots', 'getNavCounts');
   let assetsEnded: () => void = () => {};
   const assets = new Promise<void>((resolve) => {
     assetsEnded = resolve;
@@ -124,5 +131,10 @@ test('a session that ends on Spots or in the spot editor goes to sign-in at once
     if (fn.includes('getShell') && fromSignIn && assetsSent) await assets;
     await route.continue();
   });
-  await ends(() => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange'))), '/spots');
+  // The clock moves once the session has ended: a read the move itself wakes (a part of the page that mounts late finds
+  // its data stale) then finds it ended too, as the one shown again does, rather than refresh the page first (#831).
+  await ends(async () => {
+    await page.clock.fastForward(11_000);
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  }, '/spots');
 });
