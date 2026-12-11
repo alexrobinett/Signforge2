@@ -6,12 +6,14 @@
  * read its parent's address. It is sent as a bearer header on every device request.
  *
  * It is bound to the device API base it was paired with, which the supervisor keeps beside it. The
- * player's address names the API (`?content=`), and anyone can open the player with another one,
- * so the credential is used only when the two are the same; otherwise it is never sent, and the
- * screen does not pair with the other API either, which would replace it.
+ * player's address names the API (`?content=`), or the supervisor's `/server` does (src/server.ts),
+ * and anyone can open the player with another one, so the credential is used only when the two are
+ * the same; otherwise it is never sent, and the screen does not pair with the other API either,
+ * which would replace it.
  *
  * Pairing (src/pairing.ts) gives the screen a new one, which is stored with the supervisor; a
- * revoked one is deleted there. Without a supervisor a paired credential lasts until the page
+ * revoked one is deleted there. One that a handoff bound to another API is only handed over to the
+ * supervisor (`handOver`), never used on this one. Without a supervisor a paired credential lasts until the page
  * reloads. A browser test screen keeps its own in the browser instead (src/browser-credential.ts).
  */
 

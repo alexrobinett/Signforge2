@@ -32,7 +32,8 @@
  *                                 display power commands ignored
  *
  * Pairing (M3-08): from the API, a screen whose supervisor has no credential shows a pairing code
- * (src/pairing.ts) and plays once it is claimed. A credential the server refuses (a 401, or
+ * (src/pairing.ts) and plays once it is claimed. A screen whose server came from the supervisor can
+ * be handed to another server that claims its code: it then reloads onto that server. A credential the server refuses (a 401, or
  * `revoked` on the socket) is a revoke: the screen deletes it and everything it was sent, and
  * shows a code again (owner decision Q2, the default).
  */
