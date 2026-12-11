@@ -217,7 +217,7 @@ const resourceMetadata = (c: Context<McpEnv>) =>
 mcp.get('/.well-known/oauth-protected-resource', resourceMetadata);
 mcp.get(RESOURCE_METADATA_PATH, resourceMetadata);
 mcp.get('/.well-known/oauth-authorization-server/api/auth', (c) =>
-  oauthProviderAuthServerMetadata(createAuth(c.env, c.req.raw, emailSenderFor(c.env)))(c.req.raw),
+  oauthProviderAuthServerMetadata(createAuth(c.env, c.req.raw, emailSenderFor(c.env), (work) => c.executionCtx.waitUntil(work)))(c.req.raw),
 );
 
 // No streams to open and no sessions to end: answered before the token costs a D1 read.

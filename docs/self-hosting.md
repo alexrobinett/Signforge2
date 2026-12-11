@@ -101,6 +101,7 @@ The built-in agent has no server-side model key: each org saves its own in the C
 | `PLAYER_RELEASE_PUBLIC_KEY` | Your release key, base64 SPKI DER (the `.pub` PEM's body on one line). Empty in prod: no releases. |
 | `FEED_PHOTOS_ORG_DAILY`, `FEED_PHOTOS_SOURCE_DAILY`, `FEED_PHOTOS_QUEUE_DAILY`, `IMAGES_MONTHLY_TRANSFORMS` | Optional budgets; the defaults are in `env.d.ts`. |
 | `ANALYTICS_ACCOUNT_ID` | Your account id, with `ANALYTICS_TOKEN`. |
+| `EMAIL_DAILY_LIMIT` | The variable `EMAIL_DAILY_LIMIT`, optional: messages the API sends a UTC day, all mail together (100 when empty; at least 4). **Set it to your account's Email Sending daily quota**, which Cloudflare raises over time: at 100 each org may send 5 invitations a day. It is split into pools counted apart: 40% for members' sign-in codes, 20% for codes to emails with no account or one made in the last day, 25% for invitations and 15% for alerts, and each org may have a fifth of the invitation and alert pools. A spent pool is logged and stops only its own mail. A whole number under 4 is raised to 4; any other value that is not a whole number is 100. Either is logged once as an error. |
 
 **Template check:** the var `MAX_CONTAINERS` (10), how many orgs' containers run at once. No secrets.
 
@@ -133,6 +134,7 @@ Wrangler reads no variables inside its config, so the tracked configs hold `"${N
 | `D1_DATABASE_ID` | The API's `DB` binding. |
 | `CMS_HOSTNAME` | The CMS's custom-domain route, and the API's `CMS_ORIGIN`. |
 | `EMAIL_FROM` | The API's `EMAIL_FROM`. |
+| `EMAIL_DAILY_LIMIT` | Optional. The API's `EMAIL_DAILY_LIMIT`, its mail a day (API vars below); empty, 100. |
 | `PAIR_DIRECTORY` | Optional. The API's `PAIR_DIRECTORY`, the default pairing server's device API base ([Screens](#screens)). |
 | `WORKERS_DEV_SUBDOMAIN` | The address templates are seeded through, `signforge-api-<env>.<it>.workers.dev`. |
 

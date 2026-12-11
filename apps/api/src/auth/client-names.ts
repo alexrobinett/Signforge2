@@ -9,7 +9,7 @@
 const CLIENT_NAME_MAX = 80;
 
 /** Controls, format and bidi characters, line breaks, and default-ignorable code points (zero-width ones, the Hangul fillers). */
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+export const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
 
 /** Why a client may not register under `name`, or undefined if it may. */
 export function clientNameRefusal(name: string): string | undefined {

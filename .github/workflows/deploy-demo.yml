@@ -95,6 +95,7 @@ jobs:
       D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
       CMS_HOSTNAME: ${{ secrets.CMS_HOSTNAME }}
       EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+      EMAIL_DAILY_LIMIT: ${{ secrets.EMAIL_DAILY_LIMIT }}
       PAIR_DIRECTORY: ${{ secrets.PAIR_DIRECTORY }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

@@ -13,7 +13,7 @@
 import { findAlertWork, findUnfinishedRollouts, orgMembers, scoped } from '@signforge/db';
 import { ALERT_RETRY_MS, type AlertEvent, AUDIENCE_ROLES, grantClient, orgSettings, tally, UNREACHABLE_AFTER_MS } from '@signforge/tools';
 import { agentName } from './deliveries';
-import type { EmailMessage, EmailSender } from './email';
+import { type EmailSender, type EmailText, sendNow } from './email';
 
 interface OrgContext {
   recipients: string[];
@@ -50,8 +50,8 @@ const minutes = (ms: number) => {
   return m === 1 ? '1 minute' : `${m} minutes`;
 };
 
-async function sendAll(email: EmailSender, to: string[], message: Omit<EmailMessage, 'to'>) {
-  const sent = await Promise.allSettled(to.map((addr) => email.send({ ...message, to: addr })));
+async function sendAll(email: EmailSender, orgId: string, to: string[], message: Omit<EmailText, 'to'>) {
+  const sent = await Promise.allSettled(to.map((addr) => sendNow(email, { ...message, to: addr, pool: 'alert', orgId })));
   for (const r of sent) if (r.status === 'rejected') console.error('alert email failed', r.reason);
 }
 
@@ -113,7 +113,7 @@ export async function checkScreenAlerts(env: Pick<Env, 'DB' | 'CMS_ORIGIN'>, ema
       () => org.incidents.open(s.screenId, s.lastSeenAt, now),
     );
     if (!incidentId) continue;
-    await sendAll(email, recipients, {
+    await sendAll(email, s.orgId, recipients, {
       subject: `${s.screenName} is offline`,
       text:
         `${s.screenName} in ${s.orgName} has not been heard from since ${time(s.lastSeenAt)}, ${minutes(now - s.lastSeenAt)} ago. ` +
@@ -136,7 +136,7 @@ export async function checkScreenAlerts(env: Pick<Env, 'DB' | 'CMS_ORIGIN'>, ema
       () => org.incidents.clear(s.incidentId, now),
     );
     if (!cleared) continue;
-    await sendAll(email, recipients, {
+    await sendAll(email, s.orgId, recipients, {
       subject: `${s.screenName} is back`,
       text: `${s.screenName} in ${s.orgName} is back at ${time(s.lastSeenAt)}, after ${minutes(s.lastSeenAt - s.since)} without a heartbeat.`,
     });
@@ -184,7 +184,7 @@ export async function finishRollouts(env: Pick<Env, 'DB' | 'CMS_ORIGIN'>, email:
     const every = playing === screens;
     const where = every ? (screens === 1 ? 'its screen' : `all ${screens} screens it changed`) : `${playing} of the ${screens} screens it changed`;
     const others = [replaced && `a later publish reached ${replaced} first`, revoked && `${revoked} revoked`].filter(Boolean);
-    await sendAll(email, recipients, {
+    await sendAll(email, p.orgId, recipients, {
       subject: every ? `v${p.revision} reached every screen` : `v${p.revision} finished, playing on ${playing} of ${screens} screens`,
       text:
         `v${p.revision} in ${p.orgName}, published ${time(p.createdAt)}, is now playing on ${where}${others.length ? ` (${others.join('; ')})` : ''}.\n\n` +
@@ -229,7 +229,7 @@ export async function alertAgentRefused(
     now,
   );
   const who = agentName(client);
-  await sendAll(email, recipients, {
+  await sendAll(email, refused.orgId, recipients, {
     subject: `${who} was refused ${refused.refusals} times this hour`,
     text:
       `${who} in ${name} was refused ${refused.refusals} times this hour, most recently calling ${refused.tool}` +

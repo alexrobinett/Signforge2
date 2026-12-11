@@ -9,10 +9,12 @@ import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/a
 import { setSessionCookie } from 'better-auth/cookies';
 import { oauthProvider } from '@better-auth/oauth-provider';
 import { emailOTP, organization } from 'better-auth/plugins';
-import type { EmailSender } from '../email';
+import { type EmailSender, sendNow } from '../email';
 import { agentGrants, type ConsentLink, type GrantDeps, OAUTH_SCOPES } from './agent-grants';
 import { clientNameRefusal } from './client-names';
-import { type CodeCounts, codeLimits } from './code-limits';
+import { type Counts, codeLimits } from './code-limits';
+import { inviteLimits } from './invite-limits';
+import { invitedOrgLine, orgNameRefusal } from './org-names';
 import { ac, ROLES, roles } from './roles';
 
 /** Session cookies are `sf.*` (`__Secure-sf.*` over https). */
@@ -95,7 +97,7 @@ const MEMBERSHIP_CHANGES: Record<
 const CMS_CLIENT_ID = 'cms';
 
 /** A plugin only for its after-hook: a plugin's hooks run beside the options' own (`refreshCacheAfterOrgChange`). */
-function membershipAudit(audit: AuthDeps['audit']) {
+function membershipAudit(audit: AuthDeps['audit'], invitationNotSent: () => boolean) {
   return {
     id: 'membership-audit',
     hooks: {
@@ -113,6 +115,9 @@ function membershipAudit(audit: AuthDeps['audit']) {
             if (!isRecord(returned) || !isRecord(row) || typeof row.id !== 'string' || typeof orgId !== 'string' || !actor) {
               throw new Error(`${ctx.path} returned no ${change.targetKind} to audit`);
             }
+            const detail = change.detail(row, returned, ctx.body);
+            // Saved, but its email failed (./invite-limits.ts): the row says so.
+            if (change.action === 'invite_member' && invitationNotSent()) detail.emailSent = false;
             await audit(orgId, {
               actorKind: 'user',
               actorId: actor,
@@ -120,7 +125,7 @@ function membershipAudit(audit: AuthDeps['audit']) {
               action: change.action,
               targetKind: change.targetKind,
               targetId: row.id,
-              detailJson: JSON.stringify(change.detail(row, returned, ctx.body)),
+              detailJson: JSON.stringify(detail),
             });
           }),
         },
@@ -157,6 +162,12 @@ const refusePublicOnly = {
   },
 } satisfies BetterAuthPlugin;
 
+/** Refuse an org name with a hidden character or a line break (./org-names.ts). */
+async function plainOrgName({ organization }: { organization: { name?: string } }) {
+  const refused = organization.name === undefined ? undefined : orgNameRefusal(organization.name);
+  if (refused) throw new APIError('BAD_REQUEST', { code: 'ORGANIZATION_NAME_REFUSED', message: refused });
+}
+
 /**
  * Better Auth always accepts its built-in `admin` and `member` names and comma-joined roles.
  * SignForge has exactly one of owner, editor or viewer per member.
@@ -179,14 +190,25 @@ export interface AuthDeps {
   grants: GrantDeps;
   /** This instance's consent link (./agent-grants.ts); `createAuth` completes it. */
   consent: ConsentLink;
-  /** Sign-in codes sent and tried per email (./code-limits.ts). */
-  codeCounts: CodeCounts;
+  /** Sign-in codes sent and tried (./code-limits.ts), and invitations sent (./invite-limits.ts). */
+  counts: Counts;
+  /** Whether `userId` is a member of `orgId` (`findMembership`). */
+  isMember: (orgId: string, userId: string) => Promise<boolean>;
+  /** Whether GitHub sign-in is set up, for what a code that could not be sent says. */
+  githubSignIn: boolean;
+  /** Each org's and inviter's invitations a day: their share of the day's invitation pool (../email `orgShare`). */
+  invitationsPerDay: number;
+  /** Keeps the Worker running after the answer, for a code's email (`ExecutionContext.waitUntil`). */
+  waitUntil: (work: Promise<unknown>) => void;
 }
 
 const HOUR_S = 60 * 60;
 const DAY_S = 24 * HOUR_S;
 
-export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, grants, consent, codeCounts }: AuthDeps) {
+export function authOptions(deps: AuthDeps) {
+  const { email, appUrl, audit, startingOrg, mcpResource, grants, consent, counts, isMember, invitationsPerDay } = deps;
+  const codes = codeLimits(deps);
+  const invitations = inviteLimits(counts, isMember, invitationsPerDay);
   return {
     basePath: '/api/auth',
     // The provider's routes that would go around the grant, none of which the CMS uses. Its own consent
@@ -238,15 +260,15 @@ export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, gr
     telemetry: { enabled: false },
     hooks: { after: refreshCacheAfterOrgChange },
     plugins: [
-      codeLimits(codeCounts),
+      codes.plugin,
       // Eight digits: with the per-email tries (./code-limits.ts), a guesser's chance an hour is 10 in 10^8.
       emailOTP({
         otpLength: 8,
         expiresIn: 10 * 60,
         storeOTP: 'hashed',
+        // The code is stored before this is called, so it may return before the email goes (./code-limits.ts).
         async sendVerificationOTP({ email: to, otp }) {
-          await email.send({
-            to,
+          codes.send(to, {
             subject: `Your SignForge code: ${otp}`,
             text: `Your SignForge sign-in code is ${otp}. It expires in 10 minutes.\n\nIf you did not ask for it, ignore this email.`,
           });
@@ -264,17 +286,28 @@ export function authOptions({ email, appUrl, audit, startingOrg, mcpResource, gr
           beforeCreateInvitation: ({ invitation }) => oneOfOurRoles(invitation.role),
           beforeAddMember: ({ member }) => oneOfOurRoles(member.role),
           beforeUpdateMemberRole: ({ newRole }) => oneOfOurRoles(newRole),
+          beforeCreateOrganization: plainOrgName,
+          beforeUpdateOrganization: plainOrgName,
         },
+        // The subject holds nothing a member typed; the org's name comes after who sent it (./org-names.ts).
         async sendInvitationEmail({ id, email: to, role, organization: org, inviter }) {
           const link = `${appUrl}/accept-invitation/${id}`;
-          await email.send({
-            to,
-            subject: `Join ${org.name} on SignForge`,
-            text: `${inviter.user.email} invited you to ${org.name} as ${role}.\n\nAccept: ${link}\n\nInvitation id: ${id}`,
-          });
+          try {
+            await sendNow(email, {
+              to,
+              subject: 'You were invited to an organization on SignForge',
+              text: `${inviter.user.email} invited you to join an organization on SignForge as ${role}.\n\n${invitedOrgLine(org.name)}Accept: ${link}\n\nIf you did not expect this, ignore this email.\n\nInvitation id: ${id}`,
+              pool: 'invitation',
+            });
+          } catch (err) {
+            invitations.unsent();
+            throw err;
+          }
         },
       }),
-      membershipAudit(audit),
+      membershipAudit(audit, invitations.notSent),
+      // After the audit hook, which writes nothing once a hook has answered with an error.
+      invitations.plugin,
       // Agents' OAuth (M4-04; spike/m4-oauth/RESULTS.md). The issuer is `<appUrl>/api/auth`, the one resource `/mcp`.
       oauthProvider({
         // One CMS page for both: signed out, it sends the person through sign-in and back to itself.

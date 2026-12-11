@@ -73,7 +73,8 @@ describe('organizations', () => {
     const editorEmail = email('editor');
     const invite = await owner.ok<{ id: string; role: string }>('/api/auth/organization/invite-member', { email: editorEmail, role: 'editor' });
     const mail = t.outbox.last(editorEmail)!;
-    expect(mail.subject).toBe('Join Acme on SignForge');
+    expect(mail.subject).toBe('You were invited to an organization on SignForge');
+    expect(mail.text).toContain('Organization: Acme');
     expect(mail.text).toContain(`/accept-invitation/${invite.id}`);
 
     // Accept: the invitee signs in and joins as an editor.

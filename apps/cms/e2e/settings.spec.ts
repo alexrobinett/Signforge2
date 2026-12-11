@@ -5,6 +5,7 @@ import {
   axe,
   choose,
   createOrg,
+  d1,
   createOrgFromAccountMenu,
   disabledOnServer,
   holdFirst,
@@ -23,7 +24,10 @@ const INVITEE_ADDRESS = '192.0.2.32';
 
 /** The invitation link in the newest invite email the dev API printed for `email`. */
 async function invitePathFor(email: string): Promise<string> {
-  const pattern = new RegExp(`\\[email\\] to ${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: Join [^\\n]*\\n[\\s\\S]*?(/accept-invitation/[a-z0-9_]+)`, 'g');
+  const pattern = new RegExp(
+    `\\[email\\] to ${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: You were invited to an organization on SignForge\\n[\\s\\S]*?(/accept-invitation/[a-z0-9_]+)`,
+    'g',
+  );
   let path: string | undefined;
   await expect(async () => {
     path = [...readFileSync(API_LOG, 'utf8').matchAll(pattern)].at(-1)?.[1];
@@ -419,7 +423,8 @@ test('a role select or an invitation button keeps keyboard focus while its chang
   await expect(role).toHaveText('Viewer');
   expect(roleChange.calls()).toBe(1);
 
-  // Resend, by keyboard: a second Enter while it runs sends nothing more.
+  // Resend, by keyboard: a second Enter while it runs sends nothing more. Minutes after the invitation, the API
+  // refuses it and the page says why.
   const waiting = page.getByRole('region', { name: 'Waiting for a reply' }).getByRole('listitem').filter({ hasText: waitingEmail });
   const resend = waiting.getByRole('button', { name: 'Resend' });
   const resending = await holdFirst(page, '/api/auth/organization/invite-member');
@@ -431,10 +436,15 @@ test('a role select or an invitation button keeps keyboard focus while its chang
   await expect(waiting.getByRole('button', { name: 'Revoke' })).toHaveAttribute('aria-disabled', 'true');
   await page.keyboard.press('Enter');
   await resendAnswer.continue();
-  await expect(page.getByText('Invite sent again')).toBeVisible();
+  await expect(page.getByText(/sent an invitation to this organization in the last 5 minutes/)).toBeVisible();
   await expect(resend).not.toHaveAttribute('aria-disabled');
   await expect(resend).toBeFocused();
   expect(resending.calls()).toBe(1);
+
+  // The 5 minutes ended, as the test cannot wait for them: Resend sends it again.
+  await d1(`UPDATE limit_counts SET resets_at = 0 WHERE instr(key, 'invite-again:') = 1 AND instr(key, ':${waitingEmail.toLowerCase()}') > 0`);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Invite sent again')).toBeVisible();
 
   await page.reload();
   await hydrated(page);

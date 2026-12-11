@@ -223,7 +223,7 @@ Secrets of the `demo` environment (`gh secret set <NAME> --env demo`):
 - `CLOUDFLARE_ACCOUNT_ID`.
 - `D1_DATABASE_ID`, `CMS_HOSTNAME` and `EMAIL_FROM`. A run with any unset fails at its render step, before it deploys anything.
 - `SF_DEMO_ADMIN_TOKEN` and `WORKERS_DEV_SUBDOMAIN` (optional: `seed` pushes the base templates after the deploy, to the API's `workers.dev` address).
-- `PAIR_DIRECTORY` (optional).
+- `PAIR_DIRECTORY` (optional), and `EMAIL_DAILY_LIMIT` (optional: the messages the API may send a day; set it to the account's Email Sending quota; empty, 100).
 
 Two reasons put them in the environment and not in the repository. A repository secret can be read by a workflow file pushed on any branch, and an environment's secret only by a job the environment lets run: if a credential was a repository secret first, delete that copy (`gh secret delete <NAME>`), or the move changes nothing. And the values that are no credential still steer the deploy: `CMS_HOSTNAME` becomes the origin the API trusts for sign-in, `WORKERS_DEV_SUBDOMAIN` names the host the admin token is sent to, and `D1_DATABASE_ID` picks the database. Fewer people and tokens can set a secret than a variable, so none of them is a variable. GitHub masks them in the logs.
 

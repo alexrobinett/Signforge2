@@ -39,9 +39,12 @@ export const createSignInSlice: SliceCreator<SignInSlice> = (set, get, { router 
   async function sendCode() {
     const { step, email } = get().signIn;
     started('send');
-    const { error } = await authClient.emailOtp.sendVerificationOtp({ email: email.trim(), type: 'sign-in' });
+    const { data, error } = await authClient.emailOtp.sendVerificationOtp({ email: email.trim(), type: 'sign-in' });
     if (error) return failed(authErrorMessage(error, 'We could not send a code. Check the address and try again.'));
-    set((s) => ({ signIn: { ...s.signIn, step: 'code', code: '', pending: null, notice: step === 'code' ? 'We sent a new code.' : null } }));
+    // While part of the day's mail is spent the API adds a notice to every answer, whatever the email (apps/api code-limits.ts).
+    const paused = 'notice' in data && typeof data.notice === 'string' ? data.notice : null;
+    const sent = step === 'code' ? 'We sent a new code.' : null;
+    set((s) => ({ signIn: { ...s.signIn, step: 'code', code: '', pending: null, notice: [sent, paused].filter(Boolean).join(' ') || null } }));
   }
 
   return {

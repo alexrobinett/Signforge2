@@ -154,6 +154,28 @@ describe('every way out of an action releases it', () => {
     expect(errorOf(store.getState().settings, 'invite', A)?.text).toBe('Enter at least one email address.');
   });
 
+  it('an invitation refused partway through a batch: says which were invited and which were not tried', async () => {
+    auth.organization.inviteMember
+      .mockResolvedValueOnce(ok)
+      .mockResolvedValueOnce({ data: null, error: { status: 429, code: 'INVITATION_LIMIT', message: 'You sent too many invitations today.' } });
+    const store = settingsStore();
+    expect(await store.getState().inviteMembers(A, ['a@x.test', 'b@x.test', 'c@x.test'], 'editor')).toBe(false);
+    expect(auth.organization.inviteMember).toHaveBeenCalledTimes(2);
+    expect(errorOf(store.getState().settings, 'invite', A)?.text).toBe('Invited a@x.test. b@x.test: You sent too many invitations today. Not tried: c@x.test.');
+    expect(router.invalidate).toHaveBeenCalled();
+  });
+
+  it('an invitation saved but not emailed: the list is read again, to show it with its Resend', async () => {
+    auth.organization.inviteMember.mockResolvedValueOnce({
+      data: null,
+      error: { status: 503, code: 'INVITATION_NOT_SENT', message: 'The invitation is saved, but its email could not be sent just now. Resend it later.' },
+    });
+    const store = settingsStore();
+    expect(await store.getState().inviteMembers(A, ['a@x.test'], 'editor')).toBe(false);
+    expect(router.invalidate).toHaveBeenCalled();
+    expect(errorOf(store.getState().settings, 'invite', A)?.text).toMatch(/saved, but its email could not be sent/);
+  });
+
   it('leaving the page after it: the invitation is accepted, then the app goes home', async () => {
     auth.organization.acceptInvitation.mockResolvedValue(ok);
     const store = settingsStore();

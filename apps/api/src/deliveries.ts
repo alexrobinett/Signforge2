@@ -26,7 +26,7 @@ import {
 import { type AlertEvent, approves, AUDIENCE_ROLES, orgSettings } from '@signforge/tools';
 import { MissingKey, openAlertSecret } from './data/cipher';
 import { dohResolver, FetchError, type FetchGuards, guardedPost } from './data/fetch';
-import type { EmailSender } from './email';
+import { type EmailSender, sendNow } from './email';
 
 /**
  * Deliveries per run, sized for the Workers Paid plan's 1,000 D1 queries and 1,000 calls to services an invocation. Each
@@ -187,7 +187,7 @@ async function send(
     }
     const member = members.find((m) => m.userId === row.toUserId);
     if (!member) throw new Undeliverable('no-member');
-    await email.send({ to: member.email, subject: `SignForge: ${summary(event)}`, text: emailText(event) });
+    await sendNow(email, { to: member.email, subject: `SignForge: ${summary(event)}`, text: emailText(event), pool: 'alert', orgId: row.orgId });
     return null;
   }
   const channel = reach.channel(row.orgId, row.channel);
