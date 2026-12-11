@@ -1443,6 +1443,12 @@ export const pairPollRequestShape = custom<PairPollRequest>((r) => {
 });
 export const validatePairPollRequest = (r: unknown) => problemsOf(pairPollRequestShape, r);
 
+/**
+ * A screen credential, `sfd_<screenId>.<secret>` with the API's 32-byte secret in base64url: exactly what the device
+ * supervisor keeps (`CREDENTIAL` in device/pi/supervisor.py), so the player never takes one the supervisor refuses.
+ */
+const DEVICE_CREDENTIAL = /^sfd_[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9_-]{43}$/;
+
 /** `POST /v1/device/pair/poll`, as the screen receives it. */
 export const pairPollResponseShape = custom<PairPollResponse>((r) => {
   if (!isObj(r)) return refused(['response is not an object']);
@@ -1455,7 +1461,7 @@ export const pairPollResponseShape = custom<PairPollResponse>((r) => {
   }
   if (r.status !== 'paired') return refused(['status must be waiting, expired, paired or handed-off']);
   if (!isIdValue(r.screenId)) return refused(['screenId is not a valid id']);
-  if (!isStr(r.credential) || !r.credential.startsWith(`sfd_${r.screenId}.`) || r.credential.length <= `sfd_${r.screenId}.`.length)
+  if (!isStr(r.credential) || !r.credential.startsWith(`sfd_${r.screenId}.`) || !DEVICE_CREDENTIAL.test(r.credential))
     return refused(['credential must be sfd_<screenId>.<secret>']);
   const releaseKey = own(r, 'releaseKey');
   if (releaseKey === undefined) return accepted({ status: 'paired', screenId: r.screenId, credential: r.credential });
@@ -1727,10 +1733,7 @@ assertSame<Same<Infer<typeof supervisorServerShape>, SupervisorServer>>();
 
 const supervisorCredentialFields = object(
   {
-    credential: is(
-      (v): v is string => typeof v === 'string' && /^sfd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(v),
-      'credential must be sfd_<screenId>.<secret>',
-    ),
+    credential: is((v): v is string => typeof v === 'string' && DEVICE_CREDENTIAL.test(v), 'credential must be sfd_<screenId>.<secret>'),
     api: isSupervisorApi,
     releaseKey: optional(is(isReleaseKey, RELEASE_KEY_PROBLEM)),
   },

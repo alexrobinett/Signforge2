@@ -28,6 +28,13 @@
   #pair .card { position: absolute; left: 0; top: 0; text-align: center; color: #9aa4b2; font: 500 3vmin system-ui, sans-serif; white-space: nowrap; transform: translate(calc(var(--x) * (100cqw - 100%)), calc(var(--y) * (100cqh - 100%))); transition: transform 3s cubic-bezier(0.65, 0, 0.35, 1); will-change: transform; }
   @media (prefers-reduced-motion: reduce) { #pair .card { transition: none; } }
   #pair .code { margin: 2vmin 0; color: #d0d7de; font: 600 16vmin ui-monospace, monospace; letter-spacing: .08em; }
+  /* With a pairUrl, its QR code beside the code (above it in portrait), and the host the screen is pairing with in a
+     small dim line under the hint: on the card only, so it moves with it and never sits over content. */
+  #pair .card:has(.qr) { display: flex; align-items: center; gap: 5vmin; }
+  @container (orientation: portrait) { #pair .card:has(.qr) { flex-direction: column; } }
+  #pair .qr svg { display: block; width: 30vmin; height: 30vmin; }
+  /* No wider than the lines above it (width 0, min-width 100%): a long host wraps inside the card, never off screen. */
+  #pair .server { width: 0; min-width: 100%; margin-top: 2.5vmin; color: #6e7681; font-size: 2.2vmin; white-space: normal; overflow-wrap: anywhere; }
   /* Identify (src/identify.ts): the screen's name in a bright frame, for a few seconds on request. */
   #identify { position: fixed; inset: 0; z-index: 60; display: none; place-items: center; box-sizing: border-box; border: 2vmin solid #ffd60a; pointer-events: none; }
   #identify .card { padding: 4vmin 6vmin; background: rgba(0,0,0,.85); border-radius: 2vmin; text-align: center; max-width: 80%; }
