@@ -8,6 +8,7 @@ import os, subprocess, tempfile, textwrap, unittest
 TUNE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tune.sh")
 SESSIONS = "[Unit]\nAfter=remote-fs.target nss-user-lookup.target network.target home.mount\n"
 STOCK_CMDLINE = "console=serial0,115200 console=tty1 root=PARTUUID=1-02 rootfstype=ext4 fsck.repair=yes rootwait\n"
+DECODER_MEMORY = "# >>> signforge decoder memory (device/pi/tune.sh, #763)\n[all]\ngpu_mem=128\n# <<< signforge decoder memory\n"
 
 
 class Tune(unittest.TestCase):
@@ -61,7 +62,7 @@ class Tune(unittest.TestCase):
         self.boot_files(STOCK_CMDLINE, config)
         self.tune("--overclock")
         self.assertIn("kernel=kernel8.img\n", self.read("config.txt"))
-        self.tune()
+        self.tune("--undo")
         self.assertEqual(self.read("config.txt"), config)
 
     # Finding 2: an interruption while config.txt is written leaves the old file.
@@ -80,7 +81,7 @@ class Tune(unittest.TestCase):
     def test_a_half_written_block_is_removed_without_the_lines_after_it(self):
         self.boot_files(STOCK_CMDLINE, "dtparam=audio=on\n# >>> signforge overclock (device/pi/tune.sh --overclock)\narm_freq=2000\nkernel=kernel8.img\n")
         self.tune()
-        self.assertEqual(self.read("config.txt"), "dtparam=audio=on\nkernel=kernel8.img\n")
+        self.assertEqual(self.read("config.txt"), "dtparam=audio=on\nkernel=kernel8.img\n" + DECODER_MEMORY)
 
     # Finding 3: undo leaves the serial console as it found it.
     def test_undo_does_not_add_a_serial_console_that_was_not_there(self):
@@ -105,6 +106,17 @@ class Tune(unittest.TestCase):
         self.assertLess(after.index("[all]"), after.index("arm_freq=2000"))
         self.assertLess(after.index("[cm4]"), after.index("[all]"))
         self.tune()
+        self.assertEqual(self.read("config.txt"), config + DECODER_MEMORY)
+
+    # #763: every Pi gets the decoder's memory, once, outside any conditional section; undo takes it out.
+    def test_the_decoder_memory_is_set_once_for_every_pi(self):
+        config = "dtparam=audio=on\n[cm4]\notg_mode=1\n"
+        self.boot_files(STOCK_CMDLINE, config)
+        self.tune()
+        self.tune("--overclock")
+        self.tune()
+        self.assertEqual(self.read("config.txt"), config + DECODER_MEMORY)
+        self.tune("--undo")
         self.assertEqual(self.read("config.txt"), config)
 
 
