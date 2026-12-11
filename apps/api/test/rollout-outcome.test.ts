@@ -84,7 +84,7 @@ async function bothSides(org: Org, publishId: string, now: number) {
     requests.map((r) => r.json<{ type: string; data: { publish: { id: string }; screens: number; playing: number; replaced: number } }>()),
   );
   const alert = events.find((e) => e.type === 'publish.finished' && e.data.publish.id === publishId);
-  const mail = org.outbox.messages.find((msg) => msg.subject.startsWith(`v${page.publish.revision} `));
+  const mail = org.outbox.messages.find((msg) => msg.subject.startsWith(`SignForge: v${page.publish.revision} `));
   const marked = (await org.o.publishes.get(publishId))!;
   const count = (outcome: Outcome) => page.screens.filter((s) => s.outcome === outcome).length;
   const settled = count('playing') + count('replaced') + count('revoked');

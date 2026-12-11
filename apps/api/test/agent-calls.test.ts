@@ -234,7 +234,8 @@ describe('the agent.refused alert', () => {
     expect(refusedMail()).toEqual([]);
     await refuse();
     expect(refusedMail()).toHaveLength(1);
-    expect(refusedMail()[0]).toMatchObject({ subject: 'The agent “Test agent” was refused 3 times this hour' });
+    expect(refusedMail()[0]).toMatchObject({ subject: 'SignForge: an agent was refused 3 times this hour' });
+    expect(refusedMail()[0]!.text).toContain('The agent “Test agent” in ');
     expect(refusedMail()[0]!.text).toContain('update_screen, which needs screens:manage');
     // Not a refusal for a missing scope: no count.
     await call(access_token, 'get_playlist', { playlistId: 'pls_nowhere' });
@@ -379,7 +380,7 @@ describe("the refusals' cost and the org's cap", () => {
     failed.mockRestore();
     await call(access_token, 'update_screen', { screenId: 'scr_any', name: 'x' }, bindings);
     expect(mail()).toHaveLength(1);
-    expect(mail()[0]!.subject).toBe('The agent “Test agent” was refused 4 times this hour');
+    expect(mail()[0]!.subject).toBe('SignForge: an agent was refused 4 times this hour');
   });
 });
 
