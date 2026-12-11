@@ -13,7 +13,7 @@ import { feedBlobKey } from '../data/feed-photos';
 import { baseBlobKey, blobHeaders, manifestKey, matches, orgBlobKey, playerReleaseKey } from '../r2';
 import { deviceAuth, type DeviceEnv } from './auth';
 import { fileManifests, screenManifests } from './manifests';
-import { pairHandoff, pairPoll, pairStart, pairVouch } from './pairing';
+import { pairHandoff, pairPoll, pairStart, pairStatus, pairVouch, serverIdentity } from './pairing';
 import { socketRoute } from './socket';
 import { syncRoute } from './sync';
 
@@ -45,6 +45,9 @@ device.post('/pair/poll', pairPoll);
 device.post('/pair/handoff', pairHandoff);
 // And the default pairing server asking this one whether it sent a handoff (./pairing.ts).
 device.post('/pair/vouch', pairVouch);
+// And a QR code's page: where its code went, with the code's token, and what this server is, for another server's page (./pairing.ts).
+device.post('/pair/status', pairStatus);
+device.get('/identity', serverIdentity);
 device.use('*', deviceAuth);
 
 /**

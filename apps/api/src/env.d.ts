@@ -93,6 +93,11 @@ interface PairingSettings {
    * from a request, so a server reached at two hostnames sends every screen to the same one.
    */
   DEVICE_API?: string;
+  /**
+   * What members of other servers see this server called when they pair a screen with it from a QR code's page
+   * (`GET /v1/device/identity`), shown beside its host. Up to 60 characters. Unset: SignForge.
+   */
+  SERVER_NAME?: string;
 }
 interface Env extends AuthSettings, UploadSettings, DataSourceSettings, ConnectorSettings, AgentSettings, AgentCallSettings, PairingSettings {}
 declare namespace Cloudflare {

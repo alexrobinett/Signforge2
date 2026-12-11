@@ -7,6 +7,8 @@
  *                                                                               credential (once), or handed off to another server
  *   POST /v1/device/pair/handoff { code, api, token?, proof }                -> PairHandoffResponse: server to server, below
  *   POST /v1/device/pair/vouch   { directory, code, proof, nonce }           -> PairVouchResponse: server to server, below
+ *   POST /v1/device/pair/status  { code, token }                             -> PairStatusResponse: the QR code's page asking where its code went
+ *   GET  /v1/device/identity                                                  -> ServerIdentity: public, what this server is, below
  *
  * A member claims the code with the `claim_screen` tool (packages/tools/src/pairing.ts). The screen's
  * calls are rate limited per address (`PAIR_START_LIMIT`, `PAIR_POLL_LIMIT`); 429 carries `retry-after`.
@@ -35,7 +37,9 @@ import {
   type PairHandoffResponse,
   type PairPollResponse,
   type PairStartResponse,
+  type PairStatusResponse,
   type PairVouchResponse,
+  type ServerIdentity,
   DEVICE_API_BASE,
   HANDOFF_POLL_CONTEXT,
   PAIRING_CODE_ALPHABET,
@@ -44,9 +48,11 @@ import {
   parsePairHandoffResponse,
   parsePairPollRequest,
   parsePairStartRequest,
+  parsePairStatusRequest,
   parsePairVouchRequest,
   parsePairVouchResponse,
   RELEASE_PUBLIC_KEY,
+  validateServerIdentity,
 } from '@signforge/contract';
 import {
   collectPairing,
@@ -56,6 +62,7 @@ import {
   handOffPairing,
   openHandoffCodes,
   PAIRING_TTL_MS,
+  pairingStatus,
   startPairing,
   takeCount,
 } from '@signforge/db';
@@ -129,7 +136,8 @@ export async function pairStart(c: Context<PairEnv>): Promise<Response> {
   // Only a screen that can be handed off gets a token to hand it off with.
   const token = handoffKey ? randomToken(16) : undefined;
   const handoff = handoffKey && token ? { key: handoffKey, tokenHash: await hashSecret(token) } : undefined;
-  // The QR code's page is the CMS's Screens page. The contract takes only https, which dev's CMS is not.
+  // The QR code's page is the CMS's `/pair`, which asks which SignForge the member's is. The contract takes only https,
+  // which dev's CMS is not.
   const cms = c.env.CMS_ORIGIN?.startsWith('https://') ? c.env.CMS_ORIGIN : undefined;
   const now = Date.now();
   // A clash with a live code is rare (a billion codes); pick another.
@@ -138,7 +146,7 @@ export async function pairStart(c: Context<PairEnv>): Promise<Response> {
     if (await startPairing(c.env.DB, { code, pollTokenHash, kind, handoff, now })) {
       const body: PairStartResponse = { code, pollToken, expiresAt: new Date(now + PAIRING_TTL_MS).toISOString() };
       // The token in the fragment, which a browser does not send: the CMS's logs never hold it.
-      if (cms) body.pairUrl = `${cms}/screens?code=${code}${token ? `#token=${token}` : ''}`;
+      if (cms) body.pairUrl = `${cms}/pair?code=${code}${token ? `#token=${token}` : ''}`;
       return json(body);
     }
   }
@@ -172,6 +180,52 @@ export async function pairPoll(c: Context<PairEnv>): Promise<Response> {
   // A screen trusts the key its image carries; a server that signs with another names it, for the screen to pin.
   const answer: PairPollResponse = result.status === 'paired' && key && key !== IMAGE_RELEASE_PUBLIC_KEY ? { ...result, releaseKey: key } : result;
   return json(answer);
+}
+
+/**
+ * Where a code went, for the QR code's page (`/pair` in the CMS) opened again after the code was handed off. Only with
+ * the code's own token, which shows the asker saw the screen: anything else gets the one "not open" a typed code gets,
+ * so a guess learns nothing here that a claim would not tell it. Limited per address, as a screen's calls are.
+ */
+export async function pairStatus(c: Context<PairEnv>): Promise<Response> {
+  if (!(await c.env.PAIR_STATUS_LIMIT.limit({ key: clientIp(c) })).success) return tooMany();
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    // Not JSON: refused below.
+  }
+  const request = parsePairStatusRequest(body);
+  if (!request.ok) return json({ error: 'invalid_input', message: request.problems.join('; ') }, 400);
+  const { code, token } = request.value;
+  const found = await pairingStatus(c.env.DB, { code, tokenHash: await hashSecret(token), now: Date.now() });
+  if (!found) return json({ error: 'not_found', message: `pairing code ${code} is not open` }, 404);
+  const answer: PairStatusResponse = found.status === 'handed-off' ? { status: 'handed-off', host: new URL(found.api).host } : found;
+  return json(answer);
+}
+
+/** What a server calls itself when `SERVER_NAME` is unset. */
+const DEFAULT_SERVER_NAME = 'SignForge';
+
+/**
+ * What this server is (contract `ServerIdentity`), for a QR code's page on another server to check an address a member
+ * typed before it sends that address a code. Public, and the device API's CORS lets any origin read it. Its host is
+ * the CMS's, from `CMS_ORIGIN`, else this request's, which is the CMS's where the two share an origin.
+ */
+export function serverIdentity(c: Context<PairEnv>): Response {
+  const identity: ServerIdentity = {
+    service: 'signforge',
+    name: c.env.SERVER_NAME?.trim() || DEFAULT_SERVER_NAME,
+    host: new URL(c.env.CMS_ORIGIN ?? c.req.url).host,
+  };
+  const problems = validateServerIdentity(identity);
+  if (problems.length) {
+    // Deployment config: a name too long, or a CMS origin that is not a public host (dev). Other servers' pages then
+    // say this is not a SignForge server they can pair with, and nothing else breaks.
+    console.error('server identity: not one other servers accept:', problems.join('; '));
+    return json({ error: 'unavailable', message: 'this server has no identity other servers accept' }, 503);
+  }
+  return json(identity, 200, { 'cache-control': 'public, max-age=300' });
 }
 
 /** Whether `signature` is the handoff key's signature of the poll context and `signed`, the api and code (contract `PairPollRequest`). */
