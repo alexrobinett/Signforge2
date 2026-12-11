@@ -650,10 +650,30 @@ class Keys(unittest.TestCase):
         s.pin = None
         s.u.poll()
         s.pin = SERVER_SPKI
-        for v, said in ((5, "refused: version 5 is not above the pinned key's floor (5)"), (6, "refused: version 6 was rolled back before")):
+        for v, said in ((4, "refused: version 4 is not above the pinned key's floor (5)"), (6, "refused: version 6 was rolled back before")):
             tar, rel = release(v, key=SERVER)
             s.offering(rel, tar)
             self.assertEqual(s.u.poll(), said)
+
+    def test_a_key_revoked_and_pinned_again_installs_the_release_that_last_passed_under_it_again(self):
+        # Revoking from the CMS and pairing again with the same server: the build went with the key, and the release that
+        # passed here comes back, nothing older.
+        s = Screen(served=7, pin=SERVER_SPKI)
+        s.take(4, SERVER)
+        s.take(5, SERVER)
+        s.pin = None
+        s.u.poll()
+        self.assertEqual((s.served(), s.players()), ("players/7", ["7"]))
+        s.pin = SERVER_SPKI
+        tar, rel = release(4, key=SERVER)
+        s.offering(rel, tar)
+        self.assertEqual(s.u.poll(), "refused: version 4 is not above the pinned key's floor (5)")
+        s.take(5, SERVER)
+        self.assertEqual((s.served(), s.players()), ("players/pinned-5", ["7", "pinned-5"]))
+        # Served again, it is the floor as before.
+        tar, rel = release(5, key=SERVER)
+        s.offering(rel, tar)
+        self.assertEqual(s.u.poll(), "refused: version 5 is not above the pinned key's floor (5)")
 
     def test_unpairing_while_a_pinned_release_is_on_trial_ends_its_gate(self):
         s = Screen(served=7, pin=SERVER_SPKI)
@@ -690,6 +710,106 @@ class Keys(unittest.TestCase):
             self.assertEqual(json.load(f)["pinned"], SERVER_SPKI)
         s.u = s.make()
         self.assertEqual((s.served(), s.players(), s.u.state["pinned"]), ("players/7", ["7"], None))
+
+    def test_a_drop_that_stopped_before_its_switch_is_finished_at_start(self):
+        # The key is forgotten last: a supervisor that dies at the switch still has it at start, and drops it then.
+        s = Screen(served=7, pin=SERVER_SPKI)
+        s.take(5, SERVER)
+        s.pin = None
+        with mock.patch.object(s.u, "switch", side_effect=SystemExit):
+            with self.assertRaises(SystemExit):
+                s.u.follow_credential()
+        self.assertEqual(s.served(), "players/pinned-5")
+        s.u = s.make()
+        self.assertEqual((s.served(), s.players(), s.u.state["pinned"]), ("players/7", ["7"], None))
+
+    def test_unpairing_forgets_what_the_pinned_key_s_releases_left_waiting_or_reported(self):
+        s = Screen(served=7, pin=SERVER_SPKI)
+        tar, rel = release(5, key=SERVER)
+        s.offering(rel, tar)
+        s.u.poll()
+        s.tick(updater.GATE_FIRST_S + 1)
+        self.assertEqual(s.u.check_gate(), "rolled back: not-alive")
+        tar, rel = release(6, key=SERVER)
+        s.offering(rel)
+        s.tarballs[sha(tar)] = tar[:-1] + bytes([tar[-1] ^ 1])
+        self.assertEqual(s.u.poll(), "refused: the tarball is not the one signed")
+        s.channel = "stable"
+        tar, rel = release(8, key=SERVER)
+        s.offering(rel, tar)
+        self.assertEqual(s.u.poll(), "release 8 waits for the panel to be off")
+        self.assertEqual(s.u.alive_reply(), {"failedRelease": {"version": 5, "reason": "not-alive"}})
+        self.assertTrue(s.u.state["retry"])
+        s.pin = None
+        s.u.follow_credential()
+        # Its numbers mean nothing without its key: no report, no wait, no retry held under it.
+        self.assertEqual(s.u.alive_reply(), {})
+        self.assertEqual((s.u.state["offered"], s.u.state["retry"]), (None, {}))
+
+    def test_a_release_rolled_back_under_one_key_is_reported_until_one_passes_under_the_same_key(self):
+        s = Screen(served=7)
+        tar, rel = release(43)
+        s.offering(rel, tar)
+        s.u.poll()
+        s.tick(updater.GATE_FIRST_S + 1)
+        self.assertEqual(s.u.check_gate(), "rolled back: not-alive")
+        s.pin = SERVER_SPKI
+        s.take(5, SERVER)
+        self.assertEqual(s.u.alive_reply(), {"failedRelease": {"version": 43, "reason": "not-alive"}})
+        s.take(44)
+        self.assertEqual(s.u.alive_reply(), {})
+
+    def test_the_last_forgotten_keys_are_kept_and_the_one_forgotten_longest_goes(self):
+        spki = [
+            base64.b64encode(Ed25519PrivateKey.generate().public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)).decode()
+            for _ in range(updater.FORGOTTEN_KEYS + 3)
+        ]
+        s = Screen(served=7)
+        for k in spki[: updater.FORGOTTEN_KEYS + 2]:
+            s.pin = k
+            s.u.follow_credential()
+        # Pinned now, and the 8 before it; the first is gone.
+        self.assertEqual(list(s.u.state["keys"]), ["image", *spki[1 : updater.FORGOTTEN_KEYS + 2]])
+        # A key pinned again is forgotten last.
+        s.pin = spki[1]
+        s.u.follow_credential()
+        s.pin = spki[-1]
+        s.u.follow_credential()
+        self.assertEqual(set(s.u.state["keys"]), {"image", spki[1], *spki[3:]})
+
+    def test_a_release_rolled_back_by_a_rollback_cut_before_its_delete_is_never_gone_back_to(self):
+        s = Screen(served=7)
+        tar, rel = release(43)
+        s.offering(rel, tar)
+        s.u.poll()
+        s.tick(updater.GATE_FIRST_S + 1)
+        # Power goes after the switch back, before the failed build is deleted.
+        with mock.patch.object(updater.shutil, "rmtree", side_effect=SystemExit):
+            with self.assertRaises(SystemExit):
+                s.u.check_gate()
+        self.assertEqual((s.served(), s.players()), ("players/7", ["43", "7"]))
+        s.u = s.make()
+        self.assertEqual((s.served(), s.players()), ("players/7", ["7"]))
+        s.pin = SERVER_SPKI
+        s.take(5, SERVER)
+        s.pin = None
+        s.u.follow_credential()
+        self.assertEqual((s.served(), s.u.state["keys"]["image"]["bad"]), ("players/7", [43]))
+
+    def test_a_rolled_back_build_left_on_the_disk_is_not_the_one_unpairing_goes_back_to(self):
+        s = Screen(served=7)
+        tar, rel = release(43)
+        s.offering(rel, tar)
+        s.u.poll()
+        s.tick(updater.GATE_FIRST_S + 1)
+        self.assertEqual(s.u.check_gate(), "rolled back: not-alive")
+        # A delete that could not finish leaves its directory.
+        os.makedirs(os.path.join(s.home, "players", "43"))
+        s.pin = SERVER_SPKI
+        s.take(5, SERVER)
+        s.pin = None
+        s.u.follow_credential()
+        self.assertEqual(s.served(), "players/7")
 
     def test_a_key_that_changes_while_its_release_downloads_installs_nothing(self):
         s = Screen(served=7, pin=SERVER_SPKI)

@@ -8,7 +8,8 @@ About every POLL_S, with jitter, it asks the API its credential is bound to for 
   - the version is above that key's floor, and not one it rolled back under that key (`bad`). The floor is the highest
     of the version it runs, if that key signed it, the highest that ever passed its gate here under that key, and, for
     the image's key, the one deployed with it (`player-release.floor`), so a freshly imaged screen is not offered a
-    release older than the newest when it was set up;
+    release older than the newest when it was set up. The one exception is the release that last passed under the
+    pinned key when its build is gone, deleted when the key went: it passed here, so it installs again;
   - its number is not that of the build served under the other key, whose beat could not be told from its own;
   - the release plays the manifest schema the server compiles.
 A canary installs at once; a stable screen while its panel is off, or else once the release has been offered for an
@@ -33,7 +34,7 @@ its wall clock jumps when NTP first syncs; a supervisor that starts with a gate 
 
 If the new player does not beat in time, the link goes back to the version before, if it is still there, and the
 kiosk restarts. The version is marked bad, never installed again, and the `/alive` reply names it (`failedRelease`)
-until a newer one passes, so the player reports it on its syncs. When an older build went on beating after the
+until a newer one passes under the same key, so the player reports it on its syncs. When an older build went on beating after the
 switch, the new one never ran: that is not its fault, so it goes back without being marked, and waits to retry as a
 failed install does, until RETRY_TRIES. A rollback records the release bad before it switches back, so a crash between
 the two finishes the rollback at the next start rather than serving the failed release again. A version that passes leaves the one before it as the way back; older ones are deleted.
@@ -45,7 +46,8 @@ number their releases apart. The image key's builds are players/<version>, the p
 The pinned key goes with the credential: when it goes or another replaces it, the screen moves off the pinned key's
 builds to the newest image-key build kept (one always is: `keep`), deletes them, and only then forgets the key, so a
 crash part way does it again at start. A key that goes keeps its floor and `bad` here, so pinning it again cannot
-bring back an older release; the last FORGOTTEN_KEYS of them are kept.
+bring back an older release, only the one that last passed under it; the last FORGOTTEN_KEYS of them are kept. A build
+rolled back is never where the screen goes back to, even when a crash left its directory.
 
 State that must outlive a restart is in players/state.json. Everything outside is injected, the clocks included, so
 the tests run on fixed ones.
@@ -297,6 +299,8 @@ class Updater:
             previous = gate["previous"]
             if self.served() == target and previous and os.path.isdir(os.path.join(self.home, previous)):
                 self.switch(previous)
+            # Also when the crash came after the switch: a build rolled back is never kept to go back to.
+            if self.served() != target:
                 shutil.rmtree(os.path.join(self.home, target), ignore_errors=True)
             self.state["gate"] = None
             self.try_save()
@@ -398,9 +402,12 @@ class Updater:
         return parse_build(os.path.basename(self.served() or "")) or (IMAGE, 0)
 
     def image_builds(self):
-        """The image key's builds on the disk, by version."""
+        """The image key's builds on the disk that it never rolled back, by version: where the screen may go back to."""
+        bad = self.state["keys"][IMAGE]["bad"]
         return sorted(
-            b[1] for name in os.listdir(self.players) if (b := parse_build(name)) and b[0] == IMAGE and os.path.isdir(os.path.join(self.players, name))
+            b[1]
+            for name in os.listdir(self.players)
+            if (b := parse_build(name)) and b[0] == IMAGE and b[1] not in bad and os.path.isdir(os.path.join(self.players, name))
         )
 
     def newest_image_build(self):
@@ -497,7 +504,10 @@ class Updater:
         m = read_manifest(offer["release"]["manifest"])
         v = m["version"]
         floor = self.floor(slot)
-        if v <= floor:
+        # The release that last passed under the pinned key, its build deleted when the key went and the key since pinned
+        # again (revoked in the CMS and paired again): it passed here, so it installs again.
+        again = slot == PINNED and v == floor == self.signer(slot)["passed"] and not os.path.isdir(os.path.join(self.players, build_name(slot, v)))
+        if v <= floor and not again:
             whose = "this screen's" if slot == IMAGE else "the pinned key's"
             raise Refused(f"version {v} is not above {whose} floor ({floor})")
         if v in self.signer(slot)["bad"]:
@@ -596,7 +606,9 @@ class Updater:
             slot, v = gate.get("slot", IMAGE), gate["version"]
             signer = self.signer(slot)
             signer["passed"] = max(signer["passed"], v)
-            self.state.update(gate=None, failed=None, retry={})
+            # A release that passes ends the report of one rolled back under the same key only: the other's numbers are its own.
+            failed = self.state["failed"]
+            self.state.update(gate=None, failed=None if (failed or {}).get("slot", IMAGE) == slot else failed, retry={})
             self.save()
             self.keep(f"players/{build_name(slot, v)}", gate["previous"])
             self.log(f"player {v} passed its health gate")
@@ -637,7 +649,7 @@ class Updater:
                 shutil.rmtree(os.path.join(self.players, name), ignore_errors=True)
 
     def alive_reply(self):
-        """The `/alive` reply: the release last rolled back, until a newer one passes."""
+        """The `/alive` reply: the release last rolled back, until a newer one passes under the same key."""
         failed = self.state["failed"]
         return {"failedRelease": {"version": failed["version"], "reason": failed["reason"]}} if failed else {}
 

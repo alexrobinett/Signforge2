@@ -52,9 +52,11 @@ as base64 SPKI DER), and the player passes it on with the credential. It is kept
 it goes with the credential: a new pairing replaces it, DELETE /credential forgets it. Only from an https API, as the
 contract's SupervisorCredential says: over http anyone on the path could put their own there, so a key with an http API
 is refused, credential and all (the player leaves out a key from an http API), and so is one that is not a point of
-large order on Ed25519's curve, which verifies nothing or, of small order, forgeries (updater.release_key). The updater
-verifies releases against it as well as the image's key, and when it goes or is replaced, drops it and the builds it
-signed (updater.py, "Two keys"): a change wakes the update thread to do that at once, not at its next poll.
+large order on Ed25519's curve, which verifies nothing or, of small order, forgeries (updater.release_key). A screen
+that cannot check a key (no `cryptography`) keeps the credential without it and replies {"pinned": false}: it still
+pairs, and installs no release, since the updater needs the same library. The updater verifies releases against it
+as well as the image's key, and when it goes or is replaced, drops it and the builds it signed (updater.py, "Two
+keys"): a change wakes the update thread to do that at once, not at its next poll.
 
 Which server (docs/proposals/screen-server.md): GET /server answers {"api", "source"} under the rule GET /credential
 follows, with the first of:
@@ -213,18 +215,17 @@ def server():
     return {"api": DEFAULT_SERVER, "source": "default"} if DEFAULT_SERVER else None
 
 
-def unpinnable(key):
-    """Why `key`, which matched RELEASE_KEY, cannot be pinned, or None when it can. Fails closed: a screen that cannot check
-    a key keeps none."""
+def pinnable(key):
+    """`key`, which matched RELEASE_KEY, when this screen can check it is a key a release can be signed with; ValueError when
+    it is not one. None when the screen cannot check it (no `cryptography`): the credential is kept without it, so the
+    screen still pairs, and the updater, which needs the same library, installs nothing. Fails closed."""
     try:
         import updater as checks
-
-        checks.release_key(key)
     except ImportError as e:
-        return f"this screen cannot check a release key: {e}"
-    except ValueError as e:
-        return str(e)
-    return None
+        print(f"release key not pinned: this screen cannot check one: {e}", flush=True)
+        return None
+    checks.release_key(key)
+    return key
 
 
 def delete_credential():
@@ -767,12 +768,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(400, {"error": "releaseKey must be an Ed25519 public key as base64 SPKI DER, 60 characters"})
             if sent_key and not api.startswith("https://"):
                 return self.reply(400, {"error": "releaseKey needs an https api"})
-            if sent_key and (why := unpinnable(key)):
-                return self.reply(400, {"error": f"releaseKey is not a key a release can be signed with: {why}"})
+            if sent_key:
+                try:
+                    key = pinnable(key)
+                except ValueError as e:
+                    return self.reply(400, {"error": f"releaseKey is not a key a release can be signed with: {e}"})
             store_credential(cred, api, key)
             credential_changed.set()
             print("credential stored" + (" with its server's release key" if key else ""), flush=True)
-            self.reply(200, {})
+            self.reply(200, {"pinned": False} if sent_key and not key else {})
         else:
             self.reply(404, {"error": "not found"})
 

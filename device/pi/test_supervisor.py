@@ -764,6 +764,62 @@ class Server(unittest.TestCase):
         self.post_credential({"credential": self.CREDENTIAL, "api": self.PAIRED, "releaseKey": "MCowBQYDK2VwAyEAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="})
         self.assertFalse(supervisor.credential_changed.is_set())
 
+    def test_a_screen_that_cannot_check_a_key_keeps_the_credential_without_it_and_says_so(self):
+        # No `cryptography` on this screen: the import of the updater, which checks a key, fails.
+        with mock.patch.dict(sys.modules, {"updater": None}):
+            status, body = self.post_credential({"credential": self.CREDENTIAL, "api": self.PAIRED, "releaseKey": self.KEY})
+        self.assertEqual((status, body), (200, {"pinned": False}))
+        self.assertEqual(supervisor.load_credential(), (self.CREDENTIAL, self.PAIRED, None))
+        self.assertIn("release key not pinned: this screen cannot check one", self.log.getvalue())
+
+    def test_storing_or_deleting_the_credential_takes_the_token_and_this_host(self):
+        self.assertEqual(self.post_credential({"credential": self.CREDENTIAL, "api": self.PAIRED}), (200, {}))
+        stored = supervisor.load_credential()
+        body = json.dumps({"credential": "sfd_scr_2." + "c" * 43, "api": self.SETUP, "releaseKey": self.KEY})
+        for why, headers in (
+            ("no token", {}),
+            ("a wrong token", {"x-sf-token": "x" * len(supervisor.TOKEN)}),
+            ("another host", {"x-sf-token": supervisor.TOKEN, "Host": "evil.example"}),
+        ):
+            with self.subTest(why):
+                supervisor.credential_changed.clear()
+                self.assertEqual(self.request("POST", "/credential", body, headers), (403, {"error": "forbidden"}))
+                self.assertEqual(self.request("DELETE", "/credential", headers=headers), (403, {"error": "forbidden"}))
+                self.assertEqual(supervisor.load_credential(), stored)
+                self.assertFalse(supervisor.credential_changed.is_set())
+
+    def test_the_update_thread_follows_a_changed_credential_at_once_not_at_its_next_poll(self):
+        followed = threading.Event()
+
+        class Stop(BaseException):
+            pass
+
+        class Updates:
+            def poll(self):
+                raise AssertionError("polled, not woken")
+
+            def follow_credential(self):
+                followed.set()
+                raise Stop
+
+        supervisor.credential_changed.clear()
+        # A poll a day away: only the wake can reach the updater while the test waits.
+        with (
+            mock.patch.object(supervisor, "updater", mock.Mock(POLL_S=86_400), create=True),
+            mock.patch.object(supervisor, "updates", Updates()),
+        ):
+
+            def watch():
+                with contextlib.suppress(Stop):
+                    supervisor.watch_updates()
+
+            thread = threading.Thread(target=watch, daemon=True)
+            thread.start()
+            self.assertEqual(self.post_credential({"credential": self.CREDENTIAL, "api": self.PAIRED, "releaseKey": self.KEY}), (200, {}))
+            self.assertTrue(followed.wait(30), "the update thread was not woken")
+            thread.join(30)
+        self.assertFalse(supervisor.credential_changed.is_set())
+
     def test_the_updater_it_starts_reads_the_pinned_key_from_the_credential(self):
         home = tempfile.mkdtemp()
         pub = Ed25519PrivateKey.generate().public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
