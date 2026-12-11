@@ -1132,6 +1132,46 @@ export interface PairVouchResponse {
 }
 
 /**
+ * A SignForge server's host as a member types it to pair there: its CMS's host name, lower case, an international name
+ * in its punycode form (`xn--`), and a port only when it is not 443. A name a certificate can be issued for, as in
+ * `DEVICE_API_BASE`: dotted, no IP address, nothing under `localhost`.
+ */
+export const SERVER_HOST = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?!localhost(?![a-z0-9-]))[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[0-9]{1,5})?$/;
+
+/** The longest `ServerIdentity` name. */
+export const SERVER_NAME_LENGTH = 60;
+
+/**
+ * `GET /v1/device/identity`, public, with no credential and readable from any origin: what a SignForge server says it
+ * is. A screen's QR code opens a page on its default pairing server, and a member of another server types that
+ * server's address there. The page asks this of the address before it sends it a code or a token, so they go only to
+ * a SignForge server, and shows the member its name and host to confirm. It says nothing about any screen or code.
+ */
+export interface ServerIdentity {
+  service: 'signforge';
+  /** What the server's owner calls it (`SERVER_NAME`), at most `SERVER_NAME_LENGTH` characters. Chosen by that server: shown beside its host, never alone. */
+  name: string;
+  /** Where its CMS is (`SERVER_HOST`), where a member pairs a screen. */
+  host: string;
+}
+
+/**
+ * `POST /v1/device/pair/status`, from the QR code's page on the server the screen started on: where did this code go?
+ * `token` is the one in the code's `pairUrl`, which shows the asker saw the screen. In the body, never a URL.
+ */
+export interface PairStatusRequest {
+  code: string;
+  token: string;
+}
+
+/**
+ * The answer, only with the code's own token: `open`, waiting for a claim; `paired`, claimed on this server;
+ * `handed-off`, claimed on the server whose device API is at `host` (`SERVER_HOST`). An unknown or expired code, a
+ * wrong token, or a code started without one all get the one answer a typed code gets: 404 `not_found`, "not open".
+ */
+export type PairStatusResponse = { status: 'open' } | { status: 'paired' } | { status: 'handed-off'; host: string };
+
+/**
  * A temporary display state set from the CMS, for someone standing at a dark screen. The server
  * computes `until` (normally the next scheduled change), so the screen needs no schedule logic
  * of its own to expire it. Persisted on the screen.
