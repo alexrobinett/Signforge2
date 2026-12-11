@@ -33,6 +33,7 @@ import {
   locale,
   MAX_PAGE_LIMIT,
   name,
+  screenName,
   orientation,
   pageInput,
   rule,
@@ -839,7 +840,7 @@ export const inputs = {
   // ------------------------------------------------------------ pairing
   claim_screen: z.object({
     code,
-    name: name('screen'),
+    name: screenName,
     timezone,
     orientation,
     locale: locale.optional(),
@@ -987,7 +988,7 @@ export const inputs = {
   update_screen: z
     .strictObject({
       screenId: id('screen'),
-      name: name('screen').optional(),
+      name: screenName.optional(),
       timezone: timezone.optional(),
       locale: locale.nullable().optional(),
       orientation: orientation.optional(),

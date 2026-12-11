@@ -12,7 +12,7 @@
  */
 import { findAlertWork, findUnfinishedRollouts, orgMembers, scoped } from '@signforge/db';
 import { ALERT_RETRY_MS, type AlertEvent, AUDIENCE_ROLES, grantClient, orgSettings, tally, UNREACHABLE_AFTER_MS } from '@signforge/tools';
-import { agentName } from './deliveries';
+import { agentName, alertSubject } from './deliveries';
 import { type EmailSender, type EmailText, sendNow } from './email';
 
 interface OrgContext {
@@ -114,7 +114,7 @@ export async function checkScreenAlerts(env: Pick<Env, 'DB' | 'CMS_ORIGIN'>, ema
     );
     if (!incidentId) continue;
     await sendAll(email, s.orgId, recipients, {
-      subject: `${s.screenName} is offline`,
+      subject: alertSubject(offline(incidentId)),
       text:
         `${s.screenName} in ${s.orgName} has not been heard from since ${time(s.lastSeenAt)}, ${minutes(now - s.lastSeenAt)} ago. ` +
         `It keeps playing what it has until it reconnects.\n\n` +
@@ -124,20 +124,20 @@ export async function checkScreenAlerts(env: Pick<Env, 'DB' | 'CMS_ORIGIN'>, ema
   for (const s of work.back.slice(0, limit - offlineWork.length)) {
     const org = scoped(env.DB, s.orgId);
     const { recipients, channels, time } = await contextFor(s.orgId);
-    const back = alertOf(now, channels, {
+    const back: AlertEvent = {
       type: 'screen.back',
       id: `evt_${s.incidentId}_back`,
       occurredAt: iso(now),
       org: { id: s.orgId, name: s.orgName },
       data: { screen: screenOf(s), lastSeenAt: iso(s.lastSeenAt), offlineSince: iso(s.since) },
-    });
+    };
     const cleared = await orAlone(
-      () => org.incidents.clear(s.incidentId, now, back),
+      () => org.incidents.clear(s.incidentId, now, alertOf(now, channels, back)),
       () => org.incidents.clear(s.incidentId, now),
     );
     if (!cleared) continue;
     await sendAll(email, s.orgId, recipients, {
-      subject: `${s.screenName} is back`,
+      subject: alertSubject(back),
       text: `${s.screenName} in ${s.orgName} is back at ${time(s.lastSeenAt)}, after ${minutes(s.lastSeenAt - s.since)} without a heartbeat.`,
     });
   }
@@ -164,7 +164,7 @@ export async function finishRollouts(env: Pick<Env, 'DB' | 'CMS_ORIGIN'>, email:
       continue;
     }
     const { recipients, channels, time } = await contextFor(p.orgId);
-    const finished = alertOf(now, channels, {
+    const finished: AlertEvent = {
       type: 'publish.finished',
       id: `evt_${p.id}_finished`,
       occurredAt: iso(now),
@@ -175,9 +175,9 @@ export async function finishRollouts(env: Pick<Env, 'DB' | 'CMS_ORIGIN'>, email:
         playing,
         replaced,
       },
-    });
+    };
     const marked = await orAlone(
-      () => org.publishes.finish(p.id, now, playing, finished),
+      () => org.publishes.finish(p.id, now, playing, alertOf(now, channels, finished)),
       () => org.publishes.finish(p.id, now, playing),
     );
     if (!marked) continue;
@@ -185,7 +185,7 @@ export async function finishRollouts(env: Pick<Env, 'DB' | 'CMS_ORIGIN'>, email:
     const where = every ? (screens === 1 ? 'its screen' : `all ${screens} screens it changed`) : `${playing} of the ${screens} screens it changed`;
     const others = [replaced && `a later publish reached ${replaced} first`, revoked && `${revoked} revoked`].filter(Boolean);
     await sendAll(email, p.orgId, recipients, {
-      subject: every ? `v${p.revision} reached every screen` : `v${p.revision} finished, playing on ${playing} of ${screens} screens`,
+      subject: alertSubject(finished),
       text:
         `v${p.revision} in ${p.orgName}, published ${time(p.createdAt)}, is now playing on ${where}${others.length ? ` (${others.join('; ')})` : ''}.\n\n` +
         `Who gets these is in Settings, Notifications.`,
@@ -213,24 +213,22 @@ export async function alertAgentRefused(
   const client = grantClient(connected);
   const { recipients, channels } = await orgContext(env.DB, refused.orgId, 'agent_refused');
   const url = env.CMS_ORIGIN ? `${env.CMS_ORIGIN}/settings/api/${grant.id}` : null;
-  await org.alertDeliveries.queue(
-    alertOf(now, channels, {
-      type: 'agent.refused',
-      id: `evt_agent_refused_${grant.id}_${refused.hour}`,
-      occurredAt: iso(now),
-      org: { id: refused.orgId, name },
-      data: {
-        grant: { id: grant.id, url, client: { id: client.id, name: client.name } },
-        refusals: refused.refusals,
-        tool: refused.tool,
-        needs: refused.needs,
-      },
-    }),
-    now,
-  );
+  const event: AlertEvent = {
+    type: 'agent.refused',
+    id: `evt_agent_refused_${grant.id}_${refused.hour}`,
+    occurredAt: iso(now),
+    org: { id: refused.orgId, name },
+    data: {
+      grant: { id: grant.id, url, client: { id: client.id, name: client.name } },
+      refusals: refused.refusals,
+      tool: refused.tool,
+      needs: refused.needs,
+    },
+  };
+  await org.alertDeliveries.queue(alertOf(now, channels, event), now);
   const who = agentName(client);
   await sendAll(email, refused.orgId, recipients, {
-    subject: `${who} was refused ${refused.refusals} times this hour`,
+    subject: alertSubject(event),
     text:
       `${who} in ${name} was refused ${refused.refusals} times this hour, most recently calling ${refused.tool}` +
       `${refused.needs ? `, which needs ${refused.needs}` : ''}. It may be misconfigured or misled.\n\n` +

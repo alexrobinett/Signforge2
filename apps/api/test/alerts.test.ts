@@ -33,7 +33,8 @@ async function pairedScreen(orgId: string, name: string, lastSeenAt: number, kin
   return screen.id;
 }
 
-const to = (outbox: RecordingEmailSender, screen: string) => outbox.messages.filter((m) => m.subject.startsWith(screen));
+// The screen's name is in the body, never the subject (#839).
+const to = (outbox: RecordingEmailSender, screen: string) => outbox.messages.filter((m) => m.text.startsWith(`${screen} in `));
 
 describe('offline alerts', () => {
   it('emails owners and editors once when a screen goes past the threshold, and once when it is back', async () => {
@@ -50,7 +51,7 @@ describe('offline alerts', () => {
     await checkScreenAlerts(env, outbox, start + 16 * MIN);
     const offline = to(outbox, 'Lobby east');
     expect(offline.map((m) => m.to).sort()).toEqual([addr.owner, addr.editor].sort());
-    expect(offline[0]!.subject).toBe('Lobby east is offline');
+    expect(offline[0]!.subject).toBe('SignForge: a screen is offline');
     expect(offline[0]!.text).toContain('Northside');
 
     // Still silent: the check runs again and sends nothing more.
@@ -63,7 +64,7 @@ describe('offline alerts', () => {
     await checkScreenAlerts(env, outbox, start + 62 * MIN);
     const back = to(outbox, 'Lobby east').slice(2);
     expect(back.map((m) => m.to).sort()).toEqual([addr.owner, addr.editor].sort());
-    expect(back[0]!.subject).toBe('Lobby east is back');
+    expect(back[0]!.subject).toBe('SignForge: a screen is back');
     expect(back[0]!.text).toMatch(/61 minutes/);
     await checkScreenAlerts(env, outbox, start + 63 * MIN);
     expect(to(outbox, 'Lobby east')).toHaveLength(4);
@@ -113,7 +114,42 @@ describe('offline alerts', () => {
     const outbox = new RecordingEmailSender();
 
     await checkScreenAlerts(env, outbox, start + 20 * MIN);
-    expect(outbox.messages.filter((m) => /^(Muted|Revoked|Never seen) /.test(m.subject))).toEqual([]);
+    expect(outbox.messages.filter((m) => /^(Muted|Revoked|Never seen) /.test(m.text))).toEqual([]);
+  });
+});
+
+describe('a screen named with a line break (#839)', () => {
+  it('gets the fixed subject, with its name as it is stored in the body', async () => {
+    const { org, addr } = await orgWithTeam();
+    const start = Date.now();
+    // Named before names were checked: the rule refuses it as input, but the row stays.
+    const screenId = await pairedScreen(org.id, 'Lobby\r\nBcc: everyone', start);
+    const outbox = new RecordingEmailSender();
+
+    await checkScreenAlerts(env, outbox, start + 16 * MIN);
+    const offline = outbox.messages.filter((m) => m.to === addr.owner);
+    expect(offline.map((m) => m.subject)).toEqual(['SignForge: a screen is offline']);
+    expect(offline[0]!.text.startsWith('Lobby\r\nBcc: everyone in Northside has not been heard from')).toBe(true);
+
+    await testScope(env.DB, org.id).screens.update(screenId, { lastSeenAt: start + 20 * MIN });
+    await checkScreenAlerts(env, outbox, start + 21 * MIN);
+    expect(outbox.messages.filter((m) => m.to === addr.owner).map((m) => m.subject)).toEqual(['SignForge: a screen is offline', 'SignForge: a screen is back']);
+  });
+
+  it('still reads and takes other changes, and is refused only as a new name', async () => {
+    const { owner, org } = await orgWithTeam();
+    const screenId = await pairedScreen(org.id, 'Lobby\nwest', Date.now());
+
+    const read = await owner.tool('get_screen', { screenId });
+    expect(read.status).toBe(200);
+    const { screen } = (await read.json()) as { screen: { name: string; version: number } };
+    expect(screen.name).toBe('Lobby\nwest');
+    const moved = await owner.tool('update_screen', { screenId, timezone: 'Europe/London', ifVersion: screen.version });
+    expect(moved.status).toBe(200);
+    expect(((await moved.json()) as { screen: { name: string } }).screen.name).toBe('Lobby\nwest');
+
+    expect((await owner.tool('update_screen', { screenId, name: 'Lobby\nwest 2' })).status).toBe(400);
+    expect((await owner.tool('update_screen', { screenId, name: 'Lobby west' })).status).toBe(200);
   });
 });
 
@@ -135,7 +171,7 @@ describe('the Cron Triggers', () => {
     await runCron('* * * * *', start + 16 * MIN);
     expect(to(outbox, 'Cron lobby')).toEqual([]);
     await runCron('*/5 * * * *', start + 16 * MIN);
-    expect(to(outbox, 'Cron lobby').map((m) => m.subject)).toEqual(['Cron lobby is offline', 'Cron lobby is offline']);
+    expect(to(outbox, 'Cron lobby').map((m) => m.subject)).toEqual(['SignForge: a screen is offline', 'SignForge: a screen is offline']);
   });
 
   it('expire idempotency keys after 7 days, on the first five-minute run of each UTC day', async () => {

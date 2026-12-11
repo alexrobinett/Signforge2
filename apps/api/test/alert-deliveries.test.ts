@@ -186,7 +186,7 @@ describe('alerts to Slack and webhooks', () => {
     ]);
     const { guards, to } = receivers({ [slackUrl]: [200], [webhookUrl]: [200] });
     const cms = { ...env, CMS_ORIGIN: 'https://cms.test' };
-    const finished = () => outbox.messages.filter((m) => m.subject === 'v1 reached every screen');
+    const finished = () => outbox.messages.filter((m) => m.subject === 'SignForge: v1 reached every screen');
 
     // One screen still switching: not finished.
     await o.screens.reportManifest(rows[0]!.screenId, rows[0]!.manifestId, { arrivedAt: start });
@@ -242,8 +242,8 @@ describe('alerts to Slack and webhooks', () => {
     await finishRollouts(cms, outbox, start + 12 * MIN);
     await deliverAlerts(env, outbox, { now: start + 12 * MIN, guards });
     expect((await o.publishes.get(v2.id))!.finishedAt).toBe(start + 12 * MIN);
-    expect(outbox.messages.filter((m) => m.subject.startsWith('v2 '))).toEqual([]);
-    expect(outbox.messages.filter((m) => m.subject === 'v3 reached every screen')).toHaveLength(1);
+    expect(outbox.messages.filter((m) => m.subject.startsWith('SignForge: v2 '))).toEqual([]);
+    expect(outbox.messages.filter((m) => m.subject === 'SignForge: v3 reached every screen')).toHaveLength(1);
     expect([to(slackUrl).length, to(webhookUrl).length]).toEqual([2, 2]);
     const history = (await owner.ok<{ publishes: { revision: number; screens: number; playing: number; replaced: number }[] }>('/api/tools/list_publishes', {}))
       .publishes;
@@ -260,7 +260,7 @@ describe('alerts to Slack and webhooks', () => {
     ]);
     await finishRollouts(cms, outbox, start + 17 * MIN);
     await deliverAlerts(env, outbox, { now: start + 17 * MIN, guards });
-    expect(outbox.messages.find((m) => m.subject.startsWith('v4 '))?.subject).toBe('v4 finished, playing on 1 of 2 screens');
+    expect(outbox.messages.find((m) => m.subject.startsWith('SignForge: v4 '))?.subject).toBe('SignForge: v4 finished, playing on 1 of 2 screens');
     expect(await to(webhookUrl)[2]!.json()).toMatchObject({ type: 'publish.finished', data: { publish: { id: v4.id }, screens: 2, playing: 1, replaced: 1 } });
     expect((await to(slackUrl)[2]!.json<{ text: string }>()).text).toBe(`v4 finished in ${org.name}: playing on 1 of 2 screens`);
   });
@@ -289,8 +289,8 @@ describe('alerts to Slack and webhooks', () => {
     await finishRollouts(env, outbox, start + MIN);
     await deliverAlerts(env, outbox, { now: start + MIN, guards });
 
-    const sent = outbox.messages.filter((m) => m.subject.startsWith('v1 '));
-    expect(sent.map((m) => m.subject)).toEqual(['v1 reached every screen']);
+    const sent = outbox.messages.filter((m) => m.subject.startsWith('SignForge: v1 '));
+    expect(sent.map((m) => m.subject)).toEqual(['SignForge: v1 reached every screen']);
     expect(sent[0]!.text).not.toMatch(/revoked|later publish/);
     expect((await to(webhookUrl)[0]!.json<{ data: unknown }>()).data).toMatchObject({ screens: 2, playing: 2, replaced: 0 });
     // The history row: played by both, then replaced, is complete, not "moved on".
@@ -340,12 +340,12 @@ describe('alerts to Slack and webhooks', () => {
     const request = await ask('menu');
     // One run sends Slack and the webhook, and fans the email out to each approver, sending those too (#396).
     await deliverAlerts(env, outbox, { now: start + MIN, guards });
-    const asks = (addr: string) => outbox.messages.filter((m) => m.to === addr && m.subject.includes('asks to publish'));
+    const asks = (addr: string) => outbox.messages.filter((m) => m.to === addr && m.subject.startsWith('SignForge: a request to publish'));
     for (const addr of [ownerEmail, other.email]) {
       expect(asks(addr), addr).toEqual([
         {
           to: addr,
-          subject: `SignForge: Ada asks to publish 1 draft in ${org.name}`,
+          subject: 'SignForge: a request to publish 1 draft',
           text: `Ada asks to publish 1 draft in ${org.name}. Approve or decline it in SignForge before ${new Date(request.expiresAt).toISOString()} (UTC); after that it expires.\n\nWho gets these is in Settings, Notifications.`,
           pool: 'alert',
           orgId: org.id,
@@ -548,7 +548,7 @@ describe('alerts to Slack and webhooks', () => {
     const sent = await owner.ok<{ delivery: { status: string } }>('/api/tools/test_alert_channel', { channel: 'email' });
     expect(sent.delivery.status).toBe('pending');
     await owner.settled();
-    expect(outbox.messages.at(-1)?.subject).toBe('SignForge: A test from SignForge: alerts reach this channel.');
+    expect(outbox.messages.at(-1)).toMatchObject({ subject: 'SignForge: a test alert', text: 'A test from SignForge: alerts reach this channel.' });
     expect((await log(owner))[0]).toMatchObject({ channel: 'email', eventType: 'test', status: 'delivered', attempts: 1 });
   });
 
@@ -663,7 +663,7 @@ describe('when the delivery queue cannot be written', () => {
     const start = Date.now();
     await pairedScreen(org.id, 'Queue down', start);
     const broken = watchedD1(env.DB, /insert into "alert_deliveries"/i);
-    const sent = () => outbox.messages.filter((m) => m.subject === 'Queue down is offline');
+    const sent = () => outbox.messages.filter((m) => m.text.startsWith('Queue down in '));
 
     await checkScreenAlerts({ ...env, DB: broken.db }, outbox, start + 16 * MIN);
     expect(sent()).toHaveLength(1);
@@ -683,12 +683,12 @@ describe('when the delivery queue cannot be written', () => {
         .map((d) => d.channel)
         .sort(),
     ).toEqual(['slack', 'webhook']);
-    expect(outbox.messages.filter((m) => m.subject === 'Twice is offline')).toHaveLength(1);
+    expect(outbox.messages.filter((m) => m.text.startsWith('Twice in '))).toHaveLength(1);
   });
 });
 
 describe('the five-minute Cron Trigger', () => {
-  /** An email test delivery to the org's owner, due at `due`, with `message` as its subject's end. */
+  /** An email test delivery to the org's owner, due at `due`, with `message` as its text. */
   async function emailDue(message: string, due: number) {
     const { org } = await orgWithChannels();
     const o = testScope(env.DB, org.id);
@@ -713,7 +713,7 @@ describe('the five-minute Cron Trigger', () => {
         giveUpAt: now,
       }).writes,
     );
-    const sent = () => outbox.messages.filter((m) => m.subject === `SignForge: ${message}`).map((m) => m.to);
+    const sent = () => outbox.messages.filter((m) => m.text === message).map((m) => m.to);
     return { o, member: member!, sent };
   }
 

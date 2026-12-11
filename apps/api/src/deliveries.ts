@@ -187,7 +187,7 @@ async function send(
     }
     const member = members.find((m) => m.userId === row.toUserId);
     if (!member) throw new Undeliverable('no-member');
-    await sendNow(email, { to: member.email, subject: `SignForge: ${summary(event)}`, text: emailText(event), pool: 'alert', orgId: row.orgId });
+    await sendNow(email, { to: member.email, subject: alertSubject(event), text: emailText(event), pool: 'alert', orgId: row.orgId });
     return null;
   }
   const channel = reach.channel(row.orgId, row.channel);
@@ -234,7 +234,32 @@ function emailText(event: AlertEvent): string {
   return `${summary(event)}. Approve or decline it in SignForge before ${until} (UTC); after that it expires.\n\nWho gets these is in Settings, Notifications.`;
 }
 
-/** One line for an email subject and Slack's notification text. */
+/**
+ * An alert email's subject: fixed text and numbers the API counted, never a name a member or an agent typed (#839).
+ * Names go in the body (`summary`), where a line break in one is only a line break.
+ */
+export function alertSubject(event: AlertEvent): string {
+  switch (event.type) {
+    case 'screen.offline':
+      return 'SignForge: a screen is offline';
+    case 'screen.back':
+      return 'SignForge: a screen is back';
+    case 'publish.finished': {
+      const { publish, screens, playing } = event.data;
+      return playing === screens
+        ? `SignForge: v${publish.revision} reached every screen`
+        : `SignForge: v${publish.revision} finished, playing on ${playing} of ${screens} screens`;
+    }
+    case 'agent.refused':
+      return `SignForge: an agent was refused ${event.data.refusals} times this hour`;
+    case 'publish.requested':
+      return `SignForge: a request to publish ${event.data.request.drafts === 1 ? '1 draft' : `${event.data.request.drafts} drafts`}`;
+    case 'test':
+      return 'SignForge: a test alert';
+  }
+}
+
+/** One line for an email's body and Slack's notification text. */
 function summary(event: AlertEvent): string {
   switch (event.type) {
     case 'screen.offline':

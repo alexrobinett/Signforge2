@@ -37,7 +37,18 @@ export const draftOutput = {
   updatedAt: z.number(),
 };
 
-export const name = (what: string) => z.string().trim().min(1, `the ${what} needs a name`).max(100).describe(`The ${what}'s name, 1 to 100 characters`);
+const nameText = (what: string) => z.string().trim().min(1, `the ${what} needs a name`).max(100);
+
+export const name = (what: string) => nameText(what).describe(`The ${what}'s name, 1 to 100 characters`);
+
+/**
+ * A screen's name, which alert emails and Slack messages carry (#839): no control character or line break. Checked only
+ * where a name is given, so a screen named before the rule still reads, shows and takes other changes. A refinement, not a
+ * pattern, so the tool listing stays as it was (#345).
+ */
+export const screenName = nameText('screen')
+  .refine((v) => !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(v), 'a screen name must not contain control characters or line breaks')
+  .describe("The screen's name, 1 to 100 characters");
 
 export const timezone = z.string().refine(validTimezone, 'not an IANA time zone').describe('IANA time zone, such as Europe/London');
 
