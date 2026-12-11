@@ -15,6 +15,9 @@ import updater
 KEY = Ed25519PrivateKey.generate()
 PUBLIC = KEY.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
 OTHER = Ed25519PrivateKey.generate()
+# A server's own release key, which it names at pairing and the supervisor keeps with the credential (base64 SPKI DER).
+SERVER = Ed25519PrivateKey.generate()
+SERVER_SPKI = base64.b64encode(SERVER.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)).decode()
 # The wall clock, and the monotonic one, which starts from an arbitrary point as it does on a Pi.
 T0 = 1_795_000_000
 M0 = 5_000
@@ -73,18 +76,18 @@ def release(version, files=FILES, tar=None, schemas=(8, 9), key=KEY, override=No
 class Screen:
     """A screen's ~/signforge, a fake API and the updater's other hands, on clocks the test moves."""
 
-    def __init__(self, channel="canary", panel_on=True, served=0, public=PUBLIC):
+    def __init__(self, channel="canary", panel_on=True, served=0, public=PUBLIC, pin=None):
         self.home = tempfile.mkdtemp()
         os.makedirs(os.path.join(self.home, "players", str(served)))
         os.symlink(f"players/{served}", os.path.join(self.home, "www"))
         self.now, self.mono, self.channel, self.panel, self.offer, self.tarballs, self.restarts, self.downloads = T0, M0, channel, panel_on, None, {}, 0, 0
-        self.free, self.public, self.logged = 10**12, public, []
+        self.free, self.public, self.logged, self.pin = 10**12, public, [], pin
         self.u = self.make()
 
     def make(self):
         return updater.Updater(
             self.home, self.public, self.fetch, self.download, self.restart, lambda: self.panel, lambda: self.now, lambda: self.mono, lambda: 0.5,
-            log=self.logged.append, disk_free=lambda: self.free,
+            log=self.logged.append, disk_free=lambda: self.free, pinned=lambda: self.pin,
         )
 
     def offering(self, rel, tar=None, manifest_schema=9):
@@ -114,6 +117,23 @@ class Screen:
     def tick(self, seconds):
         self.now += seconds
         self.mono += seconds
+
+    def passes(self, version):
+        """The installed `version` beats through its gate."""
+        for _ in range((updater.GATE_HOLD_S + 10) // 5):
+            self.tick(5)
+            self.u.beat(version)
+            if self.u.check_gate():
+                break
+        assert self.u.state["gate"] is None, "the gate did not close"
+
+    def take(self, version, key=KEY):
+        """Offer `version` signed with `key`, install it, and pass its gate."""
+        tar, rel = release(version, key=key)
+        self.offering(rel, tar)
+        said = self.u.poll()
+        assert said.startswith(f"installed {version}"), said
+        self.passes(version)
 
 
 class Installs(unittest.TestCase):
@@ -522,6 +542,217 @@ class HealthGate(unittest.TestCase):
             self.assertEqual(s.u.check_gate(), "rolled back: not-alive")
         self.assertEqual(s.served(), "players/7")
         self.assertTrue(any("not saved" in line for line in s.logged))
+
+
+class Keys(unittest.TestCase):
+    """The image's key and the one a server pins at pairing (#762, docs/proposals/screen-server.md, step 6)."""
+
+    def test_a_release_under_the_pinned_key_installs_beside_the_image_key_s(self):
+        s = Screen(served=7, pin=SERVER_SPKI)
+        tar, rel = release(3, key=SERVER)
+        s.offering(rel, tar)
+        self.assertEqual(s.u.poll(), "installed 3 under the pinned key")
+        self.assertEqual(s.served(), "players/pinned-3")
+        s.passes(3)
+        self.assertEqual(s.players(), ["7", "pinned-3"])
+        self.assertEqual(s.u.state["keys"], {"image": {"passed": 0, "bad": []}, SERVER_SPKI: {"passed": 3, "bad": []}})
+
+    def test_a_release_under_neither_key_is_refused_and_nothing_is_written(self):
+        for pin in (SERVER_SPKI, None):
+            with self.subTest(pinned=bool(pin)):
+                s = Screen(served=7, pin=pin)
+                for key in (OTHER, SERVER) if pin is None else (OTHER,):
+                    tar, rel = release(42, key=key)
+                    s.offering(rel, tar)
+                    self.assertEqual(s.u.poll(), "refused: the signature does not verify")
+                self.assertEqual((s.downloads, s.restarts, s.served(), s.players()), (0, 0, "players/7", ["7"]))
+
+    def test_a_tampered_release_under_the_pinned_key_is_refused(self):
+        s = Screen(pin=SERVER_SPKI)
+        tar, rel = release(3, key=SERVER)
+        # The manifest's text changed after the server signed it.
+        s.offering({**rel, "manifest": rel["manifest"].replace('"version": 3', '"version": 4')}, tar)
+        self.assertEqual(s.u.poll(), "refused: the signature does not verify")
+        # The signed manifest, with another tarball, or a tarball with another file in it.
+        s.offering(rel)
+        s.tarballs[sha(tar)] = tar[:-1] + bytes([tar[-1] ^ 1])
+        self.assertEqual(s.u.poll(), "refused: the tarball is not the one signed")
+        s = Screen(pin=SERVER_SPKI)
+        evil = tarball([("index.html", b"<script>evil()</script>"), *list(FILES.items())[1:]])
+        _, rel = release(3, tar=evil, key=SERVER)
+        s.offering(rel, evil)
+        self.assertEqual(s.u.poll(), "refused: index.html is not the file signed")
+        self.assertEqual((s.restarts, s.served(), s.players()), (0, "players/0", ["0"]))
+
+    def test_unpairing_switches_back_to_the_image_key_s_build_and_deletes_the_pinned_key_s(self):
+        s = Screen(served=0)
+        s.take(42)
+        s.pin = SERVER_SPKI
+        s.take(5, SERVER)
+        s.take(6, SERVER)
+        # The newest image-key build stays through the pinned key's releases: it is where the screen goes back to.
+        self.assertEqual(s.players(), ["42", "pinned-5", "pinned-6"])
+        restarts = s.restarts
+        s.pin = None
+        self.assertEqual(s.u.follow_credential(), "pinned release key dropped")
+        self.assertEqual((s.served(), s.players(), s.restarts), ("players/42", ["42"], restarts + 1))
+        self.assertIsNone(s.u.state["pinned"])
+        # And nothing under it is taken now.
+        tar, rel = release(7, key=SERVER)
+        s.offering(rel, tar)
+        self.assertEqual(s.u.poll(), "refused: the signature does not verify")
+        # A poll does the same as the supervisor's wake does: here, nothing more.
+        self.assertIsNone(s.u.follow_credential())
+
+    def test_a_pairing_with_another_server_drops_the_old_key_and_its_builds_on_the_next_poll(self):
+        s = Screen(served=7, pin=SERVER_SPKI)
+        s.take(5, SERVER)
+        s.pin = base64.b64encode(OTHER.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)).decode()
+        tar, rel = release(6, key=SERVER)
+        s.offering(rel, tar)
+        self.assertEqual(s.u.poll(), "refused: the signature does not verify")
+        self.assertEqual((s.served(), s.players(), s.u.state["pinned"]), ("players/7", ["7"], s.pin))
+        tar, rel = release(1, key=OTHER)
+        s.offering(rel, tar)
+        self.assertEqual(s.u.poll(), "installed 1 under the pinned key")
+
+    def test_each_key_s_floor_is_its_own(self):
+        s = Screen(served=0, pin=SERVER_SPKI)
+        with open(os.path.join(s.home, "player-release.floor"), "w") as f:
+            f.write("40\n")
+        s.take(42)
+        # The image key's 42, and the floor deployed with it, do not hold back the server's numbering, which starts low.
+        s.take(2, SERVER)
+        s.take(50, SERVER)
+        # Nor does the server's 50 raise the image key's floor.
+        s.take(43)
+        self.assertEqual(s.served(), "players/43")
+        # Each key's own floor holds.
+        for v, key, said in (
+            (42, KEY, "refused: version 42 is not above this screen's floor (43)"),
+            (50, SERVER, "refused: version 50 is not above the pinned key's floor (50)"),
+            (3, SERVER, "refused: version 3 is not above the pinned key's floor (50)"),
+        ):
+            tar, rel = release(v, key=key)
+            s.offering(rel, tar)
+            self.assertEqual(s.u.poll(), said)
+        self.assertEqual(s.u.floor("image"), 43)
+        self.assertEqual(s.u.floor("pinned"), 50)
+
+    def test_a_key_pinned_again_keeps_its_floor_and_what_it_rolled_back(self):
+        s = Screen(served=7, pin=SERVER_SPKI)
+        s.take(5, SERVER)
+        tar, rel = release(6, key=SERVER)
+        s.offering(rel, tar)
+        s.u.poll()
+        s.tick(updater.GATE_FIRST_S + 1)
+        self.assertEqual(s.u.check_gate(), "rolled back: not-alive")
+        s.pin = None
+        s.u.poll()
+        s.pin = SERVER_SPKI
+        for v, said in ((5, "refused: version 5 is not above the pinned key's floor (5)"), (6, "refused: version 6 was rolled back before")):
+            tar, rel = release(v, key=SERVER)
+            s.offering(rel, tar)
+            self.assertEqual(s.u.poll(), said)
+
+    def test_unpairing_while_a_pinned_release_is_on_trial_ends_its_gate(self):
+        s = Screen(served=7, pin=SERVER_SPKI)
+        tar, rel = release(5, key=SERVER)
+        s.offering(rel, tar)
+        self.assertEqual(s.u.poll(), "installed 5 under the pinned key")
+        s.pin = None
+        s.u.follow_credential()
+        self.assertEqual((s.served(), s.players(), s.u.state["gate"]), ("players/7", ["7"], None))
+        self.assertIsNone(s.u.check_gate())
+
+    def test_unpairing_while_an_image_key_release_is_on_trial_from_a_pinned_build_keeps_a_way_back(self):
+        s = Screen(served=7, pin=SERVER_SPKI)
+        s.take(5, SERVER)
+        tar, rel = release(42)
+        s.offering(rel, tar)
+        self.assertEqual(s.u.poll(), "installed 42")
+        s.pin = None
+        s.u.follow_credential()
+        self.assertEqual((s.served(), s.players(), s.u.state["gate"]["previous"]), ("players/42", ["42", "7"], "players/7"))
+        s.tick(updater.GATE_FIRST_S + 1)
+        self.assertEqual(s.u.check_gate(), "rolled back: not-alive")
+        self.assertEqual(s.served(), "players/7")
+
+    def test_a_drop_that_stopped_part_way_is_finished_at_start(self):
+        s = Screen(served=7, pin=SERVER_SPKI)
+        s.take(5, SERVER)
+        s.pin = None
+        # The supervisor dies after the switch, before the key is forgotten.
+        with mock.patch.object(s.u, "save", side_effect=SystemExit):
+            with self.assertRaises(SystemExit):
+                s.u.follow_credential()
+        with open(os.path.join(s.home, "players", "state.json")) as f:
+            self.assertEqual(json.load(f)["pinned"], SERVER_SPKI)
+        s.u = s.make()
+        self.assertEqual((s.served(), s.players(), s.u.state["pinned"]), ("players/7", ["7"], None))
+
+    def test_a_key_that_changes_while_its_release_downloads_installs_nothing(self):
+        s = Screen(served=7, pin=SERVER_SPKI)
+        tar, rel = release(5, key=SERVER)
+        s.offering(rel, tar)
+        download = s.download
+
+        def unpaired_meanwhile(path, dest, limit):
+            download(path, dest, limit)
+            s.pin = None
+
+        s.download = unpaired_meanwhile
+        s.u = s.make()
+        self.assertEqual(s.u.poll(), "refused: the pinned release key changed during the install")
+        self.assertEqual((s.served(), s.players(), s.restarts), ("players/7", ["7"], 0))
+
+    def test_a_release_numbered_as_the_build_served_under_the_other_key_is_refused(self):
+        s = Screen(served=0, pin=SERVER_SPKI)
+        s.take(42)
+        tar, rel = release(42, key=SERVER)
+        s.offering(rel, tar)
+        self.assertEqual(s.u.poll(), "refused: version 42 is the number of the build served under the other key, whose beat could not be told from its own")
+        self.assertEqual(s.downloads, 1)
+
+    def test_a_pinned_key_that_is_the_image_s_is_the_image_s(self):
+        image_spki = base64.b64encode(KEY.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)).decode()
+        s = Screen(pin=image_spki)
+        self.assertIsNone(s.u.state["pinned"])
+        tar, rel = release(42)
+        s.offering(rel, tar)
+        self.assertEqual(s.u.poll(), "installed 42")
+
+    def test_a_pinned_key_that_is_not_an_ed25519_key_is_trusted_with_nothing(self):
+        # As a hand edit of the credential file could leave it: the supervisor refuses these at storage.
+        for spki in ("MCowBQYDK2VwAyEAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "MCowBQYDK2VwAyEAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "not a key"):
+            with self.subTest(spki):
+                s = Screen(pin=spki)
+                self.assertIsNone(s.u.state["pinned"])
+                self.assertTrue(any("the credential's release key is not used" in line for line in s.logged))
+
+    def test_release_key_takes_only_an_ed25519_point_of_large_order(self):
+        self.assertIsInstance(updater.release_key(SERVER_SPKI), updater.Ed25519PublicKey)
+        refused = {
+            "the contract's shape, cut short": SERVER_SPKI[:-1],
+            "another algorithm's prefix": "MCowBQYDK2VxAyEA" + SERVER_SPKI[16:],
+            "not on the curve": "MCowBQYDK2VwAyEAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "the identity": "MCowBQYDK2VwAyEAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "order 8": "MCowBQYDK2VwAyEAJuiVj8KyJ7BFw/SJ8u+Y8NXfrAXTxjM5sTgCiG1T/AU=",
+            "a y past the field": base64.b64encode(base64.b64decode(SERVER_SPKI)[:12] + b"\xff" * 31 + b"\x7f").decode(),
+        }
+        for why, spki in refused.items():
+            with self.subTest(why), self.assertRaises(ValueError):
+                updater.release_key(spki)
+
+    def test_a_state_file_from_before_two_keys_keeps_the_image_key_s_floor_and_bad(self):
+        s = Screen(served=7)
+        with open(os.path.join(s.home, "players", "state.json"), "w") as f:
+            json.dump({"bad": [41], "failed": None, "offered": None, "gate": None, "passed": 40, "retry": {}}, f)
+        s.u = s.make()
+        for v, said in ((40, "refused: version 40 is not above this screen's floor (40)"), (41, "refused: version 41 was rolled back before")):
+            tar, rel = release(v)
+            s.offering(rel, tar)
+            self.assertEqual(s.u.poll(), said)
 
 
 if __name__ == "__main__":

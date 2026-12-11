@@ -3,8 +3,11 @@ the monotonic time passed in: no Pi, no clock.
 
 Run from the repo root: python3 -m unittest discover -s device/pi -p 'test_*.py'
 """
-import contextlib, importlib.util, io, json, os, sys, tempfile, threading, unittest
+import base64, contextlib, importlib.util, io, json, os, sys, tempfile, threading, unittest
 from unittest import mock
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 
 class Contended:
@@ -606,13 +609,17 @@ class Alive(unittest.TestCase):
             self.assertEqual(self.alive(json.dumps({"version": "0.1.0+abc", "release": 42})), (200, {}))
 
 
+B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+
 class Server(unittest.TestCase):
     """GET /server and POST /credential through the supervisor's own server, on a free port, with the credential file, the
     setup files and the image's default of their own (docs/proposals/screen-server.md)."""
 
     PLAYER = "http://127.0.0.1:8090"
     CREDENTIAL = "sfd_scr_1." + "a" * 43
-    KEY = "MCowBQYDK2VwAyEA" + "b" * 43 + "="
+    # A real key: the supervisor checks a pinned key is a point on the curve before it stores it.
+    KEY = base64.b64encode(Ed25519PrivateKey.generate().public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)).decode()
     PAIRED = "https://paired.example/v1/device"
     SETUP = "https://setup.example/v1/device"
     DEFAULT = "https://pair.example/v1/device"
@@ -728,6 +735,50 @@ class Server(unittest.TestCase):
         for key in ("MCowBQYDK2VwAyEA", self.KEY[:-1], 42, "", None):
             self.assertEqual(self.post_credential({"credential": self.CREDENTIAL, "api": self.PAIRED, "releaseKey": key})[0], 400, key)
         self.assertFalse(os.path.exists(self.credential))
+
+    def test_refuses_a_release_key_shaped_as_one_that_is_no_ed25519_key_and_stores_nothing(self):
+        # Each has the contract's shape, 60 characters of base64 SPKI DER; none is a key a release can be signed with.
+        cases = {
+            "not a point on the curve": "MCowBQYDK2VwAyEAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "the identity, which verifies forgeries": "MCowBQYDK2VwAyEAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "a point of order 8": "MCowBQYDK2VwAyEAJuiVj8KyJ7BFw/SJ8u+Y8NXfrAXTxjM5sTgCiG1T/AU=",
+            # The last character's low bit is padding, which canonical base64 leaves 0.
+            "base64 that is not canonical": self.KEY[:-2] + B64[B64.index(self.KEY[-2]) | 1] + "=",
+        }
+        for why, key in cases.items():
+            with self.subTest(why):
+                status, body = self.post_credential({"credential": self.CREDENTIAL, "api": self.PAIRED, "releaseKey": key})
+                self.assertEqual(status, 400)
+                self.assertTrue(body["error"].startswith("releaseKey is not a key a release can be signed with: "), body)
+                self.assertFalse(os.path.exists(self.credential))
+
+    def test_a_credential_stored_or_deleted_wakes_the_update_thread_to_follow_its_key(self):
+        supervisor.credential_changed.clear()
+        self.assertEqual(self.post_credential({"credential": self.CREDENTIAL, "api": self.PAIRED, "releaseKey": self.KEY}), (200, {}))
+        self.assertTrue(supervisor.credential_changed.is_set())
+        supervisor.credential_changed.clear()
+        self.assertEqual(self.request("DELETE", "/credential", headers={"x-sf-token": supervisor.TOKEN}), (200, {}))
+        self.assertTrue(supervisor.credential_changed.is_set())
+        # A credential refused wakes nothing.
+        supervisor.credential_changed.clear()
+        self.post_credential({"credential": self.CREDENTIAL, "api": self.PAIRED, "releaseKey": "MCowBQYDK2VwAyEAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="})
+        self.assertFalse(supervisor.credential_changed.is_set())
+
+    def test_the_updater_it_starts_reads_the_pinned_key_from_the_credential(self):
+        home = tempfile.mkdtemp()
+        pub = Ed25519PrivateKey.generate().public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
+        with open(os.path.join(home, "player-release.pub"), "wb") as f:
+            f.write(pub)
+        self.assertEqual(self.post_credential({"credential": self.CREDENTIAL, "api": self.PAIRED, "releaseKey": self.KEY}), (200, {}))
+        with (
+            mock.patch.object(supervisor, "RELEASE_KEY_FILE", os.path.join(home, "player-release.pub")),
+            mock.patch.object(supervisor.os.path, "expanduser", lambda p: p.replace("~/signforge", home)),
+        ):
+            updates = supervisor.load_updater()
+        self.assertEqual(updates.state["pinned"], self.KEY)
+        self.assertEqual(self.request("DELETE", "/credential", headers={"x-sf-token": supervisor.TOKEN}), (200, {}))
+        self.assertEqual(updates.follow_credential(), "pinned release key dropped")
+        self.assertIsNone(updates.state["pinned"])
 
 
 class Updates(unittest.TestCase):
