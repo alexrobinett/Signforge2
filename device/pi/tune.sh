@@ -95,17 +95,29 @@ fi
 #    The GPU is left alone: above 550 MHz v3d_freq hangs the firmware while hdmi_enable_4kp60=1
 #    is set (no display), and with that off, 750 MHz made prepares 5 to 10% slower, as the core
 #    clock falls to 375 MHz. A run without --overclock takes the block out.
-#    The block starts with [all]: config.txt may end in a conditional section such as [cm4], whose
+#    Each block starts with [all]: config.txt may end in a conditional section such as [cm4], whose
 #    settings a Pi 400 ignores.
+#
+# 6. 128 MB for the firmware (gpu_mem), not Raspberry Pi OS's 76. The hardware H.264 decoder takes
+#    its working memory from there. At 76 MB a stream more than about 1200 lines tall (a 1080x1920
+#    portrait clip, inside VIDEO_SPEC) cannot be decoded while another 1080p one is open, as the
+#    player does whenever it prepares the next video or crossfades two: the second decoder never
+#    gives a frame, and closing it wedges the decoder until a reboot (#763). 128 MB ran four
+#    1080x1920 decoders at once. Linux has 52 MB less.
 nl=1; [ -n "$(tail -c1 "$boot/config.txt")" ] && nl=0
-awk -v overclock="$overclock" -v nl="$nl" '
-  # The block, or what an interrupted earlier version of this script left of one: the opening
+awk -v overclock="$overclock" -v undo="$undo" -v nl="$nl" '
+  # A block, or what an interrupted earlier version of this script left of one: the opening
   # marker, then the block lines up to the closing marker or the first line that is not one of them.
-  /^# >>> signforge overclock/ { block = 1; next }
-  block && /^# <<< signforge overclock/ { block = 0; next }
-  block && ($0 == "[all]" || $0 == "arm_freq=2000" || $0 == "over_voltage=6") { next }
+  /^# >>> signforge (overclock|decoder memory)/ { block = 1; next }
+  block && /^# <<< signforge (overclock|decoder memory)/ { block = 0; next }
+  block && ($0 == "[all]" || $0 == "arm_freq=2000" || $0 == "over_voltage=6" || $0 == "gpu_mem=128") { next }
   { block = 0; line[n++] = $0 }
   END {
+    if (undo != "true") {
+      line[n++] = "# >>> signforge decoder memory (device/pi/tune.sh, #763)"
+      line[n++] = "[all]"; line[n++] = "gpu_mem=128"
+      line[n++] = "# <<< signforge decoder memory"
+    }
     if (overclock == "true") {
       line[n++] = "# >>> signforge overclock (device/pi/tune.sh --overclock)"
       line[n++] = "[all]"; line[n++] = "arm_freq=2000"; line[n++] = "over_voltage=6"

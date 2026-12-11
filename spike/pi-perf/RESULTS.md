@@ -1855,13 +1855,58 @@ A crossfade into a portrait spot dropped about a fifth of its frames (#708: 1.72
 
 No spot was skipped and the decoder logged no error.
 
-- **The clip is a landscape one on a portrait screen** (`fit: cover`, cropped to 1080x1920). A 1080x1920 clip, as `@signforge/media-check` asks for portrait, hung the Pi's hardware decoder in all 4 tries, with `rotate=` and with the output turned alike, and every video after it failed until a reboot: #763. Two earlier runs of this table were lost to it.
+- **The clip is a landscape one on a portrait screen** (`fit: cover`, cropped to 1080x1920). A 1080x1920 clip, as `@signforge/media-check` asks for portrait, hung the Pi's hardware decoder in all 4 tries, with `rotate=` and with the output turned alike, and every video after it failed until a reboot: #763. Two earlier runs of this table were lost to it. The cause and fix are below (A tall video and a second decoder).
 - **Which way `rotate=90` turns.** A CDP screenshot of a portrait spot under `rotate=90` has the page's top on the output's right edge, turned clockwise, as the player's docs say. The panel was not connected, so the picture was not compared with `--transform 90` on a screen.
 - **Landscape is near or over the 1% budget too:**
   - the video on a cut: 0.83 to 1.44% overall, 2.4 to 5.1% of frames while the next play of the clip loads;
   - the video crossfade: 3.58 to 4.22%, 15 to 19% of its transition.
 
   That is the cost of video itself on the Pi, not of turning it, and is not traced here.
+
+## A tall video and a second decoder: gpu_mem (issue #763, 2026-12-10)
+
+**A 1080x1920 portrait clip wedged the Pi's H.264 decoder because the firmware's memory (`gpu_mem`, 76 MB on Raspberry Pi OS) cannot hold a decoder for a stream that tall beside a second 1080p one. At 128 MB it plays.** `device/pi/tune.sh` now sets `gpu_mem=128`.
+
+The player opens a second decoder whenever it prepares a video while one plays (the next spot, or the same spot's next play) and through a video crossfade. At 76 MB the second never gives a frame: Chromium's media log has it created and `V4L2VideoDecoder` initialised, then nothing, so the player waits out its 2 s and skips it. Closing that decoder is what wedges the VPU:
+
+```
+bcm2835_mmal_vchiq: timed out waiting for sync completion
+bcm2835-codec bcm2835-codec: bcm2835_codec_stop_streaming: Failed disabling i/p port, ret -62
+bcm2835-codec bcm2835-codec: bcm2835_codec_flush_buffers: Timeout waiting for buffers to be returned - 16 outstanding
+WARNING: ... __vb2_queue_cancel ... vb2_core_streamoff
+```
+
+and from then on every new decoder fails (`vchiq_mmal_component_init: failed to create component -62 (Not enough GPU mem?)`) until a reboot.
+
+Which streams, with a bare test page in the kiosk's Chromium (one video playing, the next made paused with `preload=auto` 2.5 s before the switch and played at canplaythrough, as `slot.ts` does), 40 s each, the ember clip cropped or scaled with one property changed, all H.264 High 4.1 at 8 Mbit/s:
+
+| Clip, two at a time | gpu_mem 76 | 128 | 256 |
+| --- | --- | --- | --- |
+| 1920x1080 | plays | plays | |
+| 1080x1080, 1080x1088, 1080x1200, 720x1280, 608x1080 | plays | | |
+| 1080x1440, 1072x1920, 1080x1920, 1088x1920 | second never ready, wedged at close | 1080x1920 plays | 1080x1920 plays |
+| 1080x1920 playing, 1920x1080 prepared | second never ready, wedged at close | | |
+| 1080x1920, four open at once | | plays (slowly: 300 of 1,100 frames dropped) | plays |
+
+So it is the height, somewhere between 1200 and 1440 lines, not the pixel count (1920x1080 has the same 8,160 macroblocks as 1080x1920), the width's crop (1088 wide fails too, 1080x1080 plays) or the bit rate. One 1080x1920 decoder alone plays. Every failure needed a reboot.
+
+With `gpu_mem=128` (the config.txt `tune.sh` writes), the deployed player (release 4) and `examples/stress-v2` built by `sf build`, `isolate.py`, rotate=90 for portrait, the panel off and a 1080p60 connector forced as for #709:
+
+| Spec | gpu_mem | Overall | Playing | Loading | Transition | Worst frame |
+| --- | --- | --- | --- | --- | --- | --- |
+| `video-ember-portrait`, cut, 600 s (122 plays) | 128 | 1.73% | 1.50% | 5.42% | – | 117 ms |
+| `video-ember-portrait`, cut, 60 s | 128 | 1.31% | 1.15% | 4.00% | – | 100 ms |
+| `video-ember-portrait+video-aurora-portrait`, crossfade, 60 s | 128 | 6.66, 6.75, 6.61% | 2.64–2.89% | | 38.6–39.7% | 67–117 ms |
+| `video-ember+video-aurora` (landscape), crossfade, 60 s | 128 | 6.83, 6.41% | 2.59–2.72% | | 37.7–40.5% | 84–183 ms |
+| | 76 | 6.30, 7.19% | 2.51–2.96% | | 37.2–38.8% | 84–133 ms |
+| `video-ember` (landscape), cut, 60 s | 128 | 1.19% | 1.09% | 3.09% | – | 117 ms |
+| | 76 | 1.14, 1.42% | 0.85–1.18% | | – | 67–83 ms |
+
+- No spot was skipped and the kernel logged no codec error in any run at 128 MB, including the 10 minutes of the portrait spot, whose every play opens a decoder beside the one playing.
+- Landscape is the same at 76 and 128 MB within the spread, and portrait matches landscape. The extra 52 MB comes out of Linux's 3.7 GB.
+- A video crossfade drops about 38% of its transition's frames in either orientation; that is two decoders on the Pi, not this change, and is not traced here.
+- Once, as `isolate.py` moved from the portrait crossfade to a landscape spec, Chromium's browser process crashed (SIGTRAP, a minidump, the kiosk restarted itself); the kernel logged nothing, and the same sequence run again did not crash. Not reproduced.
+- Not tried: a value between 76 and 128, and the image booted on a Pi (it gets the setting from `tune.sh` on its first boot). A Pi set up before this change has 76 MB until `tune.sh` runs again and it reboots.
 
 ## Menu board's sold-out marks (issue #89, 2026-12-02)
 
