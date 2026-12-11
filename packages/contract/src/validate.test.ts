@@ -489,7 +489,7 @@ const validators: [string, (v: unknown) => string[], (() => unknown)?][] = [
   ['scheduleEntryProblems', scheduleEntryProblems, () => validManifest().schedule[1]],
   ['validatePairStartRequest', validatePairStartRequest, () => ({ kind: 'browser' })],
   ['validatePairStartResponse', validatePairStartResponse, () => ({ code: 'ABC123', pollToken: 'p', expiresAt: '2026-11-17T13:15:00Z' })],
-  ['validatePairPollResponse', validatePairPollResponse, () => ({ status: 'paired', screenId: 's1', credential: 'sfd_s1.secret' })],
+  ['validatePairPollResponse', validatePairPollResponse, () => ({ status: 'paired', screenId: 's1', credential: `sfd_s1.${'A'.repeat(43)}` })],
   ['validatePairPollRequest', validatePairPollRequest, () => ({ code: 'ABC234', handoffKey: `B${'a'.repeat(86)}`, signature: 'a'.repeat(86) })],
   [
     'validatePairPollResponse handed off',
@@ -1651,8 +1651,12 @@ describe('snapshots and device bodies', () => {
     expect(validateSyncResponse({ ...validSyncResponse(), desiredManifest: '' })).toEqual(['desiredManifest must be a manifest id when present']);
   });
 
-  it('rejects a paired response whose credential is for another screen', () => {
-    expect(validatePairPollResponse({ status: 'paired', screenId: 's1', credential: 'sfd_s2.secret' })).toEqual(['credential must be sfd_<screenId>.<secret>']);
+  it('rejects a paired response whose credential is for another screen, or one the device supervisor would refuse', () => {
+    const secret = 'A'.repeat(43);
+    expect(validatePairPollResponse({ status: 'paired', screenId: 's1', credential: `sfd_s1.${secret}` })).toEqual([]);
+    // Another screen; a secret too short, too long, or with a character outside base64url (supervisor.py's CREDENTIAL).
+    for (const credential of [`sfd_s2.${secret}`, 'sfd_s1.secret', `sfd_s1.${secret}A`, `sfd_s1.${'A'.repeat(42)}=`, `sfd_s1.${secret}\n`])
+      expect(validatePairPollResponse({ status: 'paired', screenId: 's1', credential })).toEqual(['credential must be sfd_<screenId>.<secret>']);
   });
 
   it('takes identify with the name to show for a few seconds, and restart', () => {
@@ -2336,7 +2340,7 @@ describe('pairing through the default pairing server', () => {
   });
 
   it("carries the server's release key with the credential when it names one", () => {
-    const paired = { status: 'paired', screenId: 's1', credential: 'sfd_s1.secret' } as const;
+    const paired = { status: 'paired', screenId: 's1', credential: `sfd_s1.${SECRET}` } as const;
     expect(parsePairPollResponse({ ...paired, releaseKey: KEY })).toEqual({ ok: true, value: { ...paired, releaseKey: KEY } });
     expect(parsePairPollResponse(paired)).toEqual({ ok: true, value: paired });
     const problem = ['releaseKey must be an Ed25519 public key as base64 SPKI DER, 60 characters'];
