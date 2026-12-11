@@ -13,6 +13,9 @@ import {
   pairPollRequestShape,
   pairVouchRequestShape,
   pairVouchResponseShape,
+  pairStatusRequestShape,
+  pairStatusResponseShape,
+  serverIdentityShape,
   pairPollResponseShape,
   pairStartRequestShape,
   pairStartResponseShape,
@@ -49,6 +52,9 @@ export const parsePairHandoffRequest = pairHandoffRequestShape.read;
 export const parsePairHandoffResponse = pairHandoffResponseShape.read;
 export const parsePairVouchRequest = pairVouchRequestShape.read;
 export const parsePairVouchResponse = pairVouchResponseShape.read;
+export const parseServerIdentity = serverIdentityShape.read;
+export const parsePairStatusRequest = pairStatusRequestShape.read;
+export const parsePairStatusResponse = pairStatusResponseShape.read;
 export const parseDeviceCommand = deviceCommandShape.read;
 export const parseSyncRequest = syncRequestShape.read;
 export const parseSyncResponse = syncResponseShape.read;

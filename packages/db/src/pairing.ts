@@ -12,7 +12,7 @@
  * answers where it went, and the screen collects its credential there.
  */
 import type { PairHandoffResponse, ScreenKind } from '@signforge/contract';
-import { and, count, gt, isNotNull, isNull } from 'drizzle-orm';
+import { and, count, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { newId } from './ids';
 import { pairingCodes as pcodes } from './schema';
@@ -92,6 +92,25 @@ export async function handOffPairing(
     .bind(v.api, v.now, v.code, v.tokenHash ?? null)
     .first<{ kind: ScreenKind; handoffKey: string }>();
   return row ? { kind: row.kind, handoffKey: row.handoffKey } : undefined;
+}
+
+export type PairingStatus = { status: 'open' } | { status: 'paired' } | { status: 'handed-off'; api: string };
+
+/**
+ * Where a code went, for whoever shows the hash of the token in its QR link (contract `PairStatusResponse`): open,
+ * claimed here, or handed to the server at `api`, until the code is swept. Undefined for anything else, an unknown or
+ * expired code, a wrong token, or a code started with none, so one answer covers them all.
+ */
+export async function pairingStatus(d1: D1Database, v: { code: string; tokenHash: string; now: number }): Promise<PairingStatus | undefined> {
+  const row = await drizzle(d1)
+    .select({ api: pcodes.handedOffApi, orgId: pcodes.claimedOrgId, expiresAt: pcodes.expiresAt })
+    .from(pcodes)
+    .where(and(eq(pcodes.code, v.code), eq(pcodes.handoffTokenHash, v.tokenHash), sql`coalesce(${sweptPairingCodes(v.now)}, 0) = 0`))
+    .get();
+  if (!row) return undefined;
+  if (row.api) return { status: 'handed-off', api: row.api };
+  if (row.orgId) return { status: 'paired' };
+  return row.expiresAt > v.now ? { status: 'open' } : undefined;
 }
 
 /**

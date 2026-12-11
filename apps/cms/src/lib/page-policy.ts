@@ -6,11 +6,12 @@
  * Scripts run from this origin or with the page's nonce, which start.ts's request middleware makes and the router
  * writes on every script it emits (`getRouter`). Styles may be inline: React writes `style` attributes. Pages frame
  * only this origin, the player at `/player/`, which runs templates and URL spots under its own policy (vite.config.ts).
- * They connect to this origin and, for uploads, to `uploads` (start.ts).
+ * They connect to this origin and, for uploads, to `uploads` (start.ts). A page may add sources to `connect`: the QR
+ * code's page (`/pair`) asks any https server whether it is SignForge.
  */
 export type PolicyContext = { nonce: string; uploads: string };
 
-export function pageHeaders({ nonce, uploads }: PolicyContext, framedBy: "'self'" | "'none'") {
+export function pageHeaders({ nonce, uploads }: PolicyContext, framedBy: "'self'" | "'none'", connect = '') {
   return {
     'Content-Security-Policy': [
       "default-src 'self'",
@@ -18,7 +19,7 @@ export function pageHeaders({ nonce, uploads }: PolicyContext, framedBy: "'self'
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
       "font-src 'self'",
-      `connect-src 'self' ${uploads}`,
+      `connect-src 'self' ${uploads}${connect ? ` ${connect}` : ''}`,
       "frame-src 'self'",
       "object-src 'none'",
       "base-uri 'self'",

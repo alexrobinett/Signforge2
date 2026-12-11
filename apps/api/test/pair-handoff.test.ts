@@ -3,7 +3,13 @@
 // server with a signature the directory cannot make. Two instances of the app: the directory, on a database of its
 // own, and claimants, which hand codes they do not know to the directory. Each one's outbound fetches reach the other.
 import type { PairHandoffResponse, PairPollResponse, PairStartResponse } from '@signforge/contract';
-import { HANDOFF_POLL_CONTEXT, validatePairPollResponse, validatePairStartResponse } from '@signforge/contract';
+import {
+  HANDOFF_POLL_CONTEXT,
+  validatePairPollResponse,
+  validatePairStartResponse,
+  validatePairStatusResponse,
+  validateServerIdentity,
+} from '@signforge/contract';
 import { createExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -144,7 +150,7 @@ beforeAll(async () => {
 describe('a screen started on the directory', () => {
   it('is claimed on another server, and collects its credential there with a signature only it can make', async () => {
     const s = await screenStarts();
-    expect(s.pairUrl).toMatch(new RegExp(`^https://cms\\.pair\\.test/screens\\?code=${s.code}#token=[A-Za-z0-9_-]{22}$`));
+    expect(s.pairUrl).toMatch(new RegExp(`^https://cms\\.pair\\.test/pair\\?code=${s.code}#token=[A-Za-z0-9_-]{22}$`));
     expect(await poll(s)).toEqual({ status: 'waiting' });
 
     // Typed as people type it.
@@ -196,7 +202,7 @@ describe('a screen started on the directory', () => {
   it('cannot be handed off without a handoff key: it pairs only where it started', async () => {
     const res = await post(DIRECTORY, '/pair/start', {});
     const { code, pairUrl } = await res.json<PairStartResponse>();
-    expect(pairUrl).toBe(`https://cms.pair.test/screens?code=${code}`);
+    expect(pairUrl).toBe(`https://cms.pair.test/pair?code=${code}`);
     expect((await member.tool('claim_screen', claimInput(code))).status).toBe(404);
     expect((await local.tool('claim_screen', claimInput(code))).status).toBe(200);
   });
@@ -292,6 +298,98 @@ describe('the screen handed to a server', () => {
     expect((await member.tool('claim_screen', claimInput(first.code))).status).toBe(200);
     const reissued = { ...again, code: first.code, signFor: (api: string) => again.signFor(api, first.code) };
     expect(await pollAt(CLAIMANT, reissued)).toMatchObject({ status: 'paired' });
+  });
+});
+
+describe("the QR code's page asking where its code went", () => {
+  const status = (body: unknown, ip = nextIp()) => post(DIRECTORY, '/pair/status', body, ip);
+  const notOpen = (code: string) => ({ error: 'not_found', message: `pairing code ${code} is not open` });
+
+  it("with the code's token, hears open, then the host it was handed to", async () => {
+    const s = await screenStarts();
+    const token = tokenOf(s.pairUrl);
+    const open = await status({ code: s.code, token });
+    expect(open.status).toBe(200);
+    expect(await open.json()).toEqual({ status: 'open' });
+    expect((await member.tool('claim_screen', { ...claimInput(s.code), token })).status).toBe(200);
+    const sent = await status({ code: s.code, token });
+    expect(validatePairStatusResponse(await sent.clone().json())).toEqual([]);
+    // The host alone: not the claimant's device API path.
+    expect(await sent.json()).toEqual({ status: 'handed-off', host: 'api.test' });
+    // Never cached: the next look may say otherwise.
+    expect(sent.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('hears paired for a code claimed on the directory itself', async () => {
+    const s = await screenStarts();
+    expect((await local.tool('claim_screen', claimInput(s.code))).status).toBe(200);
+    expect(await (await status({ code: s.code, token: tokenOf(s.pairUrl) })).json()).toEqual({ status: 'paired' });
+  });
+
+  it('without the right token learns nothing: a wrong token, an unknown code and an expired one get one answer, as a typed claim does', async () => {
+    const s = await screenStarts();
+    const token = tokenOf(s.pairUrl);
+    expect((await member.tool('claim_screen', claimInput(s.code))).status).toBe(200);
+    const other = tokenOf((await screenStarts()).pairUrl);
+    const answers = [await status({ code: s.code, token: other }), await status({ code: wrongCode(s), token })];
+    expect(answers.map((r) => r.status)).toEqual([404, 404]);
+    expect(await answers[0]!.json()).toEqual(notOpen(s.code));
+    expect(await answers[1]!.json()).toEqual(notOpen(wrongCode(s)));
+    // No token at all is refused before any code is looked at.
+    const absent = await status({ code: s.code });
+    expect(absent.status).toBe(400);
+    expect(await absent.json()).toEqual({ error: 'invalid_input', message: 'token must be the 22 characters in the pairUrl' });
+    // A code started with no handoff key has no token, so no token is its.
+    const plain = await (await post(DIRECTORY, '/pair/start', {})).json<PairStartResponse>();
+    expect(await (await status({ code: plain.code, token })).json()).toEqual(notOpen(plain.code));
+    // Its own token, past the code's 15 minutes, unclaimed.
+    const late = await screenStarts();
+    vi.setSystemTime(T0 + 15 * 60_000);
+    const expired = await status({ code: late.code, token: tokenOf(late.pairUrl) });
+    expect([expired.status, await expired.json()]).toEqual([404, notOpen(late.code)]);
+  });
+
+  it('is limited to 30 a minute per address, the right token included', async () => {
+    const s = await screenStarts();
+    const token = tokenOf(s.pairUrl);
+    const ip = nextIp();
+    for (let i = 0; i < 30; i++) expect((await status({ code: wrongCode(s), token }, ip)).status, `look ${i + 1}`).toBe(404);
+    vi.setSystemTime(T0 + 59_999);
+    const refused = await status({ code: s.code, token }, ip);
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('retry-after')).toBe('60');
+    // Another address has its own.
+    expect((await status({ code: s.code, token })).status).toBe(200);
+    vi.setSystemTime(T0 + 60_000);
+    expect(await (await status({ code: s.code, token }, ip)).json()).toEqual({ status: 'open' });
+  });
+});
+
+describe("a server's identity", () => {
+  const identity = (bindings: Env, base: string) =>
+    app.request(`${base}/identity`, { headers: { origin: 'https://cms.pair.test' } }, bindings, createExecutionContext());
+
+  it('says it is SignForge, its name and its CMS host, to any origin, with no credential', async () => {
+    const res = await identity(directory, DIRECTORY);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('access-control-allow-origin')).toBe('*');
+    const body = await res.json();
+    expect(validateServerIdentity(body)).toEqual([]);
+    expect(body).toEqual({ service: 'signforge', name: 'SignForge', host: 'cms.pair.test' });
+    // A server whose CMS and API share an origin names the host it was asked at; one with a name gives it.
+    expect(await (await identity({ ...claimant, SERVER_NAME: ' Harbour Signage ' }, CLAIMANT)).json()).toEqual({
+      service: 'signforge',
+      name: 'Harbour Signage',
+      host: 'api.test',
+    });
+  });
+
+  it('is withheld, loudly, when it is not one other servers accept', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await identity({ ...claimant, SERVER_NAME: 'x'.repeat(61) }, CLAIMANT)).status).toBe(503);
+    // Dev: the CMS on a local address.
+    expect((await identity({ ...claimant, CMS_ORIGIN: 'http://localhost:3997' }, CLAIMANT)).status).toBe(503);
+    expect(logged).toHaveBeenCalledTimes(2);
   });
 });
 

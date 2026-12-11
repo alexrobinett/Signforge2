@@ -42,6 +42,8 @@ import {
   HANDOFF_KEY,
   HANDOFF_SIGNATURE,
   PAIR_VOUCH_VALUE,
+  SERVER_HOST,
+  SERVER_NAME_LENGTH,
   PAIRING_CODE_ALPHABET,
   PAIRING_CODE_LENGTH,
   RELEASE_PUBLIC_KEY,
@@ -76,6 +78,9 @@ import {
   type PairHandoffResponse,
   type PairVouchRequest,
   type PairVouchResponse,
+  type PairStatusRequest,
+  type PairStatusResponse,
+  type ServerIdentity,
   type SupervisorServer,
   type SupervisorCredential,
   type DisplayStatus,
@@ -1494,6 +1499,45 @@ export const validatePairVouchRequest = (r: unknown) => problemsOf(pairVouchRequ
 export const pairVouchResponseShape = object({ answer: vouchValue('answer') }, 'response is not an object');
 assertSame<Same<Infer<typeof pairVouchResponseShape>, PairVouchResponse>>();
 export const validatePairVouchResponse = (r: unknown) => problemsOf(pairVouchResponseShape, r);
+
+const isServerHost = (v: unknown): v is string => typeof v === 'string' && SERVER_HOST.test(v);
+const HOST_PROBLEM = 'host must be a lower-case host name, punycode for an international one, with an optional port';
+
+/** `GET /v1/device/identity`, as a QR code's page on another server reads it. */
+export const serverIdentityShape = object(
+  {
+    service: is((v): v is 'signforge' => v === 'signforge', 'service must be signforge'),
+    name: is(
+      // Any printable text a person can read in one line: no control characters, which could reorder or hide the host beside it.
+      (v): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= SERVER_NAME_LENGTH && !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(v),
+      `name must be 1 to ${SERVER_NAME_LENGTH} printable characters`,
+    ),
+    host: is(isServerHost, HOST_PROBLEM),
+  },
+  'response is not an object',
+);
+assertSame<Same<Infer<typeof serverIdentityShape>, ServerIdentity>>();
+export const validateServerIdentity = (r: unknown) => problemsOf(serverIdentityShape, r);
+
+/** `POST /v1/device/pair/status`, as the default pairing server receives it. */
+export const pairStatusRequestShape = object(
+  {
+    code: is((v): v is string => typeof v === 'string' && PAIRING_CODE.test(v), `code must be ${PAIRING_CODE_LENGTH} of ${PAIRING_CODE_ALPHABET}`),
+    token: is((v): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{22}$/.test(v), 'token must be the 22 characters in the pairUrl'),
+  },
+  'request is not an object',
+);
+assertSame<Same<Infer<typeof pairStatusRequestShape>, PairStatusRequest>>();
+export const validatePairStatusRequest = (r: unknown) => problemsOf(pairStatusRequestShape, r);
+
+/** `POST /v1/device/pair/status`, as the QR code's page reads it. */
+export const pairStatusResponseShape = custom<PairStatusResponse>((r) => {
+  if (!isObj(r)) return refused(['response is not an object']);
+  if (r.status === 'open' || r.status === 'paired') return accepted({ status: r.status });
+  if (r.status !== 'handed-off') return refused(['status must be open, paired or handed-off']);
+  return isServerHost(r.host) ? accepted({ status: 'handed-off', host: r.host }) : refused([HOST_PROBLEM]);
+});
+export const validatePairStatusResponse = (r: unknown) => problemsOf(pairStatusResponseShape, r);
 
 const displayOverrideShape = object(
   {

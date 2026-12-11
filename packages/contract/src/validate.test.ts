@@ -32,6 +32,9 @@ import {
   parsePairHandoffRequest,
   parsePairVouchRequest,
   parsePairVouchResponse,
+  parsePairStatusRequest,
+  parsePairStatusResponse,
+  parseServerIdentity,
   parsePairHandoffResponse,
   parsePairPollRequest,
   parsePairPollResponse,
@@ -77,6 +80,9 @@ import {
   validatePairPollResponse,
   validatePairVouchRequest,
   validatePairVouchResponse,
+  validatePairStatusRequest,
+  validatePairStatusResponse,
+  validateServerIdentity,
   validatePairStartRequest,
   validatePairStartResponse,
   validatePreviewHostMessage,
@@ -502,6 +508,9 @@ const validators: [string, (v: unknown) => string[], (() => unknown)?][] = [
     () => ({ directory: 'https://pair.example.com/v1/device', code: 'ABC234', proof: 'a'.repeat(43), nonce: 'b'.repeat(43) }),
   ],
   ['validatePairVouchResponse', validatePairVouchResponse, () => ({ answer: 'a'.repeat(43) })],
+  ['validateServerIdentity', validateServerIdentity, () => ({ service: 'signforge', name: 'Harbour Signage', host: 'signage.example.com' })],
+  ['validatePairStatusRequest', validatePairStatusRequest, () => ({ code: 'ABC234', token: 'A'.repeat(22) })],
+  ['validatePairStatusResponse', validatePairStatusResponse, () => ({ status: 'handed-off', host: 'signage.example.com' })],
   ['validateSyncRequest', validateSyncRequest, validSyncRequest],
   ['validateSyncResponse', validateSyncResponse, validSyncResponse],
   ['validateDeviceCommand', validateDeviceCommand, () => ({ type: 'display', override: { state: 'on', until: '2026-11-17T18:00:00Z' } })],
@@ -548,6 +557,9 @@ const parsers: [string, (v: unknown) => { ok: true; value: unknown } | { ok: fal
   ['parsePairHandoffResponse', parsePairHandoffResponse, validatePairHandoffResponse],
   ['parsePairVouchRequest', parsePairVouchRequest, validatePairVouchRequest],
   ['parsePairVouchResponse', parsePairVouchResponse, validatePairVouchResponse],
+  ['parseServerIdentity', parseServerIdentity, validateServerIdentity],
+  ['parsePairStatusRequest', parsePairStatusRequest, validatePairStatusRequest],
+  ['parsePairStatusResponse', parsePairStatusResponse, validatePairStatusResponse],
   ['parseSyncRequest', parseSyncRequest, validateSyncRequest],
   ['parseSyncResponse', parseSyncResponse, validateSyncResponse],
   ['parseDeviceCommand', parseDeviceCommand, validateDeviceCommand],
@@ -2360,6 +2372,51 @@ describe('pairing through the default pairing server', () => {
     expect(parsePairVouchResponse({ answer: 'a'.repeat(43) })).toEqual({ ok: true, value: { answer: 'a'.repeat(43) } });
     // A poll's answer is not a vouch's.
     expect(validatePairVouchResponse({ status: 'expired' })).toEqual(['answer must be 43 base64url characters']);
+  });
+
+  it("reads a server's public identity: SignForge, a printable name, and a host as a member types it", () => {
+    const identity = { service: 'signforge', name: 'Harbour Signage', host: 'signage.example.com' };
+    expect(parseServerIdentity({ ...identity, extra: 1 })).toEqual({ ok: true, value: identity });
+    expect(validateServerIdentity({ ...identity, host: 'signage.example.com:8443' })).toEqual([]);
+    expect(validateServerIdentity({ ...identity, host: 'xn--bcher-kva.example' })).toEqual([]);
+    // A web page that is not SignForge, or a poll's answer, is not an identity.
+    expect(validateServerIdentity({ status: 'expired' })).toEqual([
+      'service must be signforge',
+      'name must be 1 to 60 printable characters',
+      'host must be a lower-case host name, punycode for an international one, with an optional port',
+    ]);
+    for (const host of [
+      'Signage.example.com',
+      'bücher.example',
+      'https://signage.example.com',
+      'signage.example.com/x',
+      'localhost',
+      '192.0.2.1',
+      'a.localhost',
+    ])
+      expect(validateServerIdentity({ ...identity, host }), host).toEqual([
+        'host must be a lower-case host name, punycode for an international one, with an optional port',
+      ]);
+    // Shown beside the host: nothing that could reorder or hide it.
+    for (const name of ['', '  ', 'x'.repeat(61), 'Evil\u202Emoc.elpmaxe', 'Two\nlines'])
+      expect(validateServerIdentity({ ...identity, name }), JSON.stringify(name)).toEqual(['name must be 1 to 60 printable characters']);
+  });
+
+  it('asks where a code went with its QR token, and reads the host it went to', () => {
+    expect(parsePairStatusRequest({ code: 'ABC234', token: 'A'.repeat(22) })).toEqual({ ok: true, value: { code: 'ABC234', token: 'A'.repeat(22) } });
+    // Without the token there is nothing to ask: a typed code learns nothing here.
+    expect(validatePairStatusRequest({ code: 'ABC234' })).toEqual(['token must be the 22 characters in the pairUrl']);
+    expect(validatePairStatusRequest({ code: 'abc234', token: 'A'.repeat(22) })).toEqual(['code must be 6 of ABCDEFGHJKLMNPQRSTUVWXYZ23456789']);
+    expect(parsePairStatusResponse({ status: 'open', host: 'x.example' })).toEqual({ ok: true, value: { status: 'open' } });
+    expect(parsePairStatusResponse({ status: 'paired' })).toEqual({ ok: true, value: { status: 'paired' } });
+    expect(parsePairStatusResponse({ status: 'handed-off', host: 'signage.example.com' })).toEqual({
+      ok: true,
+      value: { status: 'handed-off', host: 'signage.example.com' },
+    });
+    expect(validatePairStatusResponse({ status: 'handed-off', host: 'https://signage.example.com/v1/device' })).toEqual([
+      'host must be a lower-case host name, punycode for an international one, with an optional port',
+    ]);
+    expect(validatePairStatusResponse({ status: 'expired' })).toEqual(['status must be open, paired or handed-off']);
   });
 
   it("reads the supervisor's server and the credential the player hands it", () => {
