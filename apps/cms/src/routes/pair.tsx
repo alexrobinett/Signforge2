@@ -82,9 +82,9 @@ function PairSteps({ code }: { code: string }) {
   if (status.is === 'looking') return <Waiting text="Checking this code…" />;
   if (status.is === 'sent')
     return (
-      <Outcome icon={<SendIcon className="size-4" />} title={`Sent to ${status.host}`}>
-        This code went to the SignForge at <strong className="font-mono text-foreground">{status.host}</strong>, and a member there paired the screen. To pair
-        it somewhere else, remove it there, then scan the new code the screen shows.
+      <Outcome icon={<SendIcon className="size-4" />} title="Sent to another SignForge">
+        This code went to the SignForge whose device API is at <strong className="font-mono break-all text-foreground">{status.host}</strong>. A member there
+        may still be finishing pairing it. To pair the screen somewhere else, remove it there, then scan the new code the screen shows.
       </Outcome>
     );
   if (status.is === 'paired')
@@ -144,18 +144,11 @@ function Choose({ code }: { code: string }) {
         <p className="text-sm text-muted-foreground">
           Last time, this phone paired a screen with {remembered === here ? 'this SignForge' : 'another SignForge'}.
         </p>
+        <ServerFacts host={remembered} hostLabel="Your server" />
         <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            size="lg"
-            className="min-w-0 flex-[1_1_14rem]"
-            aria-disabled={busy}
-            onClick={busy ? undefined : () => void pairWithRemembered(code)}
-          >
+          <Button type="button" size="lg" className="flex-[1_1_12rem]" aria-disabled={busy} onClick={busy ? undefined : () => void pairWithRemembered(code)}>
             {pending === 'check' ? <LoaderCircleIcon className="animate-spin" aria-hidden /> : null}
-            <span className="truncate">
-              Pair with <span className="font-mono">{remembered}</span>
-            </span>
+            Pair with this server
           </Button>
           <Button type="button" variant="outline" size="lg" className="flex-[1_1_10rem]" aria-disabled={busy} onClick={busy ? undefined : useDifferentServer}>
             Use a different server
@@ -168,7 +161,7 @@ function Choose({ code }: { code: string }) {
   return (
     <div className="flex flex-col gap-3">
       <h2 className="font-semibold">Which SignForge is your organisation on?</h2>
-      <button type="button" className={choice} aria-disabled={busy} onClick={busy ? undefined : () => void pairHere(code)}>
+      <button type="button" className={choice} aria-disabled={busy} onClick={busy ? undefined : () => pairHere(code)}>
         <MonitorIcon className="mt-0.5 size-4 flex-none" aria-hidden />
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="font-semibold">This SignForge</span>
@@ -242,9 +235,8 @@ function Confirm({ code }: { code: string }) {
   if (!server) return null;
   return (
     <div className="flex flex-col gap-4">
-      <h2 className="text-lg leading-snug font-semibold">
-        Pair this screen with <bdi>{server.name}</bdi> at <span className="font-mono break-all">{server.host}</span>?
-      </h2>
+      <h2 className="text-lg leading-snug font-semibold">Pair this screen with this server?</h2>
+      <ServerFacts name={server.name} host={server.host} hostLabel="Address" />
       <p className="flex gap-2.5 rounded-lg border border-status-updating bg-status-updating-muted px-3.5 py-3 text-sm leading-snug text-status-updating-foreground">
         <TriangleAlertIcon className="mt-0.5 size-4 flex-none" aria-hidden />
         <span>
@@ -257,12 +249,31 @@ function Confirm({ code }: { code: string }) {
           <ArrowLeftIcon aria-hidden />
           Back
         </Button>
-        <Button type="button" size="lg" className="min-w-0" onClick={() => sendToServer(code)}>
-          <span className="truncate">
-            Pair with <span className="font-mono">{server.host}</span>
-          </span>
+        <Button type="button" size="lg" onClick={() => sendToServer(code)}>
+          Pair with this server
         </Button>
       </div>
     </div>
+  );
+}
+
+/**
+ * Which server, in full: its name quoted, and its host on a line of its own, wrapped anywhere, so a long host is never
+ * cut short and a name that reads as a host can't run into the real one.
+ */
+function ServerFacts({ name, host, hostLabel }: { name?: string; host: string; hostLabel: string }) {
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-lg border bg-muted/40 px-3.5 py-3 text-sm">
+      {name === undefined ? null : (
+        <>
+          <dt className="text-muted-foreground">Name</dt>
+          <dd className="break-words">
+            “<bdi>{name}</bdi>”
+          </dd>
+        </>
+      )}
+      <dt className="text-muted-foreground">{hostLabel}</dt>
+      <dd className="font-mono font-semibold break-all">{host}</dd>
+    </dl>
   );
 }
