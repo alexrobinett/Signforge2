@@ -275,3 +275,36 @@ test("a screen not heard from since it was paired is unreachable in the publish'
   await shots(page, '57-publishes-unreachable-phone');
   await page.setViewportSize({ width: 1280, height: 720 });
 });
+
+test("leaving a spot with its Publish question open leaves Publish working on another spot, and the first's question gone (review of #849)", async () => {
+  const { templateVersionId } = (await tool(page, 'get_spot', { spotId })).spot;
+  const make = async (name: string) =>
+    (await tool(page, 'save_spot', { name, kind: 'template', templateVersionId, durationMs: 10_000, data: { message: name } })).spot.id as string;
+  const [first, second] = [await make('Lunch deal'), await make('Supper deal')];
+  const publishes = (await tool(page, 'list_publishes', {})).publishes.length;
+  const publish = page.getByRole('button', { name: 'Publish', exact: true });
+  // In-app navigation throughout, so the store lives on as it does for a person going Back.
+  await page.goto('/spots');
+  await hydrated(page);
+  await page.locator(`a[href="/spots/${first}"]`).first().click();
+  await expect(page.getByLabel('Message')).toHaveValue('Lunch deal');
+  await publish.click();
+  const lunch = page.getByRole('alertdialog', { name: 'Publish Lunch deal?' });
+  await expect(lunch).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/spots$/);
+  await expect(lunch).toBeHidden();
+  await page.locator(`a[href="/spots/${second}"]`).first().click();
+  await expect(page.getByLabel('Message')).toHaveValue('Supper deal');
+  await publish.click();
+  const supper = page.getByRole('alertdialog', { name: 'Publish Supper deal?' });
+  await expect(supper).toContainText(/would change/);
+  await page.keyboard.press('Escape');
+  await expect(supper).toBeHidden();
+  // Back on the first: no question left over from before.
+  await page.goBack();
+  await page.locator(`a[href="/spots/${first}"]`).first().click();
+  await expect(page.getByLabel('Message')).toHaveValue('Lunch deal');
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  expect((await tool(page, 'list_publishes', {})).publishes).toHaveLength(publishes);
+});

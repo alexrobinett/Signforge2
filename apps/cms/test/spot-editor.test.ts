@@ -17,7 +17,7 @@ import { FieldForm } from '../src/components/spots/field-form';
 import { SourceSection } from '../src/components/spots/source-section';
 import { StoreProvider } from '../src/state/provider';
 import { getDataSource } from '../src/server/spots.functions';
-import { createPublishingSlice, type PublishingSlice } from '../src/state/publishing';
+import { connectPublishing, createPublishingSlice, type PublishingSlice } from '../src/state/publishing';
 import { createSpotSourceSlice, sourceStateOf, type SpotSourceSlice } from '../src/state/spot-source';
 import { draftOf, fieldProblems } from '../src/lib/spots';
 import { type AgentSlice, createAgentSlice } from '../src/state/agent';
@@ -201,6 +201,57 @@ describe('a save on its way (#150)', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(store.getState().publishing.spot).toBeNull();
     expect(calls[3]).toEqual({ name: 'publish', input: { drafts: [{ kind: 'spot', id: 'spt_a', version: 5 }], ifScreens: ['scr_1', 'scr_2'] } });
+  });
+
+  it('leaving the page lets the question go (#849): Publish on another spot asks about it, and nothing still on its way reopens the first', async () => {
+    const { store, queryClient } = editorAndPublishing();
+    let navigated: (e: { pathChanged: boolean }) => void = () => {};
+    connectPublishing(store as never, { router: { subscribe: (_: string, fn: typeof navigated) => (navigated = fn) } } as never);
+    const [a, b] = [spot('spt_a', 4), spot('spt_b', 1)];
+    for (const s of [a, b]) queryClient.setQueryData(spotKeys.one(ORG, s.id), s);
+    store.getState().editSpot(ORG, a.id, (d) => ({ ...d, name: 'A, renamed' }));
+    void store.getState().askPublishSpot(ORG, a.id);
+    await vi.advanceTimersByTimeAsync(0);
+    answers[0]!({ spot: { ...a, name: 'A, renamed', version: 5 } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getState().publishing.spot).toMatchObject({ spotId: 'spt_a' });
+
+    // A search or a hash on the same page keeps it; browser Back to the spots list does not.
+    navigated({ pathChanged: false });
+    expect(store.getState().publishing.spot).toMatchObject({ spotId: 'spt_a' });
+    navigated({ pathChanged: true });
+    expect(store.getState().publishing.spot).toBeNull();
+
+    store.getState().editSpot(ORG, b.id, (d) => ({ ...d, name: 'B, renamed' }));
+    void store.getState().askPublishSpot(ORG, b.id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls[2]).toMatchObject({ name: 'save_spot', input: { spotId: 'spt_b', name: 'B, renamed' } });
+    answers[2]!({ spot: { ...b, name: 'B, renamed', version: 2 } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls[3]).toEqual({ name: 'preview_publish', input: { drafts: [{ kind: 'spot', id: 'spt_b', version: 2 }] } });
+    // The first spot's screens, read late, are no one's.
+    answers[1]!({ screens: [], unchanged: 0, failed: [], groups: [], samples: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getState().publishing.spot).toMatchObject({ spotId: 'spt_b' });
+    expect(store.getState().publishing.spot?.preview).toBeUndefined();
+  });
+
+  it('a spot still saving when the page is left asks nothing on the next page (#849)', async () => {
+    const { store, queryClient } = editorAndPublishing();
+    let navigated: (e: { pathChanged: boolean }) => void = () => {};
+    connectPublishing(store as never, { router: { subscribe: (_: string, fn: typeof navigated) => (navigated = fn) } } as never);
+    const a = spot('spt_a', 4);
+    queryClient.setQueryData(spotKeys.one(ORG, a.id), a);
+    store.getState().editSpot(ORG, a.id, (d) => ({ ...d, name: 'A, renamed' }));
+    void store.getState().askPublishSpot(ORG, a.id);
+    await vi.advanceTimersByTimeAsync(0);
+    navigated({ pathChanged: true });
+    answers[0]!({ spot: { ...a, name: 'A, renamed', version: 5 } });
+    await vi.advanceTimersByTimeAsync(0);
+    // Saved, as the edit should be, but not asked about.
+    expect(store.getState().spotEditor.drafts.spt_a).toMatchObject({ version: 5, state: { kind: 'saved' } });
+    expect(store.getState().publishing.spot).toBeNull();
+    expect(calls.map((c) => c.name)).toEqual(['save_spot']);
   });
 
   it('a spot whose screens could not be read is still published when confirmed, as any publish is (#849)', async () => {

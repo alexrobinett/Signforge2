@@ -26,7 +26,7 @@ import { createOrgsSlice, type OrgsSlice } from './orgs';
 import { connectPair, createPairSlice, type PairSlice } from './pair';
 import { createPlaylistEditorSlice, type PlaylistEditorSlice } from './playlist-editor';
 import { createProposalsSlice, type ProposalsSlice } from './proposals';
-import { createPublishingSlice, type PublishingSlice } from './publishing';
+import { connectPublishing, createPublishingSlice, type PublishingSlice } from './publishing';
 import { connectSaveAsGroup, createSaveAsGroupSlice, type SaveAsGroupSlice } from './save-as-group';
 import { createScheduleSlice, type ScheduleSlice } from './schedule';
 import { connectScreens, createScreensSlice, type ScreensSlice } from './screens';
@@ -114,6 +114,7 @@ export function createAppStore(deps: StoreDeps): AppStore {
     connectCommandMenu(store, deps);
     connectLabels(store, deps);
     connectSaveAsGroup(store, deps);
+    connectPublishing(store, deps);
     connectScreens(store);
     // After connectScreens: the QR code's page asks where its code went with the token that reads.
     connectPair(store);

@@ -27,7 +27,7 @@ import { playlistKeys, playlistQuery, playlistsQuery } from '~/queries/playlists
 import { scheduleQuery } from '~/queries/schedule';
 import { assetsQuery, brandKitsQuery, spotQuery, spotsQuery, templatesQuery } from '~/queries/spots';
 import { changingOrg } from './orgs';
-import type { SliceCreator } from './store';
+import type { AppStore, SliceCreator, StoreDeps } from './store';
 
 interface Pin {
   kind: 'spot' | 'playlist' | 'schedule_entry';
@@ -118,7 +118,7 @@ export interface PublishingSlice {
   askPublishSpot: (orgId: string, spotId: string) => Promise<void>;
   /** Publishes the spot `spot` shows, as shown; whether it was published. */
   confirmPublishSpot: () => Promise<boolean>;
-  /** The spot question let go: nothing sent, the saved draft kept. */
+  /** The spot question let go, by Cancel or by leaving the page: nothing sent, the saved draft kept, and an ask still on its way shows nothing. */
   cancelPublishSpot: () => void;
   /** Saves the open playlist's draft and publishes it with its changed spots; whether it was published. */
   publishPlaylist: (orgId: string, playlistId: string) => Promise<boolean>;
@@ -216,12 +216,21 @@ function noDefaultOf(playlists: readonly PlaylistView[], entries: readonly Sched
   return { makes: only?.name ?? null };
 }
 
+/** The spot question belongs to the visit it was asked on: leaving the page lets it go, else Publish on any other spot does nothing (#849). */
+export function connectPublishing(store: AppStore, { router }: StoreDeps) {
+  router.subscribe('onBeforeNavigate', ({ pathChanged }) => {
+    if (pathChanged) store.getState().cancelPublishSpot();
+  });
+}
+
 export const createPublishingSlice: SliceCreator<PublishingSlice> = (set, get, { queryClient, router }) => {
   const pending = (on: boolean) => set((s) => ({ publishing: { ...s.publishing, pending: on } }));
   const showAll = (all: PublishAll | null) => set((s) => ({ publishing: { ...s.publishing, all } }));
   const showSpot = (spot: SpotAsk | null) => set((s) => ({ publishing: { ...s.publishing, spot } }));
   /** The sidebar's askings so far: each read belongs to one. */
   let asked = 0;
+  /** The spot questions let go so far: an ask still saving when one is shows nothing. */
+  let letGo = 0;
   /** Whether the tab shows `orgId`, with no switch or create of its own on the way: what the sidebar's publish needs (#361). */
   const showing = (orgId: string) => !changingOrg(get().orgs) && orgOnScreen(router) === orgId;
   /** Everything a publish can change: drafts' published state, playlists, screens and the rollout. */
@@ -658,8 +667,10 @@ export const createPublishingSlice: SliceCreator<PublishingSlice> = (set, get, {
 
     async askPublishSpot(orgId, spotId) {
       if (get().publishing.pending || get().publishing.spot) return;
+      const asking = letGo;
       const spot = await savedSpot(orgId, spotId);
-      if (!spot) return;
+      // Saved, but let go meanwhile (the person left the page): no question on whatever page is open now.
+      if (!spot || asking !== letGo) return;
       const ask = { orgId, spotId, name: spot.name, version: spot.version };
       showSpot(ask);
       // Pinned as the publish pins it: only the screens this spot's publish changes, not every draft's (#849).
@@ -677,7 +688,10 @@ export const createPublishingSlice: SliceCreator<PublishingSlice> = (set, get, {
       return get().publishSpot(ask.orgId, ask.spotId, { version: ask.version, screens: ask.preview?.screens.map((s) => s.screenId) });
     },
 
-    cancelPublishSpot: () => showSpot(null),
+    cancelPublishSpot() {
+      letGo++;
+      showSpot(null);
+    },
 
     async publishSpot(orgId, spotId, shown) {
       const spot = await savedSpot(orgId, spotId);
