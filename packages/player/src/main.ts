@@ -2,10 +2,11 @@
  * SignForge player shell. Boots from the cached manifest, keeps content in sync, and wires the
  * browser to the playback loop (src/playback.ts): the slots, the clock, the pins and what it reports.
  *
- * Query options:  ?content=<url>  where manifest.json and blobs/ live (default ./content). On another
- *                                 origin it is the API's device base (`https://<api>/v1/device`) and every
- *                                 request carries the screen's credential, collected from the supervisor,
- *                                 if the credential is bound to this exact base (src/credential.ts)
+ * Query options:  ?content=<url>  where manifest.json and blobs/ live. On another origin it is the API's device
+ *                                 base (`https://<api>/v1/device`) and every request carries the screen's
+ *                                 credential, collected from the supervisor, if the credential is bound to this
+ *                                 exact base (src/credential.ts). Without it a device asks the supervisor's
+ *                                 `/server` (src/server.ts), and plays ./content beside the player if it names none
  *                 ?poll=<seconds> static content: how often to look for a new manifest (default 30). With the
  *                                 API each look is a sync, every `nextSyncS` (5 minutes) with jitter, every
  *                                 2 minutes while the socket is down (src/sync-interval.ts), and this often
@@ -31,7 +32,8 @@
  *                                 display power commands ignored
  *
  * Pairing (M3-08): from the API, a screen whose supervisor has no credential shows a pairing code
- * (src/pairing.ts) and plays once it is claimed. A credential the server refuses (a 401, or
+ * (src/pairing.ts) and plays once it is claimed. A screen whose server came from the supervisor can
+ * be handed to another server that claims its code: it then reloads onto that server. A credential the server refuses (a 401, or
  * `revoked` on the socket) is a revoke: the screen deletes it and everything it was sent, and
  * shows a code again (owner decision Q2, the default).
  */
@@ -55,7 +57,7 @@ import { displayOn, manifestSnapshotFiles, spotSnapshotFiles } from '@signforge/
 import { openSpareFrame } from '@signforge/player-core/frame-host';
 import { clock, now, synced } from './clock';
 import { BrowserCredential } from './browser-credential';
-import { DeviceCredential, type ScreenCredential } from './credential';
+import { DeviceCredential, type HandOver, type ScreenCredential } from './credential';
 import { identify } from './identify';
 import { pair } from './pairing';
 import {
@@ -80,6 +82,7 @@ import { bundleHangs } from './bundles';
 import { Slot, stopKeepingFrames, warmBundles } from './slot';
 import { NudgeSocket, UnauthorisedSync } from './socket';
 import { contentRetryMs, syncGapMs, syncWaitMs, type SyncTiming } from './sync-interval';
+import { contentBase, serverNamed } from './server';
 import { SOURCE } from './source';
 import { parseTransitionOverride } from './transition-override';
 import {
@@ -101,7 +104,6 @@ declare const __SF_PLAYER_RELEASE__: number;
 const RELEASE = __SF_PLAYER_RELEASE__ ? { release: __SF_PLAYER_RELEASE__ } : {};
 
 const query = new URLSearchParams(location.search);
-const CONTENT = query.get('content') ?? './content';
 const POLL_MS = Number(query.get('poll') ?? 30) * 1000;
 const POLL_OVERRIDE = query.has('poll');
 const STALL_OVERRIDE_MS = query.get('stall') ? Number(query.get('stall')) * 1000 : undefined;
@@ -162,19 +164,29 @@ async function supervisorFetch(path: string, init: RequestInit, retry = true): P
   }
   return res;
 }
-/** The content base, absolute: every request for content goes under it. */
+/**
+ * The content base, absolute: every request for content goes under it. A device opened without `content=` asks the
+ * supervisor which server it plays (src/server.ts); only such a screen sends a handoff key when it pairs, so only a
+ * server its supervisor named can hand it to another.
+ */
+const SERVED = await contentBase({
+  content: query.get('content'),
+  supervisor: SUPERVISOR,
+  ask: KIND === 'device' && SOURCE === 'device',
+});
+const { base: CONTENT, fromSupervisor: FROM_SUPERVISOR } = SERVED;
+// No answer from the supervisor (one restarting as the kiosk loads): the static content plays only until it names a server.
+if (SERVED.unanswered) void serverNamed(SUPERVISOR).then((api) => api && location.reload());
 const BASE = new URL(CONTENT, location.href).href.replace(/\/$/, '');
+/** The server's host, for the status screens: which server this screen is paired with is visible from the room. */
+const HOST = new URL(BASE).host;
 /**
  * Content on another origin is the API, which needs the screen's credential. Static content served
  * beside the player (the default, the demo) gets no credential, so it never leaves the device. A
  * browser test screen is served on the CMS's hostname, where the API is on its own origin.
  */
-const credential: ScreenCredential | undefined =
-  KIND === 'browser'
-    ? new BrowserCredential(BASE)
-    : new URL(BASE).origin === location.origin
-      ? undefined
-      : new DeviceCredential(BASE, SUPERVISOR, supervisorFetch);
+const deviceCredential = KIND === 'device' && new URL(BASE).origin !== location.origin ? new DeviceCredential(BASE, SUPERVISOR, supervisorFetch) : undefined;
+const credential: ScreenCredential | undefined = KIND === 'browser' ? new BrowserCredential(BASE) : deviceCredential;
 const deviceHeaders = async () => (credential ? credential.headers() : {});
 /** Static content: while nothing nudges, the manifest is polled this often. */
 const SOCKET_POLL_MS = 300_000;
@@ -665,22 +677,55 @@ function revoked(): Promise<void> {
 /** Show a code until it is claimed, or until a credential turns up another way (installed by hand, the supervisor back). */
 async function pairScreen(): Promise<void> {
   if (!credential) return;
-  state.auth = 'pairing';
-  status('');
-  const got = await pair({
-    base: BASE,
-    kind: KIND,
-    moveMs: query.get('pairmove') ? Number(query.get('pairmove')) * 1000 : undefined,
-    // A credential for another API turning up stops it too: pairing here would replace it.
-    stop: async () => ['held', 'elsewhere'].includes(await credential.check()),
-    onCode: (code) => (state.pairing = code),
-  });
-  if (got) {
-    console.info('[sf] paired');
-    await credential.adopt(got);
+  for (;;) {
+    state.auth = 'pairing';
+    status('');
+    const got = await pair({
+      base: BASE,
+      kind: KIND,
+      handoff: FROM_SUPERVISOR,
+      moveMs: query.get('pairmove') ? Number(query.get('pairmove')) * 1000 : undefined,
+      // A credential for another API turning up stops it too: pairing here would replace it.
+      stop: async () => ['held', 'elsewhere'].includes(await credential.check()),
+      onCode: (code) => (state.pairing = code),
+    });
+    if (got && got.api !== BASE && deviceCredential) {
+      // Handed off: the credential is for the server that claimed the code. It never goes to this one: the supervisor
+      // keeps it, and the player starts again on the server its `/server` now names.
+      const host = new URL(got.api).host;
+      console.info(`[sf] paired with ${host}`);
+      state.auth = 'paired elsewhere';
+      if (!playback.manifest) status(`SignForge\nPaired with ${host}\nStarting…`);
+      let handed: HandOver;
+      while ((handed = await deviceCredential.handOver(got)) === 'retry') await sleep(5000);
+      if (handed === 'taken') {
+        location.reload();
+        await new Promise(() => {}); // the page is going
+      }
+      // The supervisor will never keep it: pair again, with a new code where this one started.
+      console.warn(`[sf] the supervisor refused the credential from ${host}: pairing again`);
+      continue;
+    }
+    if (got) {
+      console.info(`[sf] paired with ${HOST}`);
+      await credential.adopt(got);
+    }
+    state.auth = '';
+    if (!playback.manifest) status(waiting());
+    return;
   }
-  state.auth = '';
-  if (!playback.manifest) status('SignForge\nWaiting for content…');
+}
+
+/** The status screen while there is nothing to play: from the API, with the host of the server the screen plays. */
+const waiting = (why = '') => `SignForge\n${credential?.held ? `Paired with ${HOST}\n` : ''}Waiting for content…${why ? `\n${why}` : ''}`;
+
+/**
+ * Whether the supervisor's `/server` now names another server than this player plays: its credential was replaced
+ * (a handoff whose reload was lost, or one installed by hand). Then the player starts again on that server.
+ */
+async function serverMoved(): Promise<boolean> {
+  const now = await contentBase({ content: null, supervisor: SUPERVISOR, ask: true });
+  return now.fromSupervisor && now.base !== BASE;
 }
 
 function command(c: DeviceCommand): void {
@@ -853,7 +898,7 @@ async function contentLoop(): Promise<never> {
         const message = err instanceof Error ? err.message : String(err);
         state.lastError = `content: ${message}`;
         console.warn('[sf] could not fetch the content', err);
-        if (!playback.manifest) status(`SignForge\nWaiting for content…\n${message}`);
+        if (!playback.manifest) status(waiting(message));
       } finally {
         contentFetch = undefined;
       }
@@ -1026,6 +1071,9 @@ function syncSoon(): void {
   if (performance.now() - syncTiming.at >= syncGapMs(timing())) poll.wake();
 }
 
+/** Whether the status screen has named the server since the credential was held. */
+let namedServer = false;
+
 async function syncLoop(): Promise<never> {
   return loopRestartingOnError('sync', async () => {
     syncTiming.at = performance.now();
@@ -1036,12 +1084,16 @@ async function syncLoop(): Promise<never> {
         // No supervisor to ask, with content playing: keep playing it rather than cover it with a code.
         if (has === 'none' || (has === 'unknown' && !playback.manifest)) await pairScreen();
         else if (has === 'unknown') state.auth = 'no credential';
+        else if (has === 'elsewhere' && FROM_SUPERVISOR && (await serverMoved())) location.reload();
         else if (has === 'elsewhere') {
           // Neither sent nor replaced. What is cached keeps playing.
           state.auth = 'paired with another API';
           if (!playback.manifest) status('SignForge\nThis screen is paired with another API than its address names.');
         }
         if (credential.held) {
+          // Once, as the credential is first held: the boot's status screen could not yet say which server it is.
+          if (!namedServer && !playback.manifest) status(waiting());
+          namedServer = true;
           await apiSync();
           syncTiming.ok = true;
         }
@@ -1061,7 +1113,7 @@ async function syncLoop(): Promise<never> {
         return;
       }
       state.online = false;
-      if (!playback.manifest) status(`SignForge\nWaiting for content…\n${err instanceof Error ? err.message : String(err)}`);
+      if (!playback.manifest) status(waiting(err instanceof Error ? err.message : String(err)));
     }
     // The server says when to look; sooner while the socket is down, or after a failure.
     await poll.wait(syncWaitMs(timing()));
@@ -1132,7 +1184,7 @@ async function boot(): Promise<void> {
     if (API) await Promise.all([cached, stored.lastGood].map((m) => m && restoreSources(m).catch(() => undefined)));
     playback.adopt(cached);
     refreshSnapshotPins();
-  } else status('SignForge\nWaiting for content…');
+  } else status(waiting());
 
   // If playback stops advancing for far longer than any spot should take, start over.
   setInterval(() => {

@@ -11,15 +11,16 @@
   },
   "dependencies": {
     "@signforge/contract": "workspace:*",
-    "@signforge/player-core": "workspace:*"
+    "@signforge/player-core": "workspace:*",
+    "@signforge/template-sdk": "workspace:*"
   },
   "devDependencies": {
     "@signforge/template-alert": "workspace:*",
     "@signforge/template-build": "workspace:*",
     "@signforge/template-news": "workspace:*",
-    "@signforge/template-sdk": "workspace:*",
     "@types/node": "^26.6.6",
     "esbuild": "^0.28.2",
+    "jsqr": "^1.4.0",
     "playwright": "1.65.1",
     "vite": "^8.3.8",
     "vitest": "^5.1.0"

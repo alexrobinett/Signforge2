@@ -66,6 +66,10 @@ interface Pairing {
   expiresAt: number;
   credential?: string;
   collected?: boolean;
+  /** The screen's handoff key, sent with `pair/start`. */
+  handoffKey?: string;
+  /** Where `handOff` sent the code: its polls here answer `handed-off`. */
+  handedOff?: { api: string; withToken: boolean };
 }
 
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
@@ -113,6 +117,21 @@ export class FixtureServer {
   supervisorCredential: string | undefined = FIXTURE_CREDENTIAL;
   /** The device API base the supervisor's credential is bound to: `deviceApi` once started. */
   supervisorApi: string | undefined;
+  /** The release key the supervisor pinned with its credential, as `POST /credential` gave it. */
+  supervisorReleaseKey: string | undefined;
+  /** Every `POST /credential` body, oldest first. */
+  readonly credentialPosts: Record<string, unknown>[] = [];
+  /**
+   * Whether the supervisor answers `GET /server`, as device/pi/supervisor.py does: the API its credential is bound to,
+   * else `supervisorDefault` (`deviceApi` unless set). Off, it answers 404, as one with no server does, and a player
+   * opened without `content=` plays the static content.
+   */
+  supervisorServes = false;
+  supervisorDefault: string | undefined;
+  /** The page `pair/start` names as `pairUrl` (with the code and a token), as an API with an https CMS does. */
+  pairUrl: string | undefined;
+  /** The release key a `paired` poll names, as an API whose key is not the image's does. */
+  pairReleaseKey: string | undefined;
   /** Credentials the API accepts. */
   readonly authorised = new Set<string>([FIXTURE_CREDENTIAL]);
   /** Every code handed out, oldest first. */
@@ -223,6 +242,14 @@ export class FixtureServer {
     return p.credential;
   }
 
+  /** Hand a code off to another server, as `pair/handoff` does: the screen's next poll here says where it went. */
+  handOff(code: string, api: string, withToken: boolean): Pairing {
+    const p = this.pairings.find((x) => x.code === code && !x.credential && x.expiresAt > Date.now());
+    if (!p) throw new Error(`no open pairing code ${code}`);
+    p.handedOff = { api, withToken };
+    return p;
+  }
+
   /** Revoke a credential, as revoke_screen_credential does: refused from now on, and its sockets told. */
   revoke(credential: string): void {
     this.authorised.delete(credential);
@@ -302,26 +329,33 @@ export class FixtureServer {
       if (req.headers.cookie?.includes('sf.session_token=')) return send(401, JSON.stringify({ error: 'session_not_accepted' }), 'application/json');
       if (rest === 'pair/start' && req.method === 'POST') {
         return void readBody(req).then((body) => {
+          const asked = body ? (JSON.parse(body) as { kind?: string; handoffKey?: string }) : {};
           const p: Pairing = {
-            kind: body ? (JSON.parse(body) as { kind?: string }).kind : undefined,
+            kind: asked.kind,
             code: `P${String(this.pairings.length).padStart(5, '0')}`,
             pollToken: `poll-${this.pairings.length}`,
             expiresAt: Date.now() + this.pairingTtlMs,
+            ...(asked.handoffKey ? { handoffKey: asked.handoffKey } : {}),
           };
           this.pairings.push(p);
-          send(200, JSON.stringify({ code: p.code, pollToken: p.pollToken, expiresAt: new Date(p.expiresAt).toISOString() }), 'application/json');
+          const pairUrl = this.pairUrl ? { pairUrl: `${this.pairUrl}?code=${p.code}#token=${'T'.repeat(22)}` } : {};
+          send(200, JSON.stringify({ code: p.code, pollToken: p.pollToken, expiresAt: new Date(p.expiresAt).toISOString(), ...pairUrl }), 'application/json');
         });
       }
       if (rest === 'pair/poll' && req.method === 'POST') {
         return void readBody(req).then((body) => {
           const token = (JSON.parse(body) as { pollToken?: string }).pollToken;
           const p = this.pairings.find((x) => x.pollToken === token);
+          const releaseKey = this.pairReleaseKey ? { releaseKey: this.pairReleaseKey } : {};
           const reply =
             p?.credential && !p.collected
-              ? ((p.collected = true), { status: 'paired', screenId: p.credential.slice(4, p.credential.indexOf('.')), credential: p.credential })
-              : p && !p.credential && p.expiresAt > Date.now()
-                ? { status: 'waiting' }
-                : { status: 'expired' };
+              ? ((p.collected = true),
+                { status: 'paired', screenId: p.credential.slice(4, p.credential.indexOf('.')), credential: p.credential, ...releaseKey })
+              : p?.handedOff && p.expiresAt > Date.now()
+                ? { status: 'handed-off', ...p.handedOff }
+                : p && !p.credential && p.expiresAt > Date.now()
+                  ? { status: 'waiting' }
+                  : { status: 'expired' };
           send(200, JSON.stringify(reply), 'application/json');
         });
       }
@@ -424,6 +458,12 @@ export class FixtureServer {
     if (rest === 'display' && req.method === 'GET') {
       return req.headers['x-sf-token'] === SUPERVISOR_TOKEN ? json(200, this.supervisorDisplay) : json(403, { error: 'forbidden' });
     }
+    if (rest === 'server' && req.method === 'GET') {
+      if (!this.supervisorServes) return json(404, { error: 'no server' });
+      return this.supervisorCredential && this.supervisorApi
+        ? json(200, { api: this.supervisorApi, source: 'credential' })
+        : json(200, { api: this.supervisorDefault ?? this.deviceApi, source: 'default' });
+    }
     if (rest !== 'credential') return send(404, '');
     if (req.method === 'GET') {
       return this.supervisorCredential
@@ -434,11 +474,16 @@ export class FixtureServer {
     if (req.method === 'DELETE') {
       this.supervisorCredential = undefined;
       this.supervisorApi = undefined;
+      this.supervisorReleaseKey = undefined;
       return json(200, {});
     }
     if (req.method === 'POST') {
       return void readBody(req).then((body) => {
-        ({ credential: this.supervisorCredential, api: this.supervisorApi } = JSON.parse(body) as { credential: string; api: string });
+        const posted = JSON.parse(body) as { credential: string; api: string; releaseKey?: string };
+        this.credentialPosts.push(posted);
+        // As the supervisor does: a release key only with an https API.
+        if (posted.releaseKey && !posted.api.startsWith('https://')) return json(400, { error: 'releaseKey needs an https api' });
+        ({ credential: this.supervisorCredential, api: this.supervisorApi, releaseKey: this.supervisorReleaseKey } = posted);
         json(200, {});
       });
     }

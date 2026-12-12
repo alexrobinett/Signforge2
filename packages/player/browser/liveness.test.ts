@@ -31,6 +31,8 @@ describe('the liveness beat', () => {
   it('posts /alive to the supervisor with its token, every few seconds', async () => {
     const p = await openPaused((server) => server.publish(h.content([{ id: 'a', durationMs: 800 }])));
     const beats = () => p.server.requestsTo(/^\/supervisor\/alive$/);
+    // The beat's timer starts with the sync loop, once the player has asked its supervisor for a server: not before.
+    await expect.poll(() => p.server.requestsTo(/^\/content\/manifest\.json$/).length, { timeout: 10_000, interval: 50 }).toBeGreaterThan(0);
     // Three intervals of the page's time, and no more: exactly three beats, whatever this machine's speed.
     for (let n = 1; n <= 3; n++) {
       await p.page.clock.runFor(ALIVE_MS);
