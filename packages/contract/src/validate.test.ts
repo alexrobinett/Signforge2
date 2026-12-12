@@ -87,6 +87,8 @@ import {
   validatePairStartResponse,
   validatePreviewHostMessage,
   validateServerSocketMessage,
+  switchedOff,
+  toggleFor,
   validateSpotData,
   validateSpotField,
   validateSyncRequest,
@@ -172,6 +174,35 @@ describe('validateSpotData', () => {
     // Only a boolean toggle by that name counts; an image without one always needs its asset.
     expect(validateSpotData({ photo: photo.photo!, showPhoto: { type: 'text', label: 'x', default: '' } }, { showPhoto: '' }, {})).toEqual(missing);
     expect(validateSpotData({ photo: photo.photo! }, {}, {})).toEqual(missing);
+  });
+
+  it("finds a field's toggle, its own or its element's, the longest whose name starts it at a capital (#850)", () => {
+    const fields: Record<string, FieldDef> = {
+      photo: { type: 'image', label: 'Photo' },
+      qrUrl: { type: 'url', label: 'QR code link', default: '' },
+      qrLabel: { type: 'text', label: 'QR code label', default: 'Scan' },
+      qrish: { type: 'text', label: 'Not the QR code', default: '' },
+      captionTitleLine: { type: 'text', label: 'Line', default: '' },
+      headline: { type: 'text', label: 'Headline', default: '' },
+      showPhoto: { type: 'boolean', label: 'Show the photo', default: true },
+      showQr: { type: 'boolean', label: 'Show the QR code', default: true },
+      showCaption: { type: 'boolean', label: 'Show the caption', default: true },
+      showCaptionTitle: { type: 'boolean', label: 'Show the title', default: true },
+      showHead: { type: 'text', label: 'Not a toggle', default: '' },
+    };
+    expect(toggleFor(fields, 'photo')).toBe('showPhoto');
+    expect(toggleFor(fields, 'qrUrl')).toBe('showQr');
+    expect(toggleFor(fields, 'qrLabel')).toBe('showQr');
+    expect(toggleFor(fields, 'captionTitleLine')).toBe('showCaptionTitle');
+    // Only at a capital, and only a boolean.
+    expect(toggleFor(fields, 'qrish')).toBeUndefined();
+    expect(toggleFor(fields, 'headline')).toBeUndefined();
+    expect(toggleFor(fields, 'showQr')).toBeUndefined();
+    // Off as the image's check reads it: set or by default, never while the toggle is bound.
+    expect(switchedOff(fields, { showQr: false }, {}, 'qrLabel')).toBe(true);
+    expect(switchedOff(fields, {}, {}, 'qrLabel')).toBe(false);
+    expect(switchedOff(fields, { showQr: false }, { showQr: { source: 'src_1', path: 'qr' } }, 'qrLabel')).toBe(false);
+    expect(switchedOff(fields, { showQr: false }, {}, 'headline')).toBe(false);
   });
 
   it("checks one field as the whole spot's check does, an image with its toggle and the bindings (#285)", () => {

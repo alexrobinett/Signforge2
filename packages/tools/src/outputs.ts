@@ -102,6 +102,7 @@ export const screenOutput = z.object({
       wakesAt: z.string().nullable(),
       playlist: z.object({ id: z.string(), name: z.string() }).nullable(),
       takeover: z.boolean().describe('Whether a takeover plays that playlist'),
+      byDefault: z.boolean().describe('Whether no schedule entry plays now, so the default playlist does; false while asleep'),
       spot: z
         .object({
           id: z.string(),

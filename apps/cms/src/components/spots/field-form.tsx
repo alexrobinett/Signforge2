@@ -12,8 +12,8 @@
  * drawing below FIT_FLOOR of its size to fit (#456) says how small, and to shorten it; the spot still publishes.
  */
 import type { FieldMark } from '@signforge/api/agent-inline';
-import { BRAND_COLORS, type BrandColor, type FieldDef, type SampleFields, type ScalarFieldDef, sessionBlobPath } from '@signforge/contract';
-import { startValue } from '@signforge/compiler/draft';
+import { BRAND_COLORS, type BrandColor, type FieldDef, type SampleFields, type ScalarFieldDef, sessionBlobPath, switchedOff } from '@signforge/contract';
+import { chosenImagesOn, startValue } from '@signforge/compiler/draft';
 import { PlusIcon, Trash2Icon, TriangleAlertIcon } from 'lucide-react';
 import { AssetPicker } from '~/components/assets/asset-picker';
 import { MarkNote, MarkPill } from '~/components/spots/fill-marks';
@@ -425,6 +425,8 @@ export function FieldForm({
           onEdited?.(name);
           touch(spotId, name);
         };
+        // Sample copy in an element its toggle switched off reaches no screen, so it is not marked (#850).
+        const off = switchedOff(fields, draft.data, draft.bindings, name);
         if (def.type === 'image')
           return (
             <ImageField
@@ -436,7 +438,13 @@ export function FieldForm({
               problems={p}
               mark={mark}
               flyer={flyer}
-              onChange={edit}
+              // An image chosen while its toggle is off ticks it on, so it shows (#851: New spot starts it off).
+              onChange={(change) =>
+                edit((d) => {
+                  const next = change(d);
+                  return { ...next, data: chosenImagesOn(fields, d.assets, next) };
+                })
+              }
               onTouch={() => touch(spotId, name)}
             />
           );
@@ -453,7 +461,7 @@ export function FieldForm({
               problems={p}
               cells={cells}
               mark={mark}
-              sampleRows={sampleFields?.lists[name]}
+              sampleRows={off ? undefined : sampleFields?.lists[name]}
               onChange={edit}
             />
           );
@@ -462,7 +470,7 @@ export function FieldForm({
         const errorId = `${id}-error`;
         const markId = `${id}-mark`;
         const sampleId = `${id}-sample`;
-        const sample = sampleFields?.texts.includes(name) === true;
+        const sample = !off && sampleFields?.texts.includes(name) === true;
         const fitId = `${id}-fit`;
         const shrunk = fits?.[name] !== undefined && fits[name] < FIT_FLOOR ? fits[name] : undefined;
         const describedBy = [p && errorId, mark && markId, sample && sampleId, shrunk !== undefined && fitId].filter(Boolean).join(' ') || undefined;

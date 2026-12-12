@@ -27,6 +27,7 @@ import { FieldForm } from '~/components/spots/field-form';
 import { FillBanner, UpdateBanner } from '~/components/spots/fill-marks';
 import { FillReview, FillSpotDialog } from '~/components/spots/fill-review';
 import { EDITOR, EDITOR_FORM, EDITOR_ROW, PlayerStage, STAGE_COLUMN, stageSearch, type StageSearch } from '~/components/spots/player-stage';
+import { PublishSpotDialog } from '~/components/spots/publish-spot-dialog';
 import { SourceSection } from '~/components/spots/source-section';
 import { VersionBanner } from '~/components/spots/version-move';
 import { AlertDialogCancel, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '~/components/ui/alert-dialog';
@@ -106,7 +107,7 @@ function SpotEditor() {
   const save = useAppStore((s) => s.saveSpotDraft);
   const pick = useAppStore((s) => s.pickImageFor);
   const publishing = useAppStore((s) => s.publishing.pending);
-  const publish = useAppStore((s) => s.publishSpot);
+  const publish = useAppStore((s) => s.askPublishSpot);
   const checkAll = useAppStore((s) => s.checkAllFields);
   const filled = useAppStore((s) => s.agent.filled[spotId]);
   const clearMark = useAppStore((s) => s.clearFillMark);
@@ -195,6 +196,7 @@ function SpotEditor() {
         canDecide={canManage}
       />
       {version && <FillSpotDialog orgId={orgId} spotId={spotId} fields={version.manifest.fields} />}
+      <PublishSpotDialog orgId={orgId} spotId={spotId} />
       {filled?.kind === 'update' && (
         <UpdateBanner
           changed={filled.changed ?? 0}
@@ -347,15 +349,21 @@ function SpotEditor() {
                     onChange={(e) => set({ durationMs: Number.isNaN(e.target.valueAsNumber) ? 0 : Math.round(e.target.valueAsNumber * 1000) })}
                     className="w-24 text-center tabular-nums"
                     aria-invalid={durationBad || undefined}
-                    aria-describedby="spot-duration-help"
+                    aria-describedby={durationBad ? 'spot-duration-error' : 'spot-duration-help'}
                   />
                   <span className="text-sm text-muted-foreground">s</span>
                 </span>
               </div>
-              <p id="spot-duration-help" className={durationBad ? 'text-sm font-medium text-destructive' : 'text-sm text-muted-foreground'}>
-                {range
-                  ? `Seconds on screen each time the playlist reaches it: ${seconds(range.minMs)} to ${seconds(range.maxMs)}.`
-                  : 'Seconds on screen each time the playlist reaches it.'}
+              {/* Out of range, one error in the field's own unit takes the help's place (#853); the alert is always there, so it is announced. */}
+              {!durationBad && (
+                <p id="spot-duration-help" className="text-sm text-muted-foreground">
+                  {range
+                    ? `Seconds on screen each time the playlist reaches it: ${seconds(range.minMs)} to ${seconds(range.maxMs)}.`
+                    : 'Seconds on screen each time the playlist reaches it.'}
+                </p>
+              )}
+              <p id="spot-duration-error" role="alert" className="text-sm font-medium text-destructive empty:hidden">
+                {durationBad && (range ? `Enter ${seconds(range.minMs)}–${seconds(range.maxMs)} seconds.` : 'Enter at least 1 second.')}
               </p>
             </EditorSection>
           </EditorFields>

@@ -263,7 +263,9 @@ export function PlayerStage({
                 ? 'Holding the last frame the player could show.'
                 : refusals.length
                   ? `${playing ? 'Holding the last valid frame' : 'Not shown yet'}. ${refusals.map((r) => `${r}.`).join(' ')}`
-                  : 'Holding the last valid frame until the marked field is fixed.'}
+                  : playing
+                    ? 'Holding the last valid frame until the marked field is fixed.'
+                    : 'Not shown yet: fix the marked field.'}
             </span>
           ) : (
             // Drawn, it says so only to assistive tech: the caption above already says what the stage is (#374).

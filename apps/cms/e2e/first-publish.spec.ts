@@ -1,7 +1,8 @@
 // A new org's first publish from the Schedule (#243): with no default playlist chosen, Take over and
-// Play on this screen (narrower than every screen at all hours) ask for one first, prefilled with their
-// playlist (owner decision); Save and publish makes it the default, publishes, and reaches the screen,
-// which plays it, instead of compiling no manifest and leaving it blank. Axe at desktop and phone.
+// Play on this screen (narrower than every screen at all hours) ask for one first, nothing preselected
+// (#848): each choice says what plays outside the entry and on other screens, and they wait for it. Save
+// and publish makes the one chosen the default, publishes, and reaches the screen, which plays it, instead
+// of compiling no manifest and leaving it blank. Axe at desktop and phone.
 import { expect, test, type Page } from '@playwright/test';
 import { axe, choose, createOrg, hydrated, shots, signInAs, testScreenToPair, tool, toolResponse } from './helpers';
 
@@ -44,18 +45,26 @@ test('a new org with no default playlist plays a playlist on its screen: the pub
 
   await page.goto(`/screens/${paired.id}`);
   await hydrated(page);
-  // A takeover makes its playlist the default first (owner decision on #243), said once, not asked again (#371).
+  // A takeover asks for the default with nothing preselected (#848): its own playlist is a choice, named so, and it waits.
   await page.getByRole('button', { name: 'Take over this screen…' }).click();
   const takeover = page.getByRole('dialog', { name: 'Take over screens' });
   await choose(takeover.getByRole('combobox', { name: 'Playlist', exact: true }), 'Opening week');
-  await expect(takeover.getByText('Opening week also becomes the default playlist', { exact: false })).toBeVisible();
-  await expect(takeover.getByRole('combobox', { name: 'Default playlist', exact: true })).toHaveCount(0);
-  // Change opens the choice, its focus in it, with another playlist or none.
-  await takeover.getByRole('button', { name: 'Change the default playlist' }).click();
   const takeoverChoice = takeover.getByRole('combobox', { name: 'Default playlist', exact: true });
-  await expect(takeoverChoice).toBeFocused();
-  await expect(takeoverChoice).toHaveText('Opening week');
-  await expect(takeover.getByText('Taking over makes the one chosen here the default first.')).toBeVisible();
+  await expect(takeoverChoice.filter({ visible: true })).toHaveText('Choose a default…');
+  await expect(takeover.getByRole('button', { name: 'Take over now' })).toBeDisabled();
+  await expect(takeover.getByText('Take over now waits for your choice.', { exact: true })).toBeVisible();
+  // Waiting is said by the choice, not as an error before the person has done anything (review of #848).
+  await expect(takeover.getByRole('alert')).toHaveCount(0);
+  await expect(
+    takeover.getByText(/: after the takeover ends at \d\d:\d\d on \d{1,2} [A-Z][a-z]{2}, and on screens it doesn't reach\. Until there is one/),
+  ).toBeVisible();
+  await choose(takeoverChoice, "Opening week (this entry's playlist)");
+  await expect(
+    takeover.getByText(
+      /^Opening week plays on every screen at every hour nothing else is scheduled: not only on Door until \d\d:\d\d on \d{1,2} [A-Z][a-z]{2}\./,
+    ),
+  ).toBeVisible();
+  await expect(takeover.getByRole('button', { name: 'Take over now' })).toBeEnabled();
   await takeover.getByRole('button', { name: 'Cancel' }).click();
 
   // A name with no break in it wraps inside the notice at a phone's width, not past the dialog (review of #453).
@@ -67,7 +76,8 @@ test('a new org with no default playlist plays a playlist on its screen: the pub
   await page.getByRole('button', { name: 'Play on this screen…' }).click();
   const narrow = page.getByRole('dialog', { name: 'Schedule a playlist' });
   await choose(narrow.getByRole('combobox', { name: 'Playlist', exact: true }), unbroken);
-  const notice = narrow.getByText('also becomes the default playlist', { exact: false });
+  await choose(narrow.getByRole('combobox', { name: 'Default playlist', exact: true }), `${unbroken} (this entry's playlist)`);
+  const notice = narrow.getByText('plays on every screen at every hour nothing else is scheduled', { exact: false });
   await expect(notice).toBeVisible();
   const [box, frame] = await Promise.all([notice.boundingBox(), narrow.boundingBox()]);
   expect(box!.x + box!.width).toBeLessThanOrEqual(frame!.x + frame!.width);
@@ -79,12 +89,23 @@ test('a new org with no default playlist plays a playlist on its screen: the pub
   await narrow.getByRole('button', { name: 'Done' }).click();
   await page.setViewportSize({ width: 1280, height: 900 });
 
-  // So does Play on this screen: an entry on one screen is narrower than a default.
+  // So does Play on this screen: an entry on one screen is narrower than a default. Save and publish waits for a choice.
   await page.getByRole('button', { name: 'Play on this screen…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Schedule a playlist' });
   await choose(dialog.getByRole('combobox', { name: 'Playlist', exact: true }), 'Opening week');
-  await expect(dialog.getByText('Opening week also becomes the default playlist', { exact: false })).toBeVisible();
-  await expect(dialog.getByRole('combobox', { name: 'Default playlist', exact: true })).toHaveCount(0);
+  const choice = dialog.getByRole('combobox', { name: 'Default playlist', exact: true });
+  await expect(choice.filter({ visible: true })).toHaveText('Choose a default…');
+  await expect(dialog.getByRole('button', { name: 'Save and publish' })).toBeDisabled();
+  // At every hour on one screen there are no times to be outside of: every other screen.
+  await expect(dialog.getByText('Choose what every screen plays when nothing is scheduled: on every screen but Door.')).toBeVisible();
+  // None says what it means: nothing reaches any screen.
+  await choose(choice, 'No default for now');
+  await expect(dialog.getByText('No screen plays anything until there is a default playlist', { exact: false })).toBeVisible();
+  await choose(choice, "Opening week (this entry's playlist)");
+  await expect(
+    dialog.getByText('Opening week plays on every screen at every hour nothing else is scheduled: not only on Door.', { exact: false }),
+  ).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Save and publish' })).toBeEnabled();
   await axe(page);
   await shots(page, '58-first-publish-default');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -92,9 +113,9 @@ test('a new org with no default playlist plays a playlist on its screen: the pub
   await shots(page, '58-first-publish-default-phone');
   await page.setViewportSize({ width: 1280, height: 900 });
 
-  // Yes, as prefilled: it is made the default, then the entry is published, and reaches the screen.
+  // As chosen: it is made the default, then the entry is published, and reaches the screen; the toast names the default.
   await dialog.getByRole('button', { name: 'Save and publish' }).click();
-  await expect(page.locator('[data-sonner-toast]').filter({ hasText: /Published v\d+ to 1 screen/ })).toBeVisible();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: /Published v\d+ to 1 screen/ })).toContainText('Opening week is now the default playlist');
   await expect(dialog).toBeHidden();
   const { playlists } = await tool(page, 'list_playlists', {});
   expect(playlists.find((p: { id: string }) => p.id === opening)).toMatchObject({ isDefault: true });

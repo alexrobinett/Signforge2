@@ -71,7 +71,7 @@ test('pair a screen from the empty Screens page, watch it come online, its fix, 
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Screens' }).click();
   await expect(page.getByRole('heading', { name: 'See your first spot on a screen' })).toBeVisible();
   // The pairing picture is the screen and where it shows the code: no window dots, no drop shadow (#384).
-  const picture = page.getByRole('img', { name: 'A screen showing its pairing code' }).locator('xpath=..');
+  const picture = page.getByRole('img', { name: 'Example: a screen showing its pairing code' }).locator('xpath=..');
   expect(await picture.evaluate((f) => getComputedStyle(f).boxShadow)).toBe('none');
   await expect(picture.locator('.rounded-full')).toHaveCount(0);
   await axe(page);
@@ -433,12 +433,13 @@ test('a screen that stops syncing turns unreachable on the open Screens page, wi
   await hydrated(page);
   const tile = page.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Window' }) });
   await expect(tile.getByText('Online')).toBeVisible();
-  await expect(tile.getByText('Playing Welcome · as scheduled')).toBeVisible();
+  // Nothing scheduled: it plays the default, said so, not "as scheduled" (#848).
+  await expect(tile.getByText('Playing Welcome · the default playlist: nothing is scheduled now')).toBeVisible();
   await page.evaluate(() => Object.assign(window, { sfStayed: true }));
 
   // A publish to it, which it plays: the poll sees the new version and the page reads what it shows.
   await sync(request, credential, { on: true }, await publishImage(page, screenId, 'Specials'));
-  await expect(tile.getByText('Playing Specials · as scheduled')).toBeVisible({ timeout: 30_000 });
+  await expect(tile.getByText('Playing Specials · the default playlist: nothing is scheduled now')).toBeVisible({ timeout: 30_000 });
 
   // It stops syncing: the page, left open, says so within a poll. The page shows the later of the server's time and
   // its own, fixed 30 minutes ahead, which the server's cannot reach: 50 minutes, however long this takes (#416).
@@ -595,7 +596,8 @@ test("Take over's notice keeps a name with no break inside the dialog at a phone
   await screenAction(page, 'Take over this screen…');
   const dialog = page.getByRole('dialog', { name: 'Take over screens' });
   await choose(dialog.getByRole('combobox', { name: 'Playlist', exact: true }), unbroken);
-  const notice = dialog.getByText('also becomes the default playlist', { exact: false });
+  await choose(dialog.getByRole('combobox', { name: 'Default playlist', exact: true }), `${unbroken} (this entry's playlist)`);
+  const notice = dialog.getByText('plays on every screen at every hour nothing else is scheduled', { exact: false });
   await expect(notice).toBeVisible();
   const [box, frame] = await Promise.all([notice.boundingBox(), dialog.boundingBox()]);
   expect(box!.x + box!.width).toBeLessThanOrEqual(frame!.x + frame!.width);

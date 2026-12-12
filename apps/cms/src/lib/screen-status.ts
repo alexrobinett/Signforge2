@@ -46,7 +46,9 @@ export function describeScreen(s: ScreenLike, now: number): Described {
   switch (s.state.kind) {
     case 'online': {
       const spot = playing(s);
-      return { tone, word: 'Online', line: spot ? `Playing ${spot} · as scheduled` : 'Playing as scheduled' };
+      // The default plays where no entry does (#848): said so, not "as scheduled".
+      const why = s.showing?.byDefault ? 'the default playlist: nothing is scheduled now' : 'as scheduled';
+      return { tone, word: 'Online', line: spot ? `Playing ${spot} · ${why}` : `Playing ${why}` };
     }
     case 'updating': {
       const n = s.state.filesMissing;

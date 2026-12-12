@@ -65,18 +65,21 @@ export function EmptyFleet({ groups, canManage, testScreenHref }: { groups: Grou
             <span className="rounded-md bg-card px-2.5 py-1">SignForge player</span>
             <span className="flex-1 truncate rounded-md bg-card px-2.5 py-1 font-mono">…/player/pair</span>
           </div>
+          {/* An example, never a code: bullets no code has, so none can be copied from it into the form (#852). */}
           <div
             role="img"
-            aria-label="A screen showing its pairing code"
-            className="flex aspect-video flex-col items-center justify-center gap-3 bg-stage text-stage-foreground"
+            aria-label="Example: a screen showing its pairing code"
+            className="relative flex aspect-video flex-col items-center justify-center gap-3 bg-stage text-stage-foreground"
           >
+            <span className="absolute top-3 left-3 rounded-md bg-stage-control px-2 py-0.5 text-meta font-semibold text-stage-foreground">Example</span>
             <span className="text-md">Pair this screen</span>
-            <span className="font-mono text-4xl font-semibold tracking-[0.08em] sm:text-5xl">K7M 2QX</span>
+            <span className="font-mono text-4xl font-semibold tracking-[0.08em] sm:text-5xl">••• •••</span>
             <span className="text-meta text-stage-muted-foreground">Enter this code in SignForge to add the screen</span>
           </div>
         </div>
         <figcaption className="text-meta text-muted-foreground">
-          What a screen shows until it is paired. After pairing it plays what you publish to it, and appears here with its status.
+          What a screen shows until it is paired. Each screen shows its own code: type the one on your screen. After pairing it plays what you publish to it,
+          and appears here with its status.
         </figcaption>
       </figure>
     </section>

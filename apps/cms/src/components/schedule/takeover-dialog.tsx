@@ -9,11 +9,12 @@ import { Button } from '~/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog';
 import { Input } from '~/components/ui/input';
 import type { PlaylistView } from '~/lib/playlists';
+import { endWords, takeoverElsewhere } from '~/lib/schedule';
 import type { GroupView, ScreenView } from '~/lib/screen-types';
 import { useAppStore } from '~/state/provider';
-import { DIALOG, firstDefaultOf, takeoverConflict } from '~/state/schedule';
+import { defaultUnchosen, DIALOG, takeoverConflict } from '~/state/schedule';
 import { draftError } from '~/state/versioned-draft';
-import { FirstDefaultChoice, UnpublishedDefault } from './first-default-note';
+import { aimWords, FirstDefaultChoice, UnpublishedDefault } from './first-default-note';
 import { PlaylistField } from './playlist-field';
 import { TargetPicker } from './target-picker';
 
@@ -61,10 +62,17 @@ export function TakeoverDialog({
   const stale = state.kind === 'stale';
   const error = stale ? conflict : draftError(state);
   const problem = takeoverProblem(d, now);
+  // With no default yet, it waits for the person to choose one (#848), as Save and publish does: the choice says so, not an alert.
+  const unchosen = defaultUnchosen(
+    d,
+    playlists.some((p) => p.isDefault),
+  );
+  const until = Date.parse(d.until);
+  const aim = d.target === 'org' ? undefined : aimWords(d, screens, groups);
 
   function submit(e: SubmitEvent) {
     e.preventDefault();
-    if (!problem) void start(orgId);
+    if (!problem && !unchosen) void start(orgId);
   }
 
   return (
@@ -88,10 +96,12 @@ export function TakeoverDialog({
           </div>
           <FirstDefaultChoice
             playlists={playlists}
-            value={firstDefaultOf(d)}
-            changing={d.firstDefault !== undefined}
+            playlistId={d.playlistId}
+            reach={`on ${aim ?? 'every screen'}${Number.isFinite(until) ? ` until ${endWords(until)}` : ''}`}
+            elsewhere={takeoverElsewhere(until, aim)}
+            value={d.firstDefault}
             onChange={(firstDefault) => edit({ firstDefault })}
-            action="Taking over"
+            action="Take over now"
           />
           <UnpublishedDefault playlists={playlists} checked={d.publishDefault === true} onChange={(publishDefault) => edit({ publishDefault })} />
           {(error || problem) && (
@@ -108,7 +118,7 @@ export function TakeoverDialog({
             <Button type="button" variant="outline" onClick={close}>
               Cancel
             </Button>
-            <Button type="submit" disabled={saving || stale || !!problem}>
+            <Button type="submit" disabled={saving || stale || !!problem || unchosen}>
               {saving && <LoaderCircleIcon className="animate-spin" aria-hidden />} Take over now
             </Button>
           </DialogFooter>

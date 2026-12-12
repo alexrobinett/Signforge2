@@ -646,20 +646,35 @@ function tableBindingProblems(name: string, def: FieldDef, path: unknown, t: unk
 }
 
 /**
- * The look kit's toggle for a field (docs/template-spec.md, Toggles): `photo` is switched by `showPhoto`.
+ * The look kit's toggle for a field (docs/template-spec.md, Toggles): the boolean `show<Name>` that
+ * switches it off, its own (`photo`, `showPhoto`) or else its element's, the longest toggle whose
+ * name starts the field's at a capital (`qrLabel` and `qrUrl`, `showQr`). Undefined for a field no
+ * toggle switches.
  */
-export const toggleOf = (name: string) => `show${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+export function toggleFor(fields: Obj, name: string): string | undefined {
+  const toggle = (stem: string) => {
+    const t = `show${stem.charAt(0).toUpperCase()}${stem.slice(1)}`;
+    return own(own(fields, t), 'type') === 'boolean' ? t : undefined;
+  };
+  const self = toggle(name);
+  if (self) return self;
+  for (let end = name.length - 1; end > 0; end--) {
+    const t = /[A-Z]/.test(name.charAt(end)) ? toggle(name.slice(0, end)) : undefined;
+    if (t) return t;
+  }
+  return undefined;
+}
 
 /**
- * Whether the spot switched the field off with its toggle, a boolean field set (or defaulting) to
- * false (#252): then the template removes the element, and an image there needs no asset. A bound
- * toggle may turn on with the next snapshot, so it never counts as off.
+ * Whether the spot switched the field off with its toggle (`toggleFor`), a boolean field set (or
+ * defaulting) to false (#252): then the template removes the element, so an image there needs no
+ * asset and its sample text reaches no screen (#850). A bound toggle may turn on with the next
+ * snapshot, so it never counts as off.
  */
-function switchedOff(fields: Obj, data: Obj, bindings: Obj, name: string): boolean {
-  const toggle = toggleOf(name);
-  const def = own(fields, toggle);
-  if (own(def, 'type') !== 'boolean' || own(bindings, toggle) !== undefined) return false;
-  return (own(data, toggle) ?? own(def, 'default')) === false;
+export function switchedOff(fields: Obj, data: Obj, bindings: Obj, name: string): boolean {
+  const toggle = toggleFor(fields, name);
+  if (toggle === undefined || own(bindings, toggle) !== undefined) return false;
+  return (own(data, toggle) ?? own(own(fields, toggle), 'default')) === false;
 }
 
 /**

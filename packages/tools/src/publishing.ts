@@ -19,7 +19,17 @@ import type { SampleFields } from '@signforge/contract';
 import { brandFont, compileScreen, targetIdOf, type CompileInput, type CompileOptions, type TargetedEntry } from '@signforge/compiler';
 import { resolveGroups } from './memberships';
 import { reaches } from '@signforge/compiler/schedule';
-import { assetFile, bindingOf, compileProbe, spotFromDraft, type DraftBinding, type DraftReads, type Probe, type SpotDraft } from '@signforge/compiler/draft';
+import {
+  assetFile,
+  bindingOf,
+  compileProbe,
+  sampleShown,
+  spotFromDraft,
+  type DraftBinding,
+  type DraftReads,
+  type Probe,
+  type SpotDraft,
+} from '@signforge/compiler/draft';
 import {
   liveSources,
   templateKey,
@@ -709,7 +719,11 @@ export async function publishOrg(
     const row = p.kind === 'spot' ? read.spots.find((r) => r.id === p.id) : undefined;
     const kept: SampleFields | null = row?.sampleFieldsJson ? JSON.parse(row.sampleFieldsJson) : null;
     if (!row || !kept) return [];
-    const fields = [...kept.texts, ...Object.keys(kept.lists)];
+    // A field its toggle switched off reaches no screen (#850).
+    const draft = spotDraft(row);
+    const template = row.templateVersionId ? read.templateVersions.get(row.templateVersionId)?.manifest.fields : undefined;
+    const fields = sampleShown(template ?? {}, kept, { data: draft.data ?? {}, bindings: draft.bindings ?? {} });
+    if (!fields.length) return [];
     const acked = allowSample.some((a) => a.spotId === row.id && a.version === row.rowVersion && fields.every((f) => a.fields.includes(f)));
     return acked ? [] : [{ id: row.id, name: row.name, version: row.rowVersion, fields }];
   });

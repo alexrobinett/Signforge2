@@ -36,7 +36,7 @@ import { type DataSnapshot, PREVIEW_PROTOCOL, safeUrl, type ScreenManifest } fro
 import { playerMessage } from '~/lib/preview';
 import { overviewKey } from '~/lib/overview';
 import { assetsQuery, dataSourceKeys, dataSourceQuery, spotKeys, spotPreviewQuery, spotQuery, templatesQuery } from '~/queries/spots';
-import { problemWords } from '~/lib/field-words';
+import { isDurationProblem, problemWords } from '~/lib/field-words';
 import { compilePreview, draftOf, fieldProblems, NAME_MAX, versionsById, type SpotDraft, type SpotKind, type SpotView } from '~/lib/spots';
 import { newSpotAsked, orgOnScreen } from '~/lib/live';
 import { madeBySpotEditor } from '@signforge/compiler/weather';
@@ -308,7 +308,13 @@ export const createSpotEditorSlice: SliceCreator<SpotEditorSlice> = (set, get, {
     };
     // The stage shows one spot: its reasons need no "spot <id>:" before them, and its fields' are said by their labels (#359).
     const version = versionsById(templates).get(draft.templateVersionId ?? '');
-    const refusals = result.manifest ? [] : result.problems.map((p) => problemWords(p.replace(`spot ${spot.id}: `, ''), version?.manifest.fields ?? {}));
+    // The duration's is said beside its field, in seconds (#853): here it would say it again, in ms.
+    const refusals = result.manifest
+      ? []
+      : result.problems
+          .map((p) => p.replace(`spot ${spot.id}: `, ''))
+          .filter((p) => !isDurationProblem(p))
+          .map((p) => problemWords(p, version?.manifest.fields ?? {}));
     return { ...result, refusals, data: (await Promise.all(sources.map(latest))).flat(), version };
   }
 

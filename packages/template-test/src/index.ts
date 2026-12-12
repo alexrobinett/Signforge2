@@ -20,6 +20,7 @@ import {
   type Orientation,
   type TemplateFit,
   type TemplateManifest,
+  toggleFor,
 } from '@signforge/contract';
 import { containedFrames } from '@signforge/player-core';
 import type { FrameHost, openFrameHost } from '@signforge/player-core/frame-host';
@@ -120,7 +121,38 @@ export function useTemplate(dir: URL, update: Update): () => BuiltTemplate {
       await expectSameAsFresh(await host('landscape', full), t().html, spotData(t().manifest, a), spotData(t().manifest, b), assetsA, assetsB);
     });
   });
+
+  describe('toggles', () => {
+    // A toggle switches its element's fields too (`toggleFor`, #850): the CMS and the publish then stop asking about their
+    // sample text, so a field it names must sit inside that `data-show` element, or the text plays unasked.
+    it('leaves no text of a field on screen once the toggle that switches it is off', async () => {
+      const { a, assetsA, full = false } = update;
+      const hst = await host('landscape', full);
+      for (const [i, [name, value, toggle]] of switchedText(t().manifest).entries()) {
+        const mark = `Zq${i}x`;
+        await hst.open(name, t().html);
+        await hst.init(name, spotData(t().manifest, { ...a, [name]: value(mark), [toggle]: false }), assetsA);
+        await hst.waitFor(name, 'ready', 1);
+        expect(await hst.dom(name), `${name} shows with ${toggle} off`).not.toContain(mark);
+      }
+    });
+  });
   return t;
+}
+
+/**
+ * Each text field, and each list whose items are all text, that a toggle switches (`toggleFor`), with a value made of a
+ * mark and the toggle: what a screen must not show while that toggle is off.
+ */
+export function switchedText(manifest: Pick<TemplateManifest, 'fields'>): [name: string, value: (mark: string) => unknown, toggle: string][] {
+  return Object.entries(manifest.fields).flatMap(([name, def]): [string, (mark: string) => unknown, string][] => {
+    const toggle = toggleFor(manifest.fields, name);
+    if (!toggle) return [];
+    if (def.type === 'text') return [[name, (mark) => mark, toggle]];
+    if (def.type === 'list' && Object.values(def.item).every((d) => d.type === 'text'))
+      return [[name, (mark) => [Object.fromEntries(Object.keys(def.item).map((k) => [k, mark]))], toggle]];
+    return [];
+  });
 }
 
 /** The template's defaults with `over` on top, as the compiler hands a spot to the player. */

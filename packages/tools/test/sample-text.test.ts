@@ -2,6 +2,7 @@
 // those fields; a saved edit takes a field out; a publish, or a publish request's approval, that
 // would put a spot with any live is refused (sample_text) unless a person acknowledges exactly what
 // it named (the spot, its version, its fields), and an agent cannot. Spots made before, or another way, have none.
+import type { TemplateManifest } from '@signforge/contract';
 import { published } from '@signforge/db';
 import { seedOrg, seedTeam, testScope, type SeededOrg } from '@signforge/db/testing';
 import { env } from 'cloudflare:workers';
@@ -130,5 +131,95 @@ describe('sample text on the server', () => {
     });
     const { request: approved } = await call(person(), 'approve_publish_request', { publishRequestId: request.id, allowSample: ack(spot) });
     expect(approved.status).toBe('approved');
+  });
+});
+
+/** An Announcement's shape: a photo and a QR code, each with its element's toggle, `showQr` switching `qrLabel` too. */
+const notice: TemplateManifest = {
+  id: 'notice',
+  version: '1.0.0',
+  name: 'Notice',
+  fields: {
+    headline: { type: 'text', label: 'Headline', default: 'Pier 9 opens', maxLength: 40 },
+    qrLabel: { type: 'text', label: 'QR code label', default: 'Scan for the floor plan', maxLength: 40 },
+    photo: { type: 'image', label: 'Photo' },
+    showPhoto: { type: 'boolean', label: 'Show the photo', default: true },
+    showQr: { type: 'boolean', label: 'Show the QR code', default: true },
+  },
+  duration: { defaultMs: 10000, minMs: 5000, maxMs: 60000 },
+  orientations: ['landscape', 'portrait'],
+  uses: [],
+  background: '#000',
+  protocol: 2,
+};
+
+describe('a toggle switched off', () => {
+  async function noticeSpot() {
+    const org = testScope(env.DB, o.orgId);
+    const t = await org.templates.insert({ key: notice.id, name: notice.name });
+    const v = await org.templates.versions.insert({
+      templateId: t.id,
+      version: '1.0.0',
+      manifestJson: JSON.stringify(notice),
+      bundleSha256: 'a'.repeat(64),
+      status: 'approved',
+      checkReportJson: JSON.stringify({ ok: true, bundleBytes: 1234, checks: [], checkedAt: 0, sourcesSha256: '0'.repeat(64) }),
+    });
+    return (await call(person(), 'save_spot', { name: 'Notice', kind: 'template', templateVersionId: v.id, sample: true })).spot;
+  }
+
+  it('New spot starts an image it has no asset for switched off, so the spot is valid at once (#851)', async () => {
+    const spot = await noticeSpot();
+    expect(spot.data).toMatchObject({ showPhoto: false, headline: 'Pier 9 opens' });
+    expect(spot.data).not.toHaveProperty('showQr');
+    expect(spot.sampleFields).toEqual({ texts: ['headline', 'qrLabel'], lists: {} });
+  });
+
+  // Before #854 the photo showed whatever saved it; New spot starting it off must not hide a photo an agent gives.
+  it.each([
+    ['a person', () => person()],
+    ['an agent', () => agent(['content:read', 'content:draft'])],
+  ])('ticks the photo on when %s saves one, and the published spot shows it (#851)', async (_, by) => {
+    const spot = await noticeSpot();
+    const saved = (await call(by(), 'save_spot', { spotId: spot.id, assets: { photo: o.asset }, ifVersion: spot.version })).spot;
+    expect(saved).toMatchObject({ data: { showPhoto: true }, assets: { photo: o.asset } });
+    await call(person(), 'publish', { ...pin(saved), allowSample: ack(saved, ['headline', 'qrLabel']) });
+    expect((await call(person(), 'get_spot', { spotId: spot.id, published: true })).spot).toMatchObject({
+      data: { showPhoto: true },
+      assets: { photo: o.asset },
+    });
+  });
+
+  it.each([
+    ['a person', () => person()],
+    ['an agent', () => agent(['content:read', 'content:draft'])],
+  ])('keeps the photo off when %s gives one and sets showPhoto false in the same save', async (_, by) => {
+    const spot = await noticeSpot();
+    const saved = (
+      await call(by(), 'save_spot', { spotId: spot.id, data: { ...spot.data, showPhoto: false }, assets: { photo: o.asset }, ifVersion: spot.version })
+    ).spot;
+    expect(saved).toMatchObject({ data: { showPhoto: false }, assets: { photo: o.asset } });
+  });
+
+  it('asks nothing of sample text its toggle switched off, and asks again once it is ticked on (#850)', async () => {
+    const spot = await noticeSpot();
+    const edited = (await call(person(), 'save_spot', { spotId: spot.id, data: { ...spot.data, headline: 'Pier 9 opens Monday' }, ifVersion: spot.version }))
+      .spot;
+    // Ticked on (by default), the QR code's label is named.
+    expect(await dispatch(registry, 'publish', pin(edited), person())).toMatchObject({
+      ok: false,
+      error: 'sample_text',
+      details: { spots: [{ id: spot.id, fields: ['qrLabel'] }] },
+    });
+    const off = (await call(person(), 'save_spot', { spotId: spot.id, data: { ...edited.data, showQr: false }, ifVersion: edited.version })).spot;
+    // The mark stays: only the question goes.
+    expect(off.sampleFields).toEqual({ texts: ['qrLabel'], lists: {} });
+    expect((await call(person(), 'publish', pin(off))).promoted).toContainEqual({ kind: 'spot', id: spot.id });
+    const on = (await call(person(), 'save_spot', { spotId: spot.id, data: { ...off.data, showQr: true }, ifVersion: off.version })).spot;
+    expect(await dispatch(registry, 'publish', pin(on), person())).toMatchObject({
+      ok: false,
+      error: 'sample_text',
+      details: { spots: [{ id: spot.id, fields: ['qrLabel'] }] },
+    });
   });
 });
