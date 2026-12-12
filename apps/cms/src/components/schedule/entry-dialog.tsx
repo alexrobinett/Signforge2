@@ -14,7 +14,7 @@ import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group';
 import { DAYS } from '~/lib/days';
 import { useCanPublish } from '~/lib/live';
 import type { PlaylistView } from '~/lib/playlists';
-import { describeWhen, entryPreview, publishedEntries, type ScheduleEntryView } from '~/lib/schedule';
+import { describeWhen, entryElsewhere, entryPreview, publishedEntries, type ScheduleEntryView } from '~/lib/schedule';
 import type { SpotView } from '~/lib/spots';
 import type { GroupView, ScreenView } from '~/lib/screen-types';
 import { useAppStore } from '~/state/provider';
@@ -100,6 +100,7 @@ export function EntryDialog({
   // "23:00–23:15 on Lobby": every day goes without saying in a sentence.
   const when = describeWhen(entryWhen(d)).replace(/^Every day, /, '');
   const reach = `${when === 'Always' ? '' : `${when} `}on ${aimWords(d, screens, groups)}`;
+  const elsewhere = entryElsewhere(when, d.target === 'org' ? undefined : aimWords(d, screens, groups));
   // The playlist's spots that go with it when it has never been published.
   const firstSpots = playlist && !playlist.published ? spots.filter((s) => playlist.spotIds.includes(s.id) && !s.published) : [];
 
@@ -130,9 +131,11 @@ export function EntryDialog({
                 playlists={playlists}
                 playlistId={d.playlistId}
                 reach={reach}
+                elsewhere={elsewhere}
                 value={d.firstDefault}
                 onChange={(firstDefault) => edit({ firstDefault })}
                 action="Save and publish"
+                meanwhile="Done keeps the entry as a draft meanwhile."
               />
             ))}
           {canPublish && (

@@ -9,6 +9,7 @@ import { Button } from '~/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog';
 import { Input } from '~/components/ui/input';
 import type { PlaylistView } from '~/lib/playlists';
+import { endWords, takeoverElsewhere } from '~/lib/schedule';
 import type { GroupView, ScreenView } from '~/lib/screen-types';
 import { useAppStore } from '~/state/provider';
 import { defaultUnchosen, DIALOG, takeoverConflict } from '~/state/schedule';
@@ -60,19 +61,18 @@ export function TakeoverDialog({
   const saving = state.kind === 'saving';
   const stale = state.kind === 'stale';
   const error = stale ? conflict : draftError(state);
-  // With no default yet, it waits for the person to choose one (#848), as Save and publish does.
-  const problem =
-    takeoverProblem(d, now) ??
-    (defaultUnchosen(
-      d,
-      playlists.some((p) => p.isDefault),
-    )
-      ? 'Choose a default playlist.'
-      : undefined);
+  const problem = takeoverProblem(d, now);
+  // With no default yet, it waits for the person to choose one (#848), as Save and publish does: the choice says so, not an alert.
+  const unchosen = defaultUnchosen(
+    d,
+    playlists.some((p) => p.isDefault),
+  );
+  const until = Date.parse(d.until);
+  const aim = d.target === 'org' ? undefined : aimWords(d, screens, groups);
 
   function submit(e: SubmitEvent) {
     e.preventDefault();
-    if (!problem) void start(orgId);
+    if (!problem && !unchosen) void start(orgId);
   }
 
   return (
@@ -97,7 +97,8 @@ export function TakeoverDialog({
           <FirstDefaultChoice
             playlists={playlists}
             playlistId={d.playlistId}
-            reach={`until ${d.until.replace('T', ' ')} on ${aimWords(d, screens, groups)}`}
+            reach={`on ${aim ?? 'every screen'}${Number.isFinite(until) ? ` until ${endWords(until)}` : ''}`}
+            elsewhere={takeoverElsewhere(until, aim)}
             value={d.firstDefault}
             onChange={(firstDefault) => edit({ firstDefault })}
             action="Take over now"
@@ -117,7 +118,7 @@ export function TakeoverDialog({
             <Button type="button" variant="outline" onClick={close}>
               Cancel
             </Button>
-            <Button type="submit" disabled={saving || stale || !!problem}>
+            <Button type="submit" disabled={saving || stale || !!problem || unchosen}>
               {saving && <LoaderCircleIcon className="animate-spin" aria-hidden />} Take over now
             </Button>
           </DialogFooter>

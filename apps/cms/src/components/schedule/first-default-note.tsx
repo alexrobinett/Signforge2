@@ -26,7 +26,7 @@ export function FirstDefaultNote({ playlists, playlistId, action }: { playlists:
   );
 }
 
-/** Whom an entry is aimed at, in words, for `FirstDefaultChoice`'s `reach`: "every screen", a group's or a screen's name. */
+/** Whom an entry is aimed at, in words, for `FirstDefaultChoice`'s `reach` and `elsewhere`: "every screen", a group's or a screen's name. */
 export function aimWords(
   d: { target: 'org' | 'group' | 'screen'; groupId: string; screenId: string },
   screens: readonly Pick<ScreenView, 'id' | 'name'>[],
@@ -43,36 +43,40 @@ const UNCHOSEN = '~unchosen';
 /**
  * For a takeover or a narrower entry, with no default yet: which playlist every screen plays when nothing is scheduled,
  * chosen by the person, never preselected (#848). The entry's own playlist is one choice among the rest, named as it; each
- * choice says what plays outside the entry's `reach` (its times and screens, in words) and on every other screen.
+ * choice says what plays `elsewhere` (outside the entry's times and screens, in words) and what the entry plays, its `reach`.
  * `value` undefined: not chosen yet, and `action` waits for it.
  */
 export function FirstDefaultChoice({
   playlists,
   playlistId,
   reach,
+  elsewhere,
   value,
   onChange,
   action,
+  meanwhile = '',
 }: {
   playlists: PlaylistView[];
   /** The entry's own playlist. */
   playlistId: string;
   /** Where and when the entry plays, as "23:00–23:15 on Lobby". */
   reach: string;
+  /** When and where the default plays instead, as "outside 23:00–23:15 on Lobby, and on every screen it does not reach" (`entryElsewhere`, `takeoverElsewhere`). */
+  elsewhere: string;
   value: string | undefined;
   onChange: (playlistId: string) => void;
   action: string;
+  /** What happens to the person's work while `action` waits, said after it. */
+  meanwhile?: string;
 }) {
   const id = useId();
   if (playlists.some((p) => p.isDefault)) return null;
   const own = playlists.find((p) => p.id === playlistId);
   const chosen = value ? playlists.find((p) => p.id === value) : undefined;
   const later = 'Change it later with Play on every screen on another playlist.';
-  // An entry at every hour on one screen or group has no times to be outside of: "on every screen but Lobby".
-  const elsewhere = reach.startsWith('on ') ? `on every screen but ${reach.slice(3)}` : `outside ${reach}, and on every screen it does not reach`;
   const outcome =
     value === undefined ? (
-      `${action} waits for your choice. Done keeps the entry as a draft meanwhile.`
+      `${action} waits for your choice.${meanwhile && ` ${meanwhile}`}`
     ) : !chosen ? (
       <>
         No screen plays anything until there is a default playlist, {own ? <bdi>{own.name}</bdi> : 'this entry'} included: it is published, and reaches no

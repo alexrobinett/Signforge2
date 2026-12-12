@@ -6,7 +6,16 @@ import { reaches, targetIdOf } from '@signforge/compiler/schedule';
 import type { ScheduleEntry, ScreenManifest } from '@signforge/contract';
 import { resolvePlaylist } from '@signforge/player-core';
 import { describe, expect, it } from 'vitest';
-import { describeWhen, entryPreview, minuteNow, publishedEntries, weekOf, type ScheduleEntryView } from '../src/lib/schedule';
+import {
+  describeWhen,
+  entryElsewhere,
+  entryPreview,
+  minuteNow,
+  publishedEntries,
+  takeoverElsewhere,
+  weekOf,
+  type ScheduleEntryView,
+} from '../src/lib/schedule';
 import { scheduleEntry } from './schedule-entry';
 
 const entry = (id: string, over: Partial<ScheduleEntryView>) => scheduleEntry(id, { playlistId: 'main', ...over });
@@ -466,5 +475,29 @@ describe('entryPreview when it loses everywhere', () => {
     expect(preview([weekdays, weekend]).text).toBe(
       'Holiday promo would not play: Mon–Fri all day when Breakfast on every screen wins (priority 5); Sat, Sun all day when Flash sale on every screen wins (priority 3).',
     );
+  });
+});
+
+describe('where the first default plays besides an entry or a takeover (#848)', () => {
+  const end = Date.parse('2026-12-12T14:00:00Z');
+
+  it('after a takeover ends, at its end in the viewer’s zone, and on the screens it does not reach', () => {
+    expect(takeoverElsewhere(end, 'Door', 'UTC')).toBe("after the takeover ends at 14:00 on 12 Dec, and on screens it doesn't reach");
+    expect(takeoverElsewhere(end, 'Front', 'America/New_York')).toBe("after the takeover ends at 09:00 on 12 Dec, and on screens it doesn't reach");
+  });
+
+  it('with no end filled in yet, after it ends, with no time', () => {
+    expect(takeoverElsewhere(Number.NaN, 'Door', 'UTC')).toBe("after the takeover ends, and on screens it doesn't reach");
+    expect(takeoverElsewhere(Number.NaN, undefined, 'UTC')).toBe('after the takeover ends');
+  });
+
+  it('a takeover on every screen reaches them all: only after it ends', () => {
+    expect(takeoverElsewhere(end, undefined, 'UTC')).toBe('after the takeover ends at 14:00 on 12 Dec');
+  });
+
+  it('outside an entry’s times, and on every screen it does not reach; all day on one screen, on the rest', () => {
+    expect(entryElsewhere('23:00–23:15', 'Lobby')).toBe('outside 23:00–23:15 on Lobby, and on every screen it does not reach');
+    expect(entryElsewhere('23:00–23:15', undefined)).toBe('outside 23:00–23:15');
+    expect(entryElsewhere('Always', 'Door')).toBe('on every screen but Door');
   });
 });

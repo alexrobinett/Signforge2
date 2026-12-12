@@ -52,9 +52,18 @@ test('a new org with no default playlist plays a playlist on its screen: the pub
   const takeoverChoice = takeover.getByRole('combobox', { name: 'Default playlist', exact: true });
   await expect(takeoverChoice.filter({ visible: true })).toHaveText('Choose a default…');
   await expect(takeover.getByRole('button', { name: 'Take over now' })).toBeDisabled();
-  await expect(takeover.getByText('Take over now waits for your choice.', { exact: false })).toBeVisible();
+  await expect(takeover.getByText('Take over now waits for your choice.', { exact: true })).toBeVisible();
+  // Waiting is said by the choice, not as an error before the person has done anything (review of #848).
+  await expect(takeover.getByRole('alert')).toHaveCount(0);
+  await expect(
+    takeover.getByText(/: after the takeover ends at \d\d:\d\d on \d{1,2} [A-Z][a-z]{2}, and on screens it doesn't reach\. Until there is one/),
+  ).toBeVisible();
   await choose(takeoverChoice, "Opening week (this entry's playlist)");
-  await expect(takeover.getByText(/^Opening week plays on every screen at every hour nothing else is scheduled: not only until .* on Door\./)).toBeVisible();
+  await expect(
+    takeover.getByText(
+      /^Opening week plays on every screen at every hour nothing else is scheduled: not only on Door until \d\d:\d\d on \d{1,2} [A-Z][a-z]{2}\./,
+    ),
+  ).toBeVisible();
   await expect(takeover.getByRole('button', { name: 'Take over now' })).toBeEnabled();
   await takeover.getByRole('button', { name: 'Cancel' }).click();
 
