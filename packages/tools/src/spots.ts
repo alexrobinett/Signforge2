@@ -8,7 +8,17 @@
  * holds it back until then.
  */
 import { spotProblems } from '@signforge/compiler';
-import { DEFAULT_FIT, draftCheck, emptyImagesOff, planMove, sampleAfterEdit, sampleData, sampleFieldsOf, unverified } from '@signforge/compiler/draft';
+import {
+  chosenImagesOn,
+  DEFAULT_FIT,
+  draftCheck,
+  emptyImagesOff,
+  planMove,
+  sampleAfterEdit,
+  sampleData,
+  sampleFieldsOf,
+  unverified,
+} from '@signforge/compiler/draft';
 import {
   liveSources,
   missingColumns,
@@ -287,7 +297,10 @@ const saveSpot = defineTool({
         const bound = (await bindingsOf(org, input.bindings)) ?? {};
         if (input.sample && input.data) throw invalid('data', ['a spot started with its sample copy takes no data']);
         const assets = input.assets ?? {};
-        const startData = input.sample ? emptyImagesOff(t.manifest.fields, sampleData(t.manifest), assets, bound) : (input.data ?? {});
+        const given = input.data ?? {};
+        const begun = input.sample ? emptyImagesOff(t.manifest.fields, sampleData(t.manifest), assets, bound) : given;
+        // An image given ticks its toggle on (#851), unless data sets the toggle itself.
+        const startData = chosenImagesOn(t.manifest.fields, {}, { data: begun, assets, bindings: bound }, given);
         const draft = { durationMs: input.durationMs ?? t.manifest.duration.defaultMs, data: startData, assets, bindings: bound };
         checkTemplateDraft(t, draft);
         // A field bound to a source shows the source, not its sample: it is not marked.
@@ -344,7 +357,9 @@ const saveSpot = defineTool({
     };
     const moved = from && to ? planMove(was, from.manifest, to.manifest) : { ...was, dropped: [] };
     const t = to ?? from;
-    const content = { data: input.data ?? moved.data, assets: input.assets ?? moved.assets, bindings: bound ?? moved.bindings };
+    const given = { data: input.data ?? moved.data, assets: input.assets ?? moved.assets, bindings: bound ?? moved.bindings };
+    // An image this edit chooses ticks its toggle on (#851: New spot starts it off), unless the edit sets the toggle itself.
+    const content = { ...given, data: t ? chosenImagesOn(t.manifest.fields, moved.assets, given, input.data) : given.data };
     if (t) checkTemplateDraft(t, { durationMs: input.durationMs ?? row.durationMs, ...content });
     if ((row.kind === 'image' || row.kind === 'video') && input.assetId) await checkMedia(org, row.kind, input.assetId);
     // A sample field this edit changes, or binds, is the person's now (#360).
@@ -354,7 +369,7 @@ const saveSpot = defineTool({
       durationMs: input.durationMs,
       // A move writes the content it planned, whatever the input left out.
       templateVersionId: to ? input.templateVersionId : undefined,
-      dataJson: input.data || to ? JSON.stringify(content.data) : undefined,
+      dataJson: input.data || to || content.data !== given.data ? JSON.stringify(content.data) : undefined,
       assetMapJson: input.assets || to ? JSON.stringify(content.assets) : undefined,
       bindingsJson: bound || to ? bindingsJson(content.bindings) : undefined,
       assetId: input.assetId,

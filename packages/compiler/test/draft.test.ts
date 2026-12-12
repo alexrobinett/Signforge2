@@ -2,6 +2,7 @@ import type { FieldDef, TemplateManifest } from '@signforge/contract';
 import { describe, expect, it } from 'vitest';
 import {
   compileProbe,
+  chosenImagesOn,
   draftCheck,
   emptyImagesOff,
   planMove,
@@ -455,6 +456,18 @@ describe('what a toggle switches off (#850, #851)', () => {
     expect(emptyImagesOff(fields, { headline: 'Pier 9' }, {}, {})).toEqual({ headline: 'Pier 9', showPhoto: false });
     expect(emptyImagesOff(fields, {}, { photo: 'ast_1' }, {})).toEqual({});
     expect(emptyImagesOff(fields, {}, {}, { showPhoto: { dataSourceId: 'ds_1', path: 'p' } })).toEqual({});
+  });
+
+  it('ticks an image on when a change chooses it while its toggle is off, unless the change sets the toggle itself', () => {
+    const off = { data: { showPhoto: false }, assets: { photo: 'ast_1' }, bindings: {} };
+    expect(chosenImagesOn(fields, {}, off)).toEqual({ showPhoto: true });
+    expect(chosenImagesOn(fields, { photo: 'ast_0' }, off)).toEqual({ showPhoto: true });
+    // Given in the same change, the toggle says what is meant.
+    expect(chosenImagesOn(fields, {}, off, { showPhoto: false })).toEqual({ showPhoto: false });
+    // Not chosen by this change (kept, or removed), or its toggle bound: left as it is.
+    expect(chosenImagesOn(fields, { photo: 'ast_1' }, off)).toEqual({ showPhoto: false });
+    expect(chosenImagesOn(fields, { photo: 'ast_1' }, { ...off, assets: {} })).toEqual({ showPhoto: false });
+    expect(chosenImagesOn(fields, {}, { ...off, bindings: { showPhoto: { dataSourceId: 'ds_1', path: 'p' } } })).toEqual({ showPhoto: false });
   });
 });
 

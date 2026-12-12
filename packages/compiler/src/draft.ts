@@ -198,7 +198,7 @@ export function sampleShown(
 /**
  * A New spot's data (`sampleData`) with each image it has no asset for switched off by its toggle
  * (#851), so the stage plays the text at once rather than asking for a photo first. Choosing an image
- * ticks it on again (the editor); an image with no toggle, or one bound, is left as it is.
+ * ticks it on again (`chosenImagesOn`); an image with no toggle, or one bound, is left as it is.
  */
 export function emptyImagesOff(
   fields: Record<string, FieldDef>,
@@ -211,6 +211,26 @@ export function emptyImagesOff(
     return toggle && !(toggle in bindings) ? [[toggle, false] as const] : [];
   });
   return { ...data, ...Object.fromEntries(off) };
+}
+
+/**
+ * A draft's data with each image a change chose an asset for switched on by its toggle, when that
+ * toggle had it off (#851 starts a New spot's photo off): the person or agent who picked a photo
+ * means it to show. A toggle the same change sets itself (`given`) is left as it says. Both the CMS's
+ * image picker and `save_spot` use it, so a photo given either way shows.
+ */
+export function chosenImagesOn(
+  fields: Record<string, FieldDef>,
+  before: Record<string, unknown>,
+  after: { data: Record<string, unknown>; assets: Record<string, unknown>; bindings: Record<string, unknown> },
+  given: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const on = Object.entries(fields).flatMap(([name, def]) => {
+    const chosen = def.type === 'image' && after.assets[name] !== undefined && after.assets[name] !== before[name];
+    const toggle = chosen ? toggleFor(fields, name) : undefined;
+    return toggle && !(toggle in given) && switchedOff(fields, after.data, after.bindings, name) ? [[toggle, true] as const] : [];
+  });
+  return on.length ? { ...after.data, ...Object.fromEntries(on) } : after.data;
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

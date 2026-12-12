@@ -12,17 +12,8 @@
  * drawing below FIT_FLOOR of its size to fit (#456) says how small, and to shorten it; the spot still publishes.
  */
 import type { FieldMark } from '@signforge/api/agent-inline';
-import {
-  BRAND_COLORS,
-  type BrandColor,
-  type FieldDef,
-  type SampleFields,
-  type ScalarFieldDef,
-  sessionBlobPath,
-  switchedOff,
-  toggleFor,
-} from '@signforge/contract';
-import { startValue } from '@signforge/compiler/draft';
+import { BRAND_COLORS, type BrandColor, type FieldDef, type SampleFields, type ScalarFieldDef, sessionBlobPath, switchedOff } from '@signforge/contract';
+import { chosenImagesOn, startValue } from '@signforge/compiler/draft';
 import { PlusIcon, Trash2Icon, TriangleAlertIcon } from 'lucide-react';
 import { AssetPicker } from '~/components/assets/asset-picker';
 import { MarkNote, MarkPill } from '~/components/spots/fill-marks';
@@ -451,10 +442,7 @@ export function FieldForm({
               onChange={(change) =>
                 edit((d) => {
                   const next = change(d);
-                  const toggle = toggleFor(fields, name);
-                  return toggle && next.assets[name] && switchedOff(fields, next.data, next.bindings, name)
-                    ? { ...next, data: { ...next.data, [toggle]: true } }
-                    : next;
+                  return { ...next, data: chosenImagesOn(fields, d.assets, next) };
                 })
               }
               onTouch={() => touch(spotId, name)}

@@ -175,6 +175,32 @@ describe('a toggle switched off', () => {
     expect(spot.sampleFields).toEqual({ texts: ['headline', 'qrLabel'], lists: {} });
   });
 
+  // Before #854 the photo showed whatever saved it; New spot starting it off must not hide a photo an agent gives.
+  it.each([
+    ['a person', () => person()],
+    ['an agent', () => agent(['content:read', 'content:draft'])],
+  ])('ticks the photo on when %s saves one, and the published spot shows it (#851)', async (_, by) => {
+    const spot = await noticeSpot();
+    const saved = (await call(by(), 'save_spot', { spotId: spot.id, assets: { photo: o.asset }, ifVersion: spot.version })).spot;
+    expect(saved).toMatchObject({ data: { showPhoto: true }, assets: { photo: o.asset } });
+    await call(person(), 'publish', { ...pin(saved), allowSample: ack(saved, ['headline', 'qrLabel']) });
+    expect((await call(person(), 'get_spot', { spotId: spot.id, published: true })).spot).toMatchObject({
+      data: { showPhoto: true },
+      assets: { photo: o.asset },
+    });
+  });
+
+  it.each([
+    ['a person', () => person()],
+    ['an agent', () => agent(['content:read', 'content:draft'])],
+  ])('keeps the photo off when %s gives one and sets showPhoto false in the same save', async (_, by) => {
+    const spot = await noticeSpot();
+    const saved = (
+      await call(by(), 'save_spot', { spotId: spot.id, data: { ...spot.data, showPhoto: false }, assets: { photo: o.asset }, ifVersion: spot.version })
+    ).spot;
+    expect(saved).toMatchObject({ data: { showPhoto: false }, assets: { photo: o.asset } });
+  });
+
   it('asks nothing of sample text its toggle switched off, and asks again once it is ticked on (#850)', async () => {
     const spot = await noticeSpot();
     const edited = (await call(person(), 'save_spot', { spotId: spot.id, data: { ...spot.data, headline: 'Pier 9 opens Monday' }, ifVersion: spot.version }))
