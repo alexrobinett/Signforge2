@@ -144,6 +144,7 @@ function asView(s: Screen, plan: Plan): Pick<ScreenView, 'timezone' | 'lastSeenA
       wakesAt: null,
       playlist: s.showing.playlist,
       takeover: false,
+      byDefault: false,
       spot: s.showing.spot && { ...s.showing.spot, kind: 'template', template: 'base/clock@1.2.4', templateName: 'Clock', image: null },
       spots: 1,
     },

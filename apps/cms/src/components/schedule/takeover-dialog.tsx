@@ -11,9 +11,9 @@ import { Input } from '~/components/ui/input';
 import type { PlaylistView } from '~/lib/playlists';
 import type { GroupView, ScreenView } from '~/lib/screen-types';
 import { useAppStore } from '~/state/provider';
-import { DIALOG, firstDefaultOf, takeoverConflict } from '~/state/schedule';
+import { defaultUnchosen, DIALOG, takeoverConflict } from '~/state/schedule';
 import { draftError } from '~/state/versioned-draft';
-import { FirstDefaultChoice, UnpublishedDefault } from './first-default-note';
+import { aimWords, FirstDefaultChoice, UnpublishedDefault } from './first-default-note';
 import { PlaylistField } from './playlist-field';
 import { TargetPicker } from './target-picker';
 
@@ -60,7 +60,15 @@ export function TakeoverDialog({
   const saving = state.kind === 'saving';
   const stale = state.kind === 'stale';
   const error = stale ? conflict : draftError(state);
-  const problem = takeoverProblem(d, now);
+  // With no default yet, it waits for the person to choose one (#848), as Save and publish does.
+  const problem =
+    takeoverProblem(d, now) ??
+    (defaultUnchosen(
+      d,
+      playlists.some((p) => p.isDefault),
+    )
+      ? 'Choose a default playlist.'
+      : undefined);
 
   function submit(e: SubmitEvent) {
     e.preventDefault();
@@ -88,10 +96,11 @@ export function TakeoverDialog({
           </div>
           <FirstDefaultChoice
             playlists={playlists}
-            value={firstDefaultOf(d)}
-            changing={d.firstDefault !== undefined}
+            playlistId={d.playlistId}
+            reach={`until ${d.until.replace('T', ' ')} on ${aimWords(d, screens, groups)}`}
+            value={d.firstDefault}
             onChange={(firstDefault) => edit({ firstDefault })}
-            action="Taking over"
+            action="Take over now"
           />
           <UnpublishedDefault playlists={playlists} checked={d.publishDefault === true} onChange={(publishDefault) => edit({ publishDefault })} />
           {(error || problem) && (

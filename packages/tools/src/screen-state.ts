@@ -6,7 +6,7 @@
  * played nothing.
  */
 import type { DisplayHours, DisplayOverride, ScreenManifest, Spot } from '@signforge/contract';
-import { activeTakeover, displayOn, nextDisplayChange, resolvePlaylist } from '@signforge/player-core';
+import { displayOn, nextDisplayChange, playing, resolvePlaylist, scheduleOf } from '@signforge/player-core';
 import type { ScreenHeartbeat } from './heartbeat';
 
 /**
@@ -71,6 +71,8 @@ export interface ShouldBeShowing {
   playlist: { id: string; name: string } | null;
   /** Whether a takeover plays it. */
   takeover: boolean;
+  /** Whether no schedule entry plays now, so the default playlist does (#848): false while asleep. */
+  byDefault: boolean;
   /** The playlist's first spot: the loop's position on the screen is not known here. */
   spot: { id: string; name: string; kind: Spot['kind']; template: string | null; templateName: string | null; image: string | null } | null;
   /** How many spots the playlist plays. */
@@ -91,15 +93,17 @@ export function shouldBeShowing(m: ScreenManifest, now: number, override?: Displ
   const on = live ? live.state === 'on' : displayOn(hours, m.screen.timezone, at);
   if (!on) {
     const wakes = live ? new Date(live.until) : nextDisplayChange(hours, m.screen.timezone, at);
-    return { asleep: true, wakesAt: wakes ? wakes.toISOString() : null, playlist: null, takeover: false, spot: null, spots: 0 };
+    return { asleep: true, wakesAt: wakes ? wakes.toISOString() : null, playlist: null, takeover: false, byDefault: false, spot: null, spots: 0 };
   }
   const playlist = resolvePlaylist(m, at);
+  const { entry, takeover } = playing(scheduleOf(m), at);
   const first = playlist.items.map((i) => m.spots[i.spot]).find((s): s is Spot => !!s);
   return {
     asleep: false,
     wakesAt: null,
     playlist: { id: playlist.id, name: playlist.name },
-    takeover: activeTakeover(m, at) !== undefined,
+    takeover: takeover !== undefined,
+    byDefault: entry === undefined,
     spot: first
       ? {
           id: first.id,

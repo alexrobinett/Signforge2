@@ -12,6 +12,7 @@ const screen = (over: Partial<ScreenLike> = {}): ScreenLike => ({
     wakesAt: null,
     playlist: { id: 'p', name: 'Main loop' },
     takeover: false,
+    byDefault: false,
     spot: { id: 's', name: 'Spring menu', kind: 'template', template: 'menu-board', templateName: 'Menu board', image: null },
     spots: 3,
   },
@@ -21,6 +22,11 @@ const screen = (over: Partial<ScreenLike> = {}): ScreenLike => ({
 describe('describeScreen', () => {
   it('says an online screen is playing its spot', () => {
     expect(describeScreen(screen(), NOW)).toEqual({ tone: 'online', word: 'Online', line: 'Playing Spring menu · as scheduled' });
+  });
+
+  it('says a screen plays its default playlist when no entry plays now, not that it plays as scheduled (#848)', () => {
+    const fallback = screen({ showing: { ...screen().showing!, byDefault: true } });
+    expect(describeScreen(fallback, NOW).line).toBe('Playing Spring menu · the default playlist: nothing is scheduled now');
   });
 
   it("says when an asleep screen wakes, in the screen's own time", () => {

@@ -117,22 +117,38 @@ describe('shouldBeShowing', () => {
       wakesAt: null,
       playlist: { id: 'main', name: 'Main loop' },
       takeover: false,
+      byDefault: true,
       spot: { id: 'promo', name: 'Energy 3 for $7', kind: 'template', template: 'cstore-promo', templateName: 'C-store promo', image: 'a'.repeat(64) },
       spots: 2,
     });
+  });
+
+  it('tells the default playing from an entry that plays the same playlist (#848)', () => {
+    const same = manifest({ schedule: [{ id: 'e1', playlist: 'main', priority: 1, target: 'screen', from: '06:00', to: '09:00' }] });
+    expect(shouldBeShowing(same, Date.parse('2026-11-18T12:30:00Z'))).toMatchObject({ playlist: { id: 'main' }, byDefault: false });
+    expect(shouldBeShowing(same, NOW)).toMatchObject({ playlist: { id: 'main' }, byDefault: true });
   });
 
   it('follows the schedule', () => {
     // 07:30 local.
     expect(shouldBeShowing(manifest(), Date.parse('2026-11-18T12:30:00Z'))).toMatchObject({
       playlist: { id: 'morning' },
+      byDefault: false,
       spot: { id: 'menu', kind: 'image', template: null, templateName: null, image: 'a'.repeat(64) },
     });
   });
 
   it('is asleep outside the display hours the screen was published with', () => {
     const m = manifest({ screen: { ...manifest().screen, displayHours: { weekly: [{ days: [1, 2, 3, 4, 5], from: '11:00', to: '19:00' }] } } });
-    expect(shouldBeShowing(m, NOW)).toEqual({ asleep: true, wakesAt: '2026-11-18T16:00:00.000Z', playlist: null, takeover: false, spot: null, spots: 0 });
+    expect(shouldBeShowing(m, NOW)).toEqual({
+      asleep: true,
+      wakesAt: '2026-11-18T16:00:00.000Z',
+      playlist: null,
+      takeover: false,
+      byDefault: false,
+      spot: null,
+      spots: 0,
+    });
     // Woken by an override.
     expect(shouldBeShowing(m, NOW, { state: 'on', until: '2026-11-18T16:00:00.000Z' })).toMatchObject({ asleep: false, spot: { id: 'promo' } });
   });

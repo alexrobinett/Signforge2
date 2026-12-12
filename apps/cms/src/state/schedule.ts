@@ -44,7 +44,7 @@ export interface EntryDraft {
   endDate: string;
   /**
    * With no default playlist yet (#243): the one to make the default before publishing, chosen in
-   * the dialog. Unset follows the entry's playlist; '' is none.
+   * the dialog. Unset is not chosen yet, which Save and publish waits for (#848); '' is none.
    */
   firstDefault?: string;
   /** The default exists but was never published, and the person ticked to publish it with this (#393). */
@@ -58,7 +58,7 @@ interface TakeoverDraft {
   groupId: string;
   screenId: string;
   until: string;
-  /** As an entry's: the default to make first when there is none (#243). Unset follows its playlist; '' is none. */
+  /** As an entry's: the default to make first when there is none (#243). Unset is not chosen yet (#848); '' is none. */
   firstDefault?: string;
   /** As an entry's: publish a default never published with it, ticked (#393). */
   publishDefault?: boolean;
@@ -156,8 +156,13 @@ export const entryWhen = (d: EntryDraft) => ({
  */
 export const everywhereAlways = (d: EntryDraft) => d.target === 'org' && d.days.length === 7 && !d.from && !d.to && !d.startDate && !d.endDate;
 
-/** The default the dialog's person chose to make first, when it asks (#243): its own choice, else the playlist it plays. */
-export const firstDefaultOf = (d: { playlistId: string; firstDefault?: string }) => d.firstDefault ?? d.playlistId;
+/**
+ * Whether a dialog must wait for its person to choose the first default before it publishes (#848): the org has none,
+ * the entry would not make one itself (`everywhereAlways`), and nothing is chosen. A narrower entry's playlist never
+ * becomes what every screen plays at every other hour unasked.
+ */
+export const defaultUnchosen = (d: { firstDefault?: string }, hasDefault: boolean, makesItself = false) =>
+  !hasDefault && !makesItself && d.firstDefault === undefined;
 
 /** What is wrong with the dialog's entry, as a screen or the tools would refuse it: empty when it can be saved. */
 export function entryProblems(d: EntryDraft): string[] {
@@ -367,7 +372,7 @@ export const createScheduleSlice: SliceCreator<ScheduleSlice> = (set, get, { rou
       const draft = get().schedule.entries[DIALOG];
       if (draft?.orgId !== orgId) return;
       const d = draft.edit;
-      const withDefault = { choice: everywhereAlways(d) ? undefined : firstDefaultOf(d), publishDefault: d.publishDefault === true };
+      const withDefault = { choice: everywhereAlways(d) ? undefined : d.firstDefault, publishDefault: d.publishDefault === true };
       // Asked about sample text before the entry is saved (#360), in its playlist and any default it would publish: Edit first leaves no draft.
       const acks = await get().checkSampleText(orgId, { playlistId: d.playlistId, alone: true, withDefault, refused: 'Not saved' });
       if (!acks) return;
@@ -431,7 +436,7 @@ export const createScheduleSlice: SliceCreator<ScheduleSlice> = (set, get, { rou
       const draft = get().schedule.takeovers[DIALOG];
       if (draft?.orgId !== orgId) return;
       // A takeover never makes the default itself: the person's choice does, when there is none (#243).
-      const withDefault = { choice: firstDefaultOf(draft.edit), publishDefault: draft.edit.publishDefault === true };
+      const withDefault = { choice: draft.edit.firstDefault, publishDefault: draft.edit.publishDefault === true };
       // Asked about sample text before anything is saved (#360), in its playlist and any default it
       // would publish, in one question: Edit first leaves no takeover behind.
       const acks = await get().checkSampleText(orgId, { playlistId: draft.edit.playlistId, alone: false, withDefault, refused: 'Not started' });

@@ -277,8 +277,11 @@ export const createPublishingSlice: SliceCreator<PublishingSlice> = (set, get, {
     const made = r.publish;
     const v = versionName(made);
     const failed = r.screens.filter((s) => s.outcome === 'failed').length;
-    // Named by the publish's answer, as published (#243).
-    const madeDefault = r.madeDefault && `${r.madeDefault.name} is now the default playlist: every screen plays it when nothing is scheduled.`;
+    // Named by the publish's answer, as published (#243), or the default a dialog set on the way (#848), with the way back.
+    const defaultName = r.madeDefault?.name ?? setDefault;
+    const madeDefault =
+      defaultName &&
+      `${defaultName} is now the default playlist: every screen plays it when nothing is scheduled. Change it with Play on every screen on another playlist.`;
     const notes = [
       madeDefault,
       made.screens ? 'Each screen switches as it hears of it; the rollout says why any wait.' : reachesNone,
