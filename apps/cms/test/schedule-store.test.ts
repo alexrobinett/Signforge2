@@ -10,7 +10,7 @@ import { createStore } from 'zustand/vanilla';
 import type { ScheduleEntryView } from '../src/lib/schedule';
 import { toast } from 'sonner';
 import { getSchedule } from '../src/server/schedule.functions';
-import { closeLoses, createScheduleSlice, DIALOG, takeoverConflict, type ScheduleSlice } from '../src/state/schedule';
+import { closeLoses, createScheduleSlice, defaultUnchosen, DIALOG, takeoverConflict, type ScheduleSlice } from '../src/state/schedule';
 import { AUTOSAVE_MS } from '../src/state/versioned-draft';
 
 // The tab's org comes from the page's router, which a store test has none of.
@@ -160,8 +160,8 @@ describe('a retried create (#149)', () => {
     await store.getState().startTakeover(ORG);
     expect(calls.map((c) => c.name)).toEqual(['start_takeover', 'start_takeover']);
     expect(calls[1]!.input.idempotencyKey).toBe(calls[0]!.input.idempotencyKey);
-    // With the default to make first when there is none: the takeover's playlist, as the dialog prefills it (#243).
-    expect(publishSchedule).toHaveBeenCalledExactlyOnceWith(ORG, ['sch_1'], { choice: 'pls_flash', publishDefault: false }, []);
+    // With no default chosen in the dialog, none to make first: nothing is preselected (owner, 2026-12-12, #848).
+    expect(publishSchedule).toHaveBeenCalledExactlyOnceWith(ORG, ['sch_1'], { choice: undefined, publishDefault: false }, []);
   });
 
   it('a takeover whose playlist still has sample text: Edit first makes nothing; Publish anyway starts it and publishes it allowed (#360)', async () => {
@@ -174,7 +174,7 @@ describe('a retried create (#149)', () => {
     expect(cancelled.checkSampleText).toHaveBeenCalledWith(ORG, {
       playlistId: 'pls_flash',
       alone: false,
-      withDefault: { choice: 'pls_flash', publishDefault: false },
+      withDefault: { choice: undefined, publishDefault: false },
       refused: 'Not started',
     });
 
@@ -183,7 +183,7 @@ describe('a retried create (#149)', () => {
     replies.push(made);
     await allowed.store.getState().startTakeover(ORG);
     expect(calls.map((c) => c.name)).toEqual(['start_takeover']);
-    expect(allowed.publishSchedule).toHaveBeenCalledExactlyOnceWith(ORG, ['sch_1'], { choice: 'pls_flash', publishDefault: false }, [PIER]);
+    expect(allowed.publishSchedule).toHaveBeenCalledExactlyOnceWith(ORG, ['sch_1'], { choice: undefined, publishDefault: false }, [PIER]);
   });
 
   it('a create whose answer was lost, then edited, makes one entry holding the latest edit (#366)', async () => {
@@ -230,7 +230,7 @@ describe('a retried create (#149)', () => {
     expect([...server.rows]).toEqual([
       ['sch_1', { version: 2, input: expect.objectContaining({ playlistId: 'pls_flash', endsAt: new Date('2026-12-01T11:00').toISOString() }) }],
     ]);
-    expect(publishSchedule).toHaveBeenCalledExactlyOnceWith(ORG, ['sch_1'], { choice: 'pls_flash', publishDefault: false }, []);
+    expect(publishSchedule).toHaveBeenCalledExactlyOnceWith(ORG, ['sch_1'], { choice: undefined, publishDefault: false }, []);
     expect(store.getState().schedule.takeovers).toEqual({});
   });
 
@@ -273,7 +273,7 @@ describe('a retried create (#149)', () => {
     await store.getState().startTakeover(ORG);
     expect(calls.at(-1)).toMatchObject({ name: 'save_schedule_entry', input: { scheduleEntryId: 'sch_1', endsAt: takeover(2).endsAt, ifVersion: 2 } });
     expect(server.rows.size).toBe(1);
-    expect(publishSchedule).toHaveBeenCalledExactlyOnceWith(ORG, ['sch_1'], { choice: 'pls_flash', publishDefault: false }, []);
+    expect(publishSchedule).toHaveBeenCalledExactlyOnceWith(ORG, ['sch_1'], { choice: undefined, publishDefault: false }, []);
     expect(store.getState().schedule.takeovers).toEqual({});
   });
 
@@ -453,8 +453,8 @@ describe('a dialog closed while it saves, and opened again (review of #153, 2)',
     await Promise.all([starting, again]);
     // Each with its own dialog's default to make first, should there be none (#243).
     expect(publishSchedule.mock.calls).toEqual([
-      [ORG, ['sch_1'], { choice: 'pls_flash', publishDefault: false }, []],
-      [ORG, ['sch_2'], { choice: 'pls_lunch', publishDefault: false }, []],
+      [ORG, ['sch_1'], { choice: undefined, publishDefault: false }, []],
+      [ORG, ['sch_2'], { choice: undefined, publishDefault: false }, []],
     ]);
   });
 });
@@ -482,7 +482,7 @@ describe('save and publish (#181)', () => {
     await store.getState().saveAndPublishEntry(ORG);
     expect(calls.map((c) => c.name)).toEqual(['save_schedule_entry']);
     expect(calls[0]!.input).toMatchObject({ playlistId: 'pls_holiday', target: 'screen', screenId: 'scr_1' });
-    expect(publishEntry).toHaveBeenCalledWith(ORG, 'sch_1', { choice: 'pls_holiday', publishDefault: false }, []);
+    expect(publishEntry).toHaveBeenCalledWith(ORG, 'sch_1', { choice: undefined, publishDefault: false }, []);
     expect(store.getState().schedule.entries).toEqual({});
   });
 
@@ -495,7 +495,7 @@ describe('save and publish (#181)', () => {
     expect(cancelled.checkSampleText).toHaveBeenCalledWith(ORG, {
       playlistId: 'pls_holiday',
       alone: true,
-      withDefault: { choice: 'pls_holiday', publishDefault: false },
+      withDefault: { choice: undefined, publishDefault: false },
       refused: 'Not saved',
     });
 
@@ -503,7 +503,7 @@ describe('save and publish (#181)', () => {
     allowed.store.getState().openNewEntry(ORG, { playlistId: 'pls_holiday', target: 'screen', screenId: 'scr_1' });
     replies.push(made);
     await allowed.store.getState().saveAndPublishEntry(ORG);
-    expect(allowed.publishEntry).toHaveBeenCalledWith(ORG, 'sch_1', { choice: 'pls_holiday', publishDefault: false }, [PIER]);
+    expect(allowed.publishEntry).toHaveBeenCalledWith(ORG, 'sch_1', { choice: undefined, publishDefault: false }, [PIER]);
   });
 
   it('publishes nothing when the save is refused, and keeps the dialog with the refusal', async () => {
@@ -517,9 +517,20 @@ describe('save and publish (#181)', () => {
 });
 
 describe('the default playlist a publish from the dialogs asks for, with none yet (#243)', () => {
-  it('passes the one chosen for a narrower entry, prefilled with its playlist, or none', async () => {
+  it('passes the one chosen for a narrower entry, its own playlist or none, and never its playlist unchosen (#848)', async () => {
     const { store, publishEntry } = scheduleStore();
     store.getState().openNewEntry(ORG, { playlistId: 'pls_breakfast', target: 'screen', screenId: 'scr_1' });
+    expect(defaultUnchosen(store.getState().schedule.entries[DIALOG]!.edit, false)).toBe(true);
+    // With a default already, or for an entry that makes one itself, there is nothing to choose.
+    expect(defaultUnchosen(store.getState().schedule.entries[DIALOG]!.edit, true)).toBe(false);
+    expect(defaultUnchosen(store.getState().schedule.entries[DIALOG]!.edit, false, true)).toBe(false);
+    replies.push(made);
+    await store.getState().saveAndPublishEntry(ORG);
+    expect(publishEntry).toHaveBeenLastCalledWith(ORG, 'sch_1', { choice: undefined, publishDefault: false }, []);
+
+    store.getState().openNewEntry(ORG, { playlistId: 'pls_breakfast', target: 'screen', screenId: 'scr_1' });
+    store.getState().editEntry({ firstDefault: 'pls_breakfast' });
+    expect(defaultUnchosen(store.getState().schedule.entries[DIALOG]!.edit, false)).toBe(false);
     replies.push(made);
     await store.getState().saveAndPublishEntry(ORG);
     expect(publishEntry).toHaveBeenLastCalledWith(ORG, 'sch_1', { choice: 'pls_breakfast', publishDefault: false }, []);
@@ -554,13 +565,13 @@ describe('the default playlist a publish from the dialogs asks for, with none ye
     store.getState().editEntry({ publishDefault: true });
     replies.push(made);
     await store.getState().saveAndPublishEntry(ORG);
-    expect(publishEntry).toHaveBeenLastCalledWith(ORG, 'sch_1', { choice: 'pls_breakfast', publishDefault: true }, []);
+    expect(publishEntry).toHaveBeenLastCalledWith(ORG, 'sch_1', { choice: undefined, publishDefault: true }, []);
 
     store.getState().openTakeover(ORG, { playlistId: 'pls_flash' });
     store.getState().editTakeover({ publishDefault: true });
     replies.push(made);
     await store.getState().startTakeover(ORG);
-    expect(publishSchedule).toHaveBeenLastCalledWith(ORG, ['sch_1'], { choice: 'pls_flash', publishDefault: true }, []);
+    expect(publishSchedule).toHaveBeenLastCalledWith(ORG, ['sch_1'], { choice: undefined, publishDefault: true }, []);
   });
 });
 

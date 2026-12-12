@@ -14,14 +14,14 @@ import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group';
 import { DAYS } from '~/lib/days';
 import { useCanPublish } from '~/lib/live';
 import type { PlaylistView } from '~/lib/playlists';
-import { entryPreview, publishedEntries, type ScheduleEntryView } from '~/lib/schedule';
+import { describeWhen, entryElsewhere, entryPreview, publishedEntries, type ScheduleEntryView } from '~/lib/schedule';
 import type { SpotView } from '~/lib/spots';
 import type { GroupView, ScreenView } from '~/lib/screen-types';
 import { useAppStore } from '~/state/provider';
-import { closeLoses, DIALOG, entryProblems, entryWhen, everywhereAlways, firstDefaultOf } from '~/state/schedule';
+import { closeLoses, defaultUnchosen, DIALOG, entryProblems, entryWhen, everywhereAlways } from '~/state/schedule';
 import { draftError } from '~/state/versioned-draft';
 import { saveWord } from '~/components/editor';
-import { FirstDefaultChoice, FirstDefaultNote, UnpublishedDefault } from './first-default-note';
+import { aimWords, FirstDefaultChoice, FirstDefaultNote, UnpublishedDefault } from './first-default-note';
 import { PlaylistField } from './playlist-field';
 import { TargetPicker } from './target-picker';
 
@@ -89,6 +89,18 @@ export function EntryDialog({
   const preview = week(entries);
   const afterPublish = canPublish ? week(publishedEntries(entries)) : null;
   const raise = (afterPublish ?? preview)?.raise;
+  // With no default yet, Save and publish waits for the person to choose one (#848).
+  const unchosen =
+    canPublish &&
+    defaultUnchosen(
+      d,
+      playlists.some((p) => p.isDefault),
+      everywhereAlways(d),
+    );
+  // "23:00–23:15 on Lobby": every day goes without saying in a sentence.
+  const when = describeWhen(entryWhen(d)).replace(/^Every day, /, '');
+  const reach = `${when === 'Always' ? '' : `${when} `}on ${aimWords(d, screens, groups)}`;
+  const elsewhere = entryElsewhere(when, d.target === 'org' ? undefined : aimWords(d, screens, groups));
   // The playlist's spots that go with it when it has never been published.
   const firstSpots = playlist && !playlist.published ? spots.filter((s) => playlist.spotIds.includes(s.id) && !s.published) : [];
 
@@ -117,10 +129,13 @@ export function EntryDialog({
             ) : (
               <FirstDefaultChoice
                 playlists={playlists}
-                value={firstDefaultOf(d)}
-                changing={d.firstDefault !== undefined}
+                playlistId={d.playlistId}
+                reach={reach}
+                elsewhere={elsewhere}
+                value={d.firstDefault}
                 onChange={(firstDefault) => edit({ firstDefault })}
                 action="Save and publish"
+                meanwhile="Done keeps the entry as a draft meanwhile."
               />
             ))}
           {canPublish && (
@@ -236,7 +251,7 @@ export function EntryDialog({
               </Button>
             )}
             {canPublish && (
-              <Button type="button" disabled={saving || problems.length > 0} onClick={() => void saveAndPublish(orgId)}>
+              <Button type="button" disabled={saving || problems.length > 0 || unchosen} onClick={() => void saveAndPublish(orgId)}>
                 Save and publish
               </Button>
             )}

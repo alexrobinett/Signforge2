@@ -209,7 +209,7 @@ function ScreenPage() {
                 {' · '}
                 <Link to="/schedule" onClick={() => chooseWeekScreen(screen.id)} className="underline underline-offset-4">
                   {plays.takeover ? 'takeover: ' : 'plays '}
-                  {plays.playlist.name} now
+                  {plays.playlist.name} now{plays.byDefault && ', the default playlist'}
                 </Link>
               </>
             )}

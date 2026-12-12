@@ -28,7 +28,7 @@ import { playlistKeys, playlistQuery, playlistsQuery } from '~/queries/playlists
 import { scheduleQuery } from '~/queries/schedule';
 import { assetsQuery, brandKitsQuery, spotQuery, spotsQuery, templatesQuery } from '~/queries/spots';
 import { changingOrg } from './orgs';
-import type { SliceCreator } from './store';
+import type { AppStore, SliceCreator, StoreDeps } from './store';
 
 interface Pin {
   kind: 'spot' | 'playlist' | 'schedule_entry';
@@ -48,6 +48,23 @@ interface PublishingState {
   sampleCheck: { words: string; spotId: string; answer: (publish: boolean) => void } | null;
   /** The sidebar's "Publish every unpublished change?" (#361), open while not null (`PublishAll`). */
   all: PublishAll | null;
+  /** The spot editor's "Publish this spot?" (#849), open while not null (`SpotAsk`). */
+  spot: SpotAsk | null;
+}
+
+/**
+ * What the spot editor's Publish read and shows before anything is sent (#849): the spot, saved and pinned at `version`,
+ * and the screens its publish would change (`preview_publish` with that pin). Confirmed, it is published at that version
+ * and only to those screens (`ifScreens`): an edit or a change of who plays it since refuses it, never sends it unseen.
+ * Cancelled, nothing is sent and the saved draft stays a draft.
+ */
+export interface SpotAsk {
+  orgId: string;
+  spotId: string;
+  name: string;
+  version: number;
+  /** Undefined while it is read; null when it could not be read, which the dialog says. */
+  preview?: PublishPreview | null;
 }
 
 /**
@@ -93,8 +110,17 @@ interface DefaultChoice {
 
 export interface PublishingSlice {
   publishing: PublishingState;
-  /** Saves the open spot's draft and publishes it; whether it was published. */
-  publishSpot: (orgId: string, spotId: string) => Promise<boolean>;
+  /**
+   * Saves the open spot's draft and publishes it; whether it was published. `shown`: what the person was shown and
+   * confirmed (`SpotAsk`), the version pinned and the screens it may change, else refused.
+   */
+  publishSpot: (orgId: string, spotId: string, shown?: { version: number; screens?: string[] }) => Promise<boolean>;
+  /** The spot editor's Publish (#849): saves the draft, then shows what its publish would change before sending it (`spot`). */
+  askPublishSpot: (orgId: string, spotId: string) => Promise<void>;
+  /** Publishes the spot `spot` shows, as shown; whether it was published. */
+  confirmPublishSpot: () => Promise<boolean>;
+  /** The spot question let go, by Cancel or by leaving the page: nothing sent, the saved draft kept, and an ask still on its way shows nothing. */
+  cancelPublishSpot: () => void;
   /** Saves the open playlist's draft and publishes it with its changed spots; whether it was published. */
   publishPlaylist: (orgId: string, playlistId: string) => Promise<boolean>;
   /** Points screens back at what `revision` gave them (`roll_back_publish`); an Undo names the publish it undoes, refused if a later one was made. */
@@ -191,11 +217,21 @@ function noDefaultOf(playlists: readonly PlaylistView[], entries: readonly Sched
   return { makes: only?.name ?? null };
 }
 
+/** The spot question belongs to the visit it was asked on: leaving the page lets it go, else Publish on any other spot does nothing (#849). */
+export function connectPublishing(store: AppStore, { router }: StoreDeps) {
+  router.subscribe('onBeforeNavigate', ({ pathChanged }) => {
+    if (pathChanged) store.getState().cancelPublishSpot();
+  });
+}
+
 export const createPublishingSlice: SliceCreator<PublishingSlice> = (set, get, { queryClient, router }) => {
   const pending = (on: boolean) => set((s) => ({ publishing: { ...s.publishing, pending: on } }));
   const showAll = (all: PublishAll | null) => set((s) => ({ publishing: { ...s.publishing, all } }));
+  const showSpot = (spot: SpotAsk | null) => set((s) => ({ publishing: { ...s.publishing, spot } }));
   /** The sidebar's askings so far: each read belongs to one. */
   let asked = 0;
+  /** The spot questions let go so far: an ask still saving when one is shows nothing. */
+  let letGo = 0;
   /** Whether the tab shows `orgId`, with no switch or create of its own on the way: what the sidebar's publish needs (#361). */
   const showing = (orgId: string) => !changingOrg(get().orgs) && orgOnScreen(router) === orgId;
   /** Everything a publish can change: drafts' published state, playlists, screens and the rollout. */
@@ -278,8 +314,11 @@ export const createPublishingSlice: SliceCreator<PublishingSlice> = (set, get, {
     const made = r.publish;
     const v = versionName(made);
     const failed = r.screens.filter((s) => s.outcome === 'failed').length;
-    // Named by the publish's answer, as published (#243).
-    const madeDefault = r.madeDefault && `${r.madeDefault.name} is now the default playlist: every screen plays it when nothing is scheduled.`;
+    // Named by the publish's answer, as published (#243), or the default a dialog set on the way (#848), with the way back.
+    const defaultName = r.madeDefault?.name ?? setDefault;
+    const madeDefault =
+      defaultName &&
+      `${defaultName} is now the default playlist: every screen plays it when nothing is scheduled. Change it with Play on every screen on another playlist.`;
     const notes = [
       madeDefault,
       made.screens ? 'Each screen switches as it hears of it; the rollout says why any wait.' : reachesNone,
@@ -539,8 +578,20 @@ export const createPublishingSlice: SliceCreator<PublishingSlice> = (set, get, {
     }
   }
 
+  /** Saves the open spot's draft, waiting for a save on its way: the spot as saved, or undefined when it is not, which is said. */
+  async function savedSpot(orgId: string, spotId: string) {
+    await get().saveSpotDraft(spotId);
+    const d = get().spotEditor.drafts[spotId];
+    const spot = queryClient.getQueryData(spotQuery(orgId, spotId).queryKey);
+    if (!spot || (d?.orgId === orgId && d.state.kind !== 'saved')) {
+      toast.error('Not published', { description: 'Save the draft first: fix what is marked, then publish.' });
+      return undefined;
+    }
+    return spot;
+  }
+
   return {
-    publishing: { pending: false, sampleCheck: null, all: null },
+    publishing: { pending: false, sampleCheck: null, all: null, spot: null },
 
     async askPublishAll(orgId) {
       if (!showing(orgId)) {
@@ -626,21 +677,46 @@ export const createPublishingSlice: SliceCreator<PublishingSlice> = (set, get, {
       }
     },
 
-    async publishSpot(orgId, spotId) {
-      await get().saveSpotDraft(spotId);
-      const d = get().spotEditor.drafts[spotId];
-      const spot = queryClient.getQueryData(spotQuery(orgId, spotId).queryKey);
-      if (!spot || (d?.orgId === orgId && d.state.kind !== 'saved')) {
-        toast.error('Not published', { description: 'Save the draft first: fix what is marked, then publish.' });
-        return false;
-      }
+    async askPublishSpot(orgId, spotId) {
+      if (get().publishing.pending || get().publishing.spot) return;
+      const asking = letGo;
+      const spot = await savedSpot(orgId, spotId);
+      // Saved, but let go meanwhile (the person left the page): no question on whatever page is open now.
+      if (!spot || asking !== letGo) return;
+      const ask = { orgId, spotId, name: spot.name, version: spot.version };
+      showSpot(ask);
+      // Pinned as the publish pins it: only the screens this spot's publish changes, not every draft's (#849).
+      const preview = await callTool('preview_publish', { drafts: [{ kind: 'spot', id: spotId, version: spot.version }] }, orgId).catch(() => null);
+      // Let go, or asked again, meanwhile: this read is no one's.
+      if (get().publishing.spot === ask) showSpot({ ...ask, preview });
+    },
+
+    async confirmPublishSpot() {
+      const ask = get().publishing.spot;
+      // Not while its screens are read: the publish is held to what the person saw.
+      if (!ask || ask.preview === undefined || get().publishing.pending) return false;
+      showSpot(null);
+      // Unread, it is sent as any publish is, the dialog having said it could not show the screens.
+      return get().publishSpot(ask.orgId, ask.spotId, { version: ask.version, screens: ask.preview?.screens.map((s) => s.screenId) });
+    },
+
+    cancelPublishSpot() {
+      letGo++;
+      showSpot(null);
+    },
+
+    async publishSpot(orgId, spotId, shown) {
+      const spot = await savedSpot(orgId, spotId);
+      if (!spot) return false;
       // Warned, never held back (#456, owner decision): the author may mean it, and an alert must go out.
       const labels =
         spot.kind === 'template'
           ? versionsById(queryClient.getQueryData(templatesQuery(orgId).queryKey)?.templates ?? []).get(spot.templateVersionId ?? '')?.manifest.fields
           : undefined;
       const shrunk = Object.entries(get().spotEditor.fits[spotId] ?? {}).filter(([, scale]) => scale < FIT_FLOOR);
-      const published = await publish(orgId, [{ kind: 'spot', id: spot.id, version: spot.version }]);
+      // As shown (#849): at the version confirmed, which an edit since makes stale, and to the screens shown, else refused.
+      const pin = { kind: 'spot' as const, id: spot.id, version: shown?.version ?? spot.version };
+      const published = await publish(orgId, [pin], true, 'Not published', shown?.screens ? { ifScreens: shown.screens } : {});
       // Said once it is true: a publish cancelled at the sample-text question, refused or failed published nothing.
       if (published && shrunk.length)
         toast.warning(`${spot.name} has copy shrunk to fit`, {

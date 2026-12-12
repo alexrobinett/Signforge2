@@ -176,6 +176,25 @@ export const stateWord = (e: Pick<ScheduleEntryView, 'deleted' | 'published' | '
 export const timeWord = (iso: string) =>
   new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
 
+/** "14:00 on 12 Dec": a takeover's end, in `timeZone` (the viewer's, as the takeover dialog takes it), on the 24-hour clock. */
+export const endWords = (ms: number, timeZone?: string) =>
+  `${new Date(ms).toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} on ${new Date(ms).toLocaleDateString('en-GB', { timeZone, day: 'numeric', month: 'short' })}`;
+
+/**
+ * For the first default (#848): when and where the default plays besides a narrower entry. `when` is the entry's times,
+ * as "23:00–23:15", or "Always"; `aim` the screen or group it is on, undefined for every screen.
+ */
+export function entryElsewhere(when: string, aim: string | undefined): string {
+  if (when === 'Always') return `on every screen but ${aim ?? 'its own'}`;
+  return aim === undefined ? `outside ${when}` : `outside ${when} on ${aim}, and on every screen it does not reach`;
+}
+
+/** As `entryElsewhere`, for a takeover ending at `until` (NaN while its end is not filled in). */
+export function takeoverElsewhere(until: number, aim: string | undefined, timeZone?: string): string {
+  const after = Number.isFinite(until) ? `after the takeover ends at ${endWords(until, timeZone)}` : 'after the takeover ends';
+  return aim === undefined ? after : `${after}, and on screens it doesn't reach`;
+}
+
 /** Whether a takeover (as drafted, or as screens have it) ends after `now`. */
 export const runsAfter = (e: { endsAt: string | null } | null, now: number) => !!e?.endsAt && Date.parse(e.endsAt) > now;
 

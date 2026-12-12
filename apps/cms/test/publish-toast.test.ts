@@ -240,6 +240,17 @@ describe('the default chosen before a publish, with none yet (#243)', () => {
     });
   });
 
+  it('says the default a dialog set when its publish goes out, with the way to change it (#848)', async () => {
+    vi.mocked(getPlaylists).mockResolvedValue({ playlists: [list('pls_holiday', {}), list('pls_all_day', {})] } as never);
+    vi.mocked(callTool).mockClear();
+    await setup([mine]).publishEntry(ORG, 'sch_mine', { choice: 'pls_all_day' });
+    expect(names()).toEqual(['set_default_playlist', 'publish']);
+    // The latest of its title: an earlier test's may still be listed.
+    expect(said().findLast((t) => String(t.title).startsWith('Published'))?.description).toContain(
+      'pls_all_day is now the default playlist: every screen plays it when nothing is scheduled. Change it with Play on every screen on another playlist.',
+    );
+  });
+
   it('sets no default when the entry is no longer there, and publishes nothing (#336)', async () => {
     vi.mocked(getPlaylists).mockResolvedValue({ playlists: [list('pls_all_day', { published: false })] } as never);
     vi.mocked(callTool).mockClear();

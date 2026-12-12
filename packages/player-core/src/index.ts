@@ -286,13 +286,14 @@ export const scheduleOf = (manifest: ScreenManifest): ScheduleView => ({
 });
 
 /**
- * What plays at `now`: the winning entry's playlist, else the default; and the takeover, when the winner has an
- * `endsAt`. Highest priority wins; on a tie the more specific target, then the later `startsAt`, then the later in the
- * schedule.
+ * What plays at `now`: the winning entry's playlist, else the default; the winning entry (`entry`, absent when the
+ * default plays), and the takeover, when the winner has an `endsAt`. Highest priority wins; on a tie the more specific
+ * target, then the later `startsAt`, then the later in the schedule.
  */
-export function playing(view: ScheduleView, now: Date, trust: ClockTrust = {}): { playlist: string; takeover?: string } {
+export function playing(view: ScheduleView, now: Date, trust: ClockTrust = {}): { playlist: string; entry?: string; takeover?: string } {
   const e = winningEntry(view, now, trust);
-  return { playlist: e?.playlist ?? view.defaultPlaylist, ...(e?.endsAt !== undefined ? { takeover: e.id } : {}) };
+  if (!e) return { playlist: view.defaultPlaylist };
+  return { playlist: e.playlist, entry: e.id, ...(e.endsAt !== undefined ? { takeover: e.id } : {}) };
 }
 
 /** Highest priority wins; on a tie the more specific target wins; otherwise the default playlist. */

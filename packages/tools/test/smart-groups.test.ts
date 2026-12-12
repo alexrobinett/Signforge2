@@ -232,6 +232,25 @@ describe('a publish preview and its recorded targets (#187)', () => {
     expect(preview.groups).toEqual([{ groupId: zone.id, name: 'Zone N', joined: [], left: [a.id] }]);
   });
 
+  it('names only the screens a pinned spot reaches, leaving out other drafts, and the pinned publish held to them switches exactly those (#849)', async () => {
+    await call('publish', {});
+    const { spot } = await call('save_spot', { spotId: o.imageSpot, durationMs: 9_000 });
+    // Another draft, not pinned: an entry on every screen, which a publish of every draft would carry too.
+    await call('save_schedule_entry', { playlistId: o.playlist, target: 'org', priority: 3, from: '06:00', to: '07:00', idempotencyKey: crypto.randomUUID() });
+    const drafts = [{ kind: 'spot', id: o.imageSpot, version: spot.version }];
+    const pinned = await call('preview_publish', { drafts });
+    expect(pinned.screens.length).toBeGreaterThan(0);
+    for (const s of pinned.screens) expect(s.reasons).toEqual([`spot ${spot.name} changed`]);
+    expect(JSON.stringify(await call('preview_publish', {}))).toMatch(/entry .* added/);
+    const out = await call('publish', { drafts, ifScreens: previewed(pinned) });
+    expect(switched(out)).toEqual(previewed(pinned));
+    expect(out.promoted).toEqual([{ kind: 'spot', id: o.imageSpot }]);
+    // Pinned at a version since replaced: refused, as the publish would be.
+    expect(await run('preview_publish', { drafts })).toMatchObject({ ok: true });
+    await call('save_spot', { spotId: o.imageSpot, durationMs: 8_000 });
+    expect(await run('preview_publish', { drafts })).toMatchObject({ ok: false, error: 'conflict' });
+  });
+
   it('gives no targets unless asked: the rollout a page polls stays small (review of #620)', async () => {
     expect((await call('get_publish', {})).targets).toBeNull();
   });
