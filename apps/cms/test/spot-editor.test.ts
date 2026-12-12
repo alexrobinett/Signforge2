@@ -156,6 +156,66 @@ describe('a save on its way (#150)', () => {
     expect(toasts.error).not.toHaveBeenCalled();
   });
 
+  it('Publish asks first (#849): it saves, reads the screens the spot reaches, sends nothing on Cancel, and sends it as shown once confirmed', async () => {
+    const { store, queryClient } = editorAndPublishing();
+    const a = spot('spt_a', 4);
+    queryClient.setQueryData(spotKeys.one(ORG, a.id), a);
+    const preview = {
+      screens: [
+        { screenId: 'scr_1', name: 'Lobby', reasons: ['spot Fixed changed'] },
+        { screenId: 'scr_2', name: 'Cafe', reasons: ['spot Fixed changed'] },
+      ],
+      unchanged: 1,
+      failed: [],
+      groups: [],
+      samples: [],
+    };
+    store.getState().editSpot(ORG, a.id, (d) => ({ ...d, name: 'Fixed' }));
+    void store.getState().askPublishSpot(ORG, a.id);
+    await vi.advanceTimersByTimeAsync(0);
+    answers[0]!({ spot: { ...a, name: 'Fixed', version: 5 } });
+    await vi.advanceTimersByTimeAsync(0);
+    // Pinned at the version just saved: only what this spot's publish changes, not every draft's.
+    expect(calls[1]).toEqual({ name: 'preview_publish', input: { drafts: [{ kind: 'spot', id: 'spt_a', version: 5 }] } });
+    expect(store.getState().publishing.spot).toMatchObject({ spotId: 'spt_a', name: 'Fixed', version: 5 });
+    expect(store.getState().publishing.spot?.preview).toBeUndefined();
+    // Nothing goes while the screens are read.
+    expect(await store.getState().confirmPublishSpot()).toBe(false);
+    answers[1]!(preview);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getState().publishing.spot?.preview).toEqual(preview);
+
+    // Cancel: nothing sent, the draft kept as saved.
+    store.getState().cancelPublishSpot();
+    expect(store.getState().publishing.spot).toBeNull();
+    expect(calls.map((c) => c.name)).toEqual(['save_spot', 'preview_publish']);
+    expect(store.getState().spotEditor.drafts.spt_a).toMatchObject({ version: 5, state: { kind: 'saved' } });
+
+    // Asked again and confirmed: at the version shown, held to the screens shown.
+    void store.getState().askPublishSpot(ORG, a.id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.map((c) => c.name)).toEqual(['save_spot', 'preview_publish', 'preview_publish']);
+    answers[2]!(preview);
+    await vi.advanceTimersByTimeAsync(0);
+    void store.getState().confirmPublishSpot();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getState().publishing.spot).toBeNull();
+    expect(calls[3]).toEqual({ name: 'publish', input: { drafts: [{ kind: 'spot', id: 'spt_a', version: 5 }], ifScreens: ['scr_1', 'scr_2'] } });
+  });
+
+  it('a spot whose screens could not be read is still published when confirmed, as any publish is (#849)', async () => {
+    const { store, queryClient } = editorAndPublishing();
+    const a = spot('spt_a', 4);
+    queryClient.setQueryData(spotKeys.one(ORG, a.id), a);
+    void store.getState().askPublishSpot(ORG, a.id);
+    await vi.advanceTimersByTimeAsync(0);
+    answers[0]!({ error: 'internal', message: 'down' }, 500);
+    await vi.waitFor(() => expect(store.getState().publishing.spot?.preview).toBeNull());
+    void store.getState().confirmPublishSpot();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.at(-1)).toEqual({ name: 'publish', input: { drafts: [{ kind: 'spot', id: 'spt_a', version: 4 }] } });
+  });
+
   it('editing another spot sends the edit left waiting on the first, not dropping it', async () => {
     const { store, queryClient } = editorAndPublishing();
     const [a, b] = [spot('spt_a', 4), spot('spt_b', 1)];

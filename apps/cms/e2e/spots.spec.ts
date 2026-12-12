@@ -444,7 +444,15 @@ test('make an Announcement in a look, with a QR code, and see both on the real p
   // Edit first sends nothing (#360). Escape lets it go too, and gives focus back to Publish.
   const publishes = (await tool(page, 'list_publishes', {})).publishes.length;
   const publish = page.getByRole('button', { name: 'Publish', exact: true });
+  // The editor's own question first, the screens it reaches (#849); then the server's refusal asks about the sample.
+  const screensAsk = page.getByRole('alertdialog', { name: 'Publish Pier 9 opening?' });
+  // Publish waits for the screens it reaches to be read: pressed before, it does nothing.
+  const sendIt = async () => {
+    await expect(screensAsk).toContainText(/would change/);
+    await screensAsk.getByRole('button', { name: 'Publish', exact: true }).click();
+  };
   await publish.click();
+  await sendIt();
   const ask = page.getByRole('alertdialog', { name: 'Publish sample text?' });
   await expect(ask).toContainText('Eyebrow, Body, Posted by and QR code label still have sample text. Publish anyway?');
   await axe(page);
@@ -453,14 +461,20 @@ test('make an Announcement in a look, with a QR code, and see both on the real p
   await expect(ask).toBeHidden();
   expect((await tool(page, 'list_publishes', {})).publishes).toHaveLength(publishes);
   await publish.click();
+  await sendIt();
   await expect(ask).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(ask).toBeHidden();
   await expect(publish).toBeFocused();
   // At phone width the question's buttons stay in view; its words scroll within it.
   await page.setViewportSize({ width: 390, height: 844 });
-  // Publish still has focus, given back by the question: Enter asks again.
+  // Publish still has focus, given back by the question: Enter asks again, by keyboard through the editor's question.
   await publish.press('Enter');
+  await expect(screensAsk.getByRole('button', { name: 'Publish', exact: true })).toBeInViewport();
+  await expect(screensAsk).toContainText(/would change/);
+  await page.keyboard.press('Tab');
+  await expect(screensAsk.getByRole('button', { name: 'Publish', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(ask.getByRole('button', { name: 'Publish anyway' })).toBeInViewport();
   await axe(page);
   await shots(page, '35-publish-sample-text-phone');
@@ -468,6 +482,7 @@ test('make an Announcement in a look, with a QR code, and see both on the real p
   await page.setViewportSize({ width: 1280, height: 720 });
   // Publish anyway sends it, as it was asked for.
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await sendIt();
   await ask.getByRole('button', { name: 'Publish anyway' }).click();
   await expect(ask).toBeHidden();
   await expect(page.locator('[data-sonner-toast]').filter({ hasText: /Published|No screen|Not published/ })).toBeVisible();
@@ -508,6 +523,9 @@ test('copy the template shrinks below 60% to fit is warned on by its field until
   await expect(warning).toBeVisible({ timeout: 30_000 });
 
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  const fireAsk = page.getByRole('alertdialog', { name: 'Publish Fire drill?' });
+  await expect(fireAsk).toContainText(/would change/);
+  await fireAsk.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Fire drill has copy shrunk to fit' })).toContainText(
     /Instructions at \d+%.*It is published as it is/,
   );

@@ -880,7 +880,13 @@ export const inputs = {
       .describe('Set it only if the default is still this playlist; null: only if there is none. Refused with a conflict otherwise'),
   }),
   // ------------------------------------------------------------ preview
-  preview_publish: z.object({}),
+  preview_publish: z.object({
+    drafts: z
+      .array(draftRef.extend({ version: z.number().int().positive().describe('The version you chose it at') }))
+      .max(500)
+      .optional()
+      .describe("Only these drafts, each at its version, as publish's drafts pins them; omit for every changed draft"),
+  }),
   // ------------------------------------------------------------ publish requests
   request_publish: z.object({
     drafts: z

@@ -86,7 +86,7 @@ function previewLine(p: PublishPreview): string {
 }
 
 /** The preview, said in a line and then screen by screen with why, in the dialog's scrolling description. */
-function PreviewOf({ preview }: { preview: PublishPreview }) {
+export function PreviewOf({ preview }: { preview: PublishPreview }) {
   return (
     <>
       <span className="block font-medium text-foreground">{previewLine(preview)}</span>

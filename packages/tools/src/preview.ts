@@ -37,7 +37,7 @@ function publishedOf(graph: OrgGraph) {
 export const previewPublish = defineTool({
   name: 'preview_publish',
   description:
-    'What publishing every changed draft would do, without publishing: the screens whose content would change and why (a group joined or left since the last publish, a draft going live that reaches it, its brand kit: another kit or the same one changed, its place changed), and how each group would change. For people: an agent sees the same on its publish card. Returns { screens, unchanged, failed, groups, samples }.',
+    'What publishing every changed draft, or only the drafts given at their versions, would do, without publishing: the screens whose content would change and why (a group joined or left since the last publish, a draft going live that reaches it, its brand kit: another kit or the same one changed, its place changed), and how each group would change. For people: an agent sees the same on its publish card. Returns { screens, unchanged, failed, groups, samples }.',
   scope: 'content:read',
   minRole: 'editor',
   mutates: false,
@@ -46,8 +46,10 @@ export const previewPublish = defineTool({
   input: inputs.preview_publish,
   output: outputs.preview_publish,
   example: {},
-  handler: async ({ org, blobs }) => {
-    const [{ result, samples }, last] = await Promise.all([dryPublish(org, { hash: sha256Hex, now: new Date() }), org.publishes.lastTargets()]);
+  handler: async ({ org, blobs, input }) => {
+    // Pinned as `publish` pins them (#849): the spot editor shows the screens one spot's publish would switch.
+    const ask = input.drafts ? { pins: input.drafts } : {};
+    const [{ result, samples }, last] = await Promise.all([dryPublish(org, { hash: sha256Hex, now: new Date() }, ask), org.publishes.lastTargets()]);
     const { read, graph, drafts } = result;
     const before = last === null ? null : readTargets(last);
     const placedBefore = last === null ? new Map<string, string | null>() : readPlaces(last);

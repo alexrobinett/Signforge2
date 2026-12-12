@@ -77,8 +77,29 @@ test('an edit to a spot, published from the spot editor, is on the screen in sec
   await page.goto(`/spots/${spotId}`);
   await hydrated(page);
   await page.getByLabel('Message').fill('Three for $5');
+  // It asks first (#849): the screens it would change, by name, and when they show it, which is not at once.
+  const publish = page.getByRole('button', { name: 'Publish', exact: true });
+  await publish.click();
+  const ask = page.getByRole('alertdialog', { name: 'Publish Deal?' });
+  await expect(ask.getByRole('list', { name: 'Screens that would change' })).toHaveText('Front window: spot Deal changed');
+  await expect(ask).toContainText('1 screen would change');
+  await expect(ask).toContainText('Nothing changes on a screen until you publish.');
+  await axe(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(ask.getByRole('button', { name: 'Publish', exact: true })).toBeInViewport();
+  await axe(page);
+  await shots(page, '51-spot-publish-ask-phone');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  // Cancel, by Escape: nothing sent, the edit kept as a saved draft, and focus back on Publish.
+  await page.keyboard.press('Escape');
+  await expect(ask).toBeHidden();
+  await expect(publish).toBeFocused();
+  expect((await tool(page, 'list_publishes', {})).publishes).toHaveLength(2);
+  expect((await tool(page, 'get_spot', { spotId })).spot).toMatchObject({ data: { message: 'Three for $5' }, draftChanged: true });
   const started = Date.now();
-  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await publish.click();
+  await expect(ask).toContainText('1 screen would change');
+  await ask.getByRole('button', { name: 'Publish', exact: true }).click();
   const published = toastSays('Published v3 to 1 screen');
   await expect(published).toBeVisible();
   // It offers Undo, a roll back to v2: checked as it appears, since the toast goes on its own and a
@@ -212,6 +233,9 @@ test('Publish pressed while an autosave is on its way waits for it, and publishe
   await page.getByLabel('Message').fill('Five for $7');
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
   release();
+  const ask = page.getByRole('alertdialog', { name: 'Publish Deal?' });
+  await expect(ask).toContainText(/would change/);
+  await ask.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(toastSays(/Published v\d+ to 1 screen/)).toBeVisible();
   await expect(toastSays('Not published')).toHaveCount(0);
   await expect.poll(() => stageShows(screen, 'Five for $7'), { timeout: 20_000 }).toBe(true);
