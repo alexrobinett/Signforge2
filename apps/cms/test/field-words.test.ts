@@ -2,7 +2,7 @@
 // field's label, as the publish toast says them, and select options by a label.
 import type { FieldDef } from '@signforge/contract';
 import { describe, expect, it } from 'vitest';
-import { isEmptyProblem, optionLabel, problemCell, problemWords } from '../src/lib/field-words';
+import { isDurationProblem, isEmptyProblem, optionLabel, problemCell, problemWords } from '../src/lib/field-words';
 
 const fields: Record<string, FieldDef> = {
   look: { type: 'select', label: 'Look', options: ['pop', 'poster'], default: 'pop' },
@@ -63,6 +63,12 @@ describe('problemCell', () => {
     ['field "facts" has more than 3 rows', undefined],
     ['image field "photo" has no asset', undefined],
   ])('%s', (problem, cell) => expect(problemCell(problem)).toBe(cell));
+});
+
+it("knows the compiler's duration problem, which the spot editor says beside its field in seconds and not on the stage (#853)", () => {
+  expect(isDurationProblem("duration 1000 ms is outside the template's range 5000 to 60000")).toBe(true);
+  expect(isDurationProblem('image field "photo" has no asset')).toBe(false);
+  expect(isDurationProblem('field "duration" is missing')).toBe(false);
 });
 
 it("names an element's toggle for an image it switches, as the image's check reads it (#850)", () => {

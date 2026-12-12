@@ -34,6 +34,9 @@ function labelOf(name: string, fields: Record<string, FieldDef>): string {
   return `${def?.label ?? list}, row ${row}, ${item ?? column}`;
 }
 
+/** The compiler's problem with a spot's duration, which the editor says beside its field in seconds (#853), not on the stage. */
+export const isDurationProblem = (problem: string) => /^duration \d+ ms is outside the template's range\b/.test(problem);
+
 /** A problem with an empty value: one a person has not had the chance to fill yet, so shown only once they have (#359). */
 export const isEmptyProblem = (problem: string) => / has no asset$| is missing\b| has no date( and time)? yet$/.test(problem);
 
