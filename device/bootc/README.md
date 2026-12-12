@@ -121,7 +121,7 @@ The reason was seen in a VM with this image (cage 0.3.1, Chromium 158): turning 
 ## Player updates and OS updates
 
 The two arrive separately.
-- **Player updates** come through the supervisor, as on a Pi: about every 15 minutes it asks the API its credential is bound to for its channel's release, checks the build against the release key in the image, installs it into `~/signforge/players/<n>` and switches `www` to it, and goes back if the new player does not beat (device/pi/updater.py). A screen takes no release at or below its floor, the image's `player-release.floor` among them. The image's own build stays as `players/0`, the way back when no release is left.
+- **Player updates** come through the supervisor, as on a Pi: about every 15 minutes it asks the API its credential is bound to for its channel's release, checks the build against the release key in the image, or the one its server pinned at pairing, installs it into `~/signforge/players/<n>` (`players/pinned-<n>` under the pinned key) and switches `www` to it, and goes back if the new player does not beat (device/pi/updater.py). A screen takes no release at or below that key's floor, the image's `player-release.floor` among the image key's. Unpaired, it goes back to the newest image-key build and deletes the pinned key's (device/pi/README.md, "Two keys"). The image's own build stays as `players/0`, the way back when no release is left.
 - **OS updates** replace `/usr`, the programs and the image's player build included, in the nightly window (below). An update with a newer player build reaches the screen only when it serves `players/0`: one on a release keeps it.
 
 ## Files
