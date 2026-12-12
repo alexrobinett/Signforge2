@@ -125,7 +125,7 @@ export function useTemplate(dir: URL, update: Update): () => BuiltTemplate {
   describe('toggles', () => {
     // A toggle switches its element's fields too (`toggleFor`, #850): the CMS and the publish then stop asking about their
     // sample text, so a field it names must sit inside that `data-show` element, or the text plays unasked.
-    it("leaves no text of a field on screen once the toggle that switches it is off", async () => {
+    it('leaves no text of a field on screen once the toggle that switches it is off', async () => {
       const { a, assetsA, full = false } = update;
       const hst = await host('landscape', full);
       for (const [i, [name, value, toggle]] of switchedText(t().manifest).entries()) {
