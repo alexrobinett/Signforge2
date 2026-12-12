@@ -8,7 +8,7 @@
  * holds it back until then.
  */
 import { spotProblems } from '@signforge/compiler';
-import { DEFAULT_FIT, draftCheck, planMove, sampleAfterEdit, sampleData, sampleFieldsOf, unverified } from '@signforge/compiler/draft';
+import { DEFAULT_FIT, draftCheck, emptyImagesOff, planMove, sampleAfterEdit, sampleData, sampleFieldsOf, unverified } from '@signforge/compiler/draft';
 import {
   liveSources,
   missingColumns,
@@ -286,8 +286,9 @@ const saveSpot = defineTool({
         const t = await requireVersion(org, input.templateVersionId);
         const bound = (await bindingsOf(org, input.bindings)) ?? {};
         if (input.sample && input.data) throw invalid('data', ['a spot started with its sample copy takes no data']);
-        const startData = input.sample ? sampleData(t.manifest) : (input.data ?? {});
-        const draft = { durationMs: input.durationMs ?? t.manifest.duration.defaultMs, data: startData, assets: input.assets ?? {}, bindings: bound };
+        const assets = input.assets ?? {};
+        const startData = input.sample ? emptyImagesOff(t.manifest.fields, sampleData(t.manifest), assets, bound) : (input.data ?? {});
+        const draft = { durationMs: input.durationMs ?? t.manifest.duration.defaultMs, data: startData, assets, bindings: bound };
         checkTemplateDraft(t, draft);
         // A field bound to a source shows the source, not its sample: it is not marked.
         const sample = input.sample ? sampleFieldsOf(t.manifest, Object.fromEntries(Object.entries(startData).filter(([f]) => !(f in bound)))) : null;

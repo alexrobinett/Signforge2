@@ -64,3 +64,8 @@ describe('problemCell', () => {
     ['image field "photo" has no asset', undefined],
   ])('%s', (problem, cell) => expect(problemCell(problem)).toBe(cell));
 });
+
+it("names an element's toggle for an image it switches, as the image's check reads it (#850)", () => {
+  const qr: Record<string, FieldDef> = { qrImage: { type: 'image', label: 'QR image' }, showQr: { type: 'boolean', label: 'Show the QR code', default: true } };
+  expect(problemWords('image field "qrImage" has no asset', qr)).toBe('No image for QR image: choose one, or untick Show the QR code');
+});

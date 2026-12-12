@@ -6,7 +6,7 @@
  * image for Photo: choose one, or untick Show the photo". A problem the contract adds later reads
  * as it says, with the field's label for its key.
  */
-import { type FieldDef, toggleOf } from '@signforge/contract';
+import { type FieldDef, toggleFor } from '@signforge/contract';
 
 /** `field "x"` or `image field "x"`, and the rest of the problem; a list cell is `field "x[3].k"`. */
 const SUBJECT = /^(?:image )?field "([^"]+)"\s*(.*)$/;
@@ -47,7 +47,8 @@ export function problemWords(problem: string, fields: Record<string, FieldDef>):
   const [, name = '', rest = ''] = subject;
   const label = labelOf(name, fields);
   if (rest === 'has no asset') {
-    const toggle = fields[toggleOf(name)]?.label;
+    const t = toggleFor(fields, name);
+    const toggle = t && fields[t]?.label;
     return `No image for ${label}: choose one${toggle ? `, or untick ${toggle}` : ''}`;
   }
   if (rest === 'is missing (a bound field needs a fallback value)') return `${capital(label)} needs a value to show until its data arrives`;
