@@ -6,7 +6,7 @@
  * played nothing.
  */
 import type { DisplayHours, DisplayOverride, ScreenManifest, Spot } from '@signforge/contract';
-import { displayOn, nextDisplayChange, playing, resolvePlaylist, scheduleOf } from '@signforge/player-core';
+import { displayOn, nextDisplayChange, playing, scheduleOf } from '@signforge/player-core';
 import type { ScreenHeartbeat } from './heartbeat';
 
 /**
@@ -95,8 +95,9 @@ export function shouldBeShowing(m: ScreenManifest, now: number, override?: Displ
     const wakes = live ? new Date(live.until) : nextDisplayChange(hours, m.screen.timezone, at);
     return { asleep: true, wakesAt: wakes ? wakes.toISOString() : null, playlist: null, takeover: false, byDefault: false, spot: null, spots: 0 };
   }
-  const playlist = resolvePlaylist(m, at);
-  const { entry, takeover } = playing(scheduleOf(m), at);
+  const { playlist: id, entry, takeover } = playing(scheduleOf(m), at);
+  const playlist = m.playlists[id];
+  if (!playlist) throw new Error(`manifest ${m.id} has no playlist "${id}"`);
   const first = playlist.items.map((i) => m.spots[i.spot]).find((s): s is Spot => !!s);
   return {
     asleep: false,
