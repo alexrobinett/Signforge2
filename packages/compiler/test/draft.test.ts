@@ -2,10 +2,13 @@ import type { FieldDef, TemplateManifest } from '@signforge/contract';
 import { describe, expect, it } from 'vitest';
 import {
   compileProbe,
+  chosenImagesOn,
   draftCheck,
+  emptyImagesOff,
   planMove,
   sampleAfterEdit,
   sampleFieldsOf,
+  sampleShown,
   spotFromDraft,
   type DraftAsset,
   type DraftReads,
@@ -424,6 +427,47 @@ describe('a spot’s sample fields (#360)', () => {
   it('are none once every piece is edited', () => {
     const edited = { headline: 'Closed', greeting: '', facts: rows.map((r) => ({ label: `${r.label}!`, value: `${r.value}!` })) };
     expect(sampleAfterEdit(sample, fields, { data }, { data: edited, bindings: {} })).toBeNull();
+  });
+});
+
+describe('what a toggle switches off (#850, #851)', () => {
+  const fields: Record<string, FieldDef> = {
+    headline: { type: 'text', label: 'Headline', default: 'Pier 9' },
+    qrLabel: { type: 'text', label: 'QR code label', default: 'Scan' },
+    facts: { type: 'list', label: 'Facts', item: { value: { type: 'text', label: 'Value' } }, default: [] },
+    photo: { type: 'image', label: 'Photo' },
+    logo: { type: 'image', label: 'Logo' },
+    showQr: { type: 'boolean', label: 'Show the QR code', default: true },
+    showFacts: { type: 'boolean', label: 'Show the facts', default: true },
+    showPhoto: { type: 'boolean', label: 'Show the photo', default: true },
+  };
+  const sample = { texts: ['headline', 'qrLabel'], lists: { facts: [['value']] } };
+
+  it('asks about the sample fields a screen would show, not those switched off, and again once ticked on', () => {
+    expect(sampleShown(fields, sample, { data: {}, bindings: {} })).toEqual(['headline', 'qrLabel', 'facts']);
+    expect(sampleShown(fields, sample, { data: { showQr: false, showFacts: false }, bindings: {} })).toEqual(['headline']);
+    expect(sampleShown(fields, sample, { data: { showQr: true }, bindings: {} })).toEqual(['headline', 'qrLabel', 'facts']);
+    // A bound toggle may turn on with the next snapshot.
+    expect(sampleShown(fields, sample, { data: { showQr: false }, bindings: { showQr: { dataSourceId: 'ds_1', path: 'qr' } } })).toContain('qrLabel');
+    expect(sampleShown(fields, null, { data: {}, bindings: {} })).toEqual([]);
+  });
+
+  it("starts New spot's images it has no asset for switched off; one given, one with no toggle, or a bound toggle stand", () => {
+    expect(emptyImagesOff(fields, { headline: 'Pier 9' }, {}, {})).toEqual({ headline: 'Pier 9', showPhoto: false });
+    expect(emptyImagesOff(fields, {}, { photo: 'ast_1' }, {})).toEqual({});
+    expect(emptyImagesOff(fields, {}, {}, { showPhoto: { dataSourceId: 'ds_1', path: 'p' } })).toEqual({});
+  });
+
+  it('ticks an image on when a change chooses it while its toggle is off, unless the change sets the toggle itself', () => {
+    const off = { data: { showPhoto: false }, assets: { photo: 'ast_1' }, bindings: {} };
+    expect(chosenImagesOn(fields, {}, off)).toEqual({ showPhoto: true });
+    expect(chosenImagesOn(fields, { photo: 'ast_0' }, off)).toEqual({ showPhoto: true });
+    // Given in the same change, the toggle says what is meant.
+    expect(chosenImagesOn(fields, {}, off, { showPhoto: false })).toEqual({ showPhoto: false });
+    // Not chosen by this change (kept, or removed), or its toggle bound: left as it is.
+    expect(chosenImagesOn(fields, { photo: 'ast_1' }, off)).toEqual({ showPhoto: false });
+    expect(chosenImagesOn(fields, { photo: 'ast_1' }, { ...off, assets: {} })).toEqual({ showPhoto: false });
+    expect(chosenImagesOn(fields, {}, { ...off, bindings: { showPhoto: { dataSourceId: 'ds_1', path: 'p' } } })).toEqual({ showPhoto: false });
   });
 });
 

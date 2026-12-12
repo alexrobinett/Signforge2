@@ -13,6 +13,7 @@
  * publish of anything; End now is the way back.
  */
 import { toast } from 'sonner';
+import { sampleShown } from '@signforge/compiler/draft';
 import type { ToolOutput } from '@signforge/tools/outputs';
 import { problemWords } from '~/lib/field-words';
 import type { PlaylistView } from '~/lib/playlists';
@@ -372,13 +373,24 @@ export const createPublishingSlice: SliceCreator<PublishingSlice> = (set, get, {
     }
   }
 
-  /** The pinned spots a publish would promote that still hold sample text, as read now (`sampleFields`). */
-  const sampleIn = (spots: readonly SpotView[], pins: readonly Pin[]): SampleSpot[] =>
-    spots.flatMap((s) =>
-      s.sampleFields && s.draftChanged && pins.some((p) => p.kind === 'spot' && p.id === s.id)
-        ? [{ id: s.id, name: s.name, version: s.version, fields: [...s.sampleFields.texts, ...Object.keys(s.sampleFields.lists)] }]
-        : [],
-    );
+  /**
+   * The pinned spots a publish would promote that still show sample text, as read now (`sampleFields`), as the
+   * publish's refusal names them: a field the spot's toggle switched off is not asked about (#850).
+   */
+  async function sampleIn(orgId: string, spots: readonly SpotView[], pins: readonly Pin[]): Promise<SampleSpot[]> {
+    const marked = spots.filter((s) => s.sampleFields && s.draftChanged && pins.some((p) => p.kind === 'spot' && p.id === s.id));
+    if (!marked.length) return [];
+    // Unread, the templates name no toggle, and every marked field is asked about.
+    const templates = await queryClient.query({ ...templatesQuery(orgId), staleTime: Number.POSITIVE_INFINITY, retry: false }).catch(() => undefined);
+    const versions = versionsById(templates?.templates ?? []);
+    return marked.flatMap((s) => {
+      const fields = sampleShown(versions.get(s.templateVersionId ?? '')?.manifest.fields ?? {}, s.sampleFields, {
+        data: s.data ?? {},
+        bindings: s.bindings ?? {},
+      });
+      return fields.length ? [{ id: s.id, name: s.name, version: s.version, fields }] : [];
+    });
+  }
 
   /**
    * Asks about the `spots` that `acks` does not cover (the same spot, version and fields), and gives
@@ -457,7 +469,7 @@ export const createPublishingSlice: SliceCreator<PublishingSlice> = (set, get, {
   ) {
     const plan = defaultPlan(withDefault, drafts);
     const all = [...pins, ...plan.pins];
-    const allowed = await acknowledge(orgId, sampleIn(drafts.spots, all), acks);
+    const allowed = await acknowledge(orgId, await sampleIn(orgId, drafts.spots, all), acks);
     if (!allowed) return false;
     if (plan.set && !(await setDefault(plan.set.id, refused))) return false;
     return send(all, { made: plan.made, ifDefault: plan.ifDefault }, allowed);
@@ -608,7 +620,7 @@ export const createPublishingSlice: SliceCreator<PublishingSlice> = (set, get, {
         const drafts = await readDrafts(orgId, refused);
         if (!drafts) return null;
         const pins = [...playlistPins(drafts, playlistId, alone), ...defaultPlan(withDefault, drafts).pins];
-        return await acknowledge(orgId, sampleIn(drafts.spots, pins), []);
+        return await acknowledge(orgId, await sampleIn(orgId, drafts.spots, pins), []);
       } finally {
         pending(false);
       }

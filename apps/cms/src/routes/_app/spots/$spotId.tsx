@@ -347,15 +347,21 @@ function SpotEditor() {
                     onChange={(e) => set({ durationMs: Number.isNaN(e.target.valueAsNumber) ? 0 : Math.round(e.target.valueAsNumber * 1000) })}
                     className="w-24 text-center tabular-nums"
                     aria-invalid={durationBad || undefined}
-                    aria-describedby="spot-duration-help"
+                    aria-describedby={durationBad ? 'spot-duration-error' : 'spot-duration-help'}
                   />
                   <span className="text-sm text-muted-foreground">s</span>
                 </span>
               </div>
-              <p id="spot-duration-help" className={durationBad ? 'text-sm font-medium text-destructive' : 'text-sm text-muted-foreground'}>
-                {range
-                  ? `Seconds on screen each time the playlist reaches it: ${seconds(range.minMs)} to ${seconds(range.maxMs)}.`
-                  : 'Seconds on screen each time the playlist reaches it.'}
+              {/* Out of range, one error in the field's own unit takes the help's place (#853); the alert is always there, so it is announced. */}
+              {!durationBad && (
+                <p id="spot-duration-help" className="text-sm text-muted-foreground">
+                  {range
+                    ? `Seconds on screen each time the playlist reaches it: ${seconds(range.minMs)} to ${seconds(range.maxMs)}.`
+                    : 'Seconds on screen each time the playlist reaches it.'}
+                </p>
+              )}
+              <p id="spot-duration-error" role="alert" className="text-sm font-medium text-destructive empty:hidden">
+                {durationBad && (range ? `Enter ${seconds(range.minMs)}–${seconds(range.maxMs)} seconds.` : 'Enter at least 1 second.')}
               </p>
             </EditorSection>
           </EditorFields>

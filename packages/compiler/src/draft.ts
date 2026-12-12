@@ -17,6 +17,8 @@ import {
   type ListItemFieldDef,
   type Orientation,
   type ScalarFieldDef,
+  switchedOff,
+  toggleFor,
   type Playlist,
   type ScreenManifest,
   type Sha256,
@@ -176,6 +178,59 @@ export function sampleFieldsOf(m: Pick<TemplateManifest, 'fields'>, data: Record
     }
   }
   return compactSample(sample);
+}
+
+/**
+ * The sample fields a publish would put on screens (#360), as `SampleFields` names them: each text and
+ * list still marked, but one the draft switched off with its toggle (#850), which reaches no screen.
+ * The marks stay: ticked on again, the field is asked about again. Both the CMS's question and the
+ * publish's refusal read it, so they agree.
+ */
+export function sampleShown(
+  fields: Record<string, FieldDef>,
+  sample: SampleFields | null,
+  draft: { data: Record<string, unknown>; bindings: Record<string, unknown> },
+): string[] {
+  if (!sample) return [];
+  return [...sample.texts, ...Object.keys(sample.lists)].filter((f) => !switchedOff(fields, draft.data, draft.bindings, f));
+}
+
+/**
+ * A New spot's data (`sampleData`) with each image it has no asset for switched off by its toggle
+ * (#851), so the stage plays the text at once rather than asking for a photo first. Choosing an image
+ * ticks it on again (`chosenImagesOn`); an image with no toggle, or one bound, is left as it is.
+ */
+export function emptyImagesOff(
+  fields: Record<string, FieldDef>,
+  data: Record<string, unknown>,
+  assets: Record<string, unknown>,
+  bindings: Record<string, unknown>,
+): Record<string, unknown> {
+  const off = Object.entries(fields).flatMap(([name, def]) => {
+    const toggle = def.type === 'image' && assets[name] === undefined ? toggleFor(fields, name) : undefined;
+    return toggle && !(toggle in bindings) ? [[toggle, false] as const] : [];
+  });
+  return { ...data, ...Object.fromEntries(off) };
+}
+
+/**
+ * A draft's data with each image a change chose an asset for switched on by its toggle, when that
+ * toggle had it off (#851 starts a New spot's photo off): the person or agent who picked a photo
+ * means it to show. A toggle the same change sets itself (`given`) is left as it says. Both the CMS's
+ * image picker and `save_spot` use it, so a photo given either way shows.
+ */
+export function chosenImagesOn(
+  fields: Record<string, FieldDef>,
+  before: Record<string, unknown>,
+  after: { data: Record<string, unknown>; assets: Record<string, unknown>; bindings: Record<string, unknown> },
+  given: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const on = Object.entries(fields).flatMap(([name, def]) => {
+    const chosen = def.type === 'image' && after.assets[name] !== undefined && after.assets[name] !== before[name];
+    const toggle = chosen ? toggleFor(fields, name) : undefined;
+    return toggle && !(toggle in given) && switchedOff(fields, after.data, after.bindings, name) ? [[toggle, true] as const] : [];
+  });
+  return on.length ? { ...after.data, ...Object.fromEntries(on) } : after.data;
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

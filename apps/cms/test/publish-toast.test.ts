@@ -929,3 +929,64 @@ describe("the sidebar's Publish (#361)", () => {
     );
   });
 });
+
+describe('sample text its toggle switched off (#850)', () => {
+  const notice = {
+    key: 'announcement',
+    name: 'Announcement',
+    versions: [
+      {
+        id: 'tv_notice',
+        version: '1.2.1',
+        manifest: {
+          fields: {
+            headline: { type: 'text', label: 'Headline', default: 'Pier 9 opens on Monday' },
+            qrLabel: { type: 'text', label: 'QR code label', default: 'Scan for the floor plan' },
+            showQr: { type: 'boolean', label: 'Show the QR code', default: true },
+          },
+        },
+      },
+    ],
+  };
+  const playlist = { id: 'pls_main', name: 'All day', spotIds: ['spt_pier'], version: 1, isDefault: true, published: true, draftChanged: true };
+  /** The schedule's publish of a spot whose headline and QR code label are still sample text, its QR code `showQr`. */
+  function asking(showQr: boolean) {
+    const spot = {
+      id: 'spt_pier',
+      name: 'Pier 9',
+      templateVersionId: 'tv_notice',
+      published: false,
+      draftChanged: true,
+      version: 3,
+      data: { headline: 'Pier 9 opens on Monday', qrLabel: 'Scan for the floor plan', showQr },
+      bindings: {},
+      sampleFields: { texts: ['headline', 'qrLabel'], lists: {} },
+    };
+    vi.mocked(getSchedule).mockResolvedValue({ entries: [entry('sch_breakfast', false)] } as never);
+    vi.mocked(getPlaylists).mockResolvedValue({ playlists: [playlist] } as never);
+    vi.mocked(getSpots).mockResolvedValue({ spots: [spot] } as never);
+    vi.mocked(getTemplates).mockResolvedValue({ templates: [notice] } as never);
+    vi.mocked(callTool)
+      .mockReset()
+      .mockImplementation(async () => published(++revision) as never);
+    return publishingStore({ router: { navigate: vi.fn() }, queryClient: new QueryClient() });
+  }
+
+  it('asks only about the text a screen would show, and acknowledges exactly that, as the server names it', async () => {
+    const store = asking(false);
+    const done = store.getState().publishSchedule(ORG);
+    await vi.waitFor(() => expect(store.getState().publishing.sampleCheck).not.toBeNull());
+    expect(store.getState().publishing.sampleCheck?.words).toBe('In Pier 9, Headline still has sample text.');
+    store.getState().publishAnyway();
+    expect(await done).toBe(true);
+    expect(vi.mocked(callTool).mock.calls.at(-1)?.[1]).toMatchObject({ allowSample: [{ spotId: 'spt_pier', version: 3, fields: ['headline'] }] });
+  });
+
+  it('asks about the QR code label again once the QR code is ticked on', async () => {
+    const store = asking(true);
+    void store.getState().publishSchedule(ORG);
+    await vi.waitFor(() => expect(store.getState().publishing.sampleCheck).not.toBeNull());
+    expect(store.getState().publishing.sampleCheck?.words).toBe('In Pier 9, Headline and QR code label still have sample text.');
+    store.getState().dropSampleCheck();
+  });
+});

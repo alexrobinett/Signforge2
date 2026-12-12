@@ -407,12 +407,15 @@ test('make an Announcement in a look, with a QR code, and see both on the real p
   expect(await headline.evaluate((i) => i instanceof HTMLInputElement && i.selectionStart === 0 && i.selectionEnd === i.value.length)).toBe(true);
   await axe(page);
   await shots(page, '35-spot-editor-sample');
-  // Every image field needs an image, the photo too: the one the test above uploaded.
+  // New spot starts the photo off, having none (#851); choosing one, the one the test above uploaded, ticks it on.
+  const showPhoto = page.getByLabel('Show the photo');
+  await expect(showPhoto).not.toBeChecked();
   await page.getByRole('button', { name: 'Choose image for Photo' }).click();
   await page
     .getByRole('dialog')
     .getByRole('button', { name: /berries\.png/ })
     .click();
+  await expect(showPhoto).toBeChecked();
   const stage = page.getByRole('region', { name: 'Live preview' });
   await expect(stage.getByRole('status')).toHaveText('Preview ready', { timeout: 30_000 });
 

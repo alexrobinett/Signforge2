@@ -299,3 +299,28 @@ describe('a spot’s sample text in the editor (#360)', () => {
     expect(input(done, 'field-items-0-name')).not.toContain('aria-describedby');
   });
 });
+
+describe('sample text its toggle switched off (#850)', () => {
+  const fields: Record<string, FieldDef> = {
+    headline: { type: 'text', label: 'Headline', default: 'Pier 9 opens on Monday' },
+    qrLabel: { type: 'text', label: 'QR code label', default: 'Scan for the floor plan' },
+    showQr: { type: 'boolean', label: 'Show the QR code', default: true },
+  };
+  const html = (data: Record<string, unknown>) =>
+    formHtml({
+      fields,
+      shown: fields,
+      draft: { name: 'Pier', templateVersionId: null, durationMs: 10_000, data, assets: {}, bindings: {}, assetId: null, fit: 'cover', url: '' },
+      assets: [],
+      sampleFields: { texts: ['headline', 'qrLabel'], lists: {} },
+    });
+  const note = (markup: string, id: string) => markup.includes(`id="${id}-sample"`);
+
+  it('is not marked while the QR code is off, as a publish does not ask about it, and is marked again once it is on', () => {
+    const off = html({ ...sampleData({ fields }), showQr: false });
+    expect(note(off, 'field-qrLabel')).toBe(false);
+    expect(note(off, 'field-headline')).toBe(true);
+    const on = html({ ...sampleData({ fields }), showQr: true });
+    expect(note(on, 'field-qrLabel')).toBe(true);
+  });
+});

@@ -6,7 +6,7 @@
  * image for Photo: choose one, or untick Show the photo". A problem the contract adds later reads
  * as it says, with the field's label for its key.
  */
-import { type FieldDef, toggleOf } from '@signforge/contract';
+import { type FieldDef, toggleFor } from '@signforge/contract';
 
 /** `field "x"` or `image field "x"`, and the rest of the problem; a list cell is `field "x[3].k"`. */
 const SUBJECT = /^(?:image )?field "([^"]+)"\s*(.*)$/;
@@ -34,6 +34,9 @@ function labelOf(name: string, fields: Record<string, FieldDef>): string {
   return `${def?.label ?? list}, row ${row}, ${item ?? column}`;
 }
 
+/** The compiler's problem with a spot's duration, which the editor says beside its field in seconds (#853), not on the stage. */
+export const isDurationProblem = (problem: string) => /^duration \d+ ms is outside the template's range\b/.test(problem);
+
 /** A problem with an empty value: one a person has not had the chance to fill yet, so shown only once they have (#359). */
 export const isEmptyProblem = (problem: string) => / has no asset$| is missing\b| has no date( and time)? yet$/.test(problem);
 
@@ -47,7 +50,8 @@ export function problemWords(problem: string, fields: Record<string, FieldDef>):
   const [, name = '', rest = ''] = subject;
   const label = labelOf(name, fields);
   if (rest === 'has no asset') {
-    const toggle = fields[toggleOf(name)]?.label;
+    const t = toggleFor(fields, name);
+    const toggle = t && fields[t]?.label;
     return `No image for ${label}: choose one${toggle ? `, or untick ${toggle}` : ''}`;
   }
   if (rest === 'is missing (a bound field needs a fallback value)') return `${capital(label)} needs a value to show until its data arrives`;
