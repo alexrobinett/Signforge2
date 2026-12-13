@@ -25,7 +25,7 @@ interface Row {
  */
 export const TEMPLATE_VERSION = 'tv_1';
 export const SAMPLE_LABELS = { headline: 'Headline', qrLabel: 'QR code label' } as const;
-export type SampleField = keyof typeof SAMPLE_LABELS;
+type SampleField = keyof typeof SAMPLE_LABELS;
 /** The fields `showQr` switches off. */
 const SWITCHED_BY_QR: readonly SampleField[] = ['qrLabel'];
 
@@ -149,7 +149,7 @@ function pinsOf(h: History): Pin[] | null {
 }
 
 /** One spot the sample-text question asks about, as `allowSample` acknowledges it: the spot at the version read, and its fields. */
-export interface SampleAck {
+interface SampleAck {
   spotId: string;
   version: number;
   fields: string[];
