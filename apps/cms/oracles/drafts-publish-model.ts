@@ -3,7 +3,9 @@
  * each way of publishing pins. Written from the `PublishingSlice` comments in
  * `src/state/publishing.ts`, M3-19, #181, #361 and the owner's decision of 2026-12-03 on the Schedule
  * page's Publish with nothing to publish, and imports nothing from the CMS. Each pin set is stated
- * as a set comprehension over the drafts, the way the comments state it.
+ * as a set comprehension over the drafts, the way the comments state it. The sample-text question
+ * (#360, #850) is stated from apps/cms/README.md (src/state/publishing.ts's line) and
+ * docs/template-spec.md, Toggles.
  */
 
 export type Kind = 'spot' | 'playlist' | 'schedule_entry';
@@ -16,6 +18,32 @@ interface Row {
   /** Its draft differs from what is published. */
   draftChanged: boolean;
 }
+/**
+ * The one template the spots are made from, as `list_templates` gives it: a headline, a QR code's label and the
+ * boolean `showQr` that switches the label off (docs/template-spec.md, Toggles: `showQr` switches `qrUrl` and
+ * `qrLabel`), on by default.
+ */
+export const TEMPLATE_VERSION = 'tv_1';
+export const SAMPLE_LABELS = { headline: 'Headline', qrLabel: 'QR code label' } as const;
+type SampleField = keyof typeof SAMPLE_LABELS;
+/** The fields `showQr` switches off. */
+const SWITCHED_BY_QR: readonly SampleField[] = ['qrLabel'];
+
+/** A spot's sample text as the publish reads it (#360), and how the toggle that may switch a field off stands (#850). */
+export interface Sample {
+  /** The fields still holding the template's sample text (`sampleFields.texts`); none is `sampleFields: null`. */
+  fields: SampleField[];
+  /**
+   * The spot's `showQr`: set on or off, left to the template's default (on), or set off but bound to a source, which
+   * never counts as off since the next snapshot may turn it on (`switchedOff`, #252).
+   */
+  toggle: 'on' | 'off' | 'default' | 'bound';
+  /** Whether its template version is one the templates list (`read`); one that is not names no toggle and no labels. */
+  template: 'read' | 'gone';
+}
+interface SpotRow extends Row {
+  sample: Sample;
+}
 interface PlaylistRow extends Row {
   spotIds: string[];
 }
@@ -26,7 +54,7 @@ interface EntryRow extends Row {
 }
 
 export interface Org {
-  spots: Row[];
+  spots: SpotRow[];
   playlists: PlaylistRow[];
   entries: EntryRow[];
 }
@@ -59,6 +87,12 @@ const pinKey = (p: Pin) => `${p.kind}:${p.id}@${p.version}`;
 
 /** The drafts the publish pins, sorted, or null when it sends no publish. */
 export function expectedPins(h: History): string[] | null {
+  const pins = pinsOf(h);
+  return pins && [...new Set(pins.map(pinKey))].sort();
+}
+
+/** The drafts the publish pins, each as often as the way of publishing names it, or null when it sends no publish. */
+function pinsOf(h: History): Pin[] | null {
   const { org, publish } = h;
   const pin =
     (kind: Kind) =>
@@ -111,5 +145,49 @@ export function expectedPins(h: History): string[] | null {
       pins = playlist(publish.playlistId).flatMap((p) => [pin('playlist')(p), ...spotsOf(p, changed).map(pin('spot'))]);
       break;
   }
-  return [...new Set(pins.map(pinKey))].sort();
+  return pins;
+}
+
+/** One spot the sample-text question asks about, as `allowSample` acknowledges it: the spot at the version read, and its fields. */
+interface SampleAck {
+  spotId: string;
+  version: number;
+  fields: string[];
+}
+/** What a publish asks about sample text before it sends anything, and what Publish anyway then acknowledges. */
+export interface SampleQuestion {
+  /** Each question's sentences, one per spot (`sampleWords`), sorted: no order between spots is decided. */
+  asked: string[][];
+  /** The `publish` call's `allowSample`, sorted by spot; none when nothing was asked. */
+  allowSample: SampleAck[] | null;
+}
+
+const and = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : (words[0] ?? ''));
+
+/**
+ * The sample-text question of the Schedule page's Publish, an entry's and the agent's drafts together, each of which
+ * asks before it sends anything (apps/cms/README.md, src/state/publishing.ts: asked before a default is set or an
+ * entry saved; the agent's drawer publishes all its drafts in one publish after one question, #360). It asks once
+ * about the spots it pins that it would promote (their drafts changed) and that still show sample text: each field
+ * still marked, but one its toggle switched off, which reaches no screen (#850, docs/template-spec.md, Toggles). It
+ * names each field by its template's label, a field whose template cannot be read as it is (`ask`). Publish anyway
+ * (the history's only answer) sends the publish acknowledging exactly those spots at those versions and fields
+ * (`allowSample`, README). Undefined for the sidebar's Publish and a playlist editor's, which do not ask first: what
+ * they ask comes from the server's refusal, which the fake never gives.
+ */
+export function expectedSample(h: History): SampleQuestion | undefined {
+  const { publish, org } = h;
+  if (publish.kind === 'all' || publish.kind === 'playlist') return undefined;
+  const pinned = new Set((pinsOf(h) ?? []).filter((p) => p.kind === 'spot').map((p) => p.id));
+  const shown = (s: SpotRow) => s.sample.fields.filter((f) => !(s.sample.template === 'read' && s.sample.toggle === 'off' && SWITCHED_BY_QR.includes(f)));
+  const marked = org.spots.filter((s) => pinned.has(s.id) && s.draftChanged && shown(s).length > 0);
+  if (!marked.length) return { asked: [], allowSample: null };
+  const sentence = (s: SpotRow) => {
+    const labels = shown(s).map((f) => (s.sample.template === 'read' ? SAMPLE_LABELS[f] : f));
+    return `In ${s.id}, ${and(labels)} still ${labels.length === 1 ? 'has' : 'have'} sample text.`;
+  };
+  return {
+    asked: [marked.map(sentence).sort()],
+    allowSample: marked.map((s) => ({ spotId: s.id, version: s.version, fields: shown(s) })).sort((a, b) => a.spotId.localeCompare(b.spotId)),
+  };
 }

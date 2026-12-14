@@ -28,6 +28,8 @@
  *   and behind; and the count that needs someone leaves retired ones out.
  * - For every instant, zone and now, the time is "HH:MM" in the screen's zone when the instant falls on today's local
  *   date there, else the local weekday first; an asleep screen's pill says it wakes then.
+ * - For every online screen, its pill is "Online" and its line says why it plays: as scheduled, or the default playlist
+ *   because nothing is scheduled now (#848).
  * - For every fleet, Playing now has one row per spot and playlist shown by screens that took their publish and are not
  *   asleep, retired or needing someone, with their count, most first, then by name, whatever order the screens come in.
  * - For every org, each setup step is ticked only once screens have it.
@@ -39,13 +41,25 @@
  * Limits. Zones are the model's table, 2026 only. Spot names differ, and so do drafts' edit times, since the sources
  * do not order ties. "How long ago" (`ago`) is wording, not a law (README); unit tests cover it.
  */
-import { oracleProperty } from '@tanstack/oracles';
+import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import fc from 'fast-check';
 import { playingNow, setupSteps, unpublished } from '../src/lib/overview';
 import { describeScreen, isRetired, localClock, needingYou, reachable, summarise } from '../src/lib/screen-status';
 import type { ScreenView } from '../src/lib/screen-types';
-import { histories as declare, replaced, stepper, whole } from './checkpoints';
-import { checklist, clockThere, type Draft, inTouch, needing, newestDrafts, playingRows, retired, type Screen, summary } from './schedule-status-model';
+import { histories as declare, replaced, seen, stepper, whole } from './checkpoints';
+import {
+  checklist,
+  clockThere,
+  type Draft,
+  inTouch,
+  needing,
+  newestDrafts,
+  onlineLine,
+  playingRows,
+  retired,
+  type Screen,
+  summary,
+} from './schedule-status-model';
 import { ZONES } from './schedule-week-model';
 
 const KINDS = ['online', 'updating', 'asleep', 'unreachable', 'needs_you'] as const;
@@ -66,6 +80,8 @@ const screenArb = fc.record({
   /** The playlist its schedule plays the spot from. */
   playlist: fc.integer({ min: 0, max: 1 }),
   asleep: fc.boolean(),
+  /** No schedule entry plays now, so the default playlist does; never while the display sleeps. */
+  byDefault: fc.boolean(),
   desired: fc.integer({ min: 0, max: 2 }),
   reported: fc.integer({ min: 0, max: 2 }),
 });
@@ -110,7 +126,12 @@ function resolve(h: History): Plan {
         showing:
           s.spot === SPOTS.length + 1
             ? null
-            : { spot: spot ? { id: `spt_${s.spot}`, name: spot } : null, playlist: { id: `pls_${s.playlist}`, name: `Loop ${s.playlist}` }, asleep: s.asleep },
+            : {
+                spot: spot ? { id: `spt_${s.spot}`, name: spot } : null,
+                playlist: { id: `pls_${s.playlist}`, name: `Loop ${s.playlist}` },
+                asleep: s.asleep,
+                byDefault: s.byDefault && !s.asleep,
+              },
         desiredManifestId: MANIFESTS[s.desired] ?? null,
         reportedManifestId: MANIFESTS[s.reported] ?? null,
       };
@@ -144,7 +165,7 @@ function asView(s: Screen, plan: Plan): Pick<ScreenView, 'timezone' | 'lastSeenA
       wakesAt: null,
       playlist: s.showing.playlist,
       takeover: false,
-      byDefault: false,
+      byDefault: s.showing.byDefault,
       spot: s.showing.spot && { ...s.showing.spot, kind: 'template', template: 'base/clock@1.2.4', templateName: 'Clock', image: null },
       spots: 1,
     },
@@ -170,6 +191,7 @@ function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => voi
       plan.now,
     ).word,
   }));
+  step('online', () => views.filter((v) => v.state.kind === 'online').map((v) => describeScreen(v, plan.now)));
   const rows = (list: typeof views) => playingNow(list).map((r) => ({ spot: r.spot.name, playlist: r.playlist, screens: r.screens }));
   step('playing', () => ({ rows: rows(views), reversed: rows(views.toReversed()) }));
   step('setup', () =>
@@ -200,6 +222,7 @@ const model = (plan: Plan) => ({
   summary: summary(plan.screens),
   states: { retired: plan.screens.map(retired), inTouch: plan.screens.map(inTouch), needing: needing(plan.screens) },
   clock: { clock: clockThere(plan.at, plan.timezone, plan.now), asleep: `Asleep · wakes ${clockThere(plan.at, plan.timezone, plan.now)}` },
+  online: plan.screens.filter((s) => s.kind === 'online').map(onlineLine),
   playing: { rows: playingRows(plan.screens), reversed: playingRows(plan.screens) },
   setup: checklist(plan),
   drafts: newestDrafts(plan.drafts),
@@ -211,6 +234,7 @@ const STATES = [
   'every kind',
   'another local date',
   'today, another UTC date',
+  'every online line',
   'counted and left out',
   'one spot from two playlists',
   'behind and fallback',
@@ -226,6 +250,14 @@ function reached(plan: Plan): State[] {
   const sameUtc = new Date(plan.at).toISOString().slice(0, 10) === new Date(plan.now).toISOString().slice(0, 10);
   if (!sameLocal) out.push('another local date');
   if (sameLocal && !sameUtc) out.push('today, another UTC date');
+  const online = plan.screens.filter((s) => s.kind === 'online');
+  const lines = [
+    (s: Screen) => s.showing?.spot && s.showing.byDefault,
+    (s: Screen) => s.showing?.spot && !s.showing.byDefault,
+    (s: Screen) => s.showing && !s.showing.spot,
+    (s: Screen) => !s.showing,
+  ];
+  if (lines.every((line) => online.some(line))) out.push('every online line');
   const rows = playingRows(plan.screens);
   const shown = plan.screens.filter((s) => s.showing?.spot).length;
   if (rows.length && rows.reduce((n, r) => n + r.screens, 0) < shown) out.push('counted and left out');
@@ -242,6 +274,7 @@ const one = (kind: number, over: Partial<History['screens'][number]> = {}) => ({
   spot: 0,
   playlist: 0,
   asleep: false,
+  byDefault: false,
   desired: 2,
   reported: 2,
   ...over,
@@ -252,6 +285,17 @@ const constructed = {
   'another local date': (h: History): History => ({ ...h, zone: ZONE_NAMES.indexOf('America/New_York'), now: 2 * 96 + 4 * 28, at: 2 * 96 + 4 * 29 + 2 }),
   // Kolkata (UTC+5:30): 01:00 local is 19:30 UTC the day before; 23:00 local is 17:30 UTC the same local day.
   'today, another UTC date': (h: History): History => ({ ...h, zone: ZONE_NAMES.indexOf('Asia/Kolkata'), now: 96 + 4 * 19 + 2, at: 2 * 96 + 4 * 17 + 2 }),
+  // Online: a spot by default and as scheduled, no spot by default, and nothing reported.
+  'every online line': (h: History): History => ({
+    ...h,
+    screens: [
+      one(0, { spot: h.now % SPOTS.length, byDefault: true }),
+      one(0, { spot: (h.now + 1) % SPOTS.length }),
+      one(0, { spot: SPOTS.length, byDefault: true }),
+      one(0, { spot: SPOTS.length + 1 }),
+      ...h.screens.slice(4),
+    ],
+  }),
   'counted and left out': (h: History): History => ({
     ...h,
     screens: [one(0), one(1, { spot: 1 }), one(0, { spot: 0, reported: 1 }), one(2), one(4, { reason: 0 }), one(0, { asleep: true })],
@@ -343,6 +387,51 @@ oracleProperty({
       law: 'local clock',
       history: { constructed: 'today, another UTC date' },
       corrupt: replaced('clock', () => ({ clock: '17:30', asleep: 'Asleep · wakes 17:30' })),
+    },
+  ],
+});
+
+/**
+ * An online screen's line with no spot shown: only its reason is decided (#855), so it must start "Playing", end with
+ * that reason and name no spot; each such line is then compared as the model's null.
+ */
+const decided = (line: unknown, why: string) =>
+  typeof line === 'string' && line.startsWith('Playing ') && line.endsWith(why) && !SPOTS.some((spot) => line.includes(spot));
+
+oracleProperty({
+  id: 'status.online',
+  law: {
+    statement:
+      'For every online screen, its pill is "Online" in the online tone, and its line says why it plays what it plays: "Playing <spot> · as scheduled" while a schedule entry plays, and "Playing <spot> · the default playlist: nothing is scheduled now" when no entry plays and the default does, never "as scheduled"; with no spot shown, the line starts "Playing", ends with that reason and names no spot.',
+    authority: `#848 ("distinguish actual default playback from an active schedule"; owner, 2026-12-12); #855 (a screen's status reads "the default playlist: nothing is scheduled now" instead of "as scheduled"); docs/backend-plan.md, A first default playlist (#243); apps/cms/e2e/screens.spec.ts (the tile reads "Online" and "Playing Welcome · the default playlist: nothing is scheduled now"); docs/research/cms-ux.md, idea 4 (the online state's own shape)`,
+    limits: `${LIMITS} The line with no spot shown is checked by its reason only.`,
+  },
+  owns: ['src/lib/screen-status.ts#describeScreen'],
+  histories: histories(['every online line']),
+  ...shared,
+  check: (_plan, trace, expected: Expected) => {
+    const got = seen(trace, 'online');
+    const judged = Array.isArray(got)
+      ? got.map((d, i) => {
+          const e = expected.online[i];
+          return e && e.line === null && typeof d === 'object' && d !== null && 'line' in d && decided(d.line, e.why) ? { ...d, line: null } : d;
+        })
+      : got;
+    const want = expected.online.map((e) => ({ tone: e.tone, word: e.word, line: e.line }));
+    return differs('online', 'online line', judged, want) ?? pass;
+  },
+  calibrations: [
+    {
+      name: 'says as scheduled while the default plays',
+      law: 'online line',
+      history: { constructed: 'every online line' },
+      corrupt: replaced('online', (v) =>
+        Array.isArray(v)
+          ? v.map((d) =>
+              typeof d === 'object' && d !== null && 'line' in d && typeof d.line === 'string' ? { ...d, line: d.line.replace(/ · .*/, ' · as scheduled') } : d,
+            )
+          : v,
+      ),
     },
   ],
 });
