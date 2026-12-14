@@ -31,11 +31,11 @@
     "@tanstack/ai-anthropic": "1.2.1",
     "@tanstack/ai-openai": "1.2.0",
     "better-auth": "^1.7.25",
-    "hono": "^4.13.19",
+    "hono": "^4.13.26",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.8.4",
+    "@cloudflare/vitest-plugin": "^1.11.3",
     "@modelcontextprotocol/client": "2.4.0",
     "@signforge/cli": "workspace:*",
     "@signforge/template-agenda": "workspace:*",
@@ -53,11 +53,11 @@
     "@signforge/template-room-status": "workspace:*",
     "@signforge/template-sdk": "workspace:*",
     "@signforge/template-weather": "workspace:*",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "auth": "1.7.25",
     "js-tiktoken": "1.0.21",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "vitest": "^5.1.0",
-    "wrangler": "^4.164.0"
+    "wrangler": "^4.173.1"
   }
 }

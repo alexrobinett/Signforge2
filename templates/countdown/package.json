@@ -14,8 +14,8 @@
   "devDependencies": {
     "@signforge/contract": "workspace:*",
     "@signforge/template-test": "workspace:*",
-    "@types/node": "^26.6.6",
-    "playwright": "1.65.1",
+    "@types/node": "^26.6.12",
+    "playwright": "1.66.0",
     "vitest": "^5.1.0"
   }
 }

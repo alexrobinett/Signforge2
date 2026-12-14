@@ -23,7 +23,7 @@
     "@signforge/media-check": "workspace:*",
     "@signforge/player-core": "workspace:*",
     "@signforge/template-build": "workspace:*",
-    "sharp": "^0.35.5",
+    "sharp": "^0.35.6",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -42,7 +42,7 @@
     "@signforge/template-room-status": "workspace:*",
     "@signforge/template-sdk": "workspace:*",
     "@signforge/template-weather": "workspace:*",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "vitest": "^5.1.0"
   }
 }
