@@ -9,7 +9,7 @@ apps/cms	src/lib/label-filter.ts	8
 apps/cms	src/lib/labels.ts	6
 apps/cms	src/lib/overview.ts	7
 apps/cms	src/lib/schedule.ts	4
-apps/cms	src/lib/screen-status.ts	47
+apps/cms	src/lib/screen-status.ts	40
 apps/cms	src/lib/targets.ts	3
 apps/cms	src/state/approvals.ts	28
 apps/cms	src/state/orgs.ts	28
