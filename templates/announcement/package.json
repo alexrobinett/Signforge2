@@ -15,7 +15,7 @@
     "@signforge/template-test": "workspace:*",
     "@types/node": "^26.6.12",
     "jsqr": "^1.4.0",
-    "playwright": "1.65.1",
+    "playwright": "1.66.0",
     "vitest": "^5.1.0"
   }
 }

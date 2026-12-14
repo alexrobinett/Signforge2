@@ -15,7 +15,7 @@
     "@signforge/player-core": "workspace:*",
     "@signforge/template-build": "workspace:*",
     "esbuild": "^0.28.2",
-    "playwright": "1.65.1",
+    "playwright": "1.66.0",
     "vitest": "^5.1.0"
   },
   "devDependencies": {
