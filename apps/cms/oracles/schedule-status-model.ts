@@ -12,8 +12,11 @@ type Reason = 'behind' | 'revoked' | 'nothing_published' | 'fallback' | null;
 export interface Screen {
   kind: Kind;
   reason: Reason;
-  /** What it reports showing: a spot (id and name), the playlist its schedule plays it from, and whether the display sleeps. */
-  showing: { spot: { id: string; name: string } | null; playlist: { id: string; name: string }; asleep: boolean } | null;
+  /**
+   * What it reports showing: a spot (id and name), the playlist its schedule plays it from, whether the display sleeps,
+   * and whether no schedule entry plays now, so the default playlist does (`byDefault`, false while asleep).
+   */
+  showing: { spot: { id: string; name: string } | null; playlist: { id: string; name: string }; asleep: boolean; byDefault: boolean } | null;
   desiredManifestId: string | null;
   reportedManifestId: string | null;
 }
@@ -52,6 +55,17 @@ export function clockThere(at: number, timezone: string, now: number): string {
   const t = localTime(at, timezone);
   const time = `${pad(Math.floor(t.minute / 60))}:${pad(t.minute % 60)}`;
   return t.date === localTime(now, timezone).date ? time : `${WEEKDAYS[t.weekday]} ${time}`;
+}
+
+/**
+ * An online screen's pill and line (#848, #855): "Online", and why it plays what it plays. The default plays where no
+ * entry does, and the line says so, not "as scheduled". `line` is the whole line when it shows a spot; with none it is
+ * null, as only its reason is decided (`why`), and the law checks that the line ends with it and names no spot.
+ */
+export function onlineLine(s: Pick<Screen, 'showing'>) {
+  const why = s.showing?.byDefault ? 'the default playlist: nothing is scheduled now' : 'as scheduled';
+  const spot = s.showing?.spot?.name;
+  return { tone: 'online', word: 'Online', line: spot ? `Playing ${spot} · ${why}` : null, why };
 }
 
 /** Whether a screen has taken the publish meant for it: it reports the manifest it should play. */
