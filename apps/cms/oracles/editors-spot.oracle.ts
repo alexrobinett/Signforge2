@@ -37,18 +37,40 @@
  * refuses a stale `ifVersion`.
  *
  * Limits. A template spot's version is never moved, its template is not in the cache (so its fields are not checked
- * against a manifest), and its bindings stay empty. Video spots, the stage, creating and deleting spots are not
- * reached.
+ * against a manifest), and its bindings stay empty. Video spots, creating and deleting spots are not reached.
+ *
+ * A second law owns what the stage says when the compiler refuses a template spot's draft (#359, #853): it holds the
+ * last frame, says each field's problem by its label, and leaves the duration's to its field (below).
  */
 // Oracles' controlled clock is no React hook, though Biome's hook rule reads any `use…` call as one.
 import { oracleProperty, useOracleClock as controlledClock } from '@tanstack/oracles';
 import { QueryClient } from '@tanstack/react-query';
+import { PREVIEW_PROTOCOL } from '@signforge/contract';
 import fc from 'fast-check';
 import { vi } from 'vitest';
-import type { SpotView } from '../src/lib/spots';
-import { spotQuery } from '../src/queries/spots';
+import type { SpotView, TemplateVersionView } from '../src/lib/spots';
+import { assetsQuery, spotPreviewQuery, spotQuery, templatesQuery } from '../src/queries/spots';
 import { createAppStore } from '../src/state/store';
-import { checkAll, ORG, settle, shell } from './editors-shell-model';
+import { stageFrame } from '../test/store-kit';
+import { checkAll, ORG, replaced, settle, shell } from './editors-shell-model';
+
+// The stage's compile, the real one, each kept until it ends: its hash is the platform's `crypto.subtle`, which answers off
+// the controlled clock, so a step waits for its compile rather than for time.
+const compiles = vi.hoisted(() => {
+  const pending: Promise<unknown>[] = [];
+  return { pending };
+});
+vi.mock('~/lib/spots', async (original) => {
+  const real = await original<typeof import('../src/lib/spots')>();
+  return {
+    ...real,
+    compilePreview: (...args: Parameters<typeof real.compilePreview>) => {
+      const compiled = real.compilePreview(...args);
+      compiles.pending.push(compiled);
+      return compiled;
+    },
+  };
+});
 
 const SPOT = 'spt_1';
 /** Names: short, padded, empty, and at the tools' 100-character edge (100 is saved, 101 is not, 100 padded is). */
@@ -325,6 +347,211 @@ oracleProperty({
             ? { ...o, value: { spotId: SPOT, name: 'Spot', durationMs: 10_000, fit: 'contain', assetId: 'ast_1', url: 'https://example.com/menu' } }
             : o,
         ),
+    },
+  ],
+});
+
+/*
+ * The stage's second law: what it says when the compiler refuses a template spot's draft. Decided in the module comment of
+ * src/state/spot-editor.ts ("A draft the compiler refuses is not posted, so the stage keeps the last valid frame"), its
+ * `refusals` ("why the draft cannot be played, in words: a field's problem by its label (an empty one too, before its
+ * field is marked)"), #359 (the stage's reasons need no "spot <id>:" before them, and its fields' are said by their
+ * labels, in src/lib/field-words.ts's words) and #853 (an out-of-range duration is said once, beside its field in
+ * seconds: the stage no longer repeats the compiler's ms problem).
+ */
+
+/** The template: a headline of 6 characters at most, and 5 to 60 seconds. Its key is the owner's, as the compiler asks. */
+const BUNDLE = 'a'.repeat(64);
+const CARD: TemplateVersionView = {
+  id: 'tv_1',
+  templateId: 'tpl_card',
+  key: `${ORG}/card@1.0.0`,
+  version: '1.0.0',
+  status: 'approved',
+  manifest: {
+    id: 'card',
+    version: '1.0.0',
+    name: 'Card',
+    fields: { headline: { type: 'text', label: 'Headline', maxLength: 6 } },
+    duration: { defaultMs: 8000, minMs: 5000, maxMs: 60_000 },
+    orientations: ['landscape'],
+    uses: [],
+    background: '#000',
+  },
+  bundleSha256: BUNDLE,
+  checkReport: null,
+  createdAt: 0,
+  updatedAt: 0,
+};
+/** Headlines: short, at the 6-character edge, one over it, and none (the key left out). */
+const HEADLINES = ['Hi', 'Sample', 'Samples', undefined];
+/** Durations: under the range, at its low edge, inside it, and over it. */
+const DURATIONS = [1000, 5000, 8000, 60_001];
+
+const stageActionArb = fc.oneof(
+  fc.record({ kind: fc.constant('headline' as const), v: fc.nat(HEADLINES.length - 1) }),
+  fc.record({ kind: fc.constant('duration' as const), v: fc.nat(DURATIONS.length - 1) }),
+);
+const stageHistoryArb = fc.record({ actions: fc.array(stageActionArb, { maxLength: 10 }) });
+type StageHistory = typeof stageHistoryArb extends fc.Arbitrary<infer H> ? H : never;
+type StageAction = StageHistory['actions'][number];
+
+/** The draft the stage compiles: the spot's headline (undefined when left out) and duration. */
+interface StageDraft {
+  headline: string | undefined;
+  durationMs: number;
+}
+const stageStart: StageDraft = { headline: 'Hi', durationMs: 8000 };
+const stageEdit = (d: StageDraft, a: StageAction): StageDraft =>
+  a.kind === 'headline' ? { ...d, headline: HEADLINES[a.v] } : { ...d, durationMs: DURATIONS[a.v] ?? d.durationMs };
+const durationOut = (d: StageDraft) => d.durationMs < 5000 || d.durationMs > 60_000;
+/** The headline's problem in the form's words (#359), or none. */
+const headlineWords = (d: StageDraft) =>
+  d.headline === undefined ? ['Headline is empty'] : d.headline.length > 6 ? ['Headline is longer than 6 characters'] : [];
+
+/**
+ * What the stage shows after each edit and its 40 ms: a draft with a problem holds the last frame, posting nothing,
+ * and says each field's problem by its label, never the duration's; a draft without one is posted and says nothing.
+ */
+function stageModel(h: StageHistory) {
+  let d = stageStart;
+  let posted = 1;
+  const owed = new Map<string, unknown>([['stage start', { holding: false, refusals: [], posted }]]);
+  h.actions.forEach((a, i) => {
+    d = stageEdit(d, a);
+    const words = headlineWords(d);
+    const refused = durationOut(d) || words.length > 0;
+    if (!refused) posted += 1;
+    owed.set(`stage ${i}`, { holding: refused, refusals: refused ? words : [], posted });
+  });
+  return owed;
+}
+
+/** Lets the stage's compiles, and the redraws waiting on them, finish. */
+async function drawn() {
+  while (compiles.pending.length) {
+    await Promise.allSettled(compiles.pending.splice(0));
+    await settle();
+  }
+}
+
+async function stageDriver(h: StageHistory, observe: (checkpoint: string, value: unknown) => void) {
+  const clock = controlledClock();
+  // No save is answered: the stage's law is about what it draws, and a step is 40 ms, under the save's second.
+  vi.stubGlobal('fetch', () => new Promise<Response>(() => {}));
+  try {
+    const queryClient = new QueryClient();
+    const store = createAppStore({ router: await shell(`/spots/${SPOT}`), queryClient });
+    queryClient.setQueryData(
+      spotQuery(ORG, SPOT).queryKey,
+      spotView('template', 1, { ...start('template'), durationMs: stageStart.durationMs, data: { headline: stageStart.headline } }),
+    );
+    queryClient.setQueryData(templatesQuery(ORG).queryKey, {
+      templates: [{ id: 'tpl_card', owner: 'org', key: 'card', name: 'Card', versions: [CARD] }],
+    });
+    queryClient.setQueryData(assetsQuery(ORG).queryKey, { assets: [] });
+    queryClient.setQueryData(spotPreviewQuery(ORG, { orientation: 'landscape' }).queryKey, {
+      preview: { templates: { [CARD.key]: { manifest: CARD.manifest, html: BUNDLE } }, files: { [BUNDLE]: { size: 100, type: 'text/html' } }, dataSources: [] },
+      brandKitId: null,
+      problems: [],
+      timezone: 'Europe/London',
+    });
+    // The stage's frame, in view, and the page's window that hears its player.
+    let hear: (e: unknown) => void = () => {};
+    vi.stubGlobal('window', { addEventListener: (_: string, f: (e: unknown) => void) => (hear = f), innerWidth: 1280, innerHeight: 720 });
+    vi.stubGlobal('location', { origin: 'http://cms.test' });
+    const { frame, posted } = stageFrame();
+    const shownNow = () => {
+      const { holding, refusals } = store.getState().spotEditor;
+      return { holding, refusals, posted: posted() };
+    };
+    store.getState().attachStage({ frame, orgId: ORG, spotId: SPOT, orientation: 'landscape' });
+    hear({ origin: 'http://cms.test', source: frame, data: { sfPreview: PREVIEW_PROTOCOL, type: 'listening' } });
+    await drawn();
+    observe('stage start', shownNow());
+    let d = stageStart;
+    for (const [i, a] of h.actions.entries()) {
+      d = stageEdit(d, a);
+      const { headline, durationMs } = d;
+      store.getState().editSpot(ORG, SPOT, (x) => ({ ...x, durationMs, data: headline === undefined ? {} : { headline } }));
+      await vi.advanceTimersByTimeAsync(40);
+      await drawn();
+      observe(`stage ${i}`, shownNow());
+    }
+  } catch (error) {
+    observe('threw', String(error));
+  } finally {
+    vi.unstubAllGlobals();
+    clock.release();
+  }
+}
+
+function stageReached(h: StageHistory): string[] {
+  let d = stageStart;
+  const states = new Set<string>();
+  for (const a of h.actions) {
+    d = stageEdit(d, a);
+    const field = headlineWords(d).length > 0;
+    if (field && !durationOut(d)) states.add('a field refused');
+    if (!field && durationOut(d)) states.add('the duration refused alone');
+    if (field && durationOut(d)) states.add('the duration and a field refused');
+  }
+  return [...states];
+}
+
+const stageAct = (a: StageAction) => a;
+const stageConstructed = [
+  {
+    name: 'a headline too long, then fixed',
+    enters: ['a field refused'],
+    build: (g: StageHistory): StageHistory => ({
+      actions: [stageAct({ kind: 'headline', v: 2 }), stageAct({ kind: 'headline', v: 1 }), ...g.actions].slice(0, 10),
+    }),
+  },
+  {
+    name: 'a second, then 8',
+    enters: ['the duration refused alone'],
+    build: (g: StageHistory): StageHistory => ({
+      actions: [stageAct({ kind: 'duration', v: 0 }), stageAct({ kind: 'duration', v: 2 }), ...g.actions].slice(0, 10),
+    }),
+  },
+  {
+    name: 'no headline and a second',
+    enters: ['a field refused', 'the duration and a field refused'],
+    build: (g: StageHistory): StageHistory => ({
+      actions: [stageAct({ kind: 'headline', v: 3 }), stageAct({ kind: 'duration', v: 0 }), ...g.actions].slice(0, 10),
+    }),
+  },
+];
+
+oracleProperty({
+  id: 'spot-editor.stage-refusals',
+  law: {
+    statement:
+      'For every run of headline and duration edits on a template spot on the stage, after each edit and the stage’s 40 ms, a draft the compiler refuses is not posted and the stage holds, saying each field’s problem in the form’s words by its label and never the duration’s; a draft it accepts is posted and the stage says nothing.',
+    authority:
+      'src/state/spot-editor.ts module comment (a draft the compiler refuses is not posted; the stage keeps the last frame) and its `refusals` (a field’s problem by its label, an empty one too); #359 (no "spot <id>:" before the stage’s reasons, fields said by their labels, src/lib/field-words.ts’s words); #853 (an out-of-range duration is said once, beside its field in seconds, and not on the stage)',
+    limits:
+      'One template spot of one text field, on a stage in view whose player listens; its template and preview in the cache; no bindings, Version move or agent review; the compile is the real one.',
+  },
+  owns: ['src/state/spot-editor.ts#createSpotEditorSlice'],
+  histories: {
+    arbitrary: stageHistoryArb,
+    runs: 100,
+    fixedSeeds: [20261203],
+    states: ['a field refused', 'the duration refused alone', 'the duration and a field refused'],
+    constructed: stageConstructed,
+  },
+  model: stageModel,
+  reached: stageReached,
+  driver: stageDriver,
+  check: checkAll(['stage'], 'the stage says why it holds'),
+  calibrations: [
+    {
+      name: 'the duration said on the stage',
+      law: 'the stage says why it holds',
+      history: { constructed: 'a second, then 8' },
+      corrupt: replaced('stage 0', { holding: true, refusals: ["Duration 1000 ms is outside the template's range 5000 to 60000"], posted: 1 }),
     },
   ],
 });

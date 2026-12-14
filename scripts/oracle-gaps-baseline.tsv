@@ -16,5 +16,5 @@ apps/cms	src/state/orgs.ts	28
 apps/cms	src/state/playlist-editor.ts	220
 apps/cms	src/state/proposals.ts	8
 apps/cms	src/state/publishing.ts	453
-apps/cms	src/state/spot-editor.ts	541
+apps/cms	src/state/spot-editor.ts	460
 apps/cms	src/state/versioned-draft.ts	70

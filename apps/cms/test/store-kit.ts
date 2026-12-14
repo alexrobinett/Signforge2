@@ -31,3 +31,13 @@ export const playlistView = (id: string, version: number, spotIds: string[]): Pl
   createdAt: 0,
   updatedAt: 0,
 });
+
+/** The stage's iframe, its box in the page's view (top left, 600 by 400), and how many drafts it was posted. */
+export function stageFrame() {
+  let posted = 0;
+  const frame = {
+    postMessage: () => void (posted += 1),
+    frameElement: { getBoundingClientRect: () => ({ top: 0, left: 0, bottom: 400, right: 600 }) },
+  } as unknown as Window;
+  return { frame, posted: () => posted };
+}
