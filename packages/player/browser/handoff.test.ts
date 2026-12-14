@@ -241,8 +241,10 @@ it('a kiosk loaded while its supervisor restarts plays the static content, keeps
     { before: (page) => supervisorServer(page, (n) => (n <= 6 ? (r) => r.abort('connectionrefused') : undefined)) },
   );
   await expect.poll(() => p.server.requestsTo(/^\/supervisor\/server$/).length, { timeout: 20_000 }).toBeGreaterThan(0);
-  expect(p.server.requestsTo(/^\/$/)).toHaveLength(2);
+  // The reload comes once the page has the supervisor's answer, after the server has seen the ask: waited for, not assumed.
+  await expect.poll(() => p.server.requestsTo(/^\/$/).length, { timeout: 20_000 }).toBe(2);
   expect(await handoffKeyOfCode(p)).toMatch(/^B[A-Za-z0-9_-]{86}$/);
+  expect(p.server.requestsTo(/^\/$/)).toHaveLength(2);
 });
 
 it("a supervisor's 500 is not taken for having no server: the screen asks again and pairs where it then names", async () => {
