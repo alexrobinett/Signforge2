@@ -31,12 +31,16 @@
  *
  * The model (`drafts-publish-model.ts`) states each pin set as a set over the drafts. Histories are
  * an org of up to four spots, three playlists and three entries, with any mix of published, changed
- * and removed drafts, and one way of publishing. The driver builds the publishing slice on a store of
+ * and removed drafts, spots with or without sample text (a field its toggle switched off, a bound
+ * toggle, a template that cannot be read), and one way of publishing. A way that asks about sample
+ * text first (schedule, entry, together) is held to asking exactly about what it would promote, and
+ * to acknowledging that in its publish (#360, #850): the question is answered Publish anyway, so the
+ * pins are the same. The driver builds the publishing slice on a store of
  * its own, answers the reads from the org, records every tool call, and observes the `publish`
  * call's drafts, sorted: the contract leaves their order free.
  *
- * Limits. No default playlist choice (`withDefault`), no sample text and its question, no takeovers
- * (they change the Undo, not the pins), no refusals or conflicts, and no editor with an unsaved
+ * Limits. No default playlist choice (`withDefault`), no Edit first and no `sample_text` refusal, no
+ * takeovers (they change the Undo, not the pins), no refusals or conflicts, and no editor with an unsaved
  * draft: those decide whether a publish goes, not what it pins. The sidebar's limit of 500 pins, and
  * its publish of no draft that a preview shows changing screens, are not generated.
  */
@@ -49,7 +53,18 @@ import { createStore, type StoreApi } from 'zustand/vanilla';
 import { initialOrgs } from '../src/state/orgs';
 import { createPublishingSlice, type PublishingSlice } from '../src/state/publishing';
 import type { AppState, StoreDeps } from '../src/state/store';
-import { expectedPins, type History, type Kind, type Org, type Publish } from './drafts-publish-model';
+import {
+  expectedPins,
+  expectedSample,
+  type History,
+  type Kind,
+  type Org,
+  type Publish,
+  SAMPLE_LABELS,
+  type Sample,
+  type SampleQuestion,
+  TEMPLATE_VERSION,
+} from './drafts-publish-model';
 import { rec } from './drafts-steps';
 
 const ORG = 'org_1';
@@ -81,6 +96,32 @@ vi.mock('~/lib/tools', async (original) => ({
 }));
 /** The reads, as the API lists them: each row with the fields the publish reads, and no sample text. */
 const listed = (r: { id: string; version: number; published: boolean; draftChanged: boolean }) => ({ ...r, name: r.id, isDefault: false, sampleFields: null });
+/** A spot as the API lists it: its sample text (`sampleFields`), its template version, and its `showQr` as set or bound. */
+const listedSpot = ({ sample, ...r }: { id: string; version: number; published: boolean; draftChanged: boolean; sample: Sample }) => ({
+  ...listed(r),
+  sampleFields: sample.fields.length ? { texts: sample.fields, lists: {} } : null,
+  templateVersionId: sample.template === 'read' ? TEMPLATE_VERSION : 'tv_gone',
+  data: { headline: 'Headline', qrLabel: 'Scan me', ...(sample.toggle === 'default' ? {} : { showQr: sample.toggle === 'on' }) },
+  bindings: sample.toggle === 'bound' ? { showQr: { sourceId: 'src_1', path: 'show' } } : {},
+});
+/** The one template, as `list_templates` gives it: `showQr` switches `qrLabel` off (docs/template-spec.md, Toggles). */
+const template = {
+  id: 'tpl_1',
+  name: 'Announcement',
+  versions: [
+    {
+      id: TEMPLATE_VERSION,
+      version: '1.0.0',
+      manifest: {
+        fields: {
+          headline: { type: 'text', label: SAMPLE_LABELS.headline },
+          qrLabel: { type: 'text', label: SAMPLE_LABELS.qrLabel },
+          showQr: { type: 'boolean', label: 'Show the QR code', default: true },
+        },
+      },
+    },
+  ],
+};
 vi.mock('~/server/schedule.functions', () => ({
   getSchedule: async () => ({
     entries: fake.org.entries.map((e) => ({ ...listed(e), target: 'org', groupId: null, screenId: null, takeover: false, startsAt: null, endsAt: null })),
@@ -88,9 +129,9 @@ vi.mock('~/server/schedule.functions', () => ({
 }));
 vi.mock('~/server/playlists.functions', () => ({ getPlaylists: async () => ({ playlists: fake.org.playlists.map(listed) }), getPlaylist: async () => null }));
 vi.mock('~/server/spots.functions', () => ({
-  getSpots: async () => ({ spots: fake.org.spots.map(listed) }),
+  getSpots: async () => ({ spots: fake.org.spots.map(listedSpot) }),
   getSpot: async () => null,
-  getTemplates: async () => ({ templates: [] }),
+  getTemplates: async () => ({ templates: [template] }),
   getBrandKits: async () => ({ brandKits: [] }),
   getSpotPreview: async () => null,
 }));
@@ -143,8 +184,13 @@ const SPOTS = ids('s', 4);
 const PLAYLISTS = ids('p', 3);
 const ENTRIES = ids('e', 3);
 const fields = (id: string) => ({ id: fc.constant(id), version: fc.integer({ min: 1, max: 9 }), published: fc.boolean(), draftChanged: fc.boolean() });
+const sampleArb: fc.Arbitrary<Sample> = fc.record({
+  fields: fc.subarray(['headline' as const, 'qrLabel' as const]),
+  toggle: fc.constantFrom('on' as const, 'off' as const, 'default' as const, 'bound' as const),
+  template: fc.constantFrom('read' as const, 'gone' as const),
+});
 const orgArb = fc.record({
-  spots: fc.tuple(...SPOTS.map((id) => fc.record(fields(id)))),
+  spots: fc.tuple(...SPOTS.map((id) => fc.record({ ...fields(id), sample: sampleArb }))),
   playlists: fc.tuple(...PLAYLISTS.map((id) => fc.record({ ...fields(id), spotIds: fc.subarray(SPOTS) }))),
   entries: fc.tuple(...ENTRIES.map((id) => fc.record({ ...fields(id), playlistId: fc.constantFrom(...PLAYLISTS), deleted: fc.boolean() }))),
 });
@@ -179,6 +225,17 @@ function driver(publish: () => fc.Arbitrary<Publish>) {
         savePlaylistDraft: async () => undefined,
         closeScheduleDialog: () => undefined,
       }));
+      // Each sample-text question as it opens, answered Publish anyway (#360): the publish then goes on with the pins.
+      const asked: string[][] = [];
+      let open: unknown = null;
+      store.subscribe((state) => {
+        const question = state.publishing.sampleCheck;
+        if (!question || question === open) return;
+        open = question;
+        // One sentence per spot ("In s1, Headline still has sample text."), sorted: no order between spots is decided.
+        asked.push(question.words.split(/(?<=sample text\.) /).sort());
+        queueMicrotask(() => store.getState().publishAnyway());
+      });
       const s = store.getState();
       const p = plan.publish;
       let result: unknown;
@@ -206,6 +263,12 @@ function driver(publish: () => fc.Arbitrary<Publish>) {
         counts,
         calls: fake.calls.map((c) => c.name),
         orgs: [...new Set(publishes.map((c) => c.orgId))],
+        asked,
+        // Each publish's acknowledged sample text, sorted by spot; null for a publish that acknowledges none.
+        allowSample: publishes.map((c) => {
+          const acks: unknown = typeof c.input === 'object' && c.input !== null ? Reflect.get(c.input, 'allowSample') : undefined;
+          return Array.isArray(acks) ? [...acks].sort((a, b) => String(rec(a).spotId).localeCompare(String(rec(b).spotId))) : (acks ?? null);
+        }),
         // The pins, sorted: the contract leaves their order free; a draft pinned twice shows twice.
         pins: publishes.map((c) => {
           const drafts: unknown = typeof c.input === 'object' && c.input !== null ? Reflect.get(c.input, 'drafts') : undefined;
@@ -229,23 +292,37 @@ type Driver = ReturnType<typeof driver>;
 /**
  * The publish observed: one `publish` call, for the org asked, with exactly the pins owed, which the action says it
  * published; with none owed, no call, and the action says so. The sidebar's question also counts what it publishes.
+ * A way of publishing that asks about sample text first (`expectedSample`) asks exactly what is owed, and its publish
+ * acknowledges exactly that (README, src/state/publishing.ts; #360, #850).
  */
 const check =
   (law: string) =>
   (_plan: History, trace: readonly Observation[], expected: Expected): Verdict => {
     const got = rec(trace.find((o) => o.checkpoint === 'publish')?.value);
-    const { pins } = expected;
+    const { pins, sample } = expected;
     const want = { pins: pins === null ? [] : [pins], orgs: pins === null ? [] : [ORG], published: pins !== null, counts: expected.counts };
-    return differs('publish', law, { pins: got.pins, orgs: got.orgs, published: got.result === true, counts: got.counts }, want) ?? pass;
+    const seen = { pins: got.pins, orgs: got.orgs, published: got.result === true, counts: got.counts };
+    if (!sample) return differs('publish', law, seen, want) ?? pass;
+    return (
+      differs(
+        'publish',
+        law,
+        { ...seen, asked: got.asked, allowSample: got.allowSample },
+        { ...want, asked: sample.asked, allowSample: pins === null ? [] : [sample.allowSample] },
+      ) ?? pass
+    );
   };
 
 interface Expected {
   pins: string[] | null;
   counts: { spots: number; playlists: number; schedule: number } | null;
+  /** The sample-text question owed and what Publish anyway acknowledges; undefined where none is checked. */
+  sample: SampleQuestion | undefined;
 }
-/** The pins owed, and for the sidebar's question how many drafts of each kind it shows. */
+/** The pins owed, the sample text asked about, and for the sidebar's question how many drafts of each kind it shows. */
 const model = (h: History): Expected => ({
   pins: expectedPins(h),
+  sample: expectedSample(h),
   counts:
     h.publish.kind === 'all'
       ? {
@@ -269,7 +346,7 @@ const addOne = corrupt((pins) => [...pins, 'spot:s9@1'].sort());
 
 const SOURCE = 'src/state/publishing.ts, opening comment and PublishingSlice';
 const LIMITS =
-  'No default choice, sample text, takeover, refusal or unsaved editor draft; at most four spots, three playlists and three entries; no publish of over 500 pins, nor the sidebar’s publish of no draft that its preview shows changing screens.';
+  'No default choice, Edit first on sample text, takeover, refusal or unsaved editor draft; at most four spots, three playlists and three entries; no publish of over 500 pins, nor the sidebar’s publish of no draft that its preview shows changing screens.';
 
 /** Each property's histories: its own grammar, the org legal (`resolve`), and the states its law needs. */
 const STATES = [
@@ -281,6 +358,11 @@ const STATES = [
   'drafts to publish',
   'nothing in the schedule to publish',
   'a changed spot in it',
+  'sample text asked about',
+  'sample text its toggle switched off',
+  'sample text under a bound toggle',
+  'sample text in a template not read',
+  'sample text in a spot it does not promote',
 ];
 function histories(d: Driver, constructed: { name: string; enters: string[]; build: (h: History) => History }[]) {
   const states = constructed.flatMap((c) => c.enters);
@@ -301,6 +383,17 @@ const reached = (plan: History): string[] => {
   if (publish.kind === 'all') states.push(expectedPins(plan) === null ? 'nothing to publish' : 'drafts to publish');
   if (publish.kind === 'playlist' && org.spots.some((s) => s.draftChanged && org.playlists.find((p) => p.id === publish.playlistId)?.spotIds.includes(s.id)))
     states.push('a changed spot in it');
+  const sample = expectedSample(plan);
+  if (sample) {
+    const pinned = (expectedPins(plan) ?? []).filter((k) => k.startsWith('spot:')).map((k) => k.slice('spot:'.length).split('@')[0]);
+    const promoted = org.spots.filter((x) => x.draftChanged && pinned.includes(x.id) && x.sample.fields.length);
+    if (sample.asked.length) states.push('sample text asked about');
+    const read = promoted.filter((x) => x.sample.template === 'read' && x.sample.fields.includes('qrLabel'));
+    if (read.some((x) => x.sample.toggle === 'off')) states.push('sample text its toggle switched off');
+    if (read.some((x) => x.sample.toggle === 'bound')) states.push('sample text under a bound toggle');
+    if (promoted.some((x) => x.sample.template === 'gone')) states.push('sample text in a template not read');
+    if (org.spots.some((x) => x.sample.fields.length && !promoted.includes(x))) states.push('sample text in a spot it does not promote');
+  }
   return states;
 };
 
@@ -355,6 +448,19 @@ oracleProperty({
       name: 'nothing in the schedule to publish, another tab having published it',
       enters: ['nothing in the schedule to publish'],
       build: (h) => settled({ ...h, publish: { kind: 'schedule', entryIds: null } }, (org) => org),
+    },
+    {
+      // #360 asks about the sample text a publish would promote: s4's, in no playlist the entry plays, is not asked about.
+      name: 'sample text in its playlist’s spot, and in a spot outside it',
+      enters: ['sample text asked about', 'sample text in a spot it does not promote'],
+      build: (h) =>
+        settled({ ...h, publish: { kind: 'schedule', entryIds: null } }, (org) => ({
+          spots: org.spots.map((s, i) =>
+            i === 0 || i === 3 ? { ...s, draftChanged: true, sample: { fields: ['headline'], toggle: 'on', template: 'read' } } : s,
+          ),
+          playlists: org.playlists.map((p) => (p.id === 'p1' ? { ...p, spotIds: ['s1', 's2'] } : { ...p, spotIds: [] })),
+          entries: org.entries.map((e, i) => (i === 0 ? { ...e, draftChanged: true, playlistId: 'p1' } : e)),
+        })),
     },
   ]),
   resolve,
@@ -458,6 +564,31 @@ oracleProperty({
         publish: { kind: 'together', items: ITEMS.filter((i) => i.kind === 'schedule_entry' && i.id === 'e1') },
       }),
     },
+    {
+      // One question before the one publish (README, src/state/publishing.ts, #360), about each field that would reach
+      // a screen: s1's QR code label is switched off by its toggle (#850) and s3's is bound, so it may show (#252);
+      // s4's template cannot be read, so every field is named as it is; s2, pinned unchanged, promotes nothing.
+      name: 'sample text in the agent’s spots',
+      enters: [
+        'sample text asked about',
+        'sample text its toggle switched off',
+        'sample text under a bound toggle',
+        'sample text in a template not read',
+        'sample text in a spot it does not promote',
+      ],
+      build: (h) => {
+        const samples: Sample[] = [
+          { fields: ['headline', 'qrLabel'], toggle: 'off', template: 'read' },
+          { fields: ['headline'], toggle: 'on', template: 'read' },
+          { fields: ['qrLabel'], toggle: 'bound', template: 'read' },
+          { fields: ['headline', 'qrLabel'], toggle: 'off', template: 'gone' },
+        ];
+        return settled({ ...h, publish: { kind: 'together', items: ITEMS.filter((i) => i.kind === 'spot') } }, (org) => ({
+          ...org,
+          spots: org.spots.map((s, i) => ({ ...s, draftChanged: i !== 1, sample: samples[i] ?? s.sample })),
+        }));
+      },
+    },
   ]),
   resolve,
   model,
@@ -470,6 +601,12 @@ oracleProperty({
       law: 'together',
       history: { constructed: 'an entry whose playlist was never published' },
       corrupt: dropLast,
+    },
+    {
+      name: 'the sample-text question left unasked',
+      law: 'together',
+      history: { constructed: 'sample text in the agent’s spots' },
+      corrupt: (trace) => trace.map((o) => (o.checkpoint === 'publish' ? { ...o, value: { ...rec(o.value), asked: [], allowSample: [null] } } : o)),
     },
   ],
 });
