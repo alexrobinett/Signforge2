@@ -190,8 +190,12 @@ function winner(manifest: ScreenManifest, now: number, trust: Trust): ScheduleEn
   return best?.entry;
 }
 
-/** What the screen plays at `now`, and the takeover it names. */
-export function expectedPlaying(manifest: ScreenManifest, now: number, trust: Trust): { playlist: string; takeover: string | undefined } {
+/** What the screen plays at `now`, the entry that wins (none when the default plays), and the takeover it names. */
+export function expectedPlaying(
+  manifest: ScreenManifest,
+  now: number,
+  trust: Trust,
+): { playlist: string; entry: string | undefined; takeover: string | undefined } {
   const e = winner(manifest, now, trust);
-  return { playlist: e?.playlist ?? manifest.defaultPlaylist, takeover: e?.endsAt === undefined ? undefined : e.id };
+  return { playlist: e?.playlist ?? manifest.defaultPlaylist, entry: e?.id, takeover: e?.endsAt === undefined ? undefined : e.id };
 }
