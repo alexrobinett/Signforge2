@@ -13,7 +13,7 @@
   },
   "devDependencies": {
     "@signforge/template-test": "workspace:*",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "jsqr": "^1.4.0",
     "playwright": "1.65.1",
     "vitest": "^5.1.0"

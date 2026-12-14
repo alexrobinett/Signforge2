@@ -21,10 +21,10 @@
     "@signforge/player-core": "workspace:*",
     "@signforge/template-build": "workspace:*",
     "esbuild": "^0.28.2",
-    "playwright-core": "^1.65.1"
+    "playwright-core": "^1.66.0"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261117.1",
+    "@cloudflare/workers-types": "^5.20261210.1",
     "@signforge/template-agenda": "workspace:*",
     "@signforge/template-alert": "workspace:*",
     "@signforge/template-announcement": "workspace:*",
@@ -39,7 +39,7 @@
     "@signforge/template-room-status": "workspace:*",
     "@signforge/template-sdk": "workspace:*",
     "@signforge/template-weather": "workspace:*",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "vitest": "^5.1.0",
     "wrangler": "^4.164.0"
   }

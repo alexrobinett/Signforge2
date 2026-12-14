@@ -19,10 +19,10 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
-    "playwright-core": "^1.65.1",
-    "sharp": "^0.35.5",
+    "playwright-core": "^1.66.0",
+    "sharp": "^0.35.6",
     "vitest": "^5.1.0"
   }
 }
