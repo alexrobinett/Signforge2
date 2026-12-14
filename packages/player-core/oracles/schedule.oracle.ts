@@ -1,12 +1,13 @@
 /**
  * This oracle owns the screen's choice of what plays: `playing(scheduleOf(manifest), now, trust)`,
- * checked on the playlist it returns and the takeover it names. It owns `src/index.ts#playing` and
+ * checked on the playlist it returns, the entry and the takeover it names. It owns `src/index.ts#playing` and
  * `src/index.ts#scheduleOf`.
  *
  * ```ts
  * playing(view, now)                    // → the best entry that applies: priority, then screen > group > org,
  *                                       //   then the later startsAt (none is earliest), then the later in the schedule
  * playing(view, now)                    // → the default playlist when no entry applies
+ * playing(view, now).entry              // → the winner's id; none when the default plays
  * playing(view, now).takeover           // → the winner's id when it has an endsAt
  * playing(view, early, { clockTrusted: false, notBefore })
  *                                       // → bounded entries skipped, but an alert takeover plays while
@@ -35,6 +36,8 @@
  *   the clock's reading; an entry with a bound plays only when it is a takeover whose playlist plays
  *   base alerts alone and `notBefore` is within its bounds, and then whatever its local window,
  *   days and dates say (owner, 2026-12-03).
+ * - For every schedule, instant and trust, the entry named is the winning entry's id, and none when
+ *   the default plays (playing()'s doc comment; #848, #855).
  * - For every schedule, instant and trust, the takeover named is the winning entry's id when that
  *   entry has an `endsAt`, and none otherwise.
  *
@@ -210,7 +213,7 @@ function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => voi
   const trust = plan.trust.kind === 'trusted' ? {} : { clockTrusted: false as const, notBefore: plan.trust.notBefore };
   try {
     const answer = playing(scheduleOf(plan.manifest), new Date(plan.now), trust);
-    observe('playing', { playlist: answer.playlist, takeover: answer.takeover });
+    observe('playing', { playlist: answer.playlist, entry: answer.entry, takeover: answer.takeover });
   } catch (error) {
     observe('playing', { threw: String(error) });
   }
@@ -220,16 +223,21 @@ const model = (plan: Plan) => expectedPlaying(plan.manifest, plan.now, plan.trus
 type Expected = ReturnType<typeof model>;
 
 const observed = (trace: readonly Observation[]) => trace.find((o) => o.checkpoint === 'playing')?.value;
-const field = (trace: readonly Observation[], key: 'playlist' | 'takeover') => {
+type Field = 'playlist' | 'entry' | 'takeover';
+const field = (trace: readonly Observation[], key: Field) => {
   const v = observed(trace);
   return typeof v === 'object' && v !== null && key in v ? Reflect.get(v, key) : undefined;
 };
+/** The trace with one field of the observed answer replaced, the others kept. */
+const withField = (trace: readonly Observation[], key: Field, value: unknown) =>
+  trace.map((o) =>
+    o.checkpoint === 'playing'
+      ? { ...o, value: { playlist: field(trace, 'playlist'), entry: field(trace, 'entry'), takeover: field(trace, 'takeover'), [key]: value } }
+      : o,
+  );
 
 /** A trace whose observed playlist is some other one. */
-const otherPlaylist = (trace: readonly Observation[]) =>
-  trace.map((o) =>
-    o.checkpoint === 'playing' ? { ...o, value: { playlist: field(trace, 'playlist') === 'pd' ? 'p0' : 'pd', takeover: field(trace, 'takeover') } } : o,
-  );
+const otherPlaylist = (trace: readonly Observation[]) => withField(trace, 'playlist', field(trace, 'playlist') === 'pd' ? 'p0' : 'pd');
 
 /** Fixed histories: cases the unit tests in src/index.test.ts name, as histories of this grammar. */
 const quiet: EntryHistory = {
@@ -637,26 +645,34 @@ oracleProperty({
   id: 'schedule.takeover',
   law: {
     statement:
-      'For every schedule, instant and clock trust, the takeover named is the id of the entry that plays when that entry has an endsAt, and none when it has none or the default plays.',
-    authority: `${AUTHORITY}; docs/architecture.md, Content delivery (M3-19)`,
+      'For every schedule, instant and clock trust, the entry named is the id of the entry that plays, and the takeover named is that id when that entry has an endsAt; neither is named when the default plays, and no takeover when the entry has no endsAt.',
+    // The entry: playing()'s doc comment, "the winning entry (`entry`, absent when the default plays)". The CMS reads it
+    // to tell a screen that plays the default because nothing is scheduled from one that plays an entry (#848, #855).
+    authority: `${AUTHORITY}; docs/architecture.md, Content delivery (M3-19); playing()'s doc comment in src/index.ts, from Alex Robinett (alexrobinett), 2026-12-12, #848 ("distinguish actual default playback from an active schedule"), done in #855`,
     limits: LIMITS,
   },
   owns: ['src/index.ts#playing', 'src/index.ts#scheduleOf'],
-  histories: { arbitrary: eitherArb, ...campaign, ...reach(['bound edge', 'notBefore edge', 'tie: startsAt']), fixed: [newestTakeover, liveAlert] },
+  histories: {
+    arbitrary: eitherArb,
+    ...campaign,
+    ...reach(['bound edge', 'notBefore edge', 'tie: startsAt']),
+    fixed: [newestTakeover, liveAlert, heldBack],
+  },
   resolve,
   model,
   reached,
   driver,
-  check: (_plan, trace, expected: Expected) => differs('playing', 'takeover', field(trace, 'takeover'), expected.takeover) ?? pass,
+  check: (_plan, trace, expected: Expected) =>
+    differs('playing', 'entry', field(trace, 'entry'), expected.entry) ?? differs('playing', 'takeover', field(trace, 'takeover'), expected.takeover) ?? pass,
   calibrations: [
     {
       name: 'no takeover named',
       law: 'takeover',
       history: { fixed: newestTakeover.name },
-      corrupt: (trace) =>
-        field(trace, 'takeover') === undefined
-          ? undefined
-          : trace.map((o) => (o.checkpoint === 'playing' ? { ...o, value: { playlist: field(trace, 'playlist'), takeover: undefined } } : o)),
+      corrupt: (trace) => (field(trace, 'takeover') === undefined ? undefined : withField(trace, 'takeover', undefined)),
     },
+    { name: 'no entry named', law: 'entry', history: { fixed: newestTakeover.name }, corrupt: (trace) => withField(trace, 'entry', undefined) },
+    // The held-back takeover leaves the default playing: naming its entry is the "as scheduled" #848 reported.
+    { name: 'an entry named while the default plays', law: 'entry', history: { fixed: heldBack.name }, corrupt: (trace) => withField(trace, 'entry', 'e0') },
   ],
 });
