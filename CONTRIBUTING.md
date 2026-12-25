@@ -32,7 +32,7 @@ Hooks, lints and CI check the mechanical rules, and their errors name the fix. T
 ## Pull requests
 
 1. Branch from `master`. Keep one change per pull request; a refactor goes in its own.
-2. Run the checks before you push: `pnpm lint`, `pnpm typecheck`, the tests of what you touched, and `pnpm knip`. If you changed the CMS, run its end-to-end tests too (`pnpm --filter @signforge/cms test:e2e`), since CI does not run them on pull requests. [docs/ci.md](docs/ci.md) says what CI runs.
+2. Run the checks before you push: `pnpm lint`, `pnpm typecheck`, the tests of what you touched, and `pnpm knip`. If you changed the CMS, run the end-to-end specs that cover your change (`pnpm --filter @signforge/cms test:e2e e2e/<name>.spec.ts`); CI runs the whole end-to-end run on the pull request. [docs/ci.md](docs/ci.md) says what CI runs.
 3. Open it as a draft, and mark it ready when your checks pass. A draft runs no CI.
 4. In the description, say why, what changed and how you checked it, with measurements where performance is involved.
 
