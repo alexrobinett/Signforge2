@@ -7,7 +7,11 @@ import { fileURLToPath } from 'node:url';
  * This checkout's own place among 5,000 pairs of ports, from its folder's path: the same in the setup and in every
  * worker, and another checkout's is its own, so two run the e2e at once with nothing set.
  */
-const checkout = createHash('sha256').update(fileURLToPath(new URL('../', import.meta.url))).digest().readUInt32BE(0) % 5000;
+const checkout =
+  createHash('sha256')
+    .update(fileURLToPath(new URL('../', import.meta.url)))
+    .digest()
+    .readUInt32BE(0) % 5000;
 /** The checkout's own port unless set (`E2E_API_PORT=8807 E2E_CMS_PORT=4007`). */
 const port = (name: string, fallback: number) => {
   const v = process.env[name];
