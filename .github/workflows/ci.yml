@@ -282,10 +282,11 @@ jobs:
           ORACLE_GAPS_CONTEXTS: 3
 
   # The CMS e2e, split across runners beside `check` (docs/ci.md, "The CMS e2e's shards"). Each job starts its
-  # own API and CMS. Never on a pull request: run it locally before marking one ready.
+  # own API and CMS. On a pull request too, when its diff affects the CMS (the plan), so nobody runs the whole
+  # e2e on their own machine first; a draft runs nothing, as in `check`.
   e2e:
     name: e2e ${{ matrix.shard }}
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     # A shard's job takes 2–6 min (docs/ci.md); the whole e2e on one runner took 12.
     timeout-minutes: 20
