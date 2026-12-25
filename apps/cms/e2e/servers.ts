@@ -1,8 +1,14 @@
+import { createHash } from 'node:crypto';
 import { readFileSync, watch } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
-/** Fixed unless set, so two checkouts can run the e2e at once on different ports (`E2E_API_PORT=8807 E2E_CMS_PORT=4007`). */
+/**
+ * This checkout's own place among 5,000 pairs of ports, from its folder's path: the same in the setup and in every
+ * worker, and another checkout's is its own, so two run the e2e at once with nothing set.
+ */
+const checkout = createHash('sha256').update(fileURLToPath(new URL('../', import.meta.url))).digest().readUInt32BE(0) % 5000;
+/** The checkout's own port unless set (`E2E_API_PORT=8807 E2E_CMS_PORT=4007`). */
 const port = (name: string, fallback: number) => {
   const v = process.env[name];
   if (v === undefined) return fallback;
@@ -10,8 +16,8 @@ const port = (name: string, fallback: number) => {
   if (!Number.isInteger(n) || n < 1024 || n > 65535) throw new Error(`${name} must be a port number, 1024 to 65535`);
   return n;
 };
-export const API_PORT = port('E2E_API_PORT', 8797);
-export const CMS_PORT = port('E2E_CMS_PORT', 3997);
+export const API_PORT = port('E2E_API_PORT', 20000 + checkout);
+export const CMS_PORT = port('E2E_CMS_PORT', 25000 + checkout);
 export const CMS_URL = `http://localhost:${CMS_PORT}`;
 /** The dev API's deploy secret for this run, which turns on `/admin` (how `sf push` publishes, and seeding templates). */
 export const ADMIN_TOKEN = 'e2e-admin-token-of-32-characters';
