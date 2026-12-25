@@ -91,7 +91,7 @@ With it, `master`, pull requests and laptops replay each other's results. The me
   export TURBO_REMOTE_CACHE_SIGNATURE_KEY=$(cat ~/.config/signforge/TURBO_REMOTE_CACHE_SIGNATURE_KEY)
   ```
 
-  `. ~/.config/signforge/turbo.env` before `pnpm typecheck` or `pnpm test`. Turbo reads the cache and keeps writing only its local `.turbo/cache`.
+  The root scripts load that file themselves when it is there (`scripts/turbo.sh`): `pnpm typecheck`, `pnpm test`, `pnpm lint` and `pnpm turbo run <task> --filter=<package>`. `pnpm exec turbo` does not, so use `pnpm turbo`. Turbo reads the cache and keeps writing only its local `.turbo/cache`. `SIGNFORGE_TURBO_ENV` names another file, and `SIGNFORGE_TURBO_ENV=/dev/null` runs without the remote cache. In a new checkout of `master` with an empty local cache, `turbo run typecheck test` replayed 64 of 64 tasks in 1.6 s with the file loaded, and without it ran them all in 5 m 21 s and about 1,780 CPU-seconds (2026-12-25, an 18-core Mac, one run each).
 - **Setting it up.** Done on 2026-11-23: the Worker is `https://signforge-turbo-cache.signforge-spike-m3-platform.workers.dev`. To build it again, the owner runs these from `infra/turbo-cache`, after `wrangler login`:
   1. `pnpm exec wrangler r2 bucket create signforge-turbo-cache`
   2. `pnpm exec wrangler r2 bucket lifecycle add signforge-turbo-cache expire-30-days --expire-days 30 --force`
