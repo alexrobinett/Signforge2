@@ -330,6 +330,7 @@ jobs:
         run: sh scripts/ci-plan.sh
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
 
       - name: Restore Playwright
         if: steps.plan.outputs.e2e == 'true'
