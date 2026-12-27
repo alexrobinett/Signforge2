@@ -3,8 +3,8 @@
 # what those need installed. `check` and every e2e shard job run it, so they cannot plan by different rules.
 # Needs GH_TOKEN with actions: read, a checkout with history, and PR_BASE_SHA on a pull request.
 #
-# A pull request runs its affected packages' typecheck, tests and lint against the base it merges into; the
-# CMS e2e runs on master, and locally before a pull request is marked ready. A push to master runs every
+# A pull request runs its affected packages' typecheck, tests and lint against the base it merges into, and
+# the CMS e2e when the CMS is among them. A push to master runs every
 # task, the e2e included, of the packages affected since the newest master commit whose CI passed: each green
 # run vouches for the one before it, so nothing a red or cancelled run missed goes untested. With no such
 # commit it runs everything, as the nightly and manual runs do. The nightly run is skipped when master has
@@ -16,7 +16,6 @@ base=
 affected=
 case $GITHUB_EVENT_NAME in
   pull_request)
-    tasks='typecheck test lint'
     base=$PR_BASE_SHA
     ;;
   push)
