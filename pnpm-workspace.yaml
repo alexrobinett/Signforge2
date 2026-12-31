@@ -32,7 +32,9 @@ patchedDependencies:
   cmdk@1.1.1: patches/cmdk@1.1.1.patch
 # Security overrides; drop each once its parents admit the patched version.
 overrides:
-  # GHSA-37g9-w4hg-h9qr (ws < 8.23.0, high): miniflare and @cloudflare/vite-plugin pin ws exactly, in every release.
-  "ws@>=8.0.0 <8.23.0": 8.23.1
+  # GHSA-37g9-w4hg-h9qr (ws < 8.23.0), GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr (ws < 8.23.2),
+  # GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525 (ws < 8.23.4), all high: miniflare and
+  # @cloudflare/vite-plugin pin ws exactly (8.23.1 as of miniflare 5.20261217.1, vite-plugin 2.2.3).
+  "ws@>=8.0.0 <8.23.4": 8.23.4
   # GHSA-67mh-4wv8-2f99 (esbuild <= 0.24.2, moderate): drizzle-kit 0.31 reaches esbuild ~0.18 through @esbuild-kit/core-utils.
   "@esbuild-kit/core-utils>esbuild": ^0.25.12
